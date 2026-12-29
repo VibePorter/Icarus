@@ -1,3 +1,4 @@
+#include "builder.h"
 #include "cdcFile/HackFileSystem.h"
 #include "cdcObjects/ObjectManager.h"
 #include "cdcResource/DRMIndex.h"
@@ -7,6 +8,8 @@
 #include "cdcResource/ObjectSection.h"
 #include "cdcResource/ResolveObject.h"
 #include "cdc/dtp/animgraphcommon.h"
+#include "cdc/dtp/animationstategraph.h"
+#include "cdc/dtp/soundplex.h"
 #include "cdcWorld/Object.h"
 #include <cstddef>
 #include <cstdio>
@@ -39,51 +42,6 @@ void objectLoadCallback(void*, void*, void*, ResolveObject*) {}
 using namespace cdc;
 using Status = ObjectData::Status;
 
-// Byte-level DRM builder. It deliberately shares no layout with the engine.
-struct Part {
-    uint32_t type, id;
-    std::vector<char> bytes;
-    std::vector<uint32_t> fixups[5];
-    void put(uint32_t at, uint32_t v) { drm::storeSlot(bytes.data() + at, v); }
-    void local(uint32_t site, uint32_t offset) { fixups[0].insert(fixups[0].end(), {site, offset}); }
-    void cross(uint32_t site, uint32_t section, uint32_t offset) {
-        const uint64_t v = section | uint64_t(site / 4) << 14 | uint64_t(offset) << 38;
-        fixups[1].insert(fixups[1].end(), {uint32_t(v), uint32_t(v >> 32)});
-    }
-    void byId(uint32_t site, uint32_t kind, uint32_t id) { // kind is the handler type
-        put(site, id);
-        fixups[4].push_back(site / 4 | kind << 25);
-    }
-};
-
-static std::vector<char> build(const std::vector<Part>& sections, const std::string& dependency = "") {
-    std::vector<char> out(32 + sections.size() * 20);
-    auto put = [&](size_t at, uint32_t v) { drm::storeSlot(out.data() + at, v); };
-    auto align = [&] { out.resize((out.size() + 15) & ~size_t(15)); };
-    const auto dependencyBytes = dependency.empty() ? 0 : dependency.size() + 1;
-    put(4, uint32_t(dependencyBytes));
-    put(24, uint32_t(sections.size()));
-    out.insert(out.end(), dependency.c_str(), dependency.c_str() + dependencyBytes);
-    for (size_t i = 0; i < sections.size(); ++i) {
-        const auto& s = sections[i];
-        std::vector<uint32_t> words(5);
-        for (int k = 0; k < 5; ++k) {
-            words[k] = uint32_t(s.fixups[k].size() / (k < 2 ? 2 : 1));
-            words.insert(words.end(), s.fixups[k].begin(), s.fixups[k].end());
-        }
-        put(32 + i*20, uint32_t(s.bytes.size()));
-        put(36 + i*20, s.type);
-        put(40 + i*20, uint32_t(words.size() * 4) << 8);
-        put(44 + i*20, s.id);
-        put(48 + i*20, 1);
-        align();
-        for (auto w : words) { out.resize(out.size() + 4); put(out.size() - 4, w); }
-        align();
-        out.insert(out.end(), s.bytes.begin(), s.bytes.end());
-    }
-    return out;
-}
-
 #ifndef ICARUS_NATIVE_RESOURCES
 // The converter uses these serialized offsets. Check them against the reference layout.
 using Base = dtp::ObjectBaseData;
@@ -113,7 +71,7 @@ constexpr uint32_t MODELS = 0x130, ANIMS = 0x138, TUNE = 0x150, BASE_SIZE = 0x16
 // the sound and animation graph arrays.
 static std::vector<Part> fixture(uint32_t shift = 0) {
     Part o{11, OBJECT, std::vector<char>(0x90)}, b{7, BASE, std::vector<char>(shift + BASE_SIZE)},
-            m{0, MODEL, std::vector<char>(MODEL_SIZE)}, a{0, ARRAYS, std::vector<char>(0x40)};
+            m{0, MODEL, std::vector<char>(MODEL_SIZE)}, a{0, ARRAYS, std::vector<char>(0x90)};
     for (uint32_t at = 0; at < 0x130; ++at) b.bytes[shift + at] = char(at);
     for (uint32_t at = 4; at < 0x8C; ++at) o.bytes[at] = char(at);
     std::memcpy(&o.bytes[0x8C], "obj", 4);
@@ -136,17 +94,19 @@ static std::vector<Part> fixture(uint32_t shift = 0) {
     b.cross(shift + 0x54, 3, 0x20);
     b.put(shift + 0x84, 2);
     b.cross(shift + 0x88, 3, 0);
-    a.cross(0, 2, 0); // sounds[0], targets are opaque here
+    a.local(0, 0x38); // sounds[0], silence
+    a.local(0x3C, 0x40);
+    a.put(0x40, 0x3F800000);
     a.put(4, 0x00060005);
     a.put(8, 0x11111111);
     a.byId(12, 0, 999); // sounds[1] has an absent target
     a.put(16, 0x00080007);
     a.put(20, 0x22222222);
-    a.cross(0x18, 2, 1); // graphs[0]
+    a.local(0x18, 0x50); // graphs[0]
     a.local(0x1C, 0x30);
     a.byId(0x20, 0, 999); // hosted[0] is null
     a.byId(0x24, 0, 999);
-    a.cross(0x28, 2, 2); // hosted[1]
+    a.local(0x28, 0x70); // hosted[1]
     a.local(0x2C, 0x34);
     a.put(0x30, 0x00020001);
     a.put(0x34, 0x00040003);
@@ -296,15 +256,20 @@ static void checkModel(dtp::Model* m) {
 static void checkBase(const dtp::ObjectBaseData* d, const Object* o, char* raw) {
     CHECK(d && (reinterpret_cast<char*>(const_cast<dtp::ObjectBaseData*>(d)) == raw) == !native);
     const auto* model = rawModel();
+    const auto* arrays = static_cast<char*>(generic.GetBasePointer(generic.FindResource(ARRAYS)));
     CHECK(d->numModels == 2 && d->models == o->models);
     CHECK(d->numAnims == 2 && d->animations == o->animations && d->TuneDataPtr == raw + TUNE);
-    CHECK(d->hasAnimGraph == 1 && reinterpret_cast<const char*>(d->pAnimGraph[0].graph) == model + 1);
+    CHECK(d->hasAnimGraph == 1);
+    if (native) CHECK(d->pAnimGraph[0].graph && !d->pAnimGraph[0].graph->numStates && !d->pAnimGraph[0].graph->numEdges);
+    else CHECK(reinterpret_cast<const char*>(d->pAnimGraph[0].graph) == arrays + 0x50);
     CHECK(d->pAnimGraph[0].ext->mode == 1 && d->pAnimGraph[0].ext->animId == 2);
     CHECK(d->numHostedAnimGraphs == 2);
     CHECK(!d->pHostedAnimGraphs[0].graph && !d->pHostedAnimGraphs[0].ext);
-    CHECK(reinterpret_cast<const char*>(d->pHostedAnimGraphs[1].graph) == model + 2);
+    if (native) CHECK(d->pHostedAnimGraphs[1].graph && !d->pHostedAnimGraphs[1].graph->numStates && !d->pHostedAnimGraphs[1].graph->numEdges);
+    else CHECK(reinterpret_cast<const char*>(d->pHostedAnimGraphs[1].graph) == arrays + 0x70);
     CHECK(d->pHostedAnimGraphs[1].ext->animId == 4);
-    CHECK(d->numSounds == 2 && reinterpret_cast<const char*>(d->sounds[0].m_plex) == model);
+    CHECK(d->numSounds == 2 && (reinterpret_cast<const char*>(d->sounds[0].m_plex) == arrays + 0x38) == !native);
+    CHECK(d->sounds[0].m_plex->m_type == 0 && *static_cast<float*>(d->sounds[0].m_plex->m_data) == 1);
     CHECK(d->sounds[0].word4 == 5 && d->sounds[0].word6 == 6 && d->sounds[0].dword8 == 0x11111111);
     CHECK(!d->sounds[1].m_plex && d->sounds[1].word4 == 7 && d->sounds[1].dword8 == 0x22222222);
     // First and last scalar of every run between pointers.
@@ -389,6 +354,27 @@ static void checkConstruct() {
     for (uint32_t site : {0x48u, 0x50u, 0x84u}) {
         s = fixture();
         s[1].put(site, site == 0x84 ? 6 : 0x20000001);
+        write("a", build(s));
+        r = load("a");
+        CHECK(r->failed == native && isLoaded(r) == !native);
+        r->Release();
+        checkEmpty();
+    }
+
+    // A malformed sound
+    s = fixture();
+    s[3].put(0x38, UINT32_MAX);
+    write("a", build(s));
+    r = load("a");
+    CHECK(r->failed == native);
+    r->Release();
+    checkEmpty();
+
+    // Malformed animation graphs: a truncated state table, and an address that is none
+    for (int kind = 0; kind < 2; ++kind) {
+        s = fixture();
+        if (kind == 0) s[3].put(0x50, 5);
+        else s[3].put(0x74, 0x10);
         write("a", build(s));
         r = load("a");
         CHECK(r->failed == native && isLoaded(r) == !native);

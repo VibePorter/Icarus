@@ -1,0 +1,150 @@
+#include "render.h"
+#include "cdcResource/GenericSection.h"
+#include "cdcWorld/IntroExtraDataConvert.h"
+#include <functional>
+
+using Extra = NativeIntroExtraData;
+
+// Blocks fill the section, the last billboard ends it
+constexpr uint32_t LENS = 0, DEFERRED = 0x16C, LENSBOARDS = 0x288, DEFERREDBOARDS = 0x318, SIZE = 0x360, THING = 61;
+
+static Part fixture() {
+    Part p{0, 0x891, std::vector<char>(SIZE)};
+    for (uint32_t at = 0; at < SIZE; at += 4) p.put(at, 0x3C010000 | at); // also a valid float
+    for (uint32_t i = 0; i < 4; ++i) p.byId(LENS + 0xE0 + i * 4, 0, i ? THING : 999), p.byId(DEFERRED + 0x64 + i * 4, 0, i ? THING : 999);
+    p.byId(LENS + 0xF0, 0, THING), p.byId(DEFERRED + 0xDC, 0, THING);
+    p.put(LENS + 4, 2), p.local(LENS + 8, LENSBOARDS);
+    p.put(DEFERRED + 0x114, 1), p.local(DEFERRED + 0x118, DEFERREDBOARDS);
+    for (uint32_t at : {LENS + 0x124, LENS + 0x134, LENS + 0x140, DEFERRED + 0x8C, DEFERRED + 0x98, LENSBOARDS + 0x44, LENSBOARDS + 0x8C, DEFERREDBOARDS + 0x44,
+                        LENSBOARDS + 0x40, LENSBOARDS + 0x88, DEFERREDBOARDS + 0x40})
+        p.put(at, 1); // bool
+    p.byId(LENSBOARDS, 0, THING), p.byId(LENSBOARDS + 0x48, 0, 999), p.byId(DEFERREDBOARDS, 0, THING);
+    return p;
+}
+
+#define SAME(object, member, at) CHECK(!std::memcmp(&(object).member, bytes + (at), sizeof((object).member)))
+static void check(const Billboard& b, const char* bytes, uint32_t at, const void* material) {
+    CHECK((const void*)b.material == material && b.depthFuncLE);
+    SAME(b, u0, at + 4);
+    SAME(b, v1, at + 0x10);
+    SAME(b, color, at + 0x14);
+    SAME(b, mode, at + 0x18);
+    SAME(b, mode0, at + 0x1C);
+    SAME(b, mode2, at + 0x1C);
+}
+static void check(const LensFlareAndCoronaExtraData& d, const char* bytes, const char* thing) {
+    SAME(d, float0, LENS);
+    SAME(d, zoffset, LENS + 0xC);
+    SAME(d, packedVector, LENS + 0x10);
+    SAME(d, modelMode, LENS + 0x24);
+    SAME(d, mode, LENS + 0x60);
+    SAME(d, packedVectors, LENS + 0x80);
+    SAME(d, plainVectors, LENS + 0xA0);
+    CHECK(!d.texture[0] && (const char*)d.texture[1] == thing && (const char*)d.texture[3] == thing && (const char*)d.material == thing);
+    SAME(d, gapF4, LENS + 0xF4);
+    SAME(d, fadeAlphaOnly, LENS + 0x124);
+    SAME(d, fade, LENS + 0x134);
+    SAME(d, float154, LENS + 0x154);
+    SAME(d, offset, LENS + 0x160);
+    CHECK(d.numBillboards == 2);
+    check(d.billboards[0], bytes, LENSBOARDS, thing);
+    check(d.billboards[1], bytes, LENSBOARDS + 0x48, nullptr);
+}
+static void check(const DeferredRenderingExtraData& d, const char* bytes, const char* thing) {
+    SAME(d, packedVectors, DEFERRED + 4);
+    SAME(d, plainVectors, DEFERRED + 0x24);
+    CHECK(!d.texture[0] && (const char*)d.texture[1] == thing && (const char*)d.texture[3] == thing && (const char*)d.material == thing);
+    SAME(d, scale, DEFERRED + 0x78);
+    SAME(d, angle88, DEFERRED + 0x88);
+    SAME(d, fade, DEFERRED + 0x8C);
+    SAME(d, instanceParamFromMatrixB7, DEFERRED + 0xB7);
+    SAME(d, params, DEFERRED + 0xB8);
+    SAME(d, byteD8, DEFERRED + 0xD8);
+    SAME(d, lightRatherThanCorona, DEFERRED + 0xE0);
+    SAME(d, scaleModeE1, DEFERRED + 0xE1);
+    SAME(d, gapE3, DEFERRED + 0xE3);
+    CHECK(d.numBillboards == 1);
+    check(d.billboards[0], bytes, DEFERREDBOARDS, thing);
+}
+
+static int malformed;
+static void run(const Part& p, uint32_t family, bool valid, const std::function<void(Extra&, const char*, const char*)>& expect = {}) {
+    GenericSection generic;
+    ResolveSection* handlers[16] = {&generic};
+    auto file = build({p, Part{0, THING, std::vector<char>(4)}});
+    drm::Plan plan;
+    CHECK(drm::decode(file.data(), file.size(), plan));
+    SectionRecord record;
+    CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+    const auto* bytes = static_cast<const char*>(record.get(0)->base());
+    const auto address = reinterpret_cast<uintptr_t>(bytes);
+    auto extra = convertIntroExtraData(record, address + (family == Extra::Deferred ? DEFERRED : LENS), family);
+    CHECK(!!extra == valid && (!native || !std::memcmp(bytes, p.bytes.data(), SIZE)));
+    if (extra && expect) expect(*extra, bytes, static_cast<const char*>(record.get(1)->base()));
+    CHECK(!convertIntroExtraData(record, 0, Extra::LensFlare) && !convertIntroExtraData(record, address + SIZE - 0x40, Extra::Deferred));
+    malformed += !valid;
+}
+
+int main() {
+    for (int i = 0; i < 2; ++i) {
+        run(fixture(), Extra::LensFlare, true, [](Extra& e, const char* bytes, const char* thing) {
+            CHECK(e.data() == &e.lensFlare);
+            check(e.lensFlare, bytes, thing);
+            if (!native) check(*reinterpret_cast<const LensFlareAndCoronaExtraData*>(bytes + LENS), bytes, thing);
+        });
+        run(fixture(), Extra::Deferred, true, [](Extra& e, const char* bytes, const char* thing) {
+            CHECK(e.data() == &e.deferred);
+            check(e.deferred, bytes, thing);
+            if (!native) check(*reinterpret_cast<const DeferredRenderingExtraData*>(bytes + DEFERRED), bytes, thing);
+        });
+    }
+    for (bool valid : {true, false}) { // zeros, once complete and once a word short
+        GenericSection generic;
+        ResolveSection* handlers[16] = {&generic};
+        auto file = build({Part{0, 1, std::vector<char>(0x16C - (valid ? 0 : 4))}, Part{0, 2, std::vector<char>(0x11C - (valid ? 0 : 4))}});
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        SectionRecord record;
+        CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        const uint32_t families[] = {Extra::LensFlare, Extra::Deferred};
+        for (uint32_t i = 0; i < 2; ++i)
+            CHECK(!!convertIntroExtraData(record, reinterpret_cast<uintptr_t>(record.get(i)->base()), families[i]) == valid);
+    }
+    run(fixture(), 2, false); // no conversion for this family
+
+    struct { uint32_t family, count, billboards, first; std::vector<uint32_t> objects; } cases[] = {
+        {Extra::LensFlare, LENS + 4, LENS + 8, LENSBOARDS, {LENS + 0xE0, LENS + 0xEC, LENS + 0xF0, LENSBOARDS, LENSBOARDS + 0x48}},
+        {Extra::Deferred, DEFERRED + 0x114, DEFERRED + 0x118, DEFERREDBOARDS, {DEFERRED + 0x64, DEFERRED + 0x70, DEFERRED + 0xDC, DEFERREDBOARDS}}};
+    for (const auto& c : cases) {
+        auto edit = [&](bool valid, const std::function<void(Part&)>& change, const std::function<void(Extra&, const char*, const char*)>& expect = {}) {
+            Part p = fixture();
+            change(p);
+            run(p, c.family, valid, expect);
+        };
+        auto link = [&](Part& p, uint32_t target) {
+            auto& f = p.fixups[0];
+            for (size_t i = 0; i < f.size(); i += 2) if (f[i] == c.billboards) f[i + 1] = target;
+        };
+        auto unlink = [&](Part& p, uint32_t value) {
+            auto& f = p.fixups[0];
+            for (size_t i = 0; i < f.size(); i += 2) if (f[i] == c.billboards) { f.erase(f.begin() + i, f.begin() + i + 2); break; }
+            p.put(c.billboards, value);
+        };
+        edit(true, [&](Part& p) { p.put(c.count, 0), unlink(p, 0); }, [](Extra& e, const char*, const char*) {
+            CHECK(e.family == Extra::LensFlare ? !e.lensFlare.billboards : !e.deferred.billboards);
+        });
+        edit(false, [&](Part& p) { p.put(c.count, 0), unlink(p, c.first); }); // stray, even if it is empty
+        edit(false, [&](Part& p) { unlink(p, 0); });
+        edit(false, [&](Part& p) { unlink(p, c.first); });
+        edit(false, [&](Part& p) { link(p, SIZE - 0x44); });
+        edit(false, [&](Part& p) { link(p, LENS + 2); });
+        for (uint32_t count : {4u, 0x40000000u, UINT32_MAX}) edit(false, [&](Part& p) { p.put(c.count, count); });
+        for (uint32_t site : c.objects)
+            edit(false, [&](Part& p) { // an id that nothing resolves
+                auto& f = p.fixups[4];
+                for (size_t i = 0; i < f.size(); ++i) if ((f[i] & 0x1FFFFFF) == site / 4) { f.erase(f.begin() + i); p.put(site, 5); return; }
+                CHECK(false);
+            });
+    }
+    std::printf("%zu-bit intro data conversion passed, %d malformed\n", sizeof(void*) * 8, malformed);
+}
