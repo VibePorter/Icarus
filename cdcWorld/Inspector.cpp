@@ -14,6 +14,7 @@
 #include "cdcObjects/ObjectManager.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Object.h"
+#include "cdcWorld/stream.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
 #include "game/DeferredRenderingObject.h"
 #include "game/LensFlareAndCoronaID.h"
@@ -343,12 +344,14 @@ void buildUI(UIActions& uiact, dtp::Intro *intro) {
 			buildUI(uiact, extraData);
 
 		} else if (objFamily == 0x50) {
-			auto *extraData = (DeferredRenderingExtraData*) intro->extraData1;
-			buildUI(uiact, extraData);
+			auto *extraData = (DeferredRenderingExtraData*) STREAM_GetIntroExtraData(intro, objFamily);
+			if (extraData)
+				buildUI(uiact, extraData);
 
 		} else if (objFamily == 0x5b) {
-			auto *extraData = (LensFlareAndCoronaExtraData*) intro->extraData1;
-			buildUI(uiact, extraData);
+			auto *extraData = (LensFlareAndCoronaExtraData*) STREAM_GetIntroExtraData(intro, objFamily);
+			if (extraData)
+				buildUI(uiact, extraData);
 		}
 	}
 }

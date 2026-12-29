@@ -94,18 +94,12 @@ menu_visible:
 			Voice *v = static_cast<MultiplexStreamImpl*>(slot.m_soundStream)->GetSoundStreamHandler()->GetVoice(0);
 			auto *vi = static_cast<VoiceImpl*>(v);
 
-			FMOD::Channel *channel = vi->m_channel;
-			FMOD::Sound *currentSound = nullptr;
-			if (channel->getCurrentSound(&currentSound) == FMOD_OK) {
-
-				unsigned pos = 0;
-				vi->m_channel->getPosition(&pos, FMOD_TIMEUNIT_MS);
+			uint32_t pos = 0, total = 0;
+			if (vi->m_channel->GetTime(pos, total)) {
 				pos /= 1000;
 				auto min = pos / 60;
 				auto sec = pos % 60;
 
-				unsigned total = 0;
-				currentSound->getLength(&total, FMOD_TIMEUNIT_MS);
 				total /= 1000;
 				auto totalMin = total / 60;
 				auto totalSec = total % 60;
@@ -118,7 +112,7 @@ menu_visible:
 					slot.StopMusic();
 
 			} else {
-				// unsure when this happens, but offer to stop it anyway
+				// after the end, or if the audio device does not know. Offer to stop it anyway
 				if (ImGui::MenuItem(slot.m_streamFullPath))
 					slot.StopMusic();
 			}

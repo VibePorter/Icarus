@@ -9,6 +9,7 @@ namespace dtp {
 struct IMFRef;
 struct sfxmarker;
 
+// The layout is the serialized one on x86 only. Elsewhere cdcWorld/LevelConvert.h fills it.
 struct ADMD {
 	uint32_t numLightTable4;
 	uint32_t lightTable4;
@@ -55,5 +56,7 @@ struct ADMD {
 	IMFRef *imfrefs;
 	uint32_t dwordAC;
 };
+
+static_assert(sizeof(void*) != 4 || sizeof(ADMD) == 0xB0);
 
 }

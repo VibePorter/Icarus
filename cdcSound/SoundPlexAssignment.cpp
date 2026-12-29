@@ -36,7 +36,8 @@ SoundPlex *SoundPlexAssignment::Update(float time) {
 
 void SoundPlexAssignment::End(EndType end) {
 	// TODO
-	m_plex->End(end);
+	if (m_plex)
+		m_plex->End(end);
 }
 
 }

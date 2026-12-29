@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <vector>
 #include "localstr.h"
 #include "cdcFile/FileHelpers.h"
 #include "cdcResource/Specialisation.h"
@@ -8,10 +9,10 @@ struct LocalizationTable {
 	uint32_t textLanguageCode;
 	bool loaded;
 	char *locals_bin;
-	const char **strings;
+	std::vector<const char*> strings; // null where the file has no offset
 };
 
-LocalizationTable ltable = {0xffffffff, 0xffffffff, false, nullptr, nullptr};
+LocalizationTable ltable = {0xffffffff, 0xffffffff, false, nullptr, {}};
 extern char pathPrefix[36];
 
 language_t localstr_get_text_language() {
@@ -48,26 +49,22 @@ void localstr_reload() {
 		delete[] ltable.locals_bin;
 	printf("[%s]\n", path);
 	ltable.locals_bin = cdc::FSHelper_ReadFile(path);
-	ltable.strings = (const char**)(ltable.locals_bin + 8);
 	uint32_t numStrings = *(uint32_t*)(ltable.locals_bin+4);
-	uint32_t *offsets = (uint32_t*)ltable.strings;
+	uint32_t *offsets = (uint32_t*)(ltable.locals_bin + 8);
+	ltable.strings.assign(numStrings, nullptr);
 	for (uint32_t i = 0; i<numStrings; i++) {
 		if (offsets[i])
-			offsets[i] += (uint32_t)ltable.locals_bin;
+			ltable.strings[i] = ltable.locals_bin + offsets[i];
 	}
 }
 
 const char *localstr_get(uint32_t index) {
-	uint32_t numStrings = *(uint32_t*)(ltable.locals_bin+4);
-	if (ltable.strings && ltable.locals_bin &&
-		index >= 0 && index < numStrings
-	)
+	if (index < ltable.strings.size())
 		return ltable.strings[index];
 	else
 		return "";
 }
 
 uint32_t localstr_get_count() {
-	uint32_t numStrings = *(uint32_t*)(ltable.locals_bin+4);
-	return numStrings;
+	return uint32_t(ltable.strings.size());
 }

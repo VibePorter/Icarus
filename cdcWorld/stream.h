@@ -4,7 +4,7 @@
 namespace cdc { class ResolveObject; }
 
 struct StreamUnitPortal {
-	const char name[128];
+	char name[128];
 	uint16_t word80;
 	uint16_t signal_index;
 	uint16_t word84; // see STREAM_LoadLevel
@@ -26,6 +26,9 @@ struct StreamUnitPortal {
 	uint32_t paddingC0[16];
 };
 
+static_assert(sizeof(void*) != 4 || sizeof(StreamUnitPortal) == 0x100);
+
+namespace dtp { struct Intro; }
 struct StreamUnit;
 extern StreamUnit StreamTracker[80];
 
@@ -39,5 +42,7 @@ void STREAM_RemoveInstancesWithIDInInstanceList(StreamUnit *streamUnit, bool doS
 void STREAM_DumpUnit(StreamUnit *unit, bool doSave);
 void STREAM_DumpAllLevels(int32_t, bool);
 StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName);
+// Intro::extraData1 in the layout that the object family expects. Null if absent or malformed.
+void *STREAM_GetIntroExtraData(dtp::Intro *intro, uint32_t family);
 
 const char *unitNameById(uint32_t);

@@ -42,6 +42,8 @@ void SFXMARKER_Start(dtp::sfxmarker *marker, dtp::sfxmarker::unionStartList& lis
 			SoundHandle& sh = marker->soundHandles[soundIndex];
 			// TODO: reference counting
 			sh = SOUND_StartPaused(marker->soundData[soundIndex], 0.0f);
+			if (!sh.isSet()) // absent or not playable
+				continue;
 			sh->SetPosition(marker->position);
 			sh->controls3d.playbackType = 0x101; // 3D
 		}

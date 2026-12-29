@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include "cdcMath/Math.h"
 #include "cdcWorld/InstanceDrawable.h"
@@ -43,7 +44,18 @@ struct LensFlareAndCoronaExtraData {
 	float offset[3]; // 160
 };
 
-static_assert(sizeof(LensFlareAndCoronaExtraData) == 0x16C);
+static_assert(sizeof(void*) != 4 || sizeof(LensFlareAndCoronaExtraData) == 0x16C);
+static_assert(sizeof(void*) != 4 || offsetof(LensFlareAndCoronaExtraData, billboards) == 0x08);
+static_assert(sizeof(void*) != 4 || offsetof(LensFlareAndCoronaExtraData, packedVector) == 0x10);
+static_assert(sizeof(void*) != 4 || offsetof(LensFlareAndCoronaExtraData, modelMode) == 0x24);
+static_assert(sizeof(void*) != 4 || offsetof(LensFlareAndCoronaExtraData, mode) == 0x60);
+static_assert(sizeof(void*) != 4 || offsetof(LensFlareAndCoronaExtraData, packedVectors) == 0x80);
+static_assert(sizeof(void*) != 4 || offsetof(LensFlareAndCoronaExtraData, plainVectors) == 0xA0);
+static_assert(sizeof(void*) != 4 || offsetof(LensFlareAndCoronaExtraData, texture) == 0xE0);
+static_assert(sizeof(void*) != 4 || offsetof(LensFlareAndCoronaExtraData, material) == 0xF0);
+static_assert(sizeof(void*) != 4 || offsetof(LensFlareAndCoronaExtraData, fadeAlphaOnly) == 0x124);
+static_assert(sizeof(void*) != 4 || offsetof(LensFlareAndCoronaExtraData, fade) == 0x134);
+static_assert(sizeof(void*) != 4 || offsetof(LensFlareAndCoronaExtraData, offset) == 0x160);
 
 class LensFlareAndCoronaID : public cdc::InstanceDrawable {
 public:

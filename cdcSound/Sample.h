@@ -1,9 +1,7 @@
 #pragma once
 #include <cstdint>
-#ifdef _WIN32
-#define WIN32 // make fmod use stdcall
-#endif
-#include "3rdParty/fmod/fmod.hpp"
+#include <memory>
+#include "AudioDevice.h"
 
 namespace cdc {
 
@@ -11,8 +9,7 @@ class VoiceCollection;
 
 class Sample {
 protected:
-	FMOD::Sound *m_soundHandle;    // 0
-	FMOD::Sound *m_soundPlay;      // 4
+	std::unique_ptr<AudioSound> m_sound; // 0
 	uint32_t m_referenceCount;     // 8
 	uint32_t m_lengthInBytes;      // C
 	uint32_t m_loopStartInSamples; // 10

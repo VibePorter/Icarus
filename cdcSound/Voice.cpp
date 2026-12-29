@@ -5,31 +5,14 @@
 
 namespace cdc {
 
-FMOD_RESULT F_STDCALL FmodChannelCallback(FMOD_CHANNEL *channel, FMOD_CHANNEL_CALLBACKTYPE type, void *commanddata1, void *commanddata2) { // line 159
-	void *userdata = nullptr;
-	FMOD_Channel_GetUserData(channel, &userdata);
-	auto *voice = (VoiceImpl*) userdata;
-
-	if (type == FMOD_CHANNEL_CALLBACKTYPE_END)
-		return voice->EndCallback();
-	else if (type == FMOD_CHANNEL_CALLBACKTYPE_VIRTUALVOICE)
-		return voice->VirtualCallback((bool)commanddata1);
-
-	return FMOD_OK;
-}
-
-FMOD_RESULT VoiceImpl::EndCallback() { // line 192
+void VoiceImpl::OnEnd() { // line 192
 	m_bStoppedFMOD = true;
-	return FMOD_OK;
 }
 
-FMOD_RESULT VoiceImpl::VirtualCallback(bool nowVirtual) { // line 233
+void VoiceImpl::OnVirtual(bool nowVirtual) { // line 233
 	if (nowVirtual && m_bPreventVol0Virtual) {
-		unsigned int position;
-		m_channel->getPosition(&position, FMOD_TIMEUNIT_PCM);
-		// and then nothing
+		// gets the channel's position in samples and then nothing
 	}
-	return FMOD_OK;
 }
 
 void VoiceImpl::SetControls(
@@ -42,12 +25,12 @@ void VoiceImpl::SetControls(
 }
 
 void VoiceImpl::setVolumeLeftRight(float left, float right) {
-	SND_SetFMODModeFlag(m_channel, FMOD_2D);
+	m_channel->SetPositional(false);
 	float center = 0.f, back = 0.f;
 	float lfe = 0.f; // TODO: globalSoundInfo->defaults30->lfe68
 	if (left == right) center = right;
 	// if () back =.0.5f;
-	m_channel->setSpeakerMix(
+	m_channel->SetSpeakerMix(
 		left, right,
 		center, lfe,
 		left*back, right*back,
@@ -60,11 +43,10 @@ Voice::UpdateCode VoiceImpl::Update() { // 498
 	float directOcclusion, reverbOcclusion;
 	float volume3d = Update3D(directOcclusion, reverbOcclusion);
 	// TODO
-	bool isVirtual, isPaused;
-	m_channel->setVolume(volume3d);
-	m_channel->set3DOcclusion(directOcclusion, reverbOcclusion);
-	m_channel->isVirtual(&isVirtual);
-	m_channel->getPaused(&isPaused);
+	m_channel->SetVolume(volume3d);
+	m_channel->SetOcclusion(directOcclusion, reverbOcclusion);
+	bool isVirtual = m_channel->IsVirtual();
+	bool isPaused = m_channel->IsPaused();
 	// TODO
 	if (isPaused) {
 		if (isVirtual)
@@ -112,7 +94,7 @@ float VoiceImpl::Update3D(float& directOcclusion, float& reverbOcclusion) {
 	switch (playbackType) {
 	case 1:
 		if (m_controls3d->playbackType & 0x100) {
-			SND_SetFMODModeFlag(m_channel, FMOD_3D);
+			m_channel->SetPositional(true);
 			Vector4 direction;
 			float distance;
 			g_microphone.GetRelativePositionVector(m_controls3d, &direction, &distance);
@@ -121,15 +103,13 @@ float VoiceImpl::Update3D(float& directOcclusion, float& reverbOcclusion) {
 			reverbOcclusion = distanceCurve(distance, 4000.f, reverbCurve, 16);
 			// printf("distance %f -> volume %f direct %f reverb %f\n", distance, volume, directOcclusion, reverbOcclusion);
 
-			FMOD_VECTOR pos {direction.x, direction.y, direction.z};
-			FMOD_VECTOR vel {0, 0, 0};
-			m_channel->set3DAttributes(&pos, &vel);
+			m_channel->SetPosition(direction.x, direction.y, direction.z);
 			return volume;
 		}
 		return 1.0f;
 
 	default:
-		SND_SetFMODModeFlag(m_channel, FMOD_2D);
+		m_channel->SetPositional(false);
 		return 1.0f;
 	}
 }
@@ -162,7 +142,7 @@ VoiceImpl::~VoiceImpl() {
 
 	m_sample->RemoveRef();
 	Voice::s_voiceCollection.Remove(this);
-	m_channel->stop(); // this is FMOD::Channel::stop
+	m_channel.reset(); // this is FMOD::Channel::stop
 	Voice::s_voiceCollection.byte4 = 1;
 }
 
@@ -223,6 +203,8 @@ void VoiceCollection::Add(VoiceImpl *voice) { // line 1239
 }
 
 void VoiceCollection::Remove(VoiceImpl *voice) { // line 1260
+	m_nVoices--;
+
 	auto nextIt = voice->it; ++nextIt;
 
 	if (nextIt == m_voices.end()) {
@@ -281,7 +263,7 @@ void VoiceCollection::Update(float seconds) { // line 1283
 		switch (voice->Update()) {
 		case Voice::kNormal: break;
 		case Voice::kSyncReady:
-			m_arrayChannelsToSyncStart[numPending++] = voice->m_channel;
+			m_arrayChannelsToSyncStart[numPending++] = voice->m_channel.get();
 			break;
 		case Voice::kSyncStalled:
 			noneStalled = false;
@@ -290,12 +272,11 @@ void VoiceCollection::Update(float seconds) { // line 1283
 	}
 
 	if (noneStalled && numPending > 0) {
-		uint32_t nextClock[2];
-		SND_GetNextDSPClock(nextClock);
+		uint64_t nextClock = SND_GetNextDSPClock();
 		while (numPending) {
 			auto *channel = m_arrayChannelsToSyncStart[--numPending];
-			channel->setDelay(FMOD_DELAYTYPE_DSPCLOCK_START /*1*/, nextClock[0], nextClock[1]);
-			channel->setPaused(0);
+			channel->StartAt(nextClock);
+			channel->SetPaused(false);
 		}
 	}
 
@@ -309,20 +290,18 @@ Voice *VoiceCollection::Create(Sample *sample) { // line 1348
 		return nullptr;
 	}
 
-	FMOD::Channel *channel = 0;
-	FMOD_RESULT result = gFMOD->playSound(FMOD_CHANNEL_FREE, sample->m_soundPlay, /*paused=*/ 1, &channel);
-	if (result != FMOD_OK) {
+	auto channel = gAudioDevice->Play(sample->m_sound.get());
+	if (!channel) {
 		byte4 = 0;
 		return nullptr;
 	}
 
-	channel->setSpeakerMix(1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0);
+	channel->SetSpeakerMix(1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0);
 	byte4 = 1;
 	auto *voice = new VoiceImpl;
-	voice->m_channel = channel;
+	voice->m_channel = std::move(channel);
 	voice->m_sample = sample;
-	channel->setUserData(voice);
-	channel->setCallback(&FmodChannelCallback);
+	voice->m_channel->SetEvents(voice);
 
 	Add(voice);
 

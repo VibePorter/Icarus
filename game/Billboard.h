@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 
 namespace cdc { class IMaterial; class Vector; struct Matrix; }
@@ -8,14 +9,18 @@ struct Billboard0 {
 	float sizeY; // 4, in pixels on a reference 1280x720 screen
 	float oppositeness; // 8
 };
+static_assert(sizeof(Billboard0) == 0x0C);
+static_assert(offsetof(Billboard0, oppositeness) == 0x08);
 
 struct Billboard1 {
 	float x; // 0
 	float y; // 4
 	bool flag; // 8
 };
+static_assert(sizeof(Billboard1) == 0x0C);
+static_assert(offsetof(Billboard1, flag) == 0x08);
 
-struct Billboard2 { // TODO: recheck layout
+struct Billboard2 { // TODO: recheck layout against the game data
 	float x0; // 0
 	float y0; // 4
 	float z0; // 8
@@ -31,6 +36,9 @@ struct Billboard2 { // TODO: recheck layout
 };
 
 static_assert(sizeof(Billboard2) == 0x28);
+static_assert(offsetof(Billboard2, submode) == 0x14);
+static_assert(offsetof(Billboard2, flag2) == 0x24);
+static_assert(sizeof(decltype(Billboard2::flag2)) == 1);
 
 struct Billboard {
 	cdc::IMaterial *material; // 0
@@ -46,7 +54,11 @@ struct Billboard {
 	bool depthFuncLE; // 44 (0=always, 1=less-or-equal)
 };
 
-static_assert(sizeof(Billboard) == 0x48);
+static_assert(sizeof(void*) != 4 || sizeof(Billboard) == 0x48);
+static_assert(sizeof(void*) != 4 || offsetof(Billboard, color) == 0x14);
+static_assert(sizeof(void*) != 4 || offsetof(Billboard, mode) == 0x18);
+static_assert(sizeof(void*) != 4 || offsetof(Billboard, depthFuncLE) == 0x44);
+static_assert(sizeof(decltype(Billboard::depthFuncLE)) == 1);
 
 void DrawBillboards(
 	cdc::Matrix& matrix,

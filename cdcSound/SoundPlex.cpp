@@ -57,6 +57,8 @@ SoundPlex *SoundPlexCollection::Create( // line 126
 	SoundOwner *owner
 ) {
 	SoundPlex *plex = nullptr;
+	if (!snd) // absent resource
+		return nullptr;
 
 retry:
 	printf("SoundPlexCollection::Create type=%d (%s)\n",
@@ -181,7 +183,7 @@ SoundHandle SoundPlexCollection::StartPaused( // 178
 	// if (option no sound) return;
 	if (!snd) return nullptr;
 	// if (!globalSoundInfo) return;
-	// if (!cdc::gFMOD) return;
+	// if (!cdc::gAudioDevice) return;
 
 	auto *owner = new SoundOwner();
 	SoundPlex *plex;
@@ -243,7 +245,9 @@ SoundHandle SOUND_StartPaused( // 382
 
 void buildUI(dtp::SoundPlex *snd, std::function<void(cdc::SoundHandle)>* onPlay, std::string indent) {
 #if ENABLE_IMGUI
-	ImGui::PushID((uint32_t)snd);
+	if (!snd) // absent resource
+		return;
+	ImGui::PushID((void*)snd);
 
 	ImGui::Text("%s%s",
 		indent.c_str(),

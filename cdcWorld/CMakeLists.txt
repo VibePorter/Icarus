@@ -7,6 +7,8 @@ target_sources(dxhr PRIVATE
 	InstanceDrawable.cpp
 	InstanceManager.cpp
 	Intro.cpp
+	IntroExtraDataConvert.cpp
+	LevelConvert.cpp
 	RenderLayer.cpp
 	RMIDrawableBase.cpp
 	SceneLayer.cpp

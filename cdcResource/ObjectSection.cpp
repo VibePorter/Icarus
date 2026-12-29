@@ -6,7 +6,9 @@
 #include "ObjectData.h"
 #include "ObjectSection.h"
 #include "ResolveObject.h"
+#include "cdcAnim/AnimConvert.h"
 #include "cdcObjects/ObjectManager.h"
+#include "cdcSound/SoundConvert.h"
 #include "cdc/dtp/animgraphcommon.h"
 #include "cdcWorld/Object.h"
 
@@ -23,6 +25,19 @@ static constexpr uint32_t minPayload = offsetof(Object, trackerID) + sizeof(Obje
 
 #ifdef ICARUS_NATIVE_RESOURCES
 namespace {
+bool checkedPointer(const SectionRecord::Location& block, uint32_t offset, uintptr_t& value) {
+	if (const auto pointer = block.pointerField(offset)) {
+		value = *pointer;
+		return true;
+	}
+	const auto* entry = block.record->get(block.section);
+	if (!entry || !entry->base() || offset > block.remaining || block.remaining - offset < 4)
+		return false;
+	if (drm::word(static_cast<const char*>(entry->base()) + block.offset + offset)) return false;
+	value = 0;
+	return true;
+}
+
 struct NativeModel {
 	dtp::Model model {};
 	SegmentList list {};
@@ -41,6 +56,8 @@ struct ObjectSection::Payload {
 	std::vector<std::unique_ptr<NativeModel>> modelStorage;
 	dtp::ObjectBaseData base {};
 	std::vector<dtp::ObjectBaseData::SoundHandle> sounds;
+	std::unique_ptr<NativeSounds> plexes;
+	AnimGraphStorage animGraphs;
 	std::vector<dtp::AnimGraphRootRef> graphs, hostedGraphs;
 #endif
 };
@@ -55,7 +72,8 @@ struct ObjectSection::Payload {
 // Convert everything except animations and models, which Object shares.
 static bool convertBase(
 	const SectionRecord& record, uintptr_t address, dtp::ObjectBaseData& out,
-	std::vector<dtp::ObjectBaseData::SoundHandle>& sounds,
+	std::vector<dtp::ObjectBaseData::SoundHandle>& sounds, NativeSounds& plexes,
+	AnimGraphStorage& animGraphs,
 	std::vector<dtp::AnimGraphRootRef>& graphs,
 	std::vector<dtp::AnimGraphRootRef>& hostedGraphs)
 {
@@ -84,13 +102,32 @@ static bool convertBase(
 			return false;
 		refs.resize(array ? count : 0);
 		for (uint32_t i = 0; i < refs.size(); i++) {
-			refs[i].graph = reinterpret_cast<dtp::AnimStateGraph*>(array->pointerField(i*8).value_or(0));
-			refs[i].ext = reinterpret_cast<dtp::AnimGraphExt*>(array->pointerField(i*8+4).value_or(0));
+			uintptr_t graph, ext;
+			if (!checkedPointer(*array, i*8, graph) || !checkedPointer(*array, i*8+4, ext))
+				return false;
+			refs[i].graph = reinterpret_cast<dtp::AnimStateGraph*>(graph);
+			refs[i].ext = reinterpret_cast<dtp::AnimGraphExt*>(ext);
 		}
 		return true;
 	};
 	if (!readGraphs(0x4C, out.hasAnimGraph, graphs) ||
 		!readGraphs(0x54, out.numHostedAnimGraphs, hostedGraphs))
+		return false;
+	auto convertGraphs = [&](std::vector<dtp::AnimGraphRootRef>& refs) {
+		for (auto& ref : refs) {
+			if (ref.ext) {
+				const auto extAt = record.locate(reinterpret_cast<uintptr_t>(ref.ext));
+				if (!extAt || extAt->remaining < sizeof(dtp::AnimGraphExt)) return false;
+			}
+			if (ref.graph) {
+				dtp::AnimStateGraph* graph = nullptr;
+				if (!animGraphs.convert(record, reinterpret_cast<uintptr_t>(ref.graph), graph)) return false;
+				ref.graph = graph;
+			}
+		}
+		return true;
+	};
+	if (!convertGraphs(graphs) || !convertGraphs(hostedGraphs))
 		return false;
 	out.pAnimGraph = graphs.empty() ? nullptr : graphs.data();
 	out.pHostedAnimGraphs = hostedGraphs.empty() ? nullptr : hostedGraphs.data();
@@ -101,7 +138,8 @@ static bool convertBase(
 	sounds.resize(array ? out.numSounds : 0);
 	for (uint32_t i = 0; i < sounds.size(); i++) {
 		const char *entry = reinterpret_cast<const char*>(soundAddress) + i*12;
-		sounds[i].m_plex = reinterpret_cast<dtp::SoundPlex*>(array->pointerField(i*12).value_or(0));
+		if (!plexes.convert(record, array->pointerField(i*12).value_or(0), sounds[i].m_plex))
+			return false;
 		sounds[i].word4 = static_cast<uint16_t>(drm::word(entry + 4));
 		sounds[i].word6 = static_cast<uint16_t>(drm::word(entry + 4) >> 16);
 		sounds[i].dword8 = drm::word(entry + 8);
@@ -343,8 +381,10 @@ bool ObjectSection::constructResolved(uint32_t domainId, const SectionRecord& re
 	}
 	o.models = payload.models.empty() ? nullptr : payload.models.data();
 	if (ready) {
-		if (!convertBase(record, data.base, payload.base, payload.sounds, payload.graphs, payload.hostedGraphs)) {
-			fprintf(stderr, "Object %u: unusable array in base data\n", objects[domainId].objectListIndex);
+		payload.plexes = std::make_unique<NativeSounds>();
+		payload.animGraphs = {};
+		if (!convertBase(record, data.base, payload.base, payload.sounds, *payload.plexes, payload.animGraphs, payload.graphs, payload.hostedGraphs)) {
+			fprintf(stderr, "Object %u: unusable array or sound in base data\n", objects[domainId].objectListIndex);
 			return false;
 		}
 		payload.base.animations = reinterpret_cast<dtp::AnimEntry*>(data.animations);

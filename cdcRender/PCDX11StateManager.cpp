@@ -75,10 +75,10 @@ PCDX11StateManager::PCDX11StateManager(ID3D11DeviceContext *deviceContext, ID3D1
 	m_uberConstantBuffer[5] = new PCDX11UberConstantBuffer(7);
 	m_uberConstantBuffer[6] = new PCDX11UberConstantBuffer(1);
 
-	memset(m_samplers, 0, 20 * 4);
-	memset(m_textures, 0, 20 * 4);
-	memset(m_textureViews, 0, 20 * 4);
-	memset(m_textureResources, 0, 20 * 4);
+	memset(m_samplers, 0, sizeof(m_samplers));
+	memset(m_textures, 0, sizeof(m_textures));
+	memset(m_textureViews, 0, sizeof(m_textureViews));
+	memset(m_textureResources, 0, sizeof(m_textureResources));
 
 	m_stencilParams.m_frontParams = 0xFF00000E;
 	m_stencilParams.m_backParams = 0xFF00000E;

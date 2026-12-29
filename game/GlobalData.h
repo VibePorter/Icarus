@@ -1,0 +1,49 @@
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+#include "game/dtp/objecttypes/globaldatabase.h"
+#include "game/dtp/objecttypes/globalloading.h"
+#include "game/dtp/objecttypes/globalplayerinfo.h"
+#include "postprocessing/VarPassTexConvert.h"
+
+namespace cdc {
+	struct ObjectTracker;
+	class ResolveObject;
+	struct SectionRecord;
+}
+
+// The data of the objects that the game loads at startup. On x86 it is used in place, in native
+// builds it is converted once. Either way it belongs to the resource of the object. These return
+// null if the object is missing or malformed, after a message.
+GlobalDatabase *getGlobalDatabase(cdc::ObjectTracker *tracker);
+GlobalPlayerInfo *getGlobalPlayerInfo(cdc::ObjectTracker *tracker);
+
+struct GlobalLoadingData {
+	GlobalLoading *loading = nullptr;
+	dtp::PPVarPassTexBlobs *effects = nullptr; // a DTP section of the same file
+};
+GlobalLoadingData getGlobalLoading(cdc::ResolveObject *resolveObject);
+
+// Native copies of the serialized structures. Strings and arrays without pointers stay in the
+// payload, which must outlive them.
+struct NativeGlobalDatabase {
+	GlobalDatabase data{};
+	std::vector<GoalDesc> goals;
+	std::vector<ScaleformString> scaleformStrings;
+	std::vector<const char*> barkEvents;
+};
+struct NativeGlobalPlayerInfo {
+	GlobalPlayerInfo data{};
+	UpgradeInfo upgradeInfo{};
+};
+struct NativeGlobalLoading {
+	GlobalLoading data{};
+	std::unordered_map<uintptr_t, dtp::PPActiveSet> activeSets; // by serialized address, shared ones stay shared
+	std::unique_ptr<cdc::NativeVarPassTex> effects; // set by getGlobalLoading
+};
+
+std::unique_ptr<NativeGlobalDatabase> convertGlobalDatabase(const cdc::SectionRecord& record, uintptr_t address);
+std::unique_ptr<NativeGlobalPlayerInfo> convertGlobalPlayerInfo(const cdc::SectionRecord& record, uintptr_t address);
+std::unique_ptr<NativeGlobalLoading> convertGlobalLoading(const cdc::SectionRecord& record, uintptr_t address);

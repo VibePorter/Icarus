@@ -1,6 +1,8 @@
 #pragma once
 #include "ResolveSection.h"
 
+namespace cdc { class NativeSoundRoot; }
+
 class DTPDataSection : public cdc::ResolveSection {
 	struct DTPData {
 		uint16_t refCount;
@@ -10,6 +12,10 @@ class DTPDataSection : public cdc::ResolveSection {
 		uint16_t word6;
 		uint32_t dword8;
 		uint32_t payloadSize;
+#ifdef ICARUS_NATIVE_RESOURCES
+		cdc::NativeSoundRoot *sound; // converted, for resources that are a dtp::SoundPlex
+		alignas(16)
+#endif
 		char data[];
 	};
 
@@ -21,8 +27,12 @@ public:
 	void HandleResourceData(uint32_t id, void* src, uint32_t size, uint32_t offset) override; // 0x18
 	void HandleResourceEnd(uint32_t id, void *drmSectionHeader) override; // 0x1C
 	void construct(uint32_t id, void *drmSectionHeaderMaybe) override; // 0x24
+#ifdef ICARUS_NATIVE_RESOURCES
+	bool constructResolved(uint32_t id, const cdc::SectionRecord& record, uint32_t section) override;
+	void* GetResolveBasePointer(uint32_t) override; // 0x34
+#endif
 	void* GetBasePointer(uint32_t) override; // 0x30
-	// inherit GetResolveBasePointer
+	// inherit GetResolveBasePointer on x86, where it is the same
 	uint32_t FindResource(uint32_t) override; // 0x44
 
 	static void *getPointer(uint32_t);

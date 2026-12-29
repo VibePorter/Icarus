@@ -86,6 +86,13 @@ struct PPVarPassTexBlobs {
 	PPTextureBlobArray textures; // 10
 };
 
+// On x86 these overlay the payload. Elsewhere postprocessing/VarPassTexConvert.h fills them.
+static_assert(sizeof(void*) != 4 || sizeof(PPVariableBlob) == 0x18);
+static_assert(sizeof(void*) != 4 || sizeof(PPTextureBlob) == 0x1C);
+static_assert(sizeof(void*) != 4 || sizeof(PPPrePassBlob) == 0xA0);
+static_assert(sizeof(void*) != 4 || sizeof(PPPassBlob) == 0xA0);
+static_assert(sizeof(void*) != 4 || sizeof(PPVarPassTexBlobs) == 0x18);
+
 struct PPVariableUnk2Link {
 	uint32_t variableIndex;
 	uint32_t type4;
@@ -100,6 +107,7 @@ struct PPVariableUnk2Link {
 struct PPDefaultInputs;
 
 // eg. dtp path postprocess/datas/cinefx.ppdat
+// The layout is the serialized one on x86 only. Elsewhere postprocessing/ActiveSetConvert.h fills it.
 struct PPActiveSet {
 	char *name; // 0
 	PPVarPassTexBlobs *varPassTex; // 4
@@ -133,5 +141,7 @@ struct PPActiveSet {
 	uint32_t dword50;
 	float float54;
 };
+
+static_assert(sizeof(void*) != 4 || sizeof(PPActiveSet) == 0x58);
 
 }

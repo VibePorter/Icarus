@@ -6,6 +6,7 @@ namespace dtp {
 
 struct PPActiveSet;
 
+// The layout is the serialized one on x86 only. Elsewhere cdcWorld/LevelConvert.h fills it.
 struct UnitData {
 	struct depthq {
 		uint8_t byte0;
@@ -113,5 +114,6 @@ struct UnitData {
 };
 
 static_assert(sizeof(UnitData::depthq) == 0x40);
+static_assert(sizeof(void*) != 4 || (sizeof(UnitData) == 0x148 && sizeof(UnitData::PostProcessing) == 0x130));
 
 }

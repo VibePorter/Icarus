@@ -8,8 +8,8 @@ struct AnimGraphNode {
 		NodeTypeEnum_AnimNode = 0x0000,
 		NodeTypeEnum_EmbeddedPipe = 0x0001,
 		NodeTypeEnum_EmbeddedState = 0x0002,
-		NodeTypeEnum_CustomNode = 0x0003
-		// NodeTypeEnum_Comment = 0x0004,
+		NodeTypeEnum_CustomNode = 0x0003,
+		NodeTypeEnum_Comment = 0x0004
 	};
 
 	struct Node {
@@ -37,5 +37,8 @@ struct AnimGraphNode {
 	Edge *edges;
 	uint32_t dword18;
 };
+
+static_assert(sizeof(void*) != 4 || sizeof(AnimGraphNode) == 0x1C);
+static_assert(sizeof(void*) != 4 || sizeof(AnimGraphNode::Node) == 0x14);
 
 }

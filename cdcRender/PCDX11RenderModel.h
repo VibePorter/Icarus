@@ -1,4 +1,5 @@
 #pragma once
+#include "MeshData.h"
 #include "RenderMesh.h"
 #include "PCDX11RenderExternalResource.h"
 
@@ -20,12 +21,12 @@ public:
 	uint16_t numPrimGroups = 0; // 1C
 	PrimGroup *primGroups = nullptr; // 20
 
-	uint16_t numModelBatches; // 24
-	ModelBatch *modelBatches; // 28
+	uint16_t numModelBatches = 0; // 24
+	ModelBatch *modelBatches = nullptr; // 28
 
 	// uint32_t bonesMaybe;
 	// uint32_t dword30;
-	uint32_t indices;
+	uintptr_t indices = 0;
 	PCDX11StaticIndexBuffer *indexBuffer = nullptr; // 38
 	NonPersistentPGData *tab0Ext16Byte = nullptr; // one per primgroup
 	PersistentPGData *tab0Ext128Byte = nullptr; // one per primgroup
@@ -38,6 +39,9 @@ public:
 	void resFill(void* src, uint32_t size, uint32_t offset) override;
 	char *resGetBuffer() override;
 	void resConstruct() override;
+#ifdef ICARUS_NATIVE_RESOURCES
+	bool resConstructResolved(const SectionRecord& record, uint32_t section) override;
+#endif
 	// void resMethod10();
 	// dtor
 
@@ -52,6 +56,12 @@ public:
 	ModelData *getMesh() override { /*TODO*/ return mesh; }
 	uint32_t getBoneCountIfEnabled() override { /*TODO*/ return 0; }
 	void getSkeleton() override { /*TODO*/ }
+
+private:
+#ifdef ICARUS_NATIVE_RESOURCES
+	NativeMesh native; // mesh, primGroups and modelBatches point here
+#endif
+	void createResources();
 };
 
 }

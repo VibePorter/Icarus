@@ -2,6 +2,9 @@
 #include <cstring>
 #include "anitracker.h"
 #include "config.h"
+#ifdef ICARUS_NATIVE_RESOURCES
+#include "cdcAnim/AnimFragment.h"
+#endif
 
 #if ENABLE_IMGUI
 #include <cstdio>
@@ -38,7 +41,7 @@ void *ANITRACKER_ResolveAnimation(uint32_t id, uint32_t size) {
 	int handle = ANITRACKER_FindAnimation(id);
 	if (handle == -1) {
 		void *data = (void*) new char[size];
-		ANITRACKER_AllocateAnimation(data, id);
+		ANITRACKER_AllocateAnimation(data, size, id);
 		return data;
 	} else {
 		sAnimRefCounts[handle]++;
@@ -46,13 +49,19 @@ void *ANITRACKER_ResolveAnimation(uint32_t id, uint32_t size) {
 	}
 }
 
-uint32_t ANITRACKER_AllocateAnimation(void *animation, uint32_t animID) {
+uint32_t ANITRACKER_AllocateAnimation(void *animation, uint32_t size, uint32_t animID) {
 	for (uint32_t i=sNextFreeAnimHint; i<4000; i++)
 		if (sAnimRefCounts[i] == 0) {
 			++gNumLoadedAnimations;
 			sNextFreeAnimHint = i+1;
 			sAnimRefCounts[i] = 1;
+			aniTracker[i].payload = (char*)animation;
+			aniTracker[i].size = size;
+#ifdef ICARUS_NATIVE_RESOURCES
+			aniTracker[i].animationData = new AnimFragment {}; // filled by AnimationSection
+#else
 			aniTracker[i].animationData = (AnimFragment*)animation;
+#endif
 			sAnimIDs[i] = animID;
 			return i;
 		}
@@ -61,7 +70,11 @@ uint32_t ANITRACKER_AllocateAnimation(void *animation, uint32_t animID) {
 
 void ANITRACKER_FreeAnimation(uint32_t handle) {
 	if (--sAnimRefCounts[handle] == 0) {
-		delete[] (char*) aniTracker[handle].animationData;
+		delete[] aniTracker[handle].payload;
+#ifdef ICARUS_NATIVE_RESOURCES
+		delete aniTracker[handle].animationData;
+#endif
+		aniTracker[handle] = {};
 		if (sNextFreeAnimHint > handle)
 			sNextFreeAnimHint = handle;
 		// TODO

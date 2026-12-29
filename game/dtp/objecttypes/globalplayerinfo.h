@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+// The layouts are the serialized ones on x86 only. Elsewhere game/GlobalData.cpp fills them.
 struct UpgradeInitialValue {
 	uint32_t upgradeType; // 0
 	uint32_t data; // 4, either float, uint32 or bool
@@ -19,3 +20,6 @@ struct GlobalPlayerInfo {
 	uint32_t numJensens; // E48
 	uint16_t *jensens; // E4C
 };
+
+static_assert(sizeof(void*) != 4 || sizeof(UpgradeInfo) == 0x10);
+static_assert(sizeof(void*) != 4 || sizeof(GlobalPlayerInfo) == 0xE50);

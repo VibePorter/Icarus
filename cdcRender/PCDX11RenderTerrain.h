@@ -1,8 +1,10 @@
 #pragma once
 #include <cstdint>
+#include <vector>
 #include "cdcMath/Math.h"
 #include "CommonRenderTerrain.h"
 #include "PCDX11RenderExternalResource.h"
+#include "TerrainConvert.h"
 
 namespace cdc {
 
@@ -60,6 +62,9 @@ public:
 	void resFill(void* src, uint32_t size, uint32_t offset) override;
 	char *resGetBuffer() override;
 	void resConstruct() override;
+#ifdef ICARUS_NATIVE_RESOURCES
+	bool resConstructResolved(const SectionRecord& record, uint32_t section) override;
+#endif
 	// void resMethod10(); // inherited
 
 	// from IRenderTerrain
@@ -67,6 +72,12 @@ public:
 	uint32_t NumNodes() override { return m_pHeader->numNodes; }
 	// void Render(/*TODO*/) override;
 	// void method_24() override;
+
+private:
+#ifdef ICARUS_NATIVE_RESOURCES
+	NativeTerrain native; // groups, vertex buffers and geometry point here
+#endif
+	void createResources(const std::vector<const void*>& vertices, const uint16_t *indices);
 };
 
 }

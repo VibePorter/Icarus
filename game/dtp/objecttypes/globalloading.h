@@ -1,6 +1,7 @@
 #pragma once
 #include "cdc/dtp/postprocessing.h"
 
+// The layout is the serialized one on x86 only. Elsewhere game/GlobalData.cpp fills it.
 struct GlobalLoading {
 	char unknown[0x144];
 	dtp::PPDefaultInputs *pp_defaultInputs; // 144
@@ -36,3 +37,5 @@ struct GlobalLoading {
 	uint32_t dword1BC;
 	dtp::PPActiveSet *pp_1C0;        // 1C0
 };
+
+static_assert(sizeof(void*) != 4 || sizeof(GlobalLoading) == 0x1C4);

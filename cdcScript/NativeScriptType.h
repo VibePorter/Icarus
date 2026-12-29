@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <cstdio>
 #include "cdcScript/ScriptType.h"
 #include "cdcSys/RCObject.h"
 
@@ -34,7 +35,12 @@ public:
 	virtual ScriptObject *CreateObject(ScriptType *type) { return nullptr; } // 10
 
 	void InitFunction(int32_t index, CallbackCallFunction *nativeFunc) {
-		type->blob->m_functions[index].nativeFunc = nativeFunc;
+		auto& functions = type->blob->m_functions;
+		if (!functions || index < 0 || size_t(index) >= functions.size()) {
+			fprintf(stderr, "Script %s: has no function %d\n", name, index);
+			return;
+		}
+		functions[index].nativeFunc = nativeFunc;
 	}
 };
 

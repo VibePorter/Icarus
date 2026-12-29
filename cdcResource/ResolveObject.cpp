@@ -202,6 +202,9 @@ int32_t ResolveObject::Release() {
 	unlinkFromDependencies();
 	if (m_pRecord) {
 		drmIndex.retire(path);
+#ifdef ICARUS_NATIVE_RESOURCES
+		nativeRoot.reset();
+#endif
 		m_pRecord.reset();
 	}
 	if (auto* receiver = std::exchange(resolveReceiver, nullptr)) {

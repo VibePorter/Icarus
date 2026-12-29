@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <iterator>
 #include "config.h"
 #include "SceneLayer.h" // for StreamingCallback
@@ -14,6 +15,11 @@
 #include "cdcSound/sfxmarker.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceManager.h"
+#ifdef ICARUS_NATIVE_RESOURCES
+#include "cdcResource/SectionRecord.h"
+#include "cdcWorld/IntroExtraDataConvert.h"
+#include "cdcWorld/LevelConvert.h"
+#endif
 #include "cdc/dtp/objectproperties/sfxmarker.h"
 #include "game/dtp/objecttypes/globalplayerinfo.h"
 
@@ -34,7 +40,7 @@ extern GlobalPlayerInfo *globalPlayerInfo;
 
 struct ObjListEntry {
 	char name[128];
-	uint16_t *data;
+	uint32_t dataOffset; // from the start of the list, set by STREAM_Init
 };
 
 struct ObjList {
@@ -194,7 +200,7 @@ void STREAM_Init() { // line 582
 		uint16_t *data = (uint16_t*)&objList->entries[objList->count];
 		while (count--) {
 			if (entry->name[0] != '\0') {
-				entry->data = data;
+				entry->dataOffset = uint32_t((char*)data - (char*)objList);
 				data += 1 + *data;
 			}
 			entry++;
@@ -281,9 +287,56 @@ void STREAM_FinishLoad(StreamUnit *unit) { // line 1658
 	// TODO
 }
 
+#ifdef ICARUS_NATIVE_RESOURCES
+// The converted level belongs to the resource. Like the payload on x86 it keeps its
+// state and its address for as long as the resource is loaded. Null if malformed.
+static Level *nativeLevel(ResolveObject *resolveObj) {
+	if (!resolveObj->nativeRoot)
+		if (const auto *root = resolveObj->m_pRecord->get(resolveObj->rootSection))
+			resolveObj->nativeRoot = convertLevel(*resolveObj->m_pRecord, reinterpret_cast<uintptr_t>(root->base()));
+	auto *native = static_cast<NativeLevel*>(resolveObj->nativeRoot.get());
+	return native ? &native->level : nullptr;
+}
+#endif
+
+void *STREAM_GetIntroExtraData(dtp::Intro *intro, uint32_t family) {
+#ifdef ICARUS_NATIVE_RESOURCES
+	if (intro->extraData1 && NativeIntroExtraData::handles(family)) {
+		for (auto &unit : StreamTracker) {
+			if (!unit.used || !unit.level)
+				continue;
+			const auto *admd = unit.level->admdData;
+			if (std::less<>()(intro, admd->objects) || !std::less<>()(intro, admd->objects + admd->numObjects))
+				continue;
+			char filename[256];
+			GameShell::LOAD_UnitFileName(filename, reinterpret_cast<const char*>(unit.name));
+			auto *resolveObj = ResolveObject::find(filename);
+			if (!resolveObj || !resolveObj->nativeRoot || !resolveObj->m_pRecord)
+				return nullptr;
+			return static_cast<NativeLevel*>(resolveObj->nativeRoot.get())->convertIntroExtra(
+				*resolveObj->m_pRecord, reinterpret_cast<uintptr_t>(intro->extraData1), family);
+		}
+		return nullptr; // never hand out the serialized layout
+	}
+#endif
+	return intro->extraData1;
+}
+
+// Returns false if there is no usable level.
+static bool setLevel(StreamUnit *unit, ResolveObject *resolveObj) {
+#ifdef ICARUS_NATIVE_RESOURCES
+	unit->level = nativeLevel(resolveObj); // replaces the serialized one
+#endif
+	if (!unit->level)
+		return false;
+	unit->StreamUnitID = unit->level->streamUnitID;
+	return true;
+}
+
 void STREAM_LoadLevelReturn(void *loadData, void *data, void *data2, ResolveObject *resolveObj) { // line 1922
 	StreamUnit *unit = (StreamUnit*)data2;
-	unit->StreamUnitID = ((Level*)loadData)->streamUnitID;
+	if (!setLevel(unit, resolveObj))
+		return;
 	// TODO
 	STREAM_FinishLoad(unit);
 	// TODO
@@ -291,7 +344,8 @@ void STREAM_LoadLevelReturn(void *loadData, void *data, void *data2, ResolveObje
 
 void STREAM_StreamLoadLevelReturn(void *loadData, void *data, void *data2, ResolveObject *resolveObj) { // line 1971
 	StreamUnit *unit = (StreamUnit*)data2;
-	unit->StreamUnitID = ((Level*)loadData)->streamUnitID;
+	if (!setLevel(unit, resolveObj))
+		return;
 	// TODO
 	STREAM_FinishLoad(unit);
 	// TODO
@@ -334,6 +388,11 @@ StreamUnit *STREAM_LoadLevel(const char *baseAreaName, StreamUnitPortal *streamP
 					cdc::FileRequest::NORMAL
 				);
 			}
+#ifdef ICARUS_NATIVE_RESOURCES
+			// The callback is not used if the resource was still loaded.
+			if (resolveObject->m_pRecord)
+				unit->level = nativeLevel(resolveObject);
+#endif
 		}
 		return unit;
 	}
@@ -419,6 +478,13 @@ StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName) { // line 2855
 	//     SceneLayer::PostStreamIn
 	//       ObjectStreamingCallback::UnitLoaded
 
+	if (!streamUnit)
+		return nullptr;
+	if (!streamUnit->level) { // missing or malformed
+		streamUnit->used = 0;
+		return nullptr;
+	}
+
 	// TODO
 
 	// HACK: substitute player.drm for jensen_trenchcoat.drm or such
@@ -427,10 +493,10 @@ StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName) { // line 2855
 		auto *intro = &admd->objects[i];
 		if (intro->objectListIndex == 0x12) { // player.drm
 			char *extraData = (char*)intro->extraData1;
-			if (*(uint32_t*)extraData == 0x40B) {
+			if (extraData && *(uint32_t*)extraData == 0x40B) {
 				uint32_t jensenIndex = *(uint32_t*)(extraData+0x2C);
 				uint32_t total = globalPlayerInfo->numJensens;
-				uint16_t newIndex = globalPlayerInfo->jensens[jensenIndex];
+				uint16_t newIndex = jensenIndex < total ? globalPlayerInfo->jensens[jensenIndex] : 0;
 				if (newIndex) {
 					intro->objectListIndex = newIndex; // jensen_trenchcoat.drm, jensen_dlc.drm, etc.
 					requestObjectNormal(newIndex);

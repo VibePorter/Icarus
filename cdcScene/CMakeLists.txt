@@ -5,5 +5,6 @@ target_sources(dxhr PRIVATE
 	SceneCell.cpp
 	SceneCellContainer.cpp
 	SceneCellGroup.cpp
+	SceneConvert.cpp
 	SceneEntity.cpp
 	SceneManager.cpp)

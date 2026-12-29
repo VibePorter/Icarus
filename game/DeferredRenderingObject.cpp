@@ -350,6 +350,10 @@ DeferredRenderingObject::Drawable::Drawable(Instance *instance) :
 void DeferredRenderingObject::Drawable::GetBoundingVolume(cdc::BasicCullingVolume *volume) {
 
 	auto *extra = (DeferredRenderingExtraData*)m_instance->introData;
+	if (!extra) {
+		InstanceDrawable::GetBoundingVolume(volume);
+		return;
+	}
 	float *scale = extra->scale;
 	bool uniform = extra->scaleModeE1 == 1;
 	Matrix scaleMatrix {
@@ -367,6 +371,8 @@ void DeferredRenderingObject::Drawable::draw(cdc::Matrix *matrix, float arg) {
 	// HACK
 	auto matrixCopy = *matrix;
 	auto *deferredExtraData = (DeferredRenderingExtraData*)m_instance->introData;
+	if (!deferredExtraData)
+		return;
 	auto modelIndex = m_instance->GetMeshComponent().GetCurrentRenderModelIndex();
 	auto *rmi = static_cast<cdc::PCDX11RenderModelInstance*>(m_renderModelInstances[modelIndex]);
 

@@ -4,6 +4,7 @@
 #include "CommonRenderModelInstance.h"
 #include "PCDX11Material.h"
 #include "PCDX11RenderDevice.h"
+#include "PCDX11StaticPool.h"
 #include "buffers/PCDX11StaticIndexBuffer.h"
 #include "buffers/PCDX11StaticVertexBuffer.h"
 #include "VertexDeclaration.h"
@@ -46,10 +47,32 @@ char *PCDX11RenderModel::resGetBuffer() {
 	return (char*)meshHeader;
 }
 
+#ifdef ICARUS_NATIVE_RESOURCES
+void PCDX11RenderModel::resConstruct() {
+	fprintf(stderr, "PCDX11RenderModel::resConstruct needs resolved pointers\n");
+}
+
+bool PCDX11RenderModel::resConstructResolved(const SectionRecord& record, uint32_t section) {
+	if (!convertMesh(record, section, native))
+		return false;
+	if (native.data.magic != 0x6873654D)
+		printf("unexpected mesh magic %08x\n", native.data.magic);
+
+	auto *device = PCDX11RenderExternalResource::renderDevice;
+	for (auto& batch : native.batches)
+		if (!device->m_pStaticVertexPool->canAlloc(((VertexDecl*)batch.format)->vertStrideA, batch.numVertices))
+			return false;
+	if (!native.placeholder && !device->m_pStaticIndexPool->canAlloc(2, native.data.numIndices))
+		return false;
+
+	mesh = &native.data;
+	if (!native.placeholder)
+		createResources();
+	return true;
+}
+#else
 void PCDX11RenderModel::resConstruct() {
 	mesh = meshHeader->mesh;
-	uint32_t *fourBase = meshHeader->ptr4 + 1;
-	void **materials = meshHeader->materials + 1; // first dword is count
 	char *magic = (char*)&mesh->magic;
 
 	printf("reading mesh with magic \"%c%c%c%c\" (header %p) ", magic[0], magic[1], magic[2], magic[3], meshHeader);
@@ -57,85 +80,40 @@ void PCDX11RenderModel::resConstruct() {
 		printf("OK\n");
 	else
 		printf("NG\n");
-	if (mesh->vsSelect == -1)
-		return;
-
 	printf(" header.mesh      = %p\n", meshHeader->mesh);
 	printf(" header.ptr4      = %p\n", meshHeader->ptr4);
 	printf(" header.materials = %p\n", meshHeader->materials);
 	printf(" header.skeleton  = %p\n", meshHeader->skeleton);
 
-	bool allMaterialsPresent = true;
-	if (mesh->dword70)
-		mesh->dword70 += (uintptr_t)mesh;
+	if (relocateMesh(meshHeader))
+		createResources();
+}
+#endif
 
-	// process table 0
-	mesh->primGroups = (PrimGroup*)((uintptr_t)mesh + (uintptr_t)mesh->primGroups);
+void PCDX11RenderModel::createResources() {
 	primGroups = mesh->primGroups;
 	numPrimGroups = mesh->primGroupCount;
-
-	printf(" mesh.primGroupCount = %d\n", numPrimGroups);
-
-	for (uint32_t i = 0; i<numPrimGroups; i++) {
-		printf("  [%d] material %d -> ", i, (uintptr_t)primGroups[i].material);
-		auto *material = materials[(uintptr_t)primGroups[i].material];
-		primGroups[i].material = (IMaterial*)material;
-		printf("%p\n", material);
-
-		if (!material)
-			allMaterialsPresent = false;
-
-		if (primGroups[i].dword2C != -1)
-			primGroups[i].dword2C = fourBase[primGroups[i].dword2C];
-
-		if (primGroups[i].dword30 != -1)
-			primGroups[i].dword30 = fourBase[primGroups[i].dword30];
-
-		if (primGroups[i].dword34 != -1)
-			primGroups[i].dword34 = fourBase[primGroups[i].dword34];
-
-		if (primGroups[i].dword38 != -1)
-			primGroups[i].dword38 = fourBase[primGroups[i].dword38];
-	}
-
-	// process table 1
-	if (mesh->meshTable) {
-		mesh->meshTable = (ModelBatch*)((uintptr_t)mesh + (uintptr_t)mesh->meshTable);
-		modelBatches = mesh->meshTable;
-		numModelBatches = mesh->meshCount;
-	} else {
-		numModelBatches = 0;
-	}
+	modelBatches = mesh->meshTable;
+	numModelBatches = mesh->meshTable ? mesh->meshCount : 0;
 
 	for (uint32_t i = 0; i<numModelBatches; i++) {
-		ModelBatch *sub1 = &modelBatches[i];
-		sub1->vertices += (uintptr_t)mesh;
-		sub1->format += (uintptr_t)mesh;
-		auto *layout = (VertexDecl*)sub1->format;
-		sub1->staticVertexBuffer = new PCDX11StaticVertexBuffer(
+		ModelBatch *batch = &modelBatches[i];
+		auto *layout = (VertexDecl*)batch->format;
+		batch->staticVertexBuffer = new PCDX11StaticVertexBuffer(
 			PCDX11RenderExternalResource::renderDevice->m_pStaticVertexPool,
 			layout->vertStrideA,
-			sub1->numVertices,
-			(void*)sub1->vertices);
-		printf("%d:%d indices\n", i, sub1->numVertices);
-		if (mesh->flags.hasBones)
-			sub1->matrixGatherOffsets = (uint32_t*)((uintptr_t)mesh + (uintptr_t)sub1->matrixGatherOffsets);
+			batch->numVertices,
+			(void*)batch->vertices);
+		printf("%d:%d indices\n", i, batch->numVertices);
 	}
 
-	// process indices
 	if (mesh->numIndices != 0) {
 		printf("%d indices\n", mesh->numIndices);
-		mesh->indices += (uintptr_t)mesh;
 		indices = mesh->indices;
 		indexBuffer = new PCDX11StaticIndexBuffer(
 			PCDX11RenderExternalResource::renderDevice->m_pStaticIndexPool,
 			mesh->numIndices,
 			(void*)indices);
-	}
-
-	// patch potential bones table
-	if (mesh->flags.hasBones) {
-		mesh->bonesTableMaybe += (uintptr_t)mesh;
 	}
 
 	// create additional tables

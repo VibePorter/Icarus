@@ -69,7 +69,8 @@ struct CellDataHeader { // line 121
 	uint32_t pmatrix_or_imfref_5C;
 };
 
-static_assert(sizeof(CellDataHeader) == 0x60);
+// The layouts here are the serialized ones on x86 only. Elsewhere convertCellGroup fills them.
+static_assert(sizeof(void*) != 4 || sizeof(CellDataHeader) == 0x60);
 
 struct CellTerrainData {
 	IRenderTerrain *pTerrain;
@@ -91,5 +92,7 @@ struct CellData { // line 157
 	CellBlobPortals *portals;
 };
 
+static_assert(sizeof(void*) != 4 || (sizeof(CellData) == 0x28 && sizeof(CellGroupData) == 0x20 &&
+	sizeof(CellStreamGroupData) == 0x14 && sizeof(CellTerrainData) == 0x10));
 
 }

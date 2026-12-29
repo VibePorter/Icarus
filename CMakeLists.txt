@@ -34,6 +34,18 @@ option(ENABLE_GCS "Build with whatever GCS is" OFF)
 option(ENABLE_IMGUI "Build with ImGui" ON)
 option(ENABLE_D3DCOMPILER "Build with d3dcompiler dependency" ${NOT_NATIVE_BUILD})
 
+# The bundled library exists for x86 only. It is the default where it is available.
+if (CMAKE_SIZEOF_VOID_P EQUAL 4)
+	option(ENABLE_FMOD "Build with the bundled FMOD Ex" ON)
+else()
+	option(ENABLE_FMOD "Build with the bundled FMOD Ex" OFF)
+	if (ENABLE_FMOD)
+		message(FATAL_ERROR "The bundled FMOD Ex requires an x86 target")
+	endif()
+endif()
+
+option(ENABLE_MINIAUDIO "Build with miniaudio" ON)
+
 option(ENABLE_ASAN "Build with address sanitizer" OFF)
 
 configure_file(res/DXHRDC.shad DXHRDC.shad COPYONLY)
@@ -79,10 +91,12 @@ if (NATIVE_BUILD)
 	target_include_directories(dxhr PRIVATE ${SDL3_INCLUDE_DIRS})
 	target_link_libraries(dxhr PRIVATE ${SDL3_LIBRARIES})
 
-	target_link_directories(dxhr PRIVATE
-		3rdParty/fmod)
-	target_link_libraries(dxhr PRIVATE
-		fmodex)
+	if (ENABLE_FMOD)
+		target_link_directories(dxhr PRIVATE
+			3rdParty/fmod)
+		target_link_libraries(dxhr PRIVATE
+			fmodex)
+	endif()
 
 elseif (MSVC)
 	add_executable(dxhr WIN32
@@ -103,12 +117,14 @@ elseif (MSVC)
 	target_sources(dxhr PRIVATE
 		res/resources.rc)
 
-	target_link_directories(dxhr PRIVATE
-		3rdParty/fmod)
-	target_link_libraries(dxhr PRIVATE
-		fmodex_vc)
-	file(COPY 3rdParty/fmod/fmodex.dll
-		DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+	if (ENABLE_FMOD)
+		target_link_directories(dxhr PRIVATE
+			3rdParty/fmod)
+		target_link_libraries(dxhr PRIVATE
+			fmodex_vc)
+		file(COPY 3rdParty/fmod/fmodex.dll
+			DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+	endif()
 
 else()
 
@@ -147,12 +163,19 @@ else()
 	target_sources(dxhr PRIVATE
 		res/resources.rc)
 
-	target_link_directories(dxhr PRIVATE
-		3rdParty/fmod)
-	target_link_libraries(dxhr PRIVATE
-		-lfmodex_vc)
-	file(COPY 3rdParty/fmod/fmodex.dll
-		DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+	if (ENABLE_FMOD)
+		target_link_directories(dxhr PRIVATE
+			3rdParty/fmod)
+		target_link_libraries(dxhr PRIVATE
+			-lfmodex_vc)
+		file(COPY 3rdParty/fmod/fmodex.dll
+			DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+	endif()
+endif()
+
+if (ENABLE_MINIAUDIO AND NOT WIN32)
+	find_package(Threads REQUIRED)
+	target_link_libraries(dxhr PRIVATE Threads::Threads ${CMAKE_DL_LIBS} m)
 endif()
 
 configure_file(config.h.in config/config.h)

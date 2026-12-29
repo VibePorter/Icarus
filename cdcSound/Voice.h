@@ -1,8 +1,6 @@
 #pragma once
-#ifdef _WIN32
-#define WIN32 // make fmod use stdcall
-#endif
-#include "3rdParty/fmod/fmod.hpp"
+#include <memory>
+#include "AudioDevice.h"
 #include "cdcSound.h"
 #include "cdcSys/SList.h"
 #include "Sample.h"
@@ -16,10 +14,10 @@ class VoiceCollection : protected SoundTypes { // line 28
 	void Add(VoiceImpl *voice);
 
 public:
-	FMOD::ChannelGroup *m_groupMaster = nullptr; // 0, assigned in SND_Init
+	// FMOD::ChannelGroup *m_groupMaster; // 0, assigned in SND_Init
 	uint8_t byte4 = 1; // 4
 	SList<VoiceImpl*> m_voices; // 8
-	FMOD::Channel *m_arrayChannelsToSyncStart[1024]; // C
+	AudioChannel *m_arrayChannelsToSyncStart[1024]; // C
 	uint32_t m_nVoices = 0; // 100C
 
 	Voice *Create(Sample *sample);
@@ -43,7 +41,10 @@ public:
 	static VoiceCollection s_voiceCollection;
 };
 
-class VoiceImpl : public Voice {
+class VoiceImpl : public Voice, private AudioChannelEvents {
+	void OnEnd() override; // line 192
+	void OnVirtual(bool) override; // line 233
+
 public:
 	void SetControls(
 		SoundTypes::Controls *controls,
@@ -51,16 +52,16 @@ public:
 	void setVolumeLeftRight(float, float);
 	UpdateCode Update();
 	float Update3D(float& directOcclusion, float& reverbOcclusion);
-	FMOD_RESULT EndCallback();
-	FMOD_RESULT VirtualCallback(bool);
 	~VoiceImpl();
 
 	cdc::SList<VoiceImpl*>::iterator it; // 4
-	FMOD::Channel *m_channel; // 8
+	std::unique_ptr<AudioChannel> m_channel; // 8
 	Sample *m_sample; // C
 	SoundTypes::Controls3d *m_controls3d = nullptr; // 20
 	bool m_bPreventVol0Virtual = false; // 25
 	bool m_bStoppedFMOD = false; // 26
+
+	friend class VoiceCollection;
 };
 
 }

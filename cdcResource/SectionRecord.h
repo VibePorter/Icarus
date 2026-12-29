@@ -54,6 +54,19 @@ struct SectionRecord {
         return index < entries.size() && entries[index].handler ? &entries[index] : nullptr;
     }
 
+    uint32_t size() const { return static_cast<uint32_t>(entries.size()); }
+
+    // Visits the loaded sections of this record, then those of its dependencies.
+    template<class Visit>
+    void forEach(Visit visit) const {
+        auto own = [&](const SectionRecord& record) {
+            for (uint32_t i = 0; i < record.size(); ++i)
+                if (const auto* entry = record.get(i)) visit(record, i, *entry);
+        };
+        own(*this);
+        for (const auto* record : linked) own(*record);
+    }
+
     // A resolved null is different from a skipped or retired relocation.
     std::optional<uintptr_t> nativeValue(uint32_t section, uint32_t site) const {
         const auto* entry = get(section);

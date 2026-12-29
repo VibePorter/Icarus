@@ -130,6 +130,12 @@ static void InitNative(UIActions& uiact, ScriptType *ty, void *init_) {
 
 	const char *ntyname = ty->blob->m_nativeScriptName;
 
+	if (sizeof(void*) != 4) { // TODO: these values are still serialized, with 4-byte pointer slots
+		ImGui::Text("todo(%s)", ntyname);
+		ImGui::PopID();
+		return;
+	}
+
 	ObjectiveManager& objectiveManager = *PlayerPair::s_pair->getPlayer0()->objectiveManager;
 
 	if (strcmp(ntyname, "objective") == 0) {
@@ -269,7 +275,7 @@ static void Init(UIActions& uiact, DataMember *member) {
 
 	ImGui::SameLine();
 
-	uint32_t init = member->m_init;
+	uintptr_t init = member->m_init;
 	switch (member->m_type.type & 15) {
 	case DataType::DTVOID:
 		ImGui::Text("= (void)0");
@@ -280,7 +286,7 @@ static void Init(UIActions& uiact, DataMember *member) {
 		break;
 
 	case DataType::INT:
-		ImGui::Text("= %d", init);
+		ImGui::Text("= %d", int32_t(init));
 		break;
 
 	case DataType::FLOAT: {
@@ -293,7 +299,7 @@ static void Init(UIActions& uiact, DataMember *member) {
 		break;
 
 	case DataType::STATE:
-		ImGui::Text("= state %d", init);
+		ImGui::Text("= state %d", int32_t(init));
 		break;
 
 	case DataType::ARRAY:
@@ -508,7 +514,7 @@ static uint32_t scanPrototypeIndex(Prototype *pt) { // FIXME: no linear scan
 
 void Signature(UIActions& uiact, uint32_t i, Prototype *pt, void *origin, ScriptType *impliedThisType);
 
-static void FunctionOperand(UIActions& uiact, uint32_t word, ScriptType *impliedThisType) {
+static void FunctionOperand(UIActions& uiact, uintptr_t word, ScriptType *impliedThisType) {
 	ImGui::SameLine();
 	if (auto *func = (Function*)word)
 		Signature(uiact, scanFunctionIndex(func), func->prototype, (void*)func, impliedThisType);
@@ -516,7 +522,7 @@ static void FunctionOperand(UIActions& uiact, uint32_t word, ScriptType *implied
 		ImGui::Text("(null)");
 }
 
-static void PrototypeOperand(UIActions& uiact, uint32_t word, ScriptType *impliedThisType) {
+static void PrototypeOperand(UIActions& uiact, uintptr_t word, ScriptType *impliedThisType) {
 	ImGui::SameLine();
 	if (auto *pt = (Prototype*)word)
 		Signature(uiact, scanPrototypeIndex(pt), pt, (void*)pt, impliedThisType);
@@ -524,21 +530,22 @@ static void PrototypeOperand(UIActions& uiact, uint32_t word, ScriptType *implie
 		ImGui::Text("(null)");
 }
 
-static void ByteCode(UIActions& uiact, uint32_t *begin, uint32_t *end) {
+static void ByteCode(UIActions& uiact, uintptr_t *begin, uintptr_t *end) {
 	ScriptType *thisType = nullptr; // TODO
-	uint32_t *cursor = begin;
+	uintptr_t *cursor = begin;
 	while (cursor < end) {
-		uint32_t op = (*cursor) >> 24;
-		uint32_t zx = (*cursor) & 0xffffff; // 24 bits zero-extended
+		uint32_t instruction = uint32_t(*cursor);
+		uint32_t op = instruction >> 24;
+		uint32_t zx = instruction & 0xffffff; // 24 bits zero-extended
 		int32_t sx = int32_t(zx << 8) >> 8; // 24 bits sign-extended
 		const char *name = op < SCMD_NUM_BYTECODE ? opcodeNames[op] : "INVALID";
-		ImGui::TextDisabled("%04x: %08x %-7s", cursor-begin, *cursor, name);
+		ImGui::TextDisabled("%04x: %08x %-7s", int(cursor-begin), instruction, name);
 		cursor++;
 
 		switch (op) {
 		case SCMD_PUSH: // 0x2
 		{
-			uint32_t word = *cursor++;
+			uint32_t word = uint32_t(*cursor++);
 			float f; memcpy(&f, &word, 4);
 			float a = f < 0.f ? -f : f;
 			ImGui::SameLine();
@@ -586,7 +593,7 @@ static void ByteCode(UIActions& uiact, uint32_t *begin, uint32_t *end) {
 		case SCMD_MOVEAU: // 0x3B
 		case SCMD_MOVEAT: // 0x3C
 			ImGui::SameLine();
-			ImGui::TextDisabled("%08x", *cursor++);
+			ImGui::TextDisabled("%08x", uint32_t(*cursor++));
 			break;
 
 		case SCMD_JMP: // 0x63

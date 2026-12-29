@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 #include <string>
 #include "cdcScript/cdcScript.h" // for DataValue
 #include "cdcScript/DataType.h"
@@ -11,12 +12,16 @@ namespace cdc {
 class NativeScriptType;
 class ScriptObject;
 class ScriptType;
+struct NativeScripts; // ScriptConvert.h
+
+// The structures up to ScriptTypeStreamData are serialized with 4-byte pointers. The x86
+// engine uses them in place. With 8-byte pointers ScriptConvert.h has to build them.
 
 struct DataMember { // line 219
 	DataType m_type; // 0
 	uint16_t m_offset; // C
 	uint16_t m_name; // E
-	uint32_t m_init; // 10
+	uintptr_t m_init; // 10, value or pointer
 };
 
 struct Prototype { // 377
@@ -46,10 +51,10 @@ public:
 	SArray<DataMember> m_locals;
 	uint32_t padding10;
 	CallbackCallFunction *nativeFunc; // 14
-	SArray<uint32_t> m_scriptFunc;
+	SArray<uintptr_t> m_scriptFunc; // operands can be pointers
 };
 
-static_assert(sizeof(Function) == 0x1C);
+static_assert(sizeof(void*) != 4 || sizeof(Function) == 0x1C);
 
 struct VTable { // 594
 	uint16_t size;
@@ -86,11 +91,17 @@ struct ScriptTypeStreamData { // 692
 	uint16_t m_packageName; // 4E
 };
 
-static_assert(sizeof(ScriptTypeStreamData) == 0x50);
+static_assert(sizeof(void*) != 4 || sizeof(ScriptTypeStreamData) == 0x50);
 
 class ScriptType : public RCObject { // 749
 public:
 	ScriptTypeStreamData* blob;
+	uint32_t size; // of the serialized data
+#ifdef ICARUS_NATIVE_RESOURCES
+	char *payload; // serialized data, kept for strings and initial values
+	std::shared_ptr<NativeScripts> native; // owns the blob
+	uint32_t loads = 0; // references held by section records
+#endif
 	NativeScriptType* nativeScriptType = nullptr;
 
 	uint32_t sectionId = 0; // HACK, set by ScriptSection to obtain derivedName
@@ -98,9 +109,13 @@ public:
 public:
 	ScriptObject *CreateObject();
 
-	ScriptType(uint32_t size) {
+#ifdef ICARUS_NATIVE_RESOURCES
+	ScriptType(uint32_t size) : blob(nullptr), size(size), payload(new char[size]()) {} // blob follows after conversion
+#else
+	ScriptType(uint32_t size) : size(size) {
 		blob = (ScriptTypeStreamData*) new char[size];
 	}
+#endif
 	Function *GetVFunction(int32_t state, int32_t vtIndex) {
 		VTable *table = blob->m_vtables.table[vtIndex];
 		if (state >= table->size)
@@ -108,10 +123,14 @@ public:
 		else
 			return table->funcs[state];
 	}
+#ifdef ICARUS_NATIVE_RESOURCES
+	virtual ~ScriptType();
+#else
 	virtual ~ScriptType() {
 		// TODO
 		delete[] (char*)blob;
 	}
+#endif
 	virtual void finalize() { /*TODO*/ }
 
 	ScriptType *getParentType() { return blob->m_superScriptType; }

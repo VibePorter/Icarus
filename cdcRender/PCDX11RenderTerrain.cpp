@@ -7,6 +7,7 @@
 #include "CommonMaterial.h"
 #include "PCDX11RenderDevice.h"
 #include "PCDX11RenderTerrain.h"
+#include "PCDX11StaticPool.h"
 #include "PCDX11TerrainDrawable.h"
 #include "TerrainData.h"
 #include "Types.h"
@@ -149,109 +150,72 @@ char *PCDX11RenderTerrain::resGetBuffer() {
 	return (char*)m_pResourceData;
 }
 
+#ifdef ICARUS_NATIVE_RESOURCES
+void PCDX11RenderTerrain::resConstruct() {
+	fprintf(stderr, "PCDX11RenderTerrain::resConstruct needs resolved pointers\n");
+}
+
+bool PCDX11RenderTerrain::resConstructResolved(const SectionRecord& record, uint32_t section) {
+	if (!convertTerrain(record, section, native))
+		return false;
+
+	auto *device = PCDX11RenderExternalResource::renderDevice;
+	for (auto& buffer : native.vertexBuffers)
+		if (!device->m_pStaticVertexPool->canAlloc(buffer.pVertexDecl->vertStrideA, buffer.numVertices))
+			return false;
+	if (!device->m_pStaticIndexPool->canAlloc(2, native.header->numIndices))
+		return false;
+
+	// The rest of the engine expects mutable pointers, but only modifies groups and buffers.
+	m_pHeader = const_cast<RenderTerrainDataHeader*>(native.header);
+	m_pNodes = const_cast<IRenderTerrain::Node*>(native.nodes);
+	m_pGroups = native.groups.data();
+	m_pVertexBuffers = native.vertexBuffers.data();
+	m_ppGeometry = native.geometry.data();
+	m_dword28 = const_cast<void*>(native.extra);
+	createResources(native.vertices, native.indices);
+	return true;
+}
+#else
 void PCDX11RenderTerrain::resConstruct() {
 
 	printf("PCDX11RenderTerrain::resConstruct %p\n", this);
 
 	RenderTerrainDataHeader *header = m_pHeader = m_pResourceData->pHeader;
-	CommonMaterial **materials = m_pResourceData->pMaterials->data;
 	printf("  num materials %d\n", m_pResourceData->pMaterials->length);
-	TextureMap **textures = m_pResourceData->pTextures->data;
 	printf("  num textures %d\n", m_pResourceData->pTextures->length);
+
+	relocateTerrain(m_pResourceData);
 
 	m_pNodes = (IRenderTerrain::Node*)(((char*)header) + header->nodeOffset);
 	m_pGroups = (RenderTerrainGroup*)(((char*)header) + header->groupOffset);
-
-	for (uint32_t i = 0; i < header->numGroups; i++) {
-		RenderTerrainGroup *group = &m_pGroups[i];
-		group->m_pInstanceTextures[0] = group->m_instanceTextureIndices[0] != -1
-			? textures[group->m_instanceTextureIndices[0]] : nullptr;
-		group->m_pInstanceTextures[1] = group->m_instanceTextureIndices[1] != -1
-			? textures[group->m_instanceTextureIndices[1]] : nullptr;
-		group->m_pInstanceTextures[2] = group->m_instanceTextureIndices[2] != -1
-			? textures[group->m_instanceTextureIndices[2]] : nullptr;
-		group->m_pInstanceTextures[3] = group->m_instanceTextureIndices[3] != -1
-			? textures[group->m_instanceTextureIndices[3]] : nullptr;
-		printf("  material %d -> %p\n", group->materialIndex, materials[group->materialIndex]);
-		group->m_pMaterial = materials[group->materialIndex];
-		group->renderPasses = // 0x52CB
-			(1 << kPassIndexDepth) |
-			(1 << kPassIndexComposite) |
-			// (1 << kPassIndexOpaque) |
-			(1 << kPassIndexTranslucent) |
-			// (1 << kPassIndexFullScreenFX) |
-			// (1 << kPassIndexPostFSX) |
-			(1 << kPassIndexAlphaBloomFSX) |
-			(1 << kPassIndexPredator) |
-			// (1 << kPassIndex8) |
-			(1 << kPassIndexShadow) |
-			// (1 << kPassIndexDepthDependent) |
-			(1 << kPassIndexNormal) |
-			// (1 << kPassIndexDeferredShading) |
-			(1 << kPassIndexNonNormalDepth);
-
-		// HACK: only these are implemented right now
-		group->renderPasses = // 0x100A
-			(1 << kPassIndexTranslucent) |
-			(1 << kPassIndexComposite) |
-			(1 << kPassIndexNormal);
-
-		if (group->flags & 2)
-			group->renderPasses = (1 << kPassIndexShadow); // 0x200
-		if (group->flags & 4)
-			group->renderPasses &= ~(1 << kPassIndexShadow); // ~0x200
-	}
-
 	m_pVertexBuffers = (RenderTerrainVertexBuffer*)(((char*)header) + header->vbOffset);
-
-	// index layout information
-	auto *layoutStream = (uint32_t*)(((char*)header) + header->layoutOffset);
-	auto *layouts = new VertexDecl*[header->numLayouts];
-	for (uint32_t i=0; i<header->numLayouts; i++) {
-		layouts[i] = (VertexDecl*) layoutStream;
-		layoutStream += 4 + 2 * layouts[i]->numAttr;
-	}
-
-	// create vertex buffers
-	for (uint32_t i=0; i<header->numVertexBuffers; i++) {
-		auto& buffer = m_pVertexBuffers[i];
-		auto *layout = layouts[buffer.vertexDeclIndex];
-		buffer.pVertexDecl = layout;
-
-		void *vertices = (void*)(((char*)header) + buffer.primaryVertexDataOffset);
-		auto *vertexBuffer = new PCDX11StaticVertexBuffer(
-			PCDX11RenderExternalResource::renderDevice->m_pStaticVertexPool,
-			layout->vertStrideA,
-			buffer.numVertices,
-			vertices);
-
-		buffer.pPrimaryVertexBuffer = vertexBuffer;
-	}
-
-	// create index buffer
-	auto *indices = (uint16_t*)(((char*)header) + header->indicesOffset);
-	indexBuffer = new PCDX11StaticIndexBuffer(
-		PCDX11RenderExternalResource::renderDevice->m_pStaticIndexPool,
-		header->numIndices,
-		indices);
-
-	// convert offsets to pointers for TerrainChunkArray **m_ppGeometry
-	union ChunkArrayOrOffset {
-		uint32_t offset;
-		TerrainChunkArray *ptr;
-	};
-	auto *chunkArrayOrOffset = (ChunkArrayOrOffset*)(((char*)header) + header->geomOffset);
-	for (uint32_t i=0; i<header->numNodes; i++) {
-		auto &caoo = chunkArrayOrOffset[i];
-		if (caoo.offset)
-			caoo.ptr = (TerrainChunkArray*)(((char*)header) + caoo.offset);
-		else
-			caoo.ptr = nullptr;
-	}
-	m_ppGeometry = (TerrainChunkArray**)chunkArrayOrOffset;
+	m_ppGeometry = (TerrainChunkArray**)(((char*)header) + header->geomOffset);
 
 	// convert offset to pointer for unknown thing
 	m_dword28 = (void*)(((char*)header) + header->dword3C);
+
+	std::vector<const void*> vertices(header->numVertexBuffers);
+	for (uint32_t i=0; i<header->numVertexBuffers; i++)
+		vertices[i] = ((char*)header) + m_pVertexBuffers[i].primaryVertexDataOffset;
+	createResources(vertices, (uint16_t*)(((char*)header) + header->indicesOffset));
+}
+#endif
+
+void PCDX11RenderTerrain::createResources(const std::vector<const void*>& vertices, const uint16_t *indices) {
+	for (uint32_t i=0; i<vertices.size(); i++) {
+		auto& buffer = m_pVertexBuffers[i];
+		buffer.pPrimaryVertexBuffer = new PCDX11StaticVertexBuffer(
+			PCDX11RenderExternalResource::renderDevice->m_pStaticVertexPool,
+			buffer.pVertexDecl->vertStrideA,
+			buffer.numVertices,
+			const_cast<void*>(vertices[i]));
+	}
+
+	indexBuffer = new PCDX11StaticIndexBuffer(
+		PCDX11RenderExternalResource::renderDevice->m_pStaticIndexPool,
+		m_pHeader->numIndices,
+		const_cast<uint16_t*>(indices));
 }
 
 }

@@ -1,0 +1,155 @@
+#include <unordered_set>
+#include <vector>
+#include "SoundConvert.h"
+#include "cdcResource/SectionBlock.h"
+
+namespace cdc {
+
+using Plex = dtp::SoundPlex;
+
+static constexpr uint32_t plexBytes = 8, choiceListBytes = 0x14, streamBytes = 0x14;
+static constexpr uint32_t maxDepth = 256; // SoundPlexCollection::Create recurses as well
+
+struct NativeSounds::Node {
+	Plex plex {};
+	union {
+		uint32_t word;
+		float delay;
+		Plex::Wave wave;
+		Plex::Assignment assignment;
+		Plex::Stream stream;
+		Plex::ChoiceList choiceList;
+	};
+	std::vector<Plex*> children;
+	bool done = false;
+
+	Node() : choiceList {} {}
+};
+
+static std::unordered_set<uintptr_t>& roots() {
+	static std::unordered_set<uintptr_t> set;
+	return set;
+}
+
+NativeSounds::NativeSounds() = default;
+NativeSounds::~NativeSounds() = default;
+
+bool NativeSounds::child(const SectionRecord& record, uintptr_t address, Plex *&result, uint32_t depth) {
+	result = nullptr;
+	if (address && !record.locate(address)) {
+		if (!roots().count(address))
+			return false; // belongs to an unrelated resource
+		result = reinterpret_cast<Plex*>(address);
+	} else if (address) {
+		result = convert(record, address, depth);
+		return result;
+	}
+	return true;
+}
+
+Plex *NativeSounds::convert(const SectionRecord& record, uintptr_t address, uint32_t depth) {
+	auto& node = nodes[address];
+	if (node)
+		return node->done ? &node->plex : nullptr; // unfinished ones contain themselves
+	node = std::make_unique<Node>();
+	Node& target = *node; // the map may grow below
+	target.done = depth < maxDepth && fill(record, address, target, depth);
+	return target.done ? &target.plex : nullptr;
+}
+
+bool NativeSounds::fill(const SectionRecord& record, uintptr_t address, Node& node, uint32_t depth) {
+	SectionBlock block, data;
+	uintptr_t dataAt;
+	if (!block.find(record, address, 1, plexBytes) || !block.pointer(4, dataAt))
+		return false;
+	Plex& plex = node.plex;
+	plex.m_type = static_cast<int32_t>(block.raw(0));
+	if (block.slot(0) || plex.m_type < 0)
+		return false;
+
+	auto field = [&](uint32_t offset, Plex *&result) {
+		uintptr_t value;
+		return data.pointer(offset, value) && child(record, value, result, depth + 1);
+	};
+
+	switch (plex.m_type) {
+	case Plex::SoundPlexSelector_Wave:
+		if (!dataAt)
+			return true;
+		// fall through
+	case Plex::SoundPlexSelector_Silence:
+	case Plex::SoundPlexSelector_Reference1:
+	case Plex::SoundPlexSelector_Reference2:
+		if (!data.find(record, dataAt, 1, 4))
+			return false;
+		node.word = data.word(0); // delay or id
+		plex.m_data = &node.word;
+		return true;
+
+	case Plex::SoundPlexSelector_Assignment:
+	case Plex::SoundPlexSelector_Envelope: // only its first pointer is known
+		if (!data.find(record, dataAt, 1, 4) || !field(0, node.assignment.m_sound))
+			return false;
+		plex.m_data = &node.assignment;
+		return true;
+
+	case Plex::SoundPlexSelector_Stream: {
+		if (!data.find(record, dataAt, 1, streamBytes))
+			return false;
+		Plex::Stream& stream = node.stream;
+		if (!data.string(record, 0, stream.m_streamName))
+			return false;
+		stream.byte4 = data.start[4];
+		stream.m_priorityStream = data.start[5];
+		stream.byte6 = data.start[6];
+		stream.dword8 = data.word(8);
+		stream.dwordC = data.word(0xC);
+		stream.byte10 = data.start[0x10];
+		stream.byte11 = data.start[0x11];
+		stream.stringIndex12 = static_cast<uint16_t>(data.raw(0x10) >> 16);
+		plex.m_data = &stream;
+		return true;
+	}
+
+	case Plex::SoundPlexSelector_ChoiceList: {
+		if (!data.find(record, dataAt, 1, choiceListBytes))
+			return false;
+		Plex::ChoiceList& list = node.choiceList;
+		list.m_numSounds = data.raw(0);
+		list.m_soundData = nullptr; // the nodes behind m_sounds, but not contiguous here
+		list.m_sequence = data.start[0xC];
+		list.m_trackType = data.start[0xD];
+		list.m_counter = data.raw(0x10);
+		uintptr_t table;
+		if (!data.pointer(4, table) || (list.m_numSounds > 1 && list.m_counter >= list.m_numSounds))
+			return false;
+		if (list.m_numSounds) {
+			const uint32_t count = list.m_numSounds;
+			if (!data.find(record, table, count, 4))
+				return false;
+			node.children.resize(count);
+			for (uint32_t i = 0; i < count; i++)
+				if (!field(i * 4, node.children[i]))
+					return false;
+			list.m_sounds = node.children.data();
+		}
+		plex.m_data = &list;
+		return true;
+	}
+	}
+	plex.m_data = reinterpret_cast<void*>(dataAt); // unknown layout, still serialized
+	return true;
+}
+
+NativeSoundRoot::NativeSoundRoot() { roots().insert(reinterpret_cast<uintptr_t>(&root)); }
+NativeSoundRoot::~NativeSoundRoot() { roots().erase(reinterpret_cast<uintptr_t>(&root)); }
+
+bool NativeSoundRoot::convert(const SectionRecord& record, uintptr_t address) {
+	Plex *plex;
+	if (!address || !sounds.convert(record, address, plex))
+		return false;
+	root = *plex;
+	return true;
+}
+
+}

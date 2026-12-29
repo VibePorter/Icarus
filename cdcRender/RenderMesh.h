@@ -12,6 +12,8 @@ struct Vector3;
 
 struct PrimGroup;
 
+// Offsets are the serialized ones. Fields that turn from an offset or index into
+// an address are uintptr_t. See MeshData.h for the conversion.
 struct ModelBatch {
 	float minDist; // 0
 	float maxDist; // 4
@@ -29,11 +31,11 @@ struct ModelBatch {
 	uint16_t commonCb3_numMatrices;
 	uint16_t word36;
 	uint32_t *matrixGatherOffsets; // 38
-	uint32_t vertices; // 3C, offset patched to pointer
+	uintptr_t vertices; // 3C, offset patched to pointer
 	PCDX11StaticVertexBuffer *staticVertexBuffer;
 	uint32_t dword44;
 	uint32_t dword48;
-	uint32_t format; // 4C, offset patched to VertexDecl pointer
+	uintptr_t format; // 4C, offset patched to VertexDecl pointer
 	uint32_t numVertices;
 	uint32_t indexOffsetProbably;
 	uint32_t numTrianglesProbably;
@@ -60,14 +62,14 @@ struct ModelData {
 	uint32_t matTableMaybe; // 50
 	PrimGroup *primGroups; // 54
 	ModelBatch *meshTable; // 58
-	uint32_t bonesTableMaybe; // 5C
-	uint32_t indices; // 60
+	uintptr_t bonesTableMaybe; // 5C
+	uintptr_t indices; // 60
 	uint16_t primGroupCount; // 64
 	uint16_t meshCount; // 66
 	uint16_t boneCountMaybe; // 68
 	uint16_t word6A;
 	uint32_t dword6C;
-	uint32_t dword70; // offset from beginning of struct, patched to pointer
+	uintptr_t dword70; // offset from beginning of struct, patched to pointer
 	uint32_t dword74;
 	uint32_t dword78;
 	uint32_t dword7C;
@@ -82,10 +84,10 @@ struct PrimGroup {
 	uint32_t dword20; // used by material assignment function to select
 	uint32_t dword24;
 	IMaterial *material; // 28, index patched to pointer
-	uint32_t dword2C; // index into fourBase, patched to pointer
-	uint32_t dword30; // index into fourBase, patched to pointer
-	uint32_t dword34; // index into fourBase, patched to pointer
-	uint32_t dword38; // index into fourBase, patched to pointer
+	uintptr_t dword2C; // index into fourBase, patched to pointer
+	uintptr_t dword30; // index into fourBase, patched to pointer
+	uintptr_t dword34; // index into fourBase, patched to pointer
+	uintptr_t dword38; // index into fourBase, patched to pointer
 	uint32_t dword3C;
 };
 

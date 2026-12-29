@@ -4,6 +4,7 @@
 
 struct GlobalParamInit;
 
+// The layouts are the serialized ones on x86 only. Elsewhere game/GlobalData.cpp fills them.
 struct ScaleformString {
 	char *string;
 	uint32_t stringId;
@@ -31,3 +32,6 @@ struct GlobalDatabase {
 	char pad1e4[0x2e0];
 	GlobalParamInit globalParamInit; // 4C4
 };
+
+static_assert(sizeof(void*) != 4 || sizeof(GoalDesc) == 0x78);
+static_assert(sizeof(void*) != 4 || sizeof(GlobalDatabase) == 0x5B0);

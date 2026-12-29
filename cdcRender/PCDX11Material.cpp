@@ -23,7 +23,10 @@ bool PCDX11Material::mg_tesselate;
 void PCDX11Material::FreeData() {
 	// if (materialBlob != ...)
 	//	renderDevice->Free124(materialBlob);
-	delete[] materialBlob; // allocation happens in MaterialSection
+#ifdef ICARUS_NATIVE_RESOURCES
+	if (!native)
+#endif
+	delete[] (char*)materialBlob; // allocation happens in MaterialSection
 
 	for (uint32_t i = 0; i < 16; i++) {
 		delete constantBuffersPs[i];
@@ -31,10 +34,22 @@ void PCDX11Material::FreeData() {
 	}
 }
 
+#ifdef ICARUS_NATIVE_RESOURCES
+void PCDX11Material::load(std::unique_ptr<NativeMaterial> material) {
+	native = std::move(material);
+	materialBlob = &native->blob;
+	createConstantBuffers();
+}
+#endif
+
 void PCDX11Material::load(MaterialBlob *newBlob) {
-	auto deviceContext = renderDevice->getD3DDeviceContext(); // HACK
 	// TODO
 	materialBlob = newBlob;
+	createConstantBuffers();
+}
+
+void PCDX11Material::createConstantBuffers() {
+	auto deviceContext = renderDevice->getD3DDeviceContext(); // HACK
 	// TODO
 	SetRenderPasses();
 	// TODO
@@ -46,14 +61,14 @@ void PCDX11Material::load(MaterialBlob *newBlob) {
 
 		// TODO: textures
 		if (sub->psBufferSize) {
-			auto buffer = new PCDX11UberConstantBuffer(32);
+			auto buffer = new PCDX11UberConstantBuffer(kMaterialConstantRows);
 			buffer->assignRow(0, sub->psBufferData, sub->psBufferSize);
 			buffer->syncBuffer(deviceContext); // HACK
 			constantBuffersPs[i] = buffer;
 		}
 
 		if (sub->vsBufferSize) {
-			auto buffer = new PCDX11UberConstantBuffer(32);
+			auto buffer = new PCDX11UberConstantBuffer(kMaterialConstantRows);
 			buffer->assignRow(0, sub->vsBufferData, sub->vsBufferSize);
 			buffer->syncBuffer(deviceContext); // HACK
 			constantBuffersVs[i] = buffer;

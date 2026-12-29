@@ -1,8 +1,11 @@
 #pragma once
+#include <cstdint>
+#include <memory>
 
 namespace cdc {
 
 struct MaterialBlob;
+struct NativeMaterial;
 
 class IMaterial {
 public:
@@ -12,6 +15,9 @@ public:
 	virtual void SetRenderPassMask(uint32_t mask, bool fading) = 0;
 	virtual uint32_t GetRenderPassMask(bool fading) = 0;
 	virtual ~IMaterial() = default;
+#ifdef ICARUS_NATIVE_RESOURCES
+	virtual void load(std::unique_ptr<NativeMaterial>) = 0;
+#endif
 };
 
 }

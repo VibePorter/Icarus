@@ -7,6 +7,10 @@ target_sources(dxhr PRIVATE
 	buffers/PCDX11StaticIndexBuffer.cpp
 	buffers/PCDX11StaticVertexBuffer.cpp
 
+	MaterialConvert.cpp
+	MeshData.cpp
+	TerrainConvert.cpp
+
 	drawables/PCDX11ClearDrawable.cpp
 	drawables/PCDX11FastBlurDrawable.cpp
 	drawables/PCDX11FXAADrawable.cpp

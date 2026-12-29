@@ -3,8 +3,7 @@
 
 namespace dtp {
 
-static_assert(sizeof(void*) == 4, "SoundPlex still has its serialized 32-bit layout");
-
+// The layouts here are the serialized ones on x86 only. Elsewhere cdcSound/SoundConvert.h fills them.
 struct SoundPlex {
 	enum SoundPlexSelector { // 137
 		SoundPlexSelector_Silence = 0,
@@ -60,5 +59,8 @@ struct SoundPlex {
 	int32_t m_type;
 	void *m_data;
 };
+
+static_assert(sizeof(void*) != 4 || (sizeof(SoundPlex) == 8 &&
+	sizeof(SoundPlex::ChoiceList) == 0x14 && sizeof(SoundPlex::Stream) == 0x14));
 
 }

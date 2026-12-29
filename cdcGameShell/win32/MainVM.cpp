@@ -213,7 +213,9 @@ inline bool IntelFeedbackFromCmdline(LPSTR lpCmdLine) {
 
 #endif
 
-extern "C" int _set_SSE2_enable(int);
+#ifdef _M_IX86
+extern "C" int _set_SSE2_enable(int); // only in the x86 runtime
+#endif
 
 int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd)
 {
@@ -222,7 +224,9 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int n
 		return 0;
 	#endif
 
+	#ifdef _M_IX86
 	_set_SSE2_enable(0);
+	#endif
 
 	#if ENABLE_STEAM
 	if (SteamAPI_RestartAppIfNecessary(238010))

@@ -18,7 +18,7 @@ SceneCell *SceneCellContainer::GetCellFromPoint(Vector3 const& point, bool ignor
 	}
 
 	if (m_bsp.m_numNodes == 0)
-		return m_pChildren[0];
+		return m_numChildren ? m_pChildren[0] : nullptr;
 
 	Vector3 localPoint {point +- *m_pCellGroup->getOrigin()};
 	uint32_t cellIndex = cdc::GetCellFromPoint(m_bsp, point);

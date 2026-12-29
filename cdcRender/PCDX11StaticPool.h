@@ -33,7 +33,11 @@ public:
 		Allocator *pAllocator);
 	~PCDX11StaticPool();
 
-	Allocation Alloc(uint32_t, uint32_t);
+	// Alloc must not be called with a stride of zero or more than one buffer's size.
+	bool canAlloc(uint32_t stride, uint32_t numElements) const {
+		return stride != 0 && uint64_t(stride) * numElements <= m_bufferSize;
+	}
+	Allocation Alloc(uint32_t stride, uint32_t numElements);
 	void Free(Allocation const&);
 
 	bool internalCreate() override;

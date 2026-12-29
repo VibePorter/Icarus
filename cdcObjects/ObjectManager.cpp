@@ -9,6 +9,7 @@
 #include "cdcRender/Inspector.h"
 #include "cdcResource/Resolve.h"
 #include "cdcResource/ResolveObject.h"
+#include "cdcWorld/Object.h"
 #include "game/dtp/modularhuman.h"
 
 #if ENABLE_IMGUI
@@ -16,7 +17,6 @@
 #include "cdcResource/ResolveSection.h"
 #include "cdcWorld/Instance.h" // for spawning
 #include "cdcWorld/InstanceManager.h" // for spawning
-#include "cdcWorld/Object.h"
 #include "cdc/dtp/objectproperties/intro.h" // for spawning
 #endif
 
@@ -119,10 +119,11 @@ void readAndParseObjectList() {
 
 	g_objectManager->debugLoad = new bool[maxObject+1];
 
-	uint32_t size = 8 + 8 * maxObject + (cursor - filelist);
+	const uint32_t entriesEnd = sizeof(ObjectList) + sizeof(ObjectList::Entry) * maxObject;
+	uint32_t size = entriesEnd + (cursor - filelist);
 	auto *allocation = new char[size];
 	g_objectManager->objectList = (ObjectList*) allocation;
-	char *strings = allocation + (8 + 8 * maxObject);
+	char *strings = allocation + entriesEnd;
 
 	g_objectManager->objectList->count = maxObject;
 	g_objectManager->objectList->byteSize = size;

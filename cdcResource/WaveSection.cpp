@@ -46,13 +46,15 @@ uint32_t WaveSection::StartResource(uint32_t sectionId, uint32_t unknown6, uint3
 }
 
 void WaveSection::ReleaseResource(uint32_t id) {
+	if (id >= 4096 || !entries[id].refCount)
+		return;
 	auto &entry = entries[id];
 	if (--entry.refCount == 0)
 		DumpWaveResource(entry, true);
 }
 
 void WaveSection::HandleResourceData(uint32_t sectionId, void *vsrc, uint32_t size, uint32_t ignoredOffset) {
-	if (size == 0)
+	if (size == 0 || sectionId >= 4096)
 		return;
 
 	char *src = (char*)vsrc;
@@ -133,7 +135,7 @@ void *WaveSection::GetBasePointer(uint32_t sectionId) {
 }
 
 uint32_t WaveSection::FindResource(uint32_t sectionId) {
-	if (entries[sectionId].refCount != 0)
+	if (sectionId < 4096 && entries[sectionId].refCount != 0)
 		return sectionId;
 	else
 		return ~0u;
@@ -141,7 +143,7 @@ uint32_t WaveSection::FindResource(uint32_t sectionId) {
 
 // called from SoundPlexWave::SoundPlexWave
 Wave *WaveSection::WaveFind(uint32_t sectionId) {
-	if (entries[sectionId].refCount != 0)
+	if (sectionId < 4096 && entries[sectionId].refCount != 0)
 		return &entries[sectionId];
 	return nullptr;
 }

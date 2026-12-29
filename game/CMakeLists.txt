@@ -7,6 +7,7 @@ target_sources(dxhr PRIVATE
 	DistanceFade.cpp
 	DX3Player.cpp
 	Gameloop.cpp
+	GlobalData.cpp
 	GlobalParamManager.cpp
 	Impulse.cpp
 	LensFlareAndCoronaID.cpp

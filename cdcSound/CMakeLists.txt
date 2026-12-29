@@ -5,7 +5,11 @@ target_sources(dxhr PRIVATE
 	RingBuffer.cpp
 	RingBufferChain.cpp
 	Sample.cpp
+	SfxMarkerConvert.cpp
+	SilentAudioDevice.cpp
 	Sound.cpp
+	SoundBank.cpp
+	SoundConvert.cpp
 	SoundOwner.cpp
 	SoundPlex.cpp
 	SoundPlexAssignment.cpp
@@ -17,3 +21,11 @@ target_sources(dxhr PRIVATE
 	Voice.cpp
 	sfxmarker.cpp
 	snd.cpp)
+if (ENABLE_FMOD)
+	target_sources(dxhr PRIVATE
+		FmodAudioDevice.cpp)
+endif()
+if (ENABLE_MINIAUDIO)
+	target_sources(dxhr PRIVATE
+		MiniaudioDevice.cpp)
+endif()

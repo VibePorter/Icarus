@@ -13,6 +13,14 @@ static const char* nameof(ScriptType *ty) {
 		return "Unknown";
 }
 
+#ifdef ICARUS_NATIVE_RESOURCES
+ScriptType::~ScriptType() {
+	if (nativeScriptType && nativeScriptType->type == this)
+		nativeScriptType->type = nullptr;
+	delete[] payload;
+}
+#endif
+
 ScriptObject *ScriptType::CreateObject() {
 	ScriptType *realNativeTy = getClosestNativeAncestor();
 	if (!nativeScriptType) {

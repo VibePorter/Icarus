@@ -3,3 +3,5 @@
 #cmakedefine01 ENABLE_GCS
 #cmakedefine01 ENABLE_IMGUI
 #cmakedefine01 ENABLE_D3DCOMPILER
+#cmakedefine01 ENABLE_FMOD
+#cmakedefine01 ENABLE_MINIAUDIO

@@ -20,7 +20,7 @@ public:
 	void ReleaseResource(uint32_t id) override;
 	void HandleResourceData(uint32_t id, void* src, uint32_t size, uint32_t offset) override;
 	void HandleResourceEnd(uint32_t id, void *drmSectionHeader) override {}
-	void construct(uint32_t id, void *) override;
+	bool constructResolved(uint32_t id, const SectionRecord& record, uint32_t section) override; // replaces construct
 	void* GetBasePointer(uint32_t) override;
 	void* GetResolveBasePointer(uint32_t) override;
 	uint32_t FindResource(uint32_t) override;

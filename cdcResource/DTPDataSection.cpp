@@ -5,13 +5,18 @@
 #include <cstring> // for memcpy
 #include "DTPDataSection.h"
 #include "cdcFile/FileHelpers.h"
+#ifdef ICARUS_NATIVE_RESOURCES
+#include "cdcSound/SoundConvert.h"
+
+static constexpr uint32_t kSoundPlex = 13; // resource type
+#endif
 
 DTPDataSection::DTPData *DTPDataSection::dtpData[0x18000];
 std::unordered_map<uint32_t, std::string> dtpPaths;
 bool loadedNames = false;
 
 uint32_t DTPDataSection::StartResource(uint32_t sectionId, uint32_t sectionSubType, uint32_t unknown6, uint32_t size, bool& alreadyLoaded) {
-	static_assert(offsetof(DTPData, data) == 16);
+	static_assert(offsetof(DTPData, data) % 16 == 0 && (sizeof(void*) != 4 || offsetof(DTPData, data) == 16));
 	if (sectionId >= 0x18000 || size > UINT32_MAX - sizeof(DTPData)) {
 		// FatalError("Out of range DTPData ID [%d >= %d]!", sectionId, 0x18000);
 		return ~0u;
@@ -33,6 +38,9 @@ uint32_t DTPDataSection::StartResource(uint32_t sectionId, uint32_t sectionSubTy
 		dtp->refCount = 1;
 		dtp->awaitingConstruction = true;
 		dtp->resourceType = sectionSubType;
+#ifdef ICARUS_NATIVE_RESOURCES
+		dtp->sound = sectionSubType == kSoundPlex ? new cdc::NativeSoundRoot : nullptr;
+#endif
 		alreadyLoaded = false;
 		return sectionId;
 	}
@@ -43,6 +51,9 @@ void DTPDataSection::ReleaseResource(uint32_t id) {
 	DTPData *&dtp = dtpData[id];
 	if (--dtp->refCount == 0) {
 		// TODO
+#ifdef ICARUS_NATIVE_RESOURCES
+		delete dtp->sound;
+#endif
 		delete[] reinterpret_cast<char*>(dtp);
 		dtp = nullptr;
 	}
@@ -65,8 +76,28 @@ void DTPDataSection::construct(uint32_t id, void *drmSectionHeader) {
 }
 
 void* DTPDataSection::GetBasePointer(uint32_t id) {
+#ifdef ICARUS_NATIVE_RESOURCES
+	if (id < 0x18000 && dtpData[id] && dtpData[id]->sound)
+		return dtpData[id]->sound->get();
+#endif
 	return id < 0x18000 && dtpData[id] ? dtpData[id]->data : nullptr;
 }
+
+#ifdef ICARUS_NATIVE_RESOURCES
+bool DTPDataSection::constructResolved(uint32_t id, const cdc::SectionRecord& record, uint32_t section) {
+	auto *dtp = dtpData[id];
+	if (dtp->sound && !dtp->sound->convert(record, reinterpret_cast<uintptr_t>(dtp->data))) {
+		fprintf(stderr, "DTP %u: malformed sound\n", id);
+		return false;
+	}
+	construct(id, nullptr);
+	return true;
+}
+
+void* DTPDataSection::GetResolveBasePointer(uint32_t id) {
+	return id < 0x18000 && dtpData[id] ? dtpData[id]->data : nullptr;
+}
+#endif
 
 uint32_t DTPDataSection::FindResource(uint32_t id) {
 	if (id < 0x18000 && dtpData[id] && dtpData[id]->refCount > 0)
@@ -82,6 +113,10 @@ void *DTPDataSection::getPointer(uint32_t id) {
 	if (!dtp || dtp->awaitingConstruction)
 		return nullptr;
 
+#ifdef ICARUS_NATIVE_RESOURCES
+	if (dtp->sound)
+		return dtp->sound->get();
+#endif
 	return (void*)dtp->data;
 }
 

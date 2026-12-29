@@ -54,7 +54,8 @@ struct AnimFragment {
 	float *mValueDataPtr; // 5C
 };
 
-static_assert(sizeof(AnimFragment) == 0x60);
+// Serialized with 4-byte pointers, see AnimConvert.h
+static_assert(sizeof(void*) != 4 || sizeof(AnimFragment) == 0x60);
 
 BoneMap *GenerateIDMaps(AnimFragment *fragment, dtp::Model *model);
 

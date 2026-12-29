@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include "cdcMath/Math.h"
 #include "cdcWorld/InstanceDrawable.h"
@@ -41,6 +42,11 @@ struct DeferredRenderingExtraData {
 	uint32_t numBillboards; // 114
 	Billboard *billboards; // 118
 };
+
+static_assert(sizeof(void*) != 4 || sizeof(DeferredRenderingExtraData) == 0x11C);
+static_assert(sizeof(void*) != 4 || offsetof(DeferredRenderingExtraData, texture) == 0x64);
+static_assert(sizeof(void*) != 4 || offsetof(DeferredRenderingExtraData, material) == 0xDC);
+static_assert(sizeof(void*) != 4 || offsetof(DeferredRenderingExtraData, billboards) == 0x118);
 
 struct DeferredRenderingObject {
 	class Drawable : public cdc::InstanceDrawable {

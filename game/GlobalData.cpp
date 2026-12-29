@@ -1,0 +1,186 @@
+#include <cstdio>
+#include "GlobalData.h"
+#include "cdcObjects/ObjectManager.h"
+#include "cdcResource/BlockCopy.h"
+#include "cdcResource/ResolveObject.h"
+#include "cdcResource/ResolveSection.h"
+#include "cdcWorld/Object.h"
+#include "postprocessing/ActiveSetConvert.h"
+
+using namespace cdc;
+
+static constexpr uint32_t databaseBytes = 0x5B0, goalBytes = 0x78, playerInfoBytes = 0xE50, upgradeInfoBytes = 0x10, loadingBytes = 0x1C4;
+static constexpr uint32_t kEffectsDtp = 0x5A0; // postprocess/effects/dx3_postprocess_v2.ppfx, from globalloading.drm
+
+static_assert(sizeof(UpgradeInitialValue) == 8); // borrowed
+
+template<class T>
+static std::unique_ptr<T> malformed(const char *part) {
+	fprintf(stderr, "Global data: malformed %s\n", part);
+	return nullptr;
+}
+
+std::unique_ptr<NativeGlobalDatabase> convertGlobalDatabase(const SectionRecord& record, uintptr_t address) {
+	auto native = std::make_unique<NativeGlobalDatabase>();
+	GlobalDatabase& out = native->data;
+	SectionBlock block;
+	if (!block.find(record, address, 1, databaseBytes) || !block.string(record, 0x1D0, out.newGameMap))
+		return malformed<NativeGlobalDatabase>("GlobalDatabase");
+	COPY_WORDS(GlobalDatabase, pad0, pad4, 0x00, 0x08);
+	out.numGoals = block.raw(0x08);
+	COPY_WORDS(GlobalDatabase, pad10, pad10, 0x10, 0x8C);
+	out.numScaleformStrings = block.raw(0x90);
+	COPY_WORDS(GlobalDatabase, pad94, pad94, 0x94, 0x1D0);
+	COPY_WORDS(GlobalDatabase, pad1d4, pad1d8, 0x1D4, 0x1DC);
+	out.numBarksEvents = block.raw(0x1DC);
+	COPY_WORDS(GlobalDatabase, pad1e4, globalParamInit, 0x1E4, 0x5B0);
+
+	if (!forEach(record, block, 0x0C, out.numGoals, goalBytes, [&](const SectionBlock& block, uint32_t) {
+		GoalDesc& out = native->goals.emplace_back();
+		COPY_WORDS(GoalDesc, pad4, pad4, 0x04, 0x78);
+		return block.string(record, 0x00, out.name);
+	}))
+		return malformed<NativeGlobalDatabase>("goal");
+	if (!forEach(record, block, 0x8C, out.numScaleformStrings, 8, [&](const SectionBlock& block, uint32_t) {
+		const char *string;
+		if (!block.string(record, 0x00, string) || !string) // ScaleformManager needs all of them
+			return false;
+		native->scaleformStrings.push_back({const_cast<char*>(string), block.word(0x04)});
+		return true;
+	}))
+		return malformed<NativeGlobalDatabase>("Scaleform string");
+	if (!forEach(record, block, 0x1E0, out.numBarksEvents, 4, [&](const SectionBlock& block, uint32_t) {
+		return block.string(record, 0x00, native->barkEvents.emplace_back());
+	}))
+		return malformed<NativeGlobalDatabase>("bark event");
+	out.goals = native->goals.empty() ? nullptr : native->goals.data();
+	out.scaleformStrings = native->scaleformStrings.empty() ? nullptr : native->scaleformStrings.data();
+	out.barkEvents = native->barkEvents.empty() ? nullptr : native->barkEvents.data();
+	return native;
+}
+
+std::unique_ptr<NativeGlobalPlayerInfo> convertGlobalPlayerInfo(const SectionRecord& record, uintptr_t address) {
+	auto native = std::make_unique<NativeGlobalPlayerInfo>();
+	SectionBlock block, upgrades, array;
+	uintptr_t jensens, upgradesAt, values;
+	if (!block.find(record, address, 1, playerInfoBytes) || !block.pointer(0x00, upgradesAt) || !block.pointer(0xE4C, jensens))
+		return malformed<NativeGlobalPlayerInfo>("GlobalPlayerInfo");
+	{
+		GlobalPlayerInfo& out = native->data;
+		COPY_WORDS(GlobalPlayerInfo, pad4, pad4, 0x04, 0xE48);
+		out.numJensens = block.raw(0xE48);
+		if (out.numJensens && !array.find(record, jensens, out.numJensens, 2, 2))
+			return malformed<NativeGlobalPlayerInfo>("list of player models");
+		out.jensens = reinterpret_cast<uint16_t*>(jensens);
+		out.upgradeInfo = &native->upgradeInfo;
+	}
+	// Required, the augmentation system does not check it
+	if (!upgrades.find(record, upgradesAt, 1, upgradeInfoBytes) || !upgrades.pointer(0x0C, values))
+		return malformed<NativeGlobalPlayerInfo>("upgrade info");
+	UpgradeInfo& out = native->upgradeInfo;
+	out.dword0 = upgrades.word(0x00);
+	out.dword4 = upgrades.word(0x04);
+	out.numInitialValues = upgrades.raw(0x08);
+	if (out.numInitialValues && !array.find(record, values, out.numInitialValues, sizeof(UpgradeInitialValue)))
+		return malformed<NativeGlobalPlayerInfo>("upgrade info");
+	out.initialValues = reinterpret_cast<UpgradeInitialValue*>(values);
+	return native;
+}
+
+std::unique_ptr<NativeGlobalLoading> convertGlobalLoading(const SectionRecord& record, uintptr_t address) {
+	auto native = std::make_unique<NativeGlobalLoading>();
+	GlobalLoading& out = native->data;
+	SectionBlock block;
+	if (!block.find(record, address, 1, loadingBytes))
+		return malformed<NativeGlobalLoading>("GlobalLoading");
+	COPY_WORDS(GlobalLoading, unknown, unknown, 0x00, 0x144);
+	out.pp_defaultInputs = block.opaque<dtp::PPDefaultInputs>(0x144); // unknown layout, not used
+	COPY_WORDS(GlobalLoading, dword14C, dword150, 0x14C, 0x154);
+	COPY_WORDS(GlobalLoading, inputIndex158, dword16C, 0x158, 0x170);
+	out.dword178 = block.word(0x178);
+	out.dword180 = block.word(0x180);
+	out.dword188 = block.word(0x188);
+	out.dword190 = block.word(0x190);
+	out.dword198 = block.word(0x198);
+	COPY_WORDS(GlobalLoading, dword1A4, dword1BC, 0x1A4, 0x1C0);
+
+	const struct { uint32_t offset; dtp::PPActiveSet *&set; } sets[] = {
+		{0x148, out.pp_cinefx}, {0x154, out.pp_animation}, {0x170, out.pp_scaleform}, {0x174, out.pp_health},
+		{0x17C, out.pp_concussion}, {0x184, out.pp_gas}, {0x18C, out.pp_alcohol}, {0x194, out.pp_emp},
+		{0x19C, out.pp_gamemenu}, {0x1A0, out.pp_xray}, {0x1C0, out.pp_1C0}
+	};
+	for (auto& [offset, set] : sets) {
+		uintptr_t source;
+		if (!block.pointer(offset, source))
+			return malformed<NativeGlobalLoading>("active set");
+		if (!source)
+			continue;
+		auto [it, added] = native->activeSets.try_emplace(source);
+		if (added && !convertActiveSet(record, source, it->second))
+			return malformed<NativeGlobalLoading>("active set");
+		set = &it->second;
+	}
+	return native;
+}
+
+static void *objectData(Object *object, const char *name) {
+	void *data = object ? object->data : nullptr;
+	if (!data)
+		fprintf(stderr, "Global data: %s is missing\n", name);
+	return data;
+}
+
+#ifdef ICARUS_NATIVE_RESOURCES
+// The converted data belongs to the resource, like the payload on x86
+template<class Native>
+static Native *nativeData(ResolveObject *resolveObject, void *data, std::unique_ptr<Native> (*convert)(const SectionRecord&, uintptr_t)) {
+	if (!resolveObject || !resolveObject->m_pRecord)
+		return nullptr;
+	if (!resolveObject->nativeRoot)
+		resolveObject->nativeRoot = convert(*resolveObject->m_pRecord, reinterpret_cast<uintptr_t>(data));
+	return static_cast<Native*>(resolveObject->nativeRoot.get());
+}
+#endif
+
+GlobalDatabase *getGlobalDatabase(ObjectTracker *tracker) {
+	void *data = objectData(tracker ? tracker->objBlob : nullptr, "GlobalDatabase");
+	if (!data)
+		return nullptr;
+#ifdef ICARUS_NATIVE_RESOURCES
+	auto *native = nativeData(tracker->resolveObject, data, convertGlobalDatabase);
+	return native ? &native->data : nullptr;
+#else
+	return static_cast<GlobalDatabase*>(data);
+#endif
+}
+
+GlobalPlayerInfo *getGlobalPlayerInfo(ObjectTracker *tracker) {
+	void *data = objectData(tracker ? tracker->objBlob : nullptr, "GlobalPlayerInfo");
+	if (!data)
+		return nullptr;
+#ifdef ICARUS_NATIVE_RESOURCES
+	auto *native = nativeData(tracker->resolveObject, data, convertGlobalPlayerInfo);
+	return native ? &native->data : nullptr;
+#else
+	return static_cast<GlobalPlayerInfo*>(data);
+#endif
+}
+
+GlobalLoadingData getGlobalLoading(ResolveObject *resolveObject) {
+	void *data = objectData(resolveObject && resolveObject->m_pRecord ? (Object*)resolveObject->getRootWrapped() : nullptr, "GlobalLoading");
+	void *effects = g_resolveSections[7]->GetResolveBasePointer(kEffectsDtp);
+	if (data && !effects)
+		fprintf(stderr, "Global data: post-processing effects are missing\n");
+	if (!data || !effects)
+		return {};
+#ifdef ICARUS_NATIVE_RESOURCES
+	auto *native = nativeData(resolveObject, data, convertGlobalLoading);
+	if (native && !native->effects)
+		native->effects = convertVarPassTex(*resolveObject->m_pRecord, reinterpret_cast<uintptr_t>(effects));
+	if (!native || !native->effects)
+		return {};
+	return {&native->data, &native->effects->blobs};
+#else
+	return {static_cast<GlobalLoading*>(data), static_cast<dtp::PPVarPassTexBlobs*>(effects)};
+#endif
+}

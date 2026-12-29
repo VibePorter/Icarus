@@ -1,5 +1,6 @@
 target_sources(dxhr PRIVATE
 	AnimComponentV2.cpp
+	AnimConvert.cpp
 	AnimDecoder.cpp
 	AnimFragment.cpp
 	AnimPipelineNode.cpp

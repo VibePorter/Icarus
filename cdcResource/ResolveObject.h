@@ -17,6 +17,9 @@ class ResolveObject {
 public:
 	FileRequest *fileRequest = nullptr; // 8
 	std::unique_ptr<SectionRecord> m_pRecord; // C
+#ifdef ICARUS_NATIVE_RESOURCES
+	std::shared_ptr<void> nativeRoot; // converted by the user of the root section, freed before the record
+#endif
 	int32_t m_ref = 0; // 14
 	const char *path; // 18
 	uint32_t rootSection = ~0u; // 1C

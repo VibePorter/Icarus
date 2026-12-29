@@ -6,6 +6,7 @@ namespace cdc { class IMaterial; class ResolveObject; class IMFRefRuntimeInstanc
 
 namespace dtp {
 
+// The layout is the serialized one on x86 only. Elsewhere cdcWorld/LevelConvert.h fills it.
 struct IMFRef {
 
 	// struct InstanceParams { // 40
@@ -51,5 +52,7 @@ struct IMFRef {
 	cdc::ResolveObject *m_pResolveObject; // 88
 	uint32_t engine_cellNamePtr; // 8C
 };
+
+static_assert(sizeof(void*) != 4 || sizeof(IMFRef) == 0x90);
 
 }

@@ -1,3 +1,4 @@
+#include <cstdio>
 #include "cdcAnim/AnimComponentV2.h"
 #include "cdcNative/game/NsInstance.h"
 #include "cdcObjects/ObjectManager.h"
@@ -10,6 +11,7 @@
 #include "InstanceManager.h"
 #include "Object.h"
 #include "SceneLayer.h"
+#include "stream.h"
 
 #include "game/dtp/modularhuman.h"
 #include "cdcRender/CommonRenderDevice.h"
@@ -194,6 +196,8 @@ void Instance::DefaultInit( // line 2977
 
 	intro = pIntro;
 	introData = pIntroData;
+	if (pIntro && pIntroData == pIntro->extraData1)
+		introData = STREAM_GetIntroExtraData(pIntro, objectFamilyId);
 
 	// TODO
 

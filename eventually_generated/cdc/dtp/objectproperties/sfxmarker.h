@@ -7,6 +7,7 @@ namespace dtp {
 
 struct SoundPlex;
 
+// The layout is the serialized one on x86 only. Elsewhere cdcSound/SfxMarkerConvert.h fills it.
 struct sfxmarker {
 	enum EnumCondition {
 		EnumCondition_Init = 0x0,
@@ -52,7 +53,7 @@ struct sfxmarker {
 		unionMusicVar IncVariable;
 		unionMusicVar DecVariable;
 	};
-	static_assert(sizeof(UnionAction) == 0x8);
+	static_assert(sizeof(void*) != 4 || sizeof(UnionAction) == 0x8);
 
 	struct Trigger {
 		uint32_t bEnabled : 1;
@@ -61,7 +62,7 @@ struct sfxmarker {
 		Perimeter conditionData; // 4
 		UnionAction actionData; // 10
 	};
-	static_assert(sizeof(Trigger) == 0x18);
+	static_assert(sizeof(void*) != 4 || sizeof(Trigger) == 0x18);
 
 	cdc::Vector3 position; // 0
 	// cdc::Euler rotation; // 10
@@ -75,6 +76,6 @@ struct sfxmarker {
 	Trigger *triggers;     // 38
 };
 
-static_assert(sizeof(sfxmarker) == 0x3C);
+static_assert(sizeof(void*) != 4 || sizeof(sfxmarker) == 0x3C);
 
 }

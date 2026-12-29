@@ -3,6 +3,8 @@
 
 namespace cdc {
 
+struct SectionRecord;
+
 class RenderResource {
 public:
 	virtual void resFree() = 0;
@@ -11,6 +13,12 @@ public:
 	virtual void resConstruct() = 0;
 	virtual void resMethod10();
 	virtual ~RenderResource() = 0;
+	// Custom addition: resConstruct with access to the resolved pointer slots.
+	// Return false to reject the whole DRM.
+	virtual bool resConstructResolved(const SectionRecord& record, uint32_t section) {
+		resConstruct();
+		return true;
+	}
 };
 
 }

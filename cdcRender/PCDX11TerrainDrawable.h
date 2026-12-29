@@ -37,7 +37,7 @@ public:
 	float m_opacity = 1.0f; // 28
 	Matrix *m_pLocalToWorld; // 2C
 	Vector4 *m_pInstanceParams; // 30
-	uint32_t m_lightConstantBufferData; // 34 (PCDX11IrradianceState)
+	uintptr_t m_lightConstantBufferData; // 34 (PCDX11IrradianceState)
 	PCDX11LightSet *m_lightReceiverData; // 38
 
 	PCDX11TerrainDrawable(

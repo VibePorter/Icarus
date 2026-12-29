@@ -44,7 +44,8 @@ static void buildUI(UIActions& uiact, dtp::AnimGraphNode::Node *node, dtp::AnimG
 		"AnimNode",
 		"EmbeddedPipe",
 		"EmbeddedState",
-		"CustomNode"
+		"CustomNode",
+		"Comment"
 	};
 	ImGui::Text("node %p %s", node, types[node->type4]);
 	if (node->type4 == dtp::AnimGraphNode::NodeTypeEnum_AnimNode ||

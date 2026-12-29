@@ -11,6 +11,7 @@ namespace cdc {
 struct CellGroupData;
 class ResolveObject;
 
+// The layout is the serialized one on x86 only. Elsewhere LevelConvert.h fills it.
 struct Level { // UnitBlob
 	Terrain *terrain; // 0
 	float float4; // waterZLevel
@@ -32,8 +33,10 @@ struct Level { // UnitBlob
 	uint32_t dword44;
 	uint32_t dword48;
 	uint32_t dword4C;
-	CellGroupData *pSceneData;
+	CellGroupData *pSceneData; // 50
 };
+
+static_assert(sizeof(void*) != 4 || sizeof(Level) == 0x54);
 
 }
 

@@ -6,6 +6,7 @@ namespace cdc { class Mesh; }
 
 struct StreamUnitPortal;
 
+// The layout is the serialized one on x86 only. Elsewhere LevelConvert.h fills it.
 struct Terrain {
 	uint16_t word0;
 	uint16_t num_signalConnections;
@@ -18,3 +19,5 @@ struct Terrain {
 	uint32_t numCollisionData;
 	cdc::Mesh *collisionData;
 };
+
+static_assert(sizeof(void*) != 4 || sizeof(Terrain) == 0x24);

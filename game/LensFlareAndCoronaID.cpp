@@ -169,6 +169,8 @@ void LensFlareAndCoronaID::draw(cdc::Matrix *matrix, float arg) {
 	// HACK
 	auto matrixCopy = *matrix;
 	auto *flareExtraData = (LensFlareAndCoronaExtraData*)m_instance->introData;
+	if (!flareExtraData)
+		return;
 	auto modelIndex = m_instance->GetMeshComponent().GetCurrentRenderModelIndex();
 	auto *rmi = static_cast<cdc::PCDX11RenderModelInstance*>(m_renderModelInstances[modelIndex]);
 

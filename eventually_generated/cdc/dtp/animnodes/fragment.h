@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 
 namespace dtp {
 
@@ -22,5 +23,7 @@ struct FragmentNode {
 	uint32_t dword28;
 	uint32_t dword2C;
 };
+
+static_assert(sizeof(void*) != 4 || sizeof(FragmentNode) == 0x30);
 
 }

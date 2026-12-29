@@ -1,5 +1,6 @@
 #pragma once
 #include "CommonMaterial.h"
+#include "MaterialConvert.h"
 #include "PCDX11RenderExternalResource.h"
 #include "surfaces/PCDX11BitmapTexture.h"
 // #include "buffers/PCDX11StaticConstantBuffer.h"
@@ -24,6 +25,11 @@ class PCDX11Material :
 	PCDX11UberConstantBuffer *constantBuffersPs[16] = {0}; // 30
 	PCDX11UberConstantBuffer *constantBuffersVs[16] = {0}; // 70
 
+#ifdef ICARUS_NATIVE_RESOURCES
+	std::unique_ptr<NativeMaterial> native; // if set, materialBlob points here
+#endif
+	void createConstantBuffers();
+
 	// mg = material globals
 	static uint32_t mg_state; // 00B37BE0
 	static uint32_t mg_vsSelectAndFlags;// 00B37BE4
@@ -43,6 +49,9 @@ public:
 	void FreeData();
 
 	void load(MaterialBlob *) override;
+#ifdef ICARUS_NATIVE_RESOURCES
+	void load(std::unique_ptr<NativeMaterial>) override;
+#endif
 	void Release() override;
 	~PCDX11Material() override;
 	void method_18() override;

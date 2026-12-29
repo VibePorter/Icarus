@@ -4,6 +4,7 @@
 
 namespace dtp {
 
+// The layout is the serialized one on x86 only. Elsewhere cdcWorld/LevelConvert.h fills it.
 struct Intro {
 	float rotation[4];
 	float position[4];
@@ -24,8 +25,10 @@ struct Intro {
 	uint32_t m_scriptTypeID; // 50
 	uint32_t field54;
 	uint32_t field58_extraData2;
-	cdc::CellStreamGroupData *sceneCellIdent;
+	cdc::CellStreamGroupData *sceneCellIdent; // 5C
 	char field_60[16];
 };
+
+static_assert(sizeof(void*) != 4 || sizeof(Intro) == 0x70);
 
 }

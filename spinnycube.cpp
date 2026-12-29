@@ -39,6 +39,7 @@
 #include "game/DeferredRenderingObject.h"
 #include "game/DX3Player.h"
 #include "game/Gameloop.h"
+#include "game/GlobalData.h"
 #include "game/GlobalParamManager.h"
 #include "game/LensFlareAndCoronaID.h"
 #include "game/LogicInput.h"
@@ -1036,8 +1037,9 @@ int spinnyCube(HWND window,
 
 	ImGuiDrawable imGuiDrawable;
 
-	auto *globalLoadingObject = (cdc::Object*)globalLoadingResolveObject->getRootWrapped();
-	auto *globalLoading = (GlobalLoading*)(globalLoadingObject->data);
+	const auto [globalLoading, ppEffects] = getGlobalLoading(globalLoadingResolveObject);
+	if (!globalLoading)
+		exit(1); // the game can't run without it
 
 	///////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1579,7 +1581,10 @@ int spinnyCube(HWND window,
 					objFamily = objProp->family;
 
 				auto *renderModel = (cdc::PCDX11RenderModel*)object->models[0]->renderMesh;
-				putObject(renderModel, instanceMatrix, objFamily, intro.extraData1);
+				void *extraData = STREAM_GetIntroExtraData(&intro, objFamily);
+				if (!extraData && (objFamily == 0x50 || objFamily == 0x5b))
+					continue; // these can't be drawn without
+				putObject(renderModel, instanceMatrix, objFamily, extraData);
 			}
 
 			for (uint32_t i=unit.imfShowRange[0]; i<numIMFRefs && i<unit.imfShowRange[1]; i++) {
@@ -1801,8 +1806,7 @@ int spinnyCube(HWND window,
 
 		renderDevice->finishScene();
 
-		PPManager::s_instance->fallbackVarPassTex = (dtp::PPVarPassTexBlobs*)
-			cdc::g_resolveSections[7]->GetBasePointer(0x5a0); // from globalloading.drm
+		PPManager::s_instance->fallbackVarPassTex = ppEffects;
 		PPManager::s_instance->resetActiveSets();
 		for (uint32_t i=0; i<std::size(pptoggles); i++)
 			if (pptoggles[i].active)
@@ -2156,7 +2160,7 @@ int spinnyCube(HWND window,
 			} else if (uiact.selectedRenderTerrain) {
 				auto *terrain = static_cast<cdc::PCDX11RenderTerrain*>(uiact.selectedRenderTerrain);
 				ImGui::PushID("vb");
-				uint32_t numVertexBuffers = terrain->m_pResourceData->pHeader->numVertexBuffers;
+				uint32_t numVertexBuffers = terrain->m_pHeader->numVertexBuffers;
 				ImGui::Text("# vb = %d", numVertexBuffers);
 				for (uint32_t i = 0; i < numVertexBuffers; i++) {
 					cdc::RenderTerrainVertexBuffer *buffer = &terrain->m_pVertexBuffers[i];
@@ -2166,7 +2170,7 @@ int spinnyCube(HWND window,
 				}
 				ImGui::PopID();
 				ImGui::PushID("g");
-				uint32_t numGroups = terrain->m_pResourceData->pHeader->numGroups;
+				uint32_t numGroups = terrain->m_pHeader->numGroups;
 				ImGui::Text("# groups = %d", numGroups);
 				for (uint32_t i = 0; i < numGroups; i++) {
 					ImGui::PushID(i);

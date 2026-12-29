@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+class Instance;
+
 namespace cdc {
 
 class AnimComponentV2;

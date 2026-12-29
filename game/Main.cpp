@@ -1,9 +1,11 @@
 #include <vector>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include "cdcFile/ArchiveFileSystem.h"
 #include "cdcFile/FileHelpers.h"
 #include "game/Gameloop.h"
+#include "game/GlobalData.h"
 #include "game/dtp/objecttypes/globalplayerinfo.h"
 #include "game/LogicInput.h"
 #include "game/ObjectiveManager.h"
@@ -99,11 +101,10 @@ void loadDatabases() {
 
 	// TODO
 
-	ObjectTracker *ort_globalDatabase = getByObjectListIndex(globalDatabaseId);
-	globalDatabase = (GlobalDatabase*)ort_globalDatabase->objBlob->data;
-
-	ObjectTracker *ort_globalPlayerInfo = getByObjectListIndex(globalPlayerInfoId);
-	globalPlayerInfo = (GlobalPlayerInfo*)ort_globalPlayerInfo->objBlob->data;
+	globalDatabase = getGlobalDatabase(getByObjectListIndex(globalDatabaseId));
+	globalPlayerInfo = getGlobalPlayerInfo(getByObjectListIndex(globalPlayerInfoId));
+	if (!globalDatabase || !globalPlayerInfo)
+		exit(1); // the game can't run without them
 }
 
 void unloadDatabases() {

@@ -1,0 +1,288 @@
+#include <cstddef>
+#include <cstring>
+#include <type_traits>
+#include <utility>
+#include "AnimConvert.h"
+#include "AnimFragment.h"
+#include "cdcResource/BlockCopy.h"
+
+namespace cdc {
+namespace {
+
+constexpr uint32_t fragmentBytes = 0x60;
+static_assert(offsetof(AnimFragment, mHasSubtractedFrame) == 0x40); // copied as is up to here
+constexpr uint32_t maxSegments = std::extent_v<decltype(BoneMap::channelToBoneIndex)>;
+
+struct Table {
+	const char *start = nullptr;
+	uint64_t size = 0, pos = 0;
+
+	bool find(const SectionRecord& record, uint32_t section, uint32_t site, uint32_t alignment) {
+		const uintptr_t address = record.pointerField(section, site).value_or(0);
+		if (!address)
+			return true;
+		const auto at = record.locate(address);
+		if (!at || at->offset % alignment)
+			return false;
+		start = reinterpret_cast<const char*>(address);
+		size = at->remaining;
+		return true;
+	}
+	bool has(uint64_t bytes) const { return bytes <= size - pos; }
+	bool skip(uint64_t bytes) {
+		if (!has(bytes))
+			return false;
+		pos += bytes;
+		return true;
+	}
+	uint32_t half(uint64_t at) const { return uint8_t(start[pos + at]) | uint8_t(start[pos + at + 1]) << 8; }
+	template<class T> T *as() const { return reinterpret_cast<T*>(const_cast<char*>(start)); }
+};
+
+// See AnimFragmentNode::DecompressPose
+bool checkPose(uint32_t numSegments, Table masks, Table values) {
+	if (!masks.skip(2) || !values.skip(4) || !masks.has(numSegments * 2))
+		return false;
+	for (uint32_t i = 0; i < numSegments; i++, masks.pos += 2)
+		for (uint32_t mask = masks.half(0) & 0xFF; mask; mask >>= 1)
+			if ((mask & 1) && !values.skip(4))
+				return false;
+	return true;
+}
+
+// See AnimFragmentNode::DecompressFrame
+bool checkFrames(uint32_t numSegments, uint32_t numKeys, uint32_t numDecoders, Table masks, Table lengths, Table values) {
+	if (!masks.skip(2) || !values.skip(4) || !masks.has(numSegments * 2))
+		return false;
+	for (uint32_t i = 0; i < numSegments; i++, masks.pos += 2) {
+		uint32_t mask = masks.half(0), linear = 0;
+		if (mask & 0xF00)
+			return true; // not implemented, DecompressFrame stops with an error here
+		for (; mask; mask >>= 1) {
+			if (!(mask & 1))
+				continue;
+			if (!lengths.has(2))
+				return false;
+			const uint32_t mode = lengths.half(0);
+			if (mode == 0) { // tabulated
+				if (!lengths.has(4) || !values.skip(lengths.half(2) ? 2 * ((numKeys + 1) & ~1u) : 4 * numKeys))
+					return false;
+				lengths.pos += 4;
+			} else if (mode == 1) { // constant
+				if (!values.skip(4))
+					return false;
+				lengths.pos += 2;
+			} else if (mode == 2) { // piece-wise linear
+				if (!lengths.has(6) || ++linear > numDecoders)
+					return false;
+				const uint32_t fixedPoint = lengths.half(2), numEntries = lengths.half(4);
+				// A start value and one step for each length. The decoder reads on until the lengths reach the key.
+				if (numEntries < 2 || !lengths.has(6 + numEntries - 1) ||
+					!values.skip(fixedPoint ? 2 * ((numEntries + 1) & ~1u) : 4 * numEntries))
+					return false;
+				uint32_t covered = 0;
+				for (uint32_t j = 0; j < numEntries - 1; j++)
+					covered += uint8_t(lengths.start[lengths.pos + 6 + j]);
+				if (covered < numKeys - 1 || !lengths.skip(5 + (numEntries | 1)))
+					return false;
+			}
+			// Any other mode means zero. The reference does not advance lengths then.
+		}
+	}
+	return true;
+}
+
+}
+
+bool convertAnimFragment(const SectionRecord& record, uint32_t section, AnimFragment& result) {
+	const auto *entry = record.get(section);
+	if (!entry || !entry->base() || entry->size < fragmentBytes)
+		return false;
+	const char *payload = static_cast<const char*>(entry->base());
+
+	AnimFragment out {};
+	std::memcpy(static_cast<void*>(&out), payload, 0x44);
+	out.dword4C = drm::word(payload + 0x4C);
+
+	Table extraLengths, extraData, bones, masks, lengths, values;
+	if (!extraLengths.find(record, section, 0x44, 2) || !extraData.find(record, section, 0x48, 4) ||
+		!bones.find(record, section, 0x50, 2) || !masks.find(record, section, 0x54, 2) ||
+		!lengths.find(record, section, 0x58, 2) || !values.find(record, section, 0x5C, 4))
+		return false;
+	if (out.mKeyCount < 1 || out.mSegmentCount > maxSegments || !bones.has(out.mSegmentCount * 2))
+		return false;
+	// Same count as in AnimFragmentNode::EnsureDecoders
+	const uint32_t numDecoders = out.mExtraChannelCount ? 7 : 6;
+	if (out.mKeyCount == 1 ? !checkPose(out.mSegmentCount, masks, values) :
+		!checkFrames(out.mSegmentCount, out.mKeyCount, numDecoders, masks, lengths, values))
+		return false;
+
+	out.mExtraChannelLengthPtr = extraLengths.as<uint16_t>();
+	out.mExtraChannelDataPtr = extraData.as<float>();
+	out.mBoneIDsDataPtr = bones.as<uint16_t>();
+	out.mSegKeyListPtr = masks.as<uint16_t>();
+	out.mLengthDataPtr = lengths.as<uint16_t>();
+	out.mValueDataPtr = values.as<float>();
+	result = out;
+	return true;
+}
+
+dtp::AnimStateGraph *AnimGraphStorage::request(uintptr_t address) {
+	auto& native = stateGraphs[address];
+	if (!native) {
+		native = std::make_unique<StateGraph>();
+		pending.emplace_back(address, native.get()); // no recursion, a chain can be long
+	}
+	return &native->graph;
+}
+
+bool AnimGraphStorage::convert(const SectionRecord& record, uintptr_t address, dtp::AnimStateGraph *&result) {
+	result = nullptr;
+	if (failed)
+		return false;
+	auto *graph = request(address);
+	while (!pending.empty()) {
+		const auto [source, native] = pending.back();
+		pending.pop_back();
+		if (!stateGraph(record, source, *native)) {
+			failed = true;
+			return false;
+		}
+	}
+	result = graph;
+	return true;
+}
+
+bool AnimGraphStorage::stateGraph(const SectionRecord& record, uintptr_t address, StateGraph& native) {
+	using dtp::AnimStateGraph;
+	using Edge = AnimStateGraph::Edge;
+	AnimStateGraph& graph = native.graph;
+	SectionBlock block;
+	if (!block.find(record, address, 1, 0x18))
+		return false;
+	graph.numStates = block.raw(0x00);
+	graph.numEdges = block.raw(0x08);
+	graph.primaryOutputIndex = block.word(0x10); // not known to be the index of a state
+	graph.doInstantiateSubgraphs = block.start[0x14] != 0;
+
+	if (!forEach(record, block, 0x04, graph.numStates, 0x14, [&](const SectionBlock& block, uint32_t) {
+		auto& out = native.states.emplace_back();
+		uintptr_t data;
+		if (block.raw(4) > AnimStateGraph::AnimPipeOrStateGraph_Empty || !block.pointer(8, data))
+			return false;
+		COPY_WORDS(AnimStateGraph::State, dword0, type4, 0x00, 0x08);
+		COPY_WORDS(AnimStateGraph::State, dwordC, dword10, 0x0C, 0x14);
+		out.data = reinterpret_cast<void*>(data);
+		if (data && out.type4 == AnimStateGraph::AnimPipeOrStateGraph_StateGraph)
+			out.data = request(data);
+		if (data && out.type4 == AnimStateGraph::AnimPipeOrStateGraph_AnimPipe) {
+			dtp::AnimGraphNode *nodes;
+			if (!pipeline(record, data, nodes))
+				return false;
+			out.data = nodes;
+		}
+		return true;
+	}))
+		return false;
+
+	if (!forEach(record, block, 0x0C, graph.numEdges, 0x38, [&](const SectionBlock& block, uint32_t) {
+		auto& out = native.edges.emplace_back();
+		auto& groups = native.groups.emplace_back();
+		COPY_WORDS(Edge, fromIndex, dword24, 0x00, 0x28);
+		out.NumConditionGroups2C = block.raw(0x2C);
+		COPY_WORDS(Edge, dword30, dword34, 0x30, 0x38);
+		if (!forEach(record, block, 0x28, out.NumConditionGroups2C, 8, [&](const SectionBlock& block, uint32_t) {
+			uintptr_t condition;
+			if (!block.pointer(0, condition))
+				return false;
+			groups.push_back({reinterpret_cast<dtp::TransitionCondition*>(condition), block.word(4)});
+			return true;
+		}))
+			return false;
+		out.conditionGroups28 = groups.empty() ? nullptr : groups.data();
+		return true;
+	}))
+		return false;
+	graph.states = native.states.empty() ? nullptr : native.states.data();
+	graph.edges = native.edges.empty() ? nullptr : native.edges.data();
+	return true;
+}
+
+bool AnimGraphStorage::pipeline(const SectionRecord& record, uintptr_t address, dtp::AnimGraphNode *&result) {
+	using dtp::AnimGraphNode;
+	auto& native = pipelines[address];
+	if (native) {
+		result = &native->graph;
+		return true;
+	}
+	native = std::make_unique<Pipeline>();
+	AnimGraphNode& graph = native->graph;
+	SectionBlock block;
+	if (!block.find(record, address, 1, 0x1C))
+		return false;
+	graph.numNodes = block.raw(0x00);
+	graph.numEdges = block.raw(0x04);
+	graph.numInputs = block.word(0x08);
+	graph.numOutputs = block.word(0x0C);
+	graph.dword18 = block.word(0x18);
+
+	if (!forEach(record, block, 0x10, graph.numNodes, 0x14, [&](const SectionBlock& block, uint32_t) {
+		auto& out = native->nodes.emplace_back();
+		uintptr_t data, namedData;
+		if (block.raw(4) > AnimGraphNode::NodeTypeEnum_Comment || !block.pointer(0x08, data) || !block.pointer(0x0C, namedData))
+			return false;
+		COPY_WORDS(AnimGraphNode::Node, dword0, type4, 0x00, 0x08);
+		out.data = reinterpret_cast<void*>(data);
+		out.namedNodeData = reinterpret_cast<void*>(namedData);
+		out.dword10 = block.word(0x10);
+		if (out.type4 != AnimGraphNode::NodeTypeEnum_AnimNode && out.type4 != AnimGraphNode::NodeTypeEnum_CustomNode)
+			return true;
+
+		const char *type; // the path of the type of namedNodeData
+		if (!block.string(record, 0x08, type) || !type)
+			return false;
+		if (!std::strcmp(type, "cdc\\dtp\\animnodes\\Fragment.dtp") || !std::strcmp(type, "dtp\\animnodes\\DynamicFragment.dtp")) {
+			dtp::FragmentNode *node;
+			if (!fragment(record, namedData, node))
+				return false;
+			out.namedNodeData = node;
+		}
+		return true;
+	}))
+		return false;
+	if (!forEach(record, block, 0x14, graph.numEdges, 0x18, [&](const SectionBlock& block, uint32_t) {
+		auto& out = native->edges.emplace_back();
+		COPY_WORDS(AnimGraphNode::Edge, srcNodeIndex, dword14, 0x00, 0x18);
+		return true;
+	}))
+		return false;
+	graph.nodes = native->nodes.empty() ? nullptr : native->nodes.data();
+	graph.edges = native->edges.empty() ? nullptr : native->edges.data();
+	result = &graph;
+	return true;
+}
+
+bool AnimGraphStorage::fragment(const SectionRecord& record, uintptr_t address, dtp::FragmentNode *&result) {
+	auto& native = fragments[address];
+	if (!native) {
+		native = std::make_unique<dtp::FragmentNode>();
+		dtp::FragmentNode& out = *native;
+		SectionBlock block;
+		if (!block.find(record, address, 1, 0x30))
+			return false;
+		COPY_WORDS(dtp::FragmentNode, extIndex, m_playspeed, 0x00, 0x10);
+		COPY_WORDS(dtp::FragmentNode, m_loopTriggerCount, dword2C, 0x18, 0x30);
+		// Triggers contain no pointers, so they are used in place.
+		static_assert(sizeof(dtp::EventEnum) == 8);
+		auto inBounds = [](const SectionBlock&, uint32_t) { return true; };
+		if (!forEach(record, block, 0x10, out.m_loopTriggerCount, 8, inBounds) ||
+			!forEach(record, block, 0x14, out.m_endTriggerCount, 8, inBounds))
+			return false;
+		out.m_loopTriggers = block.opaque<dtp::EventEnum>(0x10);
+		out.m_endTriggers = block.opaque<dtp::EventEnum>(0x14);
+	}
+	result = native.get();
+	return true;
+}
+
+}
