@@ -2,6 +2,326 @@
 
 Working directory is the checkout root. Initial main at 5307a3896c45cbd9b518e823a8c103838315f9e3 had untracked AGENTS.md and PROMPT.md only. No earlier handoff. See docs/AUDIT.md, ARCHITECTURE.md, RENDERER.md, PORTABILITY.md and ROADMAP.md.
 
+## Intro data and animation graphs on x64
+
+This finishes the delegated work on billboards, lens flares and the animation state graph. It started from the other agent's version, which did not build on x64.
+
+* cdcWorld/IntroExtraDataConvert.{h,cpp} converts the extra data of lens flares (family 5B) and deferred rendering objects (family 50) with their billboards. The layout depends on the object, so NativeLevel converts on first use and keeps the result by address and family.
+* STREAM_GetIntroExtraData(intro, family) in stream.cpp returns the converted data, or Intro::extraData1 on x86 and for other families. Instance::DefaultInit, the inspector and spinnycube.cpp use it. Intros of families 50 and 5B that have no usable data are not drawn. They used to crash.
+* AnimGraphStorage in cdcAnim/AnimConvert.{h,cpp} fills dtp::AnimStateGraph, dtp::AnimGraphNode and dtp::FragmentNode. ObjectSection uses it for the graphs of an object. Shared graphs stay shared, cycles are allowed and long chains do not recurse. A malformed graph rejects the object.
+* Comment nodes (type 4) are accepted, and the inspector has a name for them.
+* _set_SSE2_enable is called on x86 only, since the x64 runtime does not have it.
+
+tests/intro.cpp (intro_layout) and tests/anim.cpp (anim_layout) run the same expectations on the x86 payload in place and on the converted data, with shared and malformed blocks. tests/level.cpp gets the converted data through stream.cpp, before and after a unit is dumped. Of 30 deliberate faults, the tests caught 25 at first. Exact-size cases were added for the four that survived, and the last one had to be written again because it did not compile. All 30 are caught now.
+
+First x64 engine binary: a scratch copy of the tree, without the guard in Resolve.cpp and with ICARUS_NATIVE_RESOURCES in CMAKE_CXX_FLAGS, compiles and links with MSVC x64 Release (Rust off, miniaudio). It starts and exits with 1 and the missing BIGFILE diagnostic, like x86. Nothing after that point has run on x64. The guard stays in the repository.
+
+Verified on 2026-12-29: 23/23 CTests on MSVC Win32 Rust off and on, 21/21 on MSVC x64 Rust on and GNU x64 Rust off, 20/20 under AddressSanitizer on x86 and 18/18 on x64. dx11_resources and dx11_draw also passed under AddressSanitizer on x64. Both x86 engine binaries reached the missing BIGFILE diagnostic. No game assets were used. The x64 syntax pass compiles 288 of 289 files without pointer truncation warnings. Only the guard is left.
+
+Known limits:
+
+* The data of embedded pipeline and state nodes keeps its serialized address. Which of the two pointers holds the graph is not known, and nothing reads them.
+* Transition conditions, the data of other states and of nodes that are not fragments also keep serialized addresses.
+* Billboard modes 1 and 2 are still not drawn, and the layout of Billboard2 is not confirmed.
+* The extra data of uber objects (IntroDataUberObject) is not converted. That of triggers, as spinnycube.cpp declares it, needs no conversion.
+* Whether real files satisfy the strict checks is unknown. x86 does not apply them.
+* No flare, billboard or animation graph was drawn or played from converted data.
+
+Next: LogicInputBlob, Pickup, Objective and the other structures read by id, UberObjectProp and IntroDataUberObject, and ScriptSound. Then the guard can go. Running x86 with locally owned game assets is the other open item.
+
+## Global data on x64
+
+game/GlobalData.{h,cpp} gives access to GlobalDatabase, GlobalPlayerInfo and GlobalLoading. On x86 they are used in place as before. With ICARUS_NATIVE_RESOURCES they are converted once, and the result belongs to the ResolveObject like that of Level. postprocessing/VarPassTexConvert.{h,cpp} converts the variables, passes and textures of the post-processing effects (DTP 5A0 of globalloading.drm). GlobalDatabase was missing from the earlier list of structures to convert.
+
+* Main.cpp and spinnycube.cpp use these functions. The effects are looked up once instead of every frame.
+* Active sets that GlobalLoading refers to several times stay shared.
+* The helpers for copying runs of members moved from LevelConvert.cpp to cdcResource/BlockCopy.h.
+* The x86 sizes of all these structures are now checked at compile time.
+
+Behavior changes in the x86 engine, none exercised with game assets:
+
+* If one of these objects or the effects are missing, the engine prints which one and exits with 1. It used to crash.
+* A player intro with an index beyond the list of player models keeps player.drm. It used to read past the list.
+
+tests/globals.cpp (global_layout) runs the same expectations on the x86 payload in place and on the converted data, with unload and reload and malformed cases. It then loads synthetic object files through the real ObjectManager and ObjectSection and reads them with the engine's ScaleformManager, AugmentationSystem and ApplyGlobalParams. PPManager is not run, because it needs a render device, so no effect was drawn from converted data.
+
+Of 23 deliberate faults, the test caught 16 on x64. Four more are caught after adding checks. The other three have no visible effect on x64: a repeated conversion of a shared set, an earlier exit when the effects are missing, and freeing the result a moment later.
+
+audio_checks failed once in the first full run on MSVC Win32. It and audio_fmod wrote files with the same names into the same directory. Running both at once reproduced it 3 times in 3 pairs, and not in 119 pairs after audio_fmod got its own names.
+
+Verified on 2026-12-29 with the same matrix as below, including the finished tests/anim.cpp: 22/22 CTests on MSVC Win32 Rust off and on, 20/20 on MSVC x64 Rust on and GNU x64 Rust off, 19/19 under AddressSanitizer on x86 and 17/17 on x64. dx11_resources and dx11_draw also passed under AddressSanitizer on x64. Both engine binaries reached the missing BIGFILE diagnostic, which comes before any of this is loaded. No game assets were used. The x64 syntax pass compiles 279 of 288 files without pointer truncation warnings, with the same 9 files left.
+
+Known limits:
+
+* These are read from the payload by id through DTPDataSection::getPointer, hold pointers and still have only their x86 layout: LogicInputBlob with its nodes, Pickup, Objective, IntermediateMesh, and the emails, key codes and TV programs in uberobject.h. The guard in Resolve.cpp must stay until they are converted.
+* The extra data of intros, UberObjectProp and ScriptSound are also left, see below.
+* GlobalLoading::pp_defaultInputs keeps a serialized address. Nothing reads it.
+* Words of unknown meaning become zero if they are pointers.
+* More than 32 passes are rejected on x64, because PPManager has one bit for each.
+* Whether the real files satisfy the strict checks is unknown. x86 does not apply them.
+
+Existing behavior found on the way, left unchanged: PPPass::init rejects a pass with a texture index out of range, but still reads past the table before it returns. AugmentationSystem does not check the upgrade type of initial values.
+
+## Level on x64
+
+cdcWorld/LevelConvert.{h,cpp} builds a native Level with ADMD, Intro, IMFRef, UnitData, PostProcessing, Terrain and the stream portals from the untouched payload. It calls the scene cell and sound marker conversions, so both are now used by stream.cpp in builds with ICARUS_NATIVE_RESOURCES. postprocessing/ActiveSetConvert.{h,cpp} converts the list of active passes. A malformed part rejects the whole level with a message that names it.
+
+* STREAM_LoadLevelReturn converts the level. The result belongs to the ResolveObject (nativeRoot) and is freed with it, just before the payload.
+* Intro::sceneCellIdent points to the converted stream group, also when the group is not in the table of the unit.
+* Markers that are listed twice stay one marker.
+* The x86 sizes of all these structures are now checked at compile time.
+
+Behavior changes in the x86 engine, none exercised with game assets:
+
+* STREAM_LevelLoadAndInit returns null and frees the slot if the unit is missing. It used to crash.
+* A player intro without extra data is skipped instead of dereferenced.
+* The entries of objlist.dat hold an offset instead of a pointer, because their stride is fixed in the file. Nothing reads it yet.
+
+readAndParseObjectList reserved 8 bytes per object, which would have overflowed the heap on x64. The size on x86 is the same as before.
+
+tests/level.cpp (level_layout) runs the same expectations on the x86 payload in place and on the converted level, with unload and reload and 84 malformed levels. It then writes synthetic DRM files and loads them through the real stream.cpp and ObjectManager.cpp: object requests, the player replacement, dumping, a second load, and missing and malformed units. Scene layers, instances, markers and Resolve::Release are stand-ins, so no object was introduced for real.
+
+Of 23 deliberate faults in the converters and loader, the test caught 21. Two checks were added for the others, and both are caught now.
+
+Verified on 2026-12-29 with the same matrix as below. All CTests except anim_layout passed: 20 of 21 on MSVC Win32 Rust off and on, 18 of 19 on MSVC x64 Rust on and GNU x64 Rust off, 17 of 18 under AddressSanitizer on x86 and 15 of 16 on x64. anim_layout failed in all six in stateGraphChecks (tests/anim.cpp), because the animation state graph work was being edited in the same tree during the run. With the version of tests/anim.cpp saved at 15:45:38, only anim_layout and level_layout were built and run again, and both passed in all six. The whole matrix passed later, see Global data on x64. dx11_resources and dx11_draw also passed under AddressSanitizer on x64. Both engine binaries reached the missing BIGFILE diagnostic, which comes before a unit is loaded. No game assets were used.
+
+The x64 syntax pass compiles 277 of 286 files without pointer truncation warnings. The other 9 are still those behind Billboard.h, animationstategraph.h and the guard in Resolve.cpp.
+
+Known limits:
+
+* Intro::extraData1 still points to serialized data. Its layout depends on the object, which is not loaded yet at that point. Lens flares and deferred rendering have been converted since, see Intro data and animation graphs on x64. Uber objects have not.
+* These are read by the engine and still have only their x86 layout: UberObjectProp, IntermediateMesh, ScriptSound and the others listed under Global data on x64. The guard in Resolve.cpp must stay until they are converted.
+* PPActiveSet::varPassTex is null after conversion. The engine uses the effects of globalloading.drm instead, also on x86.
+* ADMD::signals, the Terrain collision and matrix tables and the unknown Terrain pointers keep serialized addresses. ADMD::SfxMarkers, the light tables and other unknown words become zero if they are pointers.
+* The layouts of the material overrides and fixed transforms follow from the existing declarations only.
+* Whether real levels satisfy the strict checks is unknown. x86 does not apply them.
+
+Existing behavior found on the way, left unchanged:
+
+* unit->resolveObject is never assigned, so an unloaded unit keeps its resource. Loading it again finds the resource and skips STREAM_FinishLoad: StreamUnitID stays -1 and its objects are not requested.
+* unit->sceneCellGroup is not reset when a slot is used again.
+* A marker that is listed twice is created twice.
+
+Validating x86 and the converters with locally owned game assets is the other open item.
+
+## Sound banks and miniaudio
+
+The engine can now play sound without FMOD. cdcSound/SoundBank.cpp reads FSB4 banks and cdcSound/MiniaudioDevice.cpp plays them behind the interface below. 3rdParty/miniaudio is version 0.11.26, unmodified, from commit 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 of github.com/mackron/miniaudio, public domain or MIT-0.
+
+miniaudio provides the output device and the MP3 decoder. The mixer is ours, because the engine depends on details of FMOD Ex. They were measured by letting the bundled library render to a file:
+
+* 2D gain per speaker is sqrt(front^2 + center^2 / 2 + back^2 / 4). Side and LFE are dropped on stereo.
+* 3D is constant power by x / (|x| + |z|). Height and distance have no effect, and the speaker mix is ignored.
+* Occlusion is two equal one-pole low-pass filters at 22050 * (1 - q)^2 Hz, for 3D only. Below q = 0.17 FMOD is weaker. That part is a fit to measured values, not a known formula.
+* Gains change over 64 frames, resampling is linear, and volume is limited to 1.
+* Sample rate and loop points come from the bank. Those of the engine are ignored, except that a loop end turns looping on.
+
+tests/audio.cpp plays 78 cases on both libraries and compares every sample (audio_compare, MSVC x86). All of them match, with differences below 0.001 of full scale outside of volume changes. Two deliberate differences: FMOD starts compressed sounds 1024 frames late, and it does not always decode the same MP3 or ADPCM data to the same sound. The test allows for the delay and repeats FMOD up to 20 times until it matches. miniaudio gave the same output every time.
+
+Supported are 8 and 16 bit PCM, Xbox IMA ADPCM and MPEG layer 2 and 3, mono and stereo. Layer 2 has no fixture. Other codecs, encrypted banks and more channels are rejected with a message, and the sound is then missing. Which of these the game uses is still unknown.
+
+FMOD stays the default on x86. ICARUS_AUDIO selects fmod, miniaudio or silent when the engine starts. ENABLE_MINIAUDIO is ON everywhere. Without a usable output the engine falls back to the silent device.
+
+Known limits:
+
+* Sounds are decoded completely when loaded. FMOD kept them compressed, so MP3 sounds take roughly ten times the memory. This matters for Switch.
+* The output is stereo, like FMOD's default here.
+* All voices are mixed. FMOD mixes only the most important ones.
+* The mixer holds a mutex that the engine takes for short changes.
+* Music streams go through the same interface and were not tested with real data.
+
+Verified on 2026-12-29 with the same matrix as below: 20/20 CTests on MSVC Win32 Rust off and on, 18/18 on MSVC x64 Rust on and GNU x64 Rust off, 17/17 under AddressSanitizer on x86 and 15/15 on x64. One case in audio_checks (two sounds ending in the same update) was added afterwards, and only the audio and sound tests were run again, in all six. sound_bank also covers 24 damaged headers, every truncation and 60000 random corruptions. The x64 scan is unchanged at 9 failing files, now of 284. The x86 engine with -DENABLE_FMOD=OFF was built, and all three engines reached the missing BIGFILE diagnostic, which comes before audio starts.
+
+`audio_checks output` opens the real audio device at volume 0. It is not in CTest. On this Windows machine a sound of 100 ms ended after 134 ms on x64 and 128 ms on x86. The audio tests compile and link for x86-64 and ARM64 Linux with zig but were not run there. Nothing was listened to, and no game sound was played.
+
+Next for audio: check real banks (codec, flags, loop points) once assets are available, and compare fmod and miniaudio by ear.
+
+## Audio device interface
+
+cdcSound/AudioDevice.h is now the only thing the engine sees of an audio library. Sample, Voice, snd.cpp and the music menu use it, and no FMOD type is left outside FmodAudioDevice.cpp. There are two devices:
+
+* FmodAudioDevice.cpp wraps the bundled FMOD Ex 4.26 with the calls the engine made before. It stays the reference and the default on x86.
+* SilentAudioDevice.cpp plays nothing and needs no library. It does not read sound banks, so it does not know lengths: a sound ends at the first update after it starts, and one with a loop end goes on until stopped. Anything that waits for a sound continues right away.
+
+The CMake option ENABLE_FMOD is ON for x86 and OFF otherwise. Turning it on for x64 is an error, because the bundled libraries are x86 only.
+
+Behavior changes in the x86 engine, none exercised with game assets:
+
+* VoiceCollection::Remove lowers the voice count. It never did, so all sound stopped for good after 512 voices.
+* Uploading or playing a sample goes through one more virtual call, and each voice has one more allocation.
+
+tests/audio.cpp runs the engine's Sample and Voice on a recording device (audio_checks), then on the silent one. On MSVC x86 it also runs them on the real FMOD library without output (audio_fmod), with a synthetic FSB4 bank. FMOD accepting that bank makes it a usable fixture for our own parser. The test also shows that FMOD loops a sound if either the bank or the engine says so. sound_layout now plays waves through the real SoundPlexWave, Voice and Sample.
+
+Verified on 2026-12-29 with the same matrix and commands as below: 18/18 CTests on MSVC Win32 Rust off and on, 17/17 on MSVC x64 Rust on and GNU x64 Rust off, 15/15 under AddressSanitizer on x86 and 14/14 on x64. The check for the loop setting was added afterwards, and only the audio and sound tests were run again, in all six. dx11_resources and dx11_draw also passed under AddressSanitizer on x64. A third x86 engine, configured with -DENABLE_FMOD=OFF, built without fmodex.dll. All three engine binaries reached the missing BIGFILE diagnostic, which comes before audio is initialized. Nothing was played audibly, and the Linux branch of the build was not configured.
+
+## Sound on x64
+
+cdcSound/SoundConvert.{h,cpp} builds native SoundPlex trees from the untouched payload. Nodes that are referenced from several places stay shared, and stream names are borrowed. It checks blocks, node types, that names end, the position of a choice list, and that no tree contains itself or is deeper than 256 nodes. cdcSound/SfxMarkerConvert.{h,cpp} converts a marker with its sounds and triggers, and checks that Start and End triggers only name sounds the marker has. cdcResource/SectionBlock.h holds the checked payload access that the scene and sound converters share.
+
+* DTPDataSection converts resources of type 13, which are a SoundPlex by themselves. Their native root exists before any relocation is resolved, so others can refer to it in any order.
+* ObjectSection converts the sounds in the base data. They used to keep serialized addresses.
+* The string table in localstr.cpp keeps its offsets and has a separate list of pointers.
+
+Behavior changes in the x86 engine, none exercised with game assets:
+
+* An absent sound is skipped instead of dereferenced: in SoundPlexCollection::Create, in the sound tree UI, when a marker starts it, and when an assignment without a playable child ends.
+* WaveSection ignores ids above 4095 and releases of unloaded waves.
+* Sample::Upload clears all of FMOD_CREATESOUNDEXINFO. It left the last four bytes, ignoresetfilesystem, undefined.
+* localstr_get returns an empty string before the table is loaded, which used to crash.
+
+tests/sound.cpp (sound_layout) plays every known node kind through SoundPlexCollection and runs a marker through SFXMARKER_ProcessAllMarkers as the listener moves. The same expectations run on the x86 payload in place and on the converted data. It covers shared nodes, a second owner, unload and reload, the string table and 40 malformed cases. Waves and streams were stand-ins, so no audio was produced.
+
+Verified on 2026-12-29 with the same matrix and commands as below: 16/16 CTests on MSVC Win32 Rust off and on, MSVC x64 Rust on and GNU x64 Rust off, 13/13 under AddressSanitizer on x86 and x64. The 40th malformed case was added afterwards, and only sound_layout was run again, in all six. dx11_resources and dx11_draw also passed under AddressSanitizer on x64. Both engine binaries reached the missing BIGFILE diagnostic. No game assets were used.
+
+A syntax-only MSVC x64 pass with ICARUS_NATIVE_RESOURCES now compiles 271 of 280 engine files, without pointer truncation warnings. The other 9 stop at Billboard.h (7, including those through LensFlareAndCoronaID.h), animationstategraph.h and the guard in Resolve.cpp.
+
+Compiling is not enough. These structures hold pointers, compile for x64 and still have only their serialized x86 layout: Level, ADMD, Intro, IMFRef, UnitData, Terrain, IntermediateMesh and ScriptSound. Only the guard in Resolve.cpp keeps the x64 engine from using them now, so it must stay until they are converted. (Since then all but IntermediateMesh and ScriptSound were converted, see Level on x64.)
+
+Known limits:
+
+* convertSfxMarker is called by the Level conversion above, which was added later.
+* The layouts of node types 7 and 9 to 16 are unknown, so their data still refers to the payload. Of Envelope and Assignment only the first pointer is converted, of Wave only the id. The engine uses no more than that today.
+* m_soundData and sfxmarker::sounds are null after conversion. No engine code uses them.
+* A sound resource that is referenced by offset instead of by id gets a second copy, with its own choice list position.
+* References by id are looked up while playing. A cycle through them would still hang or overflow the stack, as before.
+* Sounds inside scripts (ScriptSound) are not converted. Only the decompiler uses them.
+* Whether real sounds satisfy the strict checks is unknown. x86 does not apply them.
+
+Existing behavior found on the way, left unchanged: SFXMARKER_Create never frees its handles, and starting a sound that cannot be played leaks its SoundOwner.
+
+Next independent step: Level with ADMD, Intro, IMFRef, UnitData and Terrain, which connects the scene cell and marker conversions. Billboards and the animation state graph remain after that. Validating x86 and the converters with locally owned game assets is the other open item.
+
+## Scene cells on x64
+
+cdcScene/SceneConvert.{h,cpp} builds a native CellGroupData with its cells, cell headers, terrain records, stream groups and symbols from the untouched payload. Cells and stream groups that are referenced from several places stay shared. The group header, BSP nodes and strings contain no pointers and are borrowed. It checks all blocks and counts, that strings end, that every BSP leaf a lookup can reach names an existing cell, that BSP nodes do not lead back to themselves, and that no cell contains itself.
+
+CookedBSP now keeps node indices on both widths. It used to replace them with pointers in the payload, which does not fit on x64 and would have relocated the nodes twice if a second cell group used the same data.
+
+Behavior changes in the x86 engine, none exercised with game assets:
+
+* The BSP payload is no longer written to. The lookup logic is unchanged and passes the synthetic test, but was not compared with the old code at run time.
+* SceneCellContainer::GetCellFromPoint returns null for a group without cells instead of reading an empty table.
+
+tests/scene.cpp (scene_layout) converts a group with nested and shared cells, then finds cells by point through the engine's SceneCellGroup. The same expectations run on the x86 payload in place and on the converted group. It covers unload and reload, an empty group and 30 malformed groups.
+
+Verified on 2026-12-29 with the same matrix and commands as below: 15/15 CTests on MSVC Win32 Rust off and on, MSVC x64 Rust on and GNU x64 Rust off, 12/12 under AddressSanitizer on x86 and x64. dx11_resources and dx11_draw also passed under AddressSanitizer on x64. Both engine binaries reached the missing BIGFILE diagnostic. No game assets were used.
+
+Known limits:
+
+* convertCellGroup is called by the Level conversion above, which was added later and also maps Intro::sceneCellIdent.
+* Portals, CellStreamData, dword58 and pUserData have unknown layouts and still refer to serialized data. Unknown words that turn out to be pointers become zero.
+* That symbols are relocated string pointers follows from the existing declaration only. Portal symbols are not converted.
+* Whether real cell groups satisfy the strict checks is unknown. x86 does not apply them.
+
+Existing behavior found on the way, left unchanged: SceneCellContainer::GetCellFromPoint computes a point relative to the group's origin but searches with the original one. SceneCellGroup never frees its cells.
+
+## Scripts and animation on x64
+
+cdcScript/ScriptConvert.{h,cpp} builds native scripts from the untouched payloads. All scripts loaded by one DRM are converted together, because they refer to each other in any order, and either all or none are accepted. Functions, prototypes, vtables, members and types that are referenced from several places stay shared, also with scripts from earlier DRMs. Bytecode words and initial values are now uintptr_t, so operands can hold pointers and jump targets keep their word offsets. On x86 this is the same type as before and scripts are still used in place, unchecked.
+
+On x64 ScriptSection counts the references of section records and frees a script with the last one. On x86 ReleaseResource is still a stub that never frees scripts.
+
+cdcAnim/AnimConvert.{h,cpp} converts the fragment header and leaves its tables in the payload. It walks the tables like AnimFragmentNode does and rejects a fragment whose keys, channels or decoders would leave them.
+
+Behavior changes in the x86 engine, none exercised with game assets:
+
+* ScriptSection and AnimationSection ignore data outside a resource. ScriptSection also ignores unknown ids, which used to crash.
+* NativeScriptType::InitFunction reports a function index that the script does not have instead of writing past the array.
+* A freed animation tracker slot is cleared.
+
+tests/script.cpp (script_layout) loads three generations of scripts through ScriptSection, with references in both directions. The same expectations run on the x86 payload in place and on the converted scripts. It covers linking, sharing with a second DRM, unload and reload, and 21 malformed DRMs. tests/anim.cpp (anim_layout) loads fragments through AnimationSection and decodes a pose and all channel kinds of an animation with AnimFragmentNode on both widths, plus 16 malformed fragments.
+
+Verified on 2026-12-29 with the same matrix and commands as below: 14/14 CTests on MSVC Win32 Rust off and on, MSVC x64 Rust on and GNU x64 Rust off, 11/11 under AddressSanitizer on x86 and x64. dx11_resources and dx11_draw also passed under AddressSanitizer on x64. Both engine binaries reached the missing BIGFILE diagnostic. No game assets were used. The bytecode interpreter does not exist yet, so bytecode was converted but never executed.
+
+Known limits, native build only:
+
+* Initial values of native types keep their serialized layout, including 4-byte pointer slots. The decompiler shows them as todo there.
+* The layouts behind struct, enum, map and compound array types are unknown, so those pointers refer to serialized data. ScriptTypeStreamData::m_prototypes is null because its length is unknown. Relocated words in the unknown header fields are zero.
+* A script that refers to a type outside its DRM and dependencies is rejected. An absent type converts to null. Whether real scripts satisfy this and the other strict checks is unknown.
+* Function, prototype, type and string operands are checked by opcode, using the operand list of the decompiler. A gap in that list could reject a real script or leave an operand serialized.
+* Script objects can outlive their type's section record, but not the types and data it refers to.
+* Animations with channel flags (mask bits 8 to 11) are only checked up to there, since AnimFragmentNode stops with an error on them. A fragment without keys is rejected. Extra channels have no users, and only their start is checked.
+
+Existing behavior found on the way, left unchanged:
+
+* ScriptBinaryLoader::Link only sorts three or more scripts. With two, a child listed before its parent does not inherit the native type.
+* AnimFragmentNode does not advance past a channel of kind 3 (zero), so all later channels of that fragment also read as zero.
+* Animation ids are stored in 16 bits but compared with 32-bit section ids.
+
+## Materials and drawing on x64
+
+cdcRender/MaterialConvert.{h,cpp} builds a native MaterialBlob with its passes, texture references, constants and input specs from the untouched payload. The result owns all of these, so MaterialSection frees the payload after conversion. Passes and input specs that are used twice stay shared. It checks part sizes and alignment, texture slots and scene or instance texture indices, constant rows (32 per pass, 8 instance rows), and that input alternatives end. On x86 the material still uses the relocated payload in place, unchecked.
+
+MaterialSection now matches the base class signature. On both widths it ignores unknown ids instead of inserting them, and ignores data outside a material or for one that is already loaded. PCDX11StateManager cleared only half of four pointer arrays on x64, which is fixed. convertMesh now also rejects a mesh at an unaligned address.
+
+tests/material.cpp (material_layout) checks the converter on both widths, compares it with the in-place data on x86, and covers absent parts and 28 malformed materials. tests/dx11_draw.cpp (dx11_draw, needs ICARUS_DX11_PROBE and d3dcompiler) loads a synthetic mesh, two materials, four shader libraries and a texture through the engine's section handlers. It draws through the render lists, PCDX11Scene and the Normal, Composite and Translucent passes on WARP, and compares every pixel of a 64x64 image with a computed one, before and after a change of instance parameters and after unload and reload.
+
+Verified on 2026-12-29 with the same matrix and commands as below: 12/12 CTests on MSVC Win32 Rust off and on, MSVC x64 Rust on and GNU x64 Rust off, 9/9 under AddressSanitizer on x86 and x64. dx11_resources and dx11_draw also passed under AddressSanitizer in the separate MSVC x64 tree with the probe enabled. x86 and x64 produced the same image (hash 86dfde05). Both engine binaries reached the missing BIGFILE diagnostic. No game assets were used, and nothing ran on a hardware driver.
+
+Existing engine behavior found while drawing, left unchanged:
+
+* The shared constant buffers are bound before their first upload creates them, so the very first frame has no matrices.
+* A texture is loaded on first use and bound from the next frame on.
+* A texture with filter 0 and wrap mode 0 gets no sampler, so D3D11 filters it linearly. PCDX11StateManager::reset leaves the sampler cache at those values.
+* PCDX11StreamDeclCache copies a quarter of the fallback vertex data (count * 4 instead of count * 16 bytes). Meshes that lack an input without an alternative get wrong defaults.
+* The DrawableListsAndMasks constructor allocates its lists 32 times because of a stray loop.
+
+Known limits:
+
+* Terrain drawing, skinning, the depth, shadow, bloom and predator passes, scene and instance textures, and vertex textures were not drawn.
+* Whether real materials satisfy the strict checks is unknown. x86 does not apply them.
+* Shader payloads are not validated, and ShaderLibSection still inserts unknown ids.
+* The native ResolveReceiver still refuses render types, so only tests load them on x64.
+
+## DX11 meshes and terrain on x64
+
+PCDX11RenderModel and PCDX11RenderTerrain build for x64 and use convertMesh and convertTerrain there, through resConstructResolved. On x86 they still patch the payload in place. Buffer creation is shared by both widths. Native builds reject resources that need more than one 10 MiB pool buffer, since PCDX11StaticPool would dereference null. Both converters now reject a vertex stride of zero, which divides by zero in the pool.
+
+dx11_resources is a new CTest enabled by ICARUS_DX11_PROBE. It links the whole cdcRender backend, creates the real PCDX11RenderDevice on the WARP software device, loads the synthetic DRMs and reads the vertex and index buffers back. It loads the repository's res/DXHRDC.shad, as the engine does. It does not draw anything, and WARP says nothing about hardware drivers. A static library is involved, so GNU trees need CMAKE_AR.
+
+Verified on 2026-12-29 with the same matrix and commands as below: 10/10 CTests on MSVC Win32 Rust off and on, MSVC x64 Rust on and GNU x64 Rust off, 8/8 under AddressSanitizer on x86 and x64. dx11_resources also passed under AddressSanitizer in a separate MSVC x64 tree with the probe enabled. Both engine binaries reached the missing BIGFILE diagnostic. No game assets were used.
+
+What still blocks the full x64 build is listed under Scene cells above.
+
+Known limits:
+
+* The native ResolveReceiver still refuses render resource types, so only tests/dx11_resources.cpp loads them on x64.
+* Static buffers do not return their pool space when deleted. This predates the change.
+
+## Native terrain
+
+cdcRender/TerrainConvert.{h,cpp} does for terrain what MeshData does for meshes. relocateTerrain is the previous in-place x86 patching, moved out of PCDX11RenderTerrain::resConstruct. convertTerrain builds native groups, vertex buffer records and the geometry table from the untouched payload. It borrows the header, nodes, indices, declarations and chunk arrays, which contain no pointers. It checks all header offsets and counts, material, texture, vertex buffer and declaration indices, vertex ranges, and each chunk's group and index range. Shared range and table checks are in cdcRender/PayloadView.h.
+
+The x86 path remains unchecked. Its only intended behavior change is that the temporary declaration table is no longer leaked.
+
+Verified on 2026-12-29 with the same matrix and commands as below: 9/9 CTests on MSVC Win32 Rust off and on, MSVC x64 Rust on and GNU x64 Rust off, 8/8 under AddressSanitizer on x86 and x64. Both engine binaries reached the missing BIGFILE diagnostic. tests/terrain.cpp compares convertTerrain with relocateTerrain on x86, checks converted fields on both widths, and covers empty terrain, absent materials and textures, cache hits and malformed terrain. The DX11 terrain drawing path was compiled but not run. No game assets were used.
+
+Known limits:
+
+* PCDX11RenderTerrain::resFree is still a stub, so the engine leaks terrain and its buffers. This predates the change.
+* An absent material converts to null, as on x86. CommonRenderTerrainInstance then dereferences it.
+* The block at header offset 3C has an unknown layout, so only its start is checked. secondaryVertexDataOffset has no users and is not checked. Index values are not compared with vertex counts.
+* A group with an invalid vertex buffer index rejects the terrain even if no chunk uses it. Confirm with real assets.
+
+## Native render meshes
+
+cdcRender/MeshData.{h,cpp} holds the pointer handling for render models, without any graphics device. relocateMesh is the previous in-place x86 patching, moved out of PCDX11RenderModel::resConstruct. convertMesh builds a native ModelData with primitive groups and batches from the untouched payload and the record's slots. It checks the mesh-relative offsets, counts, material and fourBase indices, vertex, index and declaration ranges. RenderResource gained resConstructResolved, which gives a resource access to its slots and can reject the DRM.
+
+relocateMesh is unchecked and not declared in native builds.
+
+Behavior changes in the x86 engine, none exercised with game assets:
+
+* PCDX11RenderModel initializes its batch list. Releasing a placeholder mesh (vsSelect -1) used to loop over uninitialized members.
+* RenderResourceSection ignores unknown handles instead of inserting empty entries, and ignores data outside a resource. A cached resource requested with a different size is still shared, and now logged.
+
+Verified on 2026-12-29 with the same matrix and commands as below: 8/8 CTests on MSVC Win32 Rust off and on, MSVC x64 Rust on and GNU x64 Rust off, 7/7 under AddressSanitizer on x86 and x64. Both engine binaries reached the missing BIGFILE diagnostic. tests/mesh.cpp uses a stand-in for PCDX11RenderModel. It checks every converted field on both widths, compares convertMesh with relocateMesh on x86, and covers absent parts, a placeholder, cache hits and 27 malformed meshes. The DX11 mesh drawing path was compiled but not run.
+
+Known limits:
+
+* The bone table (5C) and the block at 70 have unknown layouts. Only their start is checked. The skeleton pointer in MeshHeader is unused.
+* Whether real meshes satisfy the 4-byte alignment and material count checks is unknown.
+* Texture payloads contain no relocated pointers, but PCDX11Texture::resFill trusts the header. Render model data (27) was not examined.
+
 ## Native models
 
 The x64 test build now converts each dtp::Model referenced by an object, with its segment lists and bone map header. ObjectSection owns the results and converts a model referenced twice once. Segment counts, bone counts and block sizes are checked. x86 still overlays the payload and does not check them.
@@ -14,8 +334,6 @@ Known limits, native build only:
 * renderMesh is a runtime object. Tests use a stand-in address because no native render resource handler exists yet.
 * Bone map entries, HInfo and animations are borrowed serialized bytes. HInfo has no definition in the tree.
 * oldNumSegments is checked against oldSegmentList even when a segment list replaces it. Confirm with real assets that this is not too strict.
-
-Next independent test: audit RenderResourceSection and the render mesh headers for serialized pointers, then build a synthetic mesh fixture that needs no device. Material, script and animation sections also remain.
 
 ## Native object base data
 
