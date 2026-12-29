@@ -28,17 +28,6 @@ extern char buildType[16];
 
 namespace cdc {
 
-void ObjectTracker::increaseCountOnResolveObject() {
-	if (resolveObject)
-		resolveObject->m_ref++;
-}
-
-ObjectTracker objects[604];
-
-ObjectManager::ObjectManager() {
-	memset(objects, 0, sizeof(objects));
-}
-
 void ObjectManager::RegisterObjectFamily(
 	int32_t fId,
 	InitFunc *fInit,
@@ -64,8 +53,6 @@ void ObjectManager::RegisterObjectFamily(
 		unknown
 	};
 }
-
-ObjectManager *g_objectManager = nullptr;
 
 void ensureObjectManager() {
 	if (!g_objectManager)
@@ -168,47 +155,9 @@ void readAndParseObjectList() {
 	delete[] filelist;
 }
 
-ObjectTracker *getByObjectListIndex(uint32_t objectListIndex) {
-	for (uint32_t i = 0; i < 604; i++)
-		if (objects[i].state != 0 && objects[i].objectListIndex == objectListIndex)
-			return objects + i;
-
-	return nullptr;
-}
-
-ObjectTracker *allocObjectSlot(int32_t id, uint16_t state) {
-	if (id <= 0 || id > g_objectManager->objectList->count)
-		return nullptr;
-
-	uint32_t i = 0;
-	while (i < 604 && objects[i].state) i++;
-	if (i == 604)
-		return nullptr;
-
-	ObjectTracker *obj = &objects[i];
-	obj->state = state;
-	obj->objectListIndex = id;
-	obj->name = nullptr;
-	obj->refCount = 1;
-	obj->resolveObject = nullptr;
-	obj->debugHide = false;
-
-	g_objectManager->objectList->entries[id-1].slot = i;
-
-	return obj;
-}
-
 void objectLoadCallback(void*, void*, void*, ResolveObject* resolveObject) {
 	printf("objectLoadCallback %p %s\n", resolveObject, resolveObject->path);
 	// TODO
-}
-
-void objectCancelCallback(ObjectTracker *ot, ResolveObject *ro) {
-	if (ot->objBlob) {
-		g_objectManager->objectList->entries[ot->objectListIndex-1].slot = ~0u;
-		ot->resolveObject = nullptr;
-		ot->state = 0;
-	}
 }
 
 uint32_t objectIdByName(const char *name) {
@@ -238,7 +187,7 @@ static void requestObject(uint32_t id, uint8_t priority) {
 	char *objname = g_objectManager->objectList->entries[id-1].name;
 	GameShell::LOAD_ObjectFileName(path, objname);
 	printf("requesting object %s pobj=%p ", objname, objectTracker);
-	objectTracker->resolveObject = ResolveObject::create(
+	ResolveObject *resolveObject = ResolveObject::create(
 		path,
 		&objectLoadCallback,
 		nullptr,
@@ -248,7 +197,13 @@ static void requestObject(uint32_t id, uint8_t priority) {
 		objectTracker,
 		0,
 		priority);
-	printf("robj=%p\n", objectTracker->resolveObject);
+	printf("robj=%p\n", resolveObject);
+	if (resolveObject->failed) {
+		// objectCancelCallback already ran and may have freed the tracker
+		resolveObject->Release();
+		return;
+	}
+	objectTracker->resolveObject = resolveObject;
 }
 
 void requestObjectHigh(uint32_t id) {

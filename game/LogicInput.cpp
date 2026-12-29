@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <vector>
 #include "cdcGameShell/cdcGameShell.h"
 #include "cdcResource/DTPDataSection.h"
 #include "cdcResource/ResolveObject.h"
@@ -10,34 +12,46 @@
 
 using namespace cdc;
 
+[[noreturn]] static void unreachableInput() {
+#ifdef _MSC_VER
+	__assume(0);
+#else
+	__builtin_unreachable();
+#endif
+}
+
 static ResolveObject *s_logicInputResolveObject = nullptr;
 static LogicInput *s_logicInputs = nullptr;
 static uint32_t s_numLogicInputs = 0;
 
+void logicinput_unload_database() {
+	delete[] s_logicInputs;
+	s_logicInputs = nullptr;
+	s_numLogicInputs = 0;
+	if (s_logicInputResolveObject)
+		s_logicInputResolveObject->Release();
+	s_logicInputResolveObject = nullptr;
+}
+
 void logicinput_load_database() {
-	void *logicinputDatabase = nullptr;
-	char path[256] = "\0";
+	logicinput_unload_database();
+	char path[256]{};
 	GameShell::LOAD_ObjectFileName(path, "logicinput_database");
 	s_logicInputResolveObject = ResolveObject::create(
 		path, nullptr, nullptr, nullptr,
-		&logicinputDatabase, nullptr, nullptr, 0, cdc::FileRequest::NORMAL);
+		nullptr, nullptr, nullptr, 0, cdc::FileRequest::NORMAL);
+	getDefaultFileSystem()->processAll();
 
-	FileSystem *fs = getDefaultFileSystem();
-	fs->processAll();
-
-	// [count]
-	// [dtp id 0]
-	// [dtp id 1]
-	// ...
-
-	s_numLogicInputs = *(uint32_t*)logicinputDatabase;
-	s_logicInputs = new LogicInput[s_numLogicInputs];
-
-	if (logicinputDatabase) {
-		uint32_t *dtpIds = 1+(uint32_t*)logicinputDatabase;
-		for (uint32_t i=0; i<s_numLogicInputs; i++) {
-			s_logicInputs[i].fromDTP(dtpIds[i]);
-		}
+	std::vector<uint32_t> ids;
+	if (!s_logicInputResolveObject->readRootIds(ids)) {
+		std::fprintf(stderr, "Invalid logic input database: %s\n", path);
+		logicinput_unload_database();
+		return;
+	}
+	s_logicInputs = new LogicInput[ids.size()];
+	for (auto id : ids) {
+		if (DTPDataSection::getPointer(id))
+			s_logicInputs[s_numLogicInputs++].fromDTP(id);
 	}
 }
 
@@ -102,6 +116,7 @@ int32_t LogicInput::evalNodeInt(LogicInputNode *node, uint32_t inputSystemIndex)
 		if (!ind->dtpIndex)
 			return 0;
 		LogicInput *refInput = logicinput_from_dtp_index(ind->dtpIndex);
+		if (!refInput) return 0;
 		refInput->m_fixedValue = 0;
 		refInput->m_fixedValue = refInput->evalNodeInt(&refInput->m_dtpData->mainNode, inputSystemIndex);
 		return refInput->m_fixedValue;
@@ -136,6 +151,7 @@ float LogicInput::evalNodeFloat(LogicInputNode *node, bool queryFloatDirectly, u
 		if (!ind->dtpIndex)
 			return 0.0f;
 		LogicInput *refInput = logicinput_from_dtp_index(ind->dtpIndex);
+		if (!refInput) return 0;
 
 		if (queryFloatDirectly)
 			return refInput->evalFloatInternal(inputSystemIndex);
@@ -147,7 +163,7 @@ float LogicInput::evalNodeFloat(LogicInputNode *node, bool queryFloatDirectly, u
 			return evalNodeFloat(&refInput->m_dtpData->mainNode, false, inputSystemIndex);
 		return 0.0f;
 	}
-	__builtin_unreachable();
+	unreachableInput();
 }
 
 float LogicInput::evalFloatInternal(uint32_t inputSystemIndex) {
@@ -242,10 +258,11 @@ uint32_t LogicInputNode::getDUPR(uint32_t inputSystemIndex) {
 
 	} else if (auto *ind = asIndirectNode()) { // 4
 		if (ind->dtpIndex)
-			return logicinput_from_dtp_index(ind->dtpIndex)->getDUPR(inputSystemIndex);
+			if (auto *input = logicinput_from_dtp_index(ind->dtpIndex))
+				return input->getDUPR(inputSystemIndex);
 		return 0;
 	}
-	__builtin_unreachable();
+	unreachableInput();
 }
 
 uint32_t LogicInputNode::getKeyIndex(LogicInputNode *node) {

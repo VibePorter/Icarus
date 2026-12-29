@@ -9,7 +9,7 @@ class DTPDataSection : public cdc::ResolveSection {
 		uint8_t resourceType;
 		uint16_t word6;
 		uint32_t dword8;
-		uint32_t dwordC;
+		uint32_t payloadSize;
 		char data[];
 	};
 

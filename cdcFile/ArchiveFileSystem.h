@@ -1,4 +1,6 @@
 #pragma once
+#include <array>
+#include <memory>
 #include "FileSystem.h"
 #include "FileSystemLayer.h"
 
@@ -28,16 +30,13 @@ class ArchiveFileSystem : public cdc::FileSystemLayer {
 protected:
 	uint32_t languageMask = 0xBFFF0001; // DX11 English
 
-	cdc::File **bigfiles = nullptr;
-	uint32_t bigfileCount;
-	uint32_t chunkSize;
-
-	BigfileEntry *entries;
-	uint32_t *hashes;
-	uint32_t *fullIndex;
-
-	uint32_t fileCount;
-	char prefix[64];
+	// The reference build expects nine parts. ArchiveFile borrows these handles.
+	std::array<std::unique_ptr<cdc::File>, 9> bigfiles;
+	uint32_t chunkSize = 0;
+	std::unique_ptr<BigfileEntry[]> entries;
+	std::unique_ptr<uint32_t[]> hashes;
+	uint32_t fileCount = 0;
+	char prefix[64]{};
 public:
 	ArchiveFileSystem(cdc::FileSystem *wrapped) : FileSystemLayer(wrapped) {}
 	bool readIndex(const char *basePath, int i);

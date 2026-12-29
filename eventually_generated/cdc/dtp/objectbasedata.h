@@ -14,6 +14,7 @@ struct AnimStateGraph;
 struct Model;
 struct SoundPlex;
 
+// Offsets are the serialized ones. Native builds convert the block, see ObjectSection.cpp.
 struct ObjectBaseData {
 
 	struct SoundHandle {
@@ -80,7 +81,9 @@ struct ObjectBaseData {
 	uint32_t dwordB8;
 	void *TuneDataPtr; // BC, override data in object by this
 	uint32_t m_scriptTypeID; // C0
-	cdc::ObjectBlobAnim **animationsC4;
+#ifndef ICARUS_NATIVE_RESOURCES
+	cdc::ObjectBlobAnim **animationsC4; // TODO: element count unknown, so the native build can't convert it
+#endif
 	uint32_t dwordC8;
 	uint32_t dwordCC;
 	uint32_t dwordD0;
@@ -111,6 +114,8 @@ struct ObjectBaseData {
 	uint32_t hasDeferredLightMaybe;
 };
 
+#ifndef ICARUS_NATIVE_RESOURCES
 static_assert(sizeof(ObjectBaseData) == 0x130);
+#endif
 
 }

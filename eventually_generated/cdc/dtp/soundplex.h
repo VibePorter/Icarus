@@ -3,6 +3,8 @@
 
 namespace dtp {
 
+static_assert(sizeof(void*) == 4, "SoundPlex still has its serialized 32-bit layout");
+
 struct SoundPlex {
 	enum SoundPlexSelector { // 137
 		SoundPlexSelector_Silence = 0,

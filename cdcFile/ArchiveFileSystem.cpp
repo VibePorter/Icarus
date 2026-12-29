@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <string>
+#include "ArchiveCrc.h"
 #include <cstdio>
 #include <cstring>
 #include "ArchiveFileSystem.h"
@@ -21,46 +23,37 @@ char *strlwr(char *s) {
 
 #endif
 
-struct ArchiveHeader {
-	uint32_t chunkSize;
-	char prefix[64];
-	uint32_t fileCount;
-};
-
-static_assert(sizeof(ArchiveHeader) == 72);
-
-static uint32_t crc32(const char *data, uint32_t length) {
-	int32_t hash = -1;
-
-	while (length--) {
-		char c = *data++;
-		hash = (c << 24) ^ hash;
-		for (uint32_t x=0; x<8; x++) {
-			if (hash >= 0)
-				hash = 2 * hash;
-			else
-				hash = 2 * hash ^ 0x4C11DB7;
-		}
-	}
-	return (uint32_t)~hash;
-}
+using icarus::ArchiveHeader;
+static_assert(sizeof(BigfileEntry) == 16);
 
 uint32_t pathCrc32(const char *path) {
-	char buffer[256];
-	strcpy(buffer, path);
-	strlwr(buffer);
-	uint32_t h = crc32(buffer, strlen(buffer));
-	return h;
+    char local[256];
+    const size_t size = strlen(path);
+    std::string overflow;
+    char* buffer = local;
+    if (size >= sizeof(local)) {
+        overflow.assign(path, size);
+        buffer = overflow.data();
+    } else {
+        memcpy(local, path, size + 1);
+    }
+    strlwr(buffer);
+#ifdef ICARUS_RUST
+    return icarus::icarus_crc(buffer, size);
+#else
+    return icarus::tableCrc(buffer, size);
+#endif
 }
 
-static void replaceNumberSuffix(const char *src, char *dst, int i) {
-	char suffix[12];
-	sprintf(suffix, ".%03d", i);
-	strcpy(dst, src);
-	if (char *period = strrchr(dst, '.'))
-		*period = '\0';
-	char *insertionPoint = dst + strlen(dst);
-	memcpy(insertionPoint, suffix, strlen(suffix)+1);
+static std::string partPath(const char *basePath, int part) {
+	std::string path(basePath);
+	const auto dot = path.rfind('.');
+	const auto slash = path.find_last_of("/\\");
+	if (dot != std::string::npos && (slash == std::string::npos || dot > slash))
+		path.resize(dot);
+	char suffix[16];
+	snprintf(suffix, sizeof suffix, ".%03d", part);
+	return path + suffix;
 }
 
 FileRequest *ArchiveFile::createRequest(FileReceiver *receiver, const char *path, uint32_t offsetWithinFile) {
@@ -72,68 +65,86 @@ uint32_t ArchiveFile::getSize() {
 }
 
 bool ArchiveFileSystem::readIndex(const char *basePath, int i) {
-	char path[160];
-	replaceNumberSuffix(basePath, path, i);
-	File *file000 = wrapped->createFile(path);
-
-	ArchiveHeader header;
-	auto headerReceiver = FileUserBufferReceiver::create((void*)&header);
-	auto headerRequest = wrapped->createRequest(headerReceiver, path, 0);
-	if (!headerRequest)
+	// A second load would invalidate the entry pointers borrowed by ArchiveFile.
+	if (bigfiles[0] || !basePath || i < 0)
 		return false;
-	headerRequest->setReadAmount(sizeof(ArchiveHeader));
-	headerRequest->submit(3);
-	headerRequest->decrRefCount();
-	wrapped->processAll();
+	const auto path = partPath(basePath, i);
+	std::unique_ptr<File> first(wrapped->createFile(path.c_str()));
+	if (!first)
+		return false;
+	const auto available = first->getSize();
+	if (available < sizeof(ArchiveHeader))
+		return false;
 
-	if (header.chunkSize)
-		chunkSize = header.chunkSize;
-	else
-		chunkSize = 0x7FF00000;
-	strcpy(prefix, header.prefix);
-	fileCount = header.fileCount;
+	auto read = [&](void *dst, uint32_t offset, uint32_t size) {
+		if (!size)
+			return true;
+		auto *receiver = FileUserBufferReceiver::create(dst);
+		auto *request = first->createRequest(receiver, path.c_str(), offset);
+		if (!request) {
+			delete receiver;
+			return false;
+		}
+		request->setReadAmount(size);
+		request->submit(FileRequest::NORMAL);
+		wrapped->processAll();
+		const bool complete = request->getCompletionStatus() == 3;
+		request->decrRefCount();
+		return complete;
+	};
 
-	fullIndex = new uint32_t[18 + fileCount * 5]; // sizeof(ArchiveHeader) / 4 + 1*count + 4*count
-	auto indexReceiver = FileUserBufferReceiver::create((void*)fullIndex);
-	auto indexRequest = wrapped->createRequest(indexReceiver, path, 0);
-	indexRequest->setReadAmount(72 + fileCount * 20);
-	indexRequest->submit(3);
-	indexRequest->decrRefCount();
-	wrapped->processAll();
+	ArchiveHeader header{};
+	if (!read(&header, 0, sizeof header) || !memchr(header.prefix, 0, sizeof header.prefix))
+		return false;
+	const auto count = header.fileCount;
+	constexpr uint32_t stride = sizeof(uint32_t) + sizeof(BigfileEntry);
+	if (count > (available - sizeof header) / stride)
+		return false;
 
-	hashes = fullIndex + 18;
-	entries = (BigfileEntry*)(hashes + fileCount);
+	// Read directly into typed storage. The length check above bounds both products.
+	auto keys = std::make_unique<uint32_t[]>(count);
+	auto records = std::make_unique<BigfileEntry[]>(count);
+	const uint32_t keyBytes = count * sizeof(uint32_t);
+	if (!read(keys.get(), sizeof header, keyBytes) ||
+	    !std::is_sorted(keys.get(), keys.get() + count) ||
+	    !read(records.get(), sizeof header + keyBytes, count * sizeof(BigfileEntry)))
+		return false;
 
-	// TODO: compute bigfileCount properly
-	bigfileCount = 9;
-
-	bigfiles = new cdc::File*[bigfileCount];
-	bigfiles[0] = file000;
-	for (uint32_t i = 1; i<bigfileCount; i++) {
-		replaceNumberSuffix(basePath, path, i);
-		bigfiles[i] = wrapped->createFile(path);
+	const uint32_t chunk = header.chunkSize ? header.chunkSize : 0x7FF00000;
+	decltype(bigfiles) parts;
+	parts[0] = std::move(first);
+	for (uint32_t n = 0; n < count; ++n) {
+		const auto part = (uint64_t(records[n].offset) << 11) / chunk;
+		if (part >= parts.size())
+			return false;
+		if (!parts[part]) {
+			parts[part].reset(wrapped->createFile(partPath(basePath, int(part)).c_str()));
+			if (!parts[part])
+				return false;
+		}
 	}
 
+	bigfiles = std::move(parts);
+	chunkSize = chunk;
+	memcpy(prefix, header.prefix, sizeof prefix);
+	fileCount = count;
+	hashes = std::move(keys);
+	entries = std::move(records);
 	return true;
 }
 
 BigfileEntry *ArchiveFileSystem::lookupEntry(const char *path) {
-	uint32_t hash = pathCrc32(path);
-	uint32_t *c = std::lower_bound(hashes, hashes + fileCount, hash);
-	uint32_t *e = hashes + fileCount;
-	if (c == e)
-		return nullptr; // beyond end
-
-	for (;*c == hash && c < e; c++)
-		if ((entries[c-hashes].language & languageMask) == languageMask)
-			break;
-
-	if (*c != hash)
-		return nullptr; // no matching entry
-
-	auto *entry = &entries[c-hashes];
-	// printf("found entry: offset=%08x size=%x\n", entry->offset, entry->uncompressedSize);
-	return entry;
+	if (!fileCount)
+		return nullptr;
+	const auto hash = pathCrc32(path);
+	auto *begin = hashes.get();
+	auto *end = begin + fileCount;
+	for (auto *key = std::lower_bound(begin, end, hash); key != end && *key == hash; ++key) {
+		auto &entry = entries[key - begin];
+		if ((entry.language & languageMask) == languageMask)
+			return &entry;
+	}
+	return nullptr;
 }
 
 const char *ArchiveFileSystem::getPrefix() {
@@ -149,11 +160,16 @@ FileRequest *ArchiveFileSystem::createRequest(
 		return wrapped->createRequest(receiver, path, offsetWithinFile);
 
 	auto entry = lookupEntry(path);
-	if (!entry) FatalError("Can't open file %s\n", path);
+	if (!entry) {
+		FatalError("Can't open file %s\n", path);
+		return nullptr;
+	}
 
 	auto offset = uint64_t(entry->offset) << 11;
 	auto index = offset / chunkSize;
 	auto req = bigfiles[index]->createRequest(receiver, path, (offset % chunkSize) + offsetWithinFile);
+	if (!req)
+		return nullptr;
 	req->setReadAmount(entry->uncompressedSize);
 	req->setCompressedSize(entry->compressedSize);
 	return req;
@@ -163,7 +179,7 @@ File *ArchiveFileSystem::createFile(const char *path) {
 	if (auto entry = lookupEntry(path)) {
 		auto offset = uint64_t(entry->offset) << 11;
 		auto index = offset / chunkSize;
-		return new ArchiveFile(entry, bigfiles[index], offset % chunkSize);
+		return new ArchiveFile(entry, bigfiles[index].get(), offset % chunkSize);
 	}
 	return nullptr;
 }

@@ -9,10 +9,11 @@ FileRequest *HackFile::createRequest(FileReceiver *receiver, const char *path, u
 }
 
 uint32_t HackFile::getSize() {
-	fseek(f->f, 0, SEEK_END);
-	size_t size = ftell(f->f);
-	fseek(f->f, 0, SEEK_SET);
-	return (uint32_t) size;
+	if (!f->f || fseek(f->f, 0, SEEK_END) != 0)
+		return 0;
+	const auto size = ftell(f->f);
+	rewind(f->f);
+	return size < 0 || uint64_t(size) > UINT32_MAX ? 0 : uint32_t(size);
 }
 
 
@@ -61,7 +62,7 @@ FileRequest *HackFileSystem::createRequest(FileReceiver *receiver, const char *p
 
 File *HackFileSystem::createFile(const char *path) {
 	FILE *f = fopen(path, "rb");
-	return new HackFile(this, std::make_shared<FileWrapper>(f));
+	return f ? new HackFile(this, std::make_shared<FileWrapper>(f)) : nullptr;
 }
 
 bool HackFileSystem::FileExists(const char *path) {
@@ -94,11 +95,19 @@ void HackFileSystem::processRequest() {
 	requests.erase(requests.begin());
 
 	printf("processing request file %p, %d+%d -> %p\n", req->f->f, req->offset, req->size, req->receiver);
+	if (req->completionStatus == 4) {
+		req->receiver->requestFailed(req);
+		req->decrRefCount();
+		return;
+	}
 	char *buffer = new char[req->size];
-	fseek(req->f->f, req->offset, SEEK_SET);
-	fread(buffer, req->size, 1, req->f->f);
-	req->receiver->requestStarted(req, req->size);
-	req->receiver->process(req, buffer, req->size, 0);
+	if (fseek(req->f->f, req->offset, SEEK_SET) == 0 &&
+	    fread(buffer, 1, req->size, req->f->f) == req->size) {
+		req->receiver->requestStarted(req, req->size);
+		req->receiver->process(req, buffer, req->size, 0);
+	} else {
+		req->completionStatus = 4;
+	}
 
 	if (req->completionStatus == 4)
 		req->receiver->requestFailed(req);

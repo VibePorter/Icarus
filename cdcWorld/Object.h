@@ -1,10 +1,13 @@
 #pragma once
-#include "cdcWorld/cdcWorldTypes.h"
+#include <cstdint>
 #include "cdc/dtp/animation.h"
 #include "cdc/dtp/objectbasedata.h"
+#include "cdcWorld/cdcWorldTypes.h"
 
 namespace cdc {
 
+// On x86 this overlays the serialized payload. In native builds ObjectSection
+// converts the payload field by field (offsets below are the serialized ones).
 struct Object {
 	// many of these fields are populated from dtpData by ObjectSection::construct
 	dtp::ObjectBaseData *dtpData;
@@ -14,7 +17,9 @@ struct Object {
 	uint32_t dword10;
 	uint32_t dword14; // own object list id
 	uint32_t dword18;
-	void **dword1C;
+#ifndef ICARUS_NATIVE_RESOURCES
+	void **dword1C; // TODO: element count unknown, so the native build can't convert it
+#endif
 	uint16_t word20;
 	uint8_t f22[10];
 	uint32_t dword2C;
@@ -49,5 +54,9 @@ struct Object {
 	uint32_t dword84;
 	uint32_t dword88;
 };
+
+#ifndef ICARUS_NATIVE_RESOURCES
+static_assert(sizeof(Object) == 0x8C);
+#endif
 
 }

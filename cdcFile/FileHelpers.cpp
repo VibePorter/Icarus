@@ -1,3 +1,4 @@
+#include <memory>
 #include <cstdlib> // for getenv
 #include <cstring>
 #include <string>
@@ -85,16 +86,31 @@ char *FSHelper_ReadFile(const char *path) {
 	}
 	uint32_t size = fs->getSize(path);
 
-	char *buffer = new char[size+1];
-	FileReceiver *rec = FileUserBufferReceiver::create(buffer);
-	FileRequest *req = fs->createRequest(rec, path, 0);
+	// Only the optional ID list has a caller that can handle a missing buffer.
+	auto failure = [&]() -> char * {
+		if (fs == lowerFileSystem)
+			return nullptr;
+		FatalError("Failed to read required file %s", path);
+		exit(1);
+	};
+	if (size == UINT32_MAX)
+		return failure();
+	auto buffer = std::make_unique<char[]>(size_t(size) + 1);
+	auto *rec = FileUserBufferReceiver::create(buffer.get());
+	auto *req = fs->createRequest(rec, path, 0);
+	if (!req) {
+		delete rec;
+		return failure();
+	}
+	req->setReadAmount(size);
 	req->submit(1);
 	fs->processUntil(req);
+	const bool complete = req->getCompletionStatus() == 3;
 	req->decrRefCount();
+	if (!complete)
+		return failure();
 	buffer[size] = '\0';
-	// req is owned by fs which takes care of it in processAll()
-
-	return buffer;
+	return buffer.release();
 }
 
 }

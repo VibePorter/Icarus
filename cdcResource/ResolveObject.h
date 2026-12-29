@@ -2,6 +2,9 @@
 #include <cstdint>
 #include "cdcSys/SList.h"
 #include <map>
+#include <memory>
+#include <optional>
+#include <vector>
 
 namespace cdc {
 
@@ -13,7 +16,7 @@ struct SectionRecord;
 class ResolveObject {
 public:
 	FileRequest *fileRequest = nullptr; // 8
-	SectionRecord *m_pRecord = nullptr; // C
+	std::unique_ptr<SectionRecord> m_pRecord; // C
 	int32_t m_ref = 0; // 14
 	const char *path; // 18
 	uint32_t rootSection = ~0u; // 1C
@@ -51,11 +54,18 @@ public:
 
 	static ResolveObject *find(const char *path);
 
-	ResolveObject(const char *path, decltype(m_it) it) : path(path), m_it(it) {}
+	ResolveObject(const char *path, decltype(m_it) it);
 	~ResolveObject();
 
 	void *getRootWrapped();
-	void markForRetry(uint32_t missingDeps, ResolveReceiver *rr);
+	bool readRootIds(std::vector<uint32_t>& ids) const;
+	std::optional<uintptr_t> pointerAt(uint32_t section, uint32_t site) const;
+	bool failed = false;
+	bool dependsOn(ResolveObject* other);
+	void fail();
+	void detachCache();
+	void unlinkFromDependencies();
+	void releaseDependencies();
 	void addDependency(ResolveObject *other);
 	void addDependant(ResolveObject *other);
 	void notifyDependants();

@@ -139,4 +139,5 @@ struct LogicInputHandlerY {
 
 struct UIActions;
 void logicinput_load_database();
+void logicinput_unload_database();
 void logicinput_build_ui(UIActions& uiact);

@@ -16,6 +16,7 @@ void hackResolveReceiver(FileSystem *fs, const char *path, ResolveSection **sect
 class ResolveReceiver : public FileReceiver {
 	// HACK: instead of parsing the DRM incrementally, everything goes into this buffer first
 	std::vector<char> buffer;
+	bool dependenciesRequested = false;
 	DRMIndex *index; // custom addition
 
 	ResolveObject *resolveObject; // 4

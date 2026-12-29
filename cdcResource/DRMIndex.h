@@ -16,9 +16,17 @@ struct LoadedSection {
 };
 
 class DRMIndex {
+	using Addresses = std::multimap<uintptr_t, LoadedSection>;
+	std::unordered_map<std::string, std::vector<Addresses::iterator>> byOwner;
 public:
+	DRMIndex() = default;
+	DRMIndex(const DRMIndex&) = delete;
+	DRMIndex& operator=(const DRMIndex&) = delete;
 	std::unordered_map<std::string, std::vector<cdc::DRMSectionHeader>> sectionHeaders;
-	std::map<uintptr_t, LoadedSection> loadedSections;
+	Addresses loadedSections;
+	void track(void* address, LoadedSection section);
+	void* payload(const std::string& path, uint32_t section) const;
+	void retire(const char* path);
 };
 
 extern DRMIndex drmIndex;

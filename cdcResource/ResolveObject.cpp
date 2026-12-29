@@ -1,5 +1,7 @@
+#include <unordered_set>
 #include <cstring> // for strdup
 #include "ResolveObject.h"
+#include "SectionRecord.h"
 #include "ResolveReceiver.h"
 #include "ResolveSection.h" // for g_resolveSections
 #include "cdcFile/ArchiveFileSystem.h"
@@ -54,7 +56,7 @@ ResolveObject *ResolveObject::create(
 	if (auto it = cachedObjects.find(pathCrc); it != cachedObjects.end()) {
 		auto *resolveObject = it->second;
 
-		if (outPtrWrapped && resolveObject->m_pRecord && resolveObject->m_pRecord->m_numEntries)
+		if (outPtrWrapped && resolveObject->m_pRecord)
 			*outPtrWrapped = resolveObject->getRootWrapped();
 
 		if (cancelCallback)
@@ -80,9 +82,9 @@ ResolveObject *ResolveObject::create(
 	auto *fs = getDefaultFileSystem();
 	auto *req = fs->createRequest(resolveReceiver, path, 0);
 	resolveObject->fileRequest = req;
-	req->submit(priority);
-
-	resolveObject->m_ref++;
+	resolveObject->m_ref = 1;
+	if (req) req->submit(priority);
+	else resolveObject->fail();
 	return resolveObject;
 }
 
@@ -93,29 +95,65 @@ ResolveObject *ResolveObject::find(const char *path) {
 	return nullptr;
 }
 
-ResolveObject::~ResolveObject() {
-	if (m_it != cachedObjects.end())
+ResolveObject::ResolveObject(const char *path, decltype(m_it) it) : path(path), m_it(it) {}
+
+void ResolveObject::detachCache() {
+	if (m_it != cachedObjects.end()) {
 		cachedObjects.erase(m_it);
-	free((void*)path);
-	for (auto *dependency : dependencies) {
+		m_it = cachedObjects.end();
+	}
+}
+
+// Forward links own references. Backlinks are weak.
+void ResolveObject::unlinkFromDependencies() {
+	for (auto* dependency : dependencies) {
+		auto& links = dependency->dependants;
+		for (auto it = links.begin(); it != links.end(); ) {
+			if (*it == this) links.erase(it);
+			else ++it;
+		}
+	}
+	numPendingDependencies = 0;
+}
+
+void ResolveObject::releaseDependencies() {
+	while (dependencies.head) {
+		auto* dependency = *dependencies.begin();
+		dependencies.erase(dependencies.begin());
 		dependency->Release();
 	}
 }
 
-
-void *ResolveObject::getRootWrapped() {
-	if (rootSection == ~0u)
-		return nullptr;
-	SectionRecord::Entry &entry = m_pRecord->m_pEntry[rootSection];
-	return g_resolveSections[entry.contentType]->GetBasePointer(entry.domainID);
+ResolveObject::~ResolveObject() {
+	detachCache();
+	releaseDependencies();
+	free((void*)path);
 }
 
-void ResolveObject::markForRetry(uint32_t missingDeps, ResolveReceiver *rr) {
-	(void)rr;
-	numPendingDependencies = missingDeps;
-	// byte34 = true;
-	fileRequest->cancel();
-	fileRequest = nullptr;
+bool ResolveObject::dependsOn(ResolveObject* other) {
+	std::vector<ResolveObject*> stack{this};
+	std::unordered_set<ResolveObject*> visited;
+	while (!stack.empty()) {
+		auto* node = stack.back();
+		stack.pop_back();
+		if (node == other) return true;
+		if (visited.insert(node).second)
+			for (auto* child : node->dependencies) stack.push_back(child);
+	}
+	return false;
+}
+
+void *ResolveObject::getRootWrapped() {
+	const auto *entry = m_pRecord ? m_pRecord->get(rootSection) : nullptr;
+	return entry ? entry->wrapped() : nullptr;
+}
+
+bool ResolveObject::readRootIds(std::vector<uint32_t>& ids) const {
+	return m_pRecord && m_pRecord->readIds(rootSection, ids);
+}
+
+std::optional<uintptr_t> ResolveObject::pointerAt(uint32_t section, uint32_t site) const {
+	return m_pRecord ? m_pRecord->pointerAt(section, site) : std::nullopt;
 }
 
 void ResolveObject::addDependency(ResolveObject *other) {
@@ -127,51 +165,67 @@ void ResolveObject::addDependant(ResolveObject *other) {
 }
 
 void ResolveObject::notifyDependants() {
-	for (auto *dependant : dependants) {
-		if (--dependant->numPendingDependencies == 0) {
-			printf("ready to load %s now (ro=%p, ro->rr=%p)\n", dependant->path, dependant, dependant->resolveReceiver);
-			auto req = getDefaultFileSystem()->createRequest(
-				dependant->resolveReceiver,
-				dependant->path,
-				0);
-			dependant->fileRequest = req;
-			req->submit(0);
-			// dependant->byte34 = false;
+	// Pop before dispatch. A failure callback may unlink other waiting parents.
+	while (dependants.head) {
+		auto* parent = *dependants.begin();
+		dependants.erase(dependants.begin());
+		if (failed) {
+			parent->fail();
+		} else if (--parent->numPendingDependencies == 0) {
+			auto* req = getDefaultFileSystem()->createRequest(parent->resolveReceiver, parent->path, 0);
+			parent->fileRequest = req;
+			if (req) req->submit(FileRequest::INTERRUPT);
+			else parent->fail();
 		}
 	}
 }
 
-int32_t ResolveObject::Release() { // returns a refcount
-	if (m_ref == 1) {
-		if (fileRequest)
-			fileRequest->cancel();
-		fileRequest = nullptr;
+void ResolveObject::fail() {
+	if (failed) return;
+	++m_ref; // keep this object alive across callbacks and dependency releases
+	failed = true;
+	detachCache();
+	unlinkFromDependencies();
+	auto* receiver = std::exchange(resolveReceiver, nullptr);
+	notifyDependants();
+	releaseDependencies();
+	if (receiver) {
+		receiver->Cancel();
+		delete receiver;
 	}
+	Release();
+}
 
-	if (--m_ref > 0)
-		return m_ref; // not time to unload yet
-
+int32_t ResolveObject::Release() {
+	if (--m_ref > 0) return m_ref;
+	detachCache();
+	unlinkFromDependencies();
 	if (m_pRecord) {
-		m_pRecord->Release(this); // deletes itself
-		m_pRecord = nullptr;
+		drmIndex.retire(path);
+		m_pRecord.reset();
 	}
-	if (resolveReceiver) {
-		resolveReceiver->Cancel();
-		if (/*byte34_or_ownsResolveReceiver &&*/ resolveReceiver) // checked again apparently
-			delete resolveReceiver;
+	if (auto* receiver = std::exchange(resolveReceiver, nullptr)) {
+		auto* request = std::exchange(fileRequest, nullptr);
+		if (request) {
+			request->cancel();
+			request->decrRefCount();
+		}
+		auto cancel = receiver->cancelCallback;
+		auto tracker = receiver->objectTracker;
+		if (request) {
+			// The outstanding queue reference still delivers requestFailed.
+			receiver->resolveObject = nullptr;
+		} else {
+			delete receiver;
+		}
+		if (cancel) cancel(tracker, this);
 	}
-	resolveReceiver = nullptr;
-	if (m_ref >= 0) // unsure why, it's not like this can be called multiple times
-		delete this;
-
+	delete this;
 	return 0;
 }
 
-
 bool isLoaded(ResolveObject *ro) {
-	if (ro)
-		return !ro->fileRequest; // && !ro->byte34;
-	return true;
+	return !ro || bool(ro->m_pRecord);
 }
 
 }

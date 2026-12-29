@@ -1,3 +1,4 @@
+#include <vector>
 #include <cstdio>
 #include <cstring>
 #include "cdcFile/ArchiveFileSystem.h"
@@ -40,7 +41,7 @@ void *objectiveDatabase;
 void *logicActionResourceDatabase;
 void *tutorialDatabase;
 GlobalPlayerInfo *globalPlayerInfo;
-uint32_t *pickupDatabase;
+std::vector<uint32_t> pickupDatabase;
 ResolveObject *pickupDatabaseResolveObject;
 
 void SetupBuildDir(const char *prefix) {
@@ -170,7 +171,7 @@ void MAIN_DoMainInit() {
 		nullptr,
 		nullptr,
 		nullptr,
-		(void**)&pickupDatabase,
+		nullptr,
 		nullptr,
 		nullptr,
 		0,
@@ -190,6 +191,10 @@ void MAIN_DoMainInit() {
 
 	// TODO
 
+	if (!pickupDatabaseResolveObject->readRootIds(pickupDatabase)) {
+		pickupDatabase.clear();
+		std::fprintf(stderr, "Invalid pickup database\n");
+	}
 	logicinput_load_database();
 
 	// TODO
@@ -223,6 +228,8 @@ void MAIN_DoMainUninit() { // ?
 
 	// TODO
 
+	logicinput_unload_database();
+	pickupDatabase.clear();
 	Resolve::Release(pickupDatabaseResolveObject);
 }
 

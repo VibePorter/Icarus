@@ -1,3 +1,4 @@
+#include <vector>
 #define NOMINMAX
 #include <algorithm>
 #include <cctype>
@@ -138,7 +139,7 @@ extern HCURSOR ImGui_ImplWin32_Arrow;
 #include <SDL3/SDL.h>
 #endif
 
-extern uint32_t *pickupDatabase;
+extern std::vector<uint32_t> pickupDatabase;
 cdc::MultiplexStream *neverAskedForThis = nullptr;
 cdc::MultiplexStream *wilhelmScream = nullptr;
 cdc::MultiplexStream *sha_tym_penthouse_music = nullptr;
@@ -269,7 +270,7 @@ struct DRMExplorer {
 		std::string tabName;
 		std::string drmName;
 		uint32_t sectionIndex;
-		uint32_t navigateToOffset = ~0;
+		uint32_t navigateToOffset = ~0u;
 		bool causeSelect = true;
 		bool open = true;
 	};
@@ -297,11 +298,13 @@ struct DRMExplorer {
 
 	uint32_t *pNavigateToOffset = nullptr;
 
-	void hexdump(UIActions& uiact, uint32_t *data, uint32_t size, uint32_t firstOffset, uint32_t lines, uint32_t sectionIndex, std::string fname) {
+	void hexdump(UIActions& uiact, const char *data, uint32_t size, uint32_t firstOffset, uint32_t lines, uint32_t sectionIndex, std::string fname) {
 		if (!data) {
 			ImGui::Text("data = nullptr");
 			return;
 		}
+		if (firstOffset > size) return;
+		const auto* owner = cdc::ResolveObject::find(fname.c_str());
 		uint32_t realLines = std::min(lines, (size-firstOffset)/4);
 		ImGuiListClipper clipper;
 		clipper.Begin(realLines);
@@ -309,7 +312,7 @@ struct DRMExplorer {
 		if (pNavigateToOffset) {
 			targetOffset = (*pNavigateToOffset);
 			uint32_t targetLine = (targetOffset-firstOffset) / 4;
-			clipper.IncludeItemByIndex(targetLine);
+			if (targetLine < realLines) clipper.IncludeItemByIndex(targetLine);
 			*pNavigateToOffset = ~0u; // request handled
 		}
 		while (clipper.Step()) {
@@ -320,13 +323,18 @@ struct DRMExplorer {
 				if ((targetOffset-offset & -4) == 0)
 					ImGui::SetScrollHereY(0.1f);
 				char printables[5];
-				memcpy(printables, &data[offset / 4], 4);
+				uint32_t word;
+				memcpy(&word, data + offset, sizeof word);
+				memcpy(printables, data + offset, 4);
 				for (auto j = 0; j < 4; j++)
-					if (!isprint(printables[j]))
+					if (!isprint(static_cast<unsigned char>(printables[j])))
 						printables[j] = '.';
 				printables[4] = 0;
-				ImGui::Text("%04x: %08x %s", offset, data[offset / 4], printables);
-				uiact.origin((void*)data[offset/4]);
+				ImGui::Text("%04x: %08x %s", offset, word, printables);
+				if (owner && ImGui::IsItemHovered()) {
+					auto address = owner->pointerAt(sectionIndex, offset);
+					if (address && *address) uiact.origin(reinterpret_cast<void*>(*address));
+				}
 			}
 		}
 	}
@@ -482,7 +490,7 @@ struct DRMExplorer {
 				}
 				if (ImGui::BeginTabItem(tab.tabName.c_str(), &tab.open, flags)) {
 					ImGui::BeginChild("scrollarea", ImGui::GetContentRegionAvail(), /*border=*/false, ImGuiWindowFlags_HorizontalScrollbar);
-					if (auto it = drmIndex.sectionHeaders.find(tab.drmName); it != drmIndex.sectionHeaders.end()) {
+					if (auto it = drmIndex.sectionHeaders.find(tab.drmName); it != drmIndex.sectionHeaders.end() && tab.sectionIndex < it->second.size()) {
 						cdc::DRMSectionHeader& sh = it->second[tab.sectionIndex];
 						ImGui::Text("%s/%d (%x bytes)", tab.drmName.c_str(), tab.sectionIndex, sh.payloadSize);
 						ImGui::SameLine();
@@ -499,13 +507,10 @@ struct DRMExplorer {
 							ImGui::Text("Invalid type %d (TODO: grab from DRM directly rather than resolve section)", sh.type);
 						else if (cdc::g_resolveSections[sh.type] == nullptr)
 							ImGui::Text("No resolve receiver for type %d (TODO: grab from DRM directly)", sh.type);
-						else {
-							cdc::ResolveSection *resolveSection = cdc::g_resolveSections[sh.type];
-							uint32_t domainId = resolveSection->FindResource(sh.id);
-							void *data = resolveSection->GetResolveBasePointer(domainId);
+						else if (void *data = drmIndex.payload(tab.drmName, tab.sectionIndex)) {
 							ImGui::Text("loaded @ %p", data);
 							pNavigateToOffset = &tab.navigateToOffset;
-							hexdump(uiact, (uint32_t*)data, sh.payloadSize, 0, 0xffffffff,
+							hexdump(uiact, static_cast<const char*>(data), sh.payloadSize, 0, 0xffffffff,
 								tab.sectionIndex, tab.drmName);
 							pNavigateToOffset = nullptr;
 						}
@@ -2809,9 +2814,9 @@ int spinnyCube(HWND window,
 			}
 			ImGui::End();
 			if (ImGui::Begin("Shop", &showInventory)) {
-				for (int i=0; i<pickupDatabase[0]; i++) {
-					uint32_t dtpId = pickupDatabase[1+i];
-					auto *pickup = (dtp::Pickup*)cdc::g_resolveSections[7]->GetBasePointer(dtpId);
+				for (uint32_t dtpId : pickupDatabase) {
+					auto *pickup = static_cast<dtp::Pickup*>(DTPDataSection::getPointer(dtpId));
+					if (!pickup) continue;
 					ImGui::PushID(dtpId);
 					if (ImGui::SmallButton("+10")) {
 						inventoryContainer.add(dtpId, 10, nullptr, nullptr);

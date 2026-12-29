@@ -22,20 +22,6 @@ enum class ContentType : uint8_t {
 	AnyType = 15
 };
 
-struct SectionRecord {
-	struct Entry { // a mini section header
-		uint32_t domainID;
-		uint16_t contentType;
-		uint32_t sectionID;
-	};
-
-	Entry *m_pEntry;
-	uint32_t m_numEntries;
-
-	void Release(ResolveObject *pObject);
-	void ReleaseEntry(uint32_t index, ResolveObject *pObject);
-};
-
 struct DRMSectionHeader { // cdc::SectionInfo
 	uint32_t payloadSize;
 	uint8_t type;
@@ -50,7 +36,9 @@ struct DRMSectionHeader { // cdc::SectionInfo
 	uint32_t languageBits;
 };
 
-static_assert(sizeof(void*) == 4, "only 32-bit build is supported");
+#ifndef ICARUS_NATIVE_RESOURCES
+static_assert(sizeof(void*) == 4, "engine consumers still require 32-bit pointers");
+#endif
 static_assert(sizeof(DRMSectionHeader) == 20);
 
 struct DRMHeader {

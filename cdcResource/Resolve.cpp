@@ -6,6 +6,8 @@
 
 namespace cdc {
 
+static_assert(sizeof(void*) == 4, "Full engine handlers still require x86 payloads");
+
 void Resolve::Create() {
 	// TODO
 	ResolveSection::Create();
@@ -29,24 +31,6 @@ int32_t Resolve::Release(ResolveObject*& pObject) {
 
 int32_t Resolve::GetRefCount(ResolveObject *pObject) {
 	return pObject ? pObject->m_ref : -1;
-}
-
-void SectionRecord::Release(ResolveObject *pObject) { // 331
-	for (uint32_t i=0; i<m_numEntries; i++)
-		ReleaseEntry(i, pObject);
-	delete[] m_pEntry;
-	delete this;
-}
-
-void SectionRecord::ReleaseEntry(uint32_t index, ResolveObject *pObject) { // 330
-	Entry& entry = m_pEntry[index];
-	if (entry.contentType == 1) // empty section
-		return;
-	if (entry.domainID != 0xffffffff) {
-		printf("releasing type %d id %d (section %x)\n",
-			entry.contentType, entry.domainID, entry.sectionID);
-		g_resolveSections[entry.contentType]->ReleaseResource(entry.domainID);
-	}
 }
 
 }

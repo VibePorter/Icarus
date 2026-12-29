@@ -5,6 +5,8 @@ namespace dtp {
 
 struct TransitionCondition; // animgraphcommon.h
 
+static_assert(sizeof(void*) == 4, "AnimStateGraph still has its serialized 32-bit layout");
+
 struct AnimStateGraph {
 	enum AnimPipeOrStateGraph : uint32_t {
 		AnimPipeOrStateGraph_AnimPipe = 0x0000,

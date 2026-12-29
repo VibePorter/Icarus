@@ -1,3 +1,4 @@
+#include <cstddef>
 #include <unordered_map>
 #include <cstring>
 #include <string>
@@ -10,7 +11,8 @@ std::unordered_map<uint32_t, std::string> dtpPaths;
 bool loadedNames = false;
 
 uint32_t DTPDataSection::StartResource(uint32_t sectionId, uint32_t sectionSubType, uint32_t unknown6, uint32_t size, bool& alreadyLoaded) {
-	if (sectionId >= 0x18000) {
+	static_assert(offsetof(DTPData, data) == 16);
+	if (sectionId >= 0x18000 || size > UINT32_MAX - sizeof(DTPData)) {
 		// FatalError("Out of range DTPData ID [%d >= %d]!", sectionId, 0x18000);
 		return ~0u;
 	}
@@ -18,13 +20,15 @@ uint32_t DTPDataSection::StartResource(uint32_t sectionId, uint32_t sectionSubTy
 	DTPData *&dtp = dtpData[sectionId];
 
 	if (dtp) {
+		if (dtp->payloadSize != size || dtp->refCount == UINT16_MAX) return UINT32_MAX;
 		dtp->refCount++;
 		alreadyLoaded = true;
 		return sectionId;
 
 	} else {
 		// dtp = (DTPData*) new (sectionAllocator, 0) char[size+16];
-		dtp = (DTPData*) new char[size+16];
+		dtp = reinterpret_cast<DTPData*>(new char[sizeof(DTPData) + size]);
+		dtp->payloadSize = size;
 		dtp->sectionWord6 = unknown6;
 		dtp->refCount = 1;
 		dtp->awaitingConstruction = true;
@@ -35,16 +39,20 @@ uint32_t DTPDataSection::StartResource(uint32_t sectionId, uint32_t sectionSubTy
 }
 
 void DTPDataSection::ReleaseResource(uint32_t id) {
+	if (id >= 0x18000 || !dtpData[id]) return;
 	DTPData *&dtp = dtpData[id];
 	if (--dtp->refCount == 0) {
 		// TODO
-		delete[] dtp;
+		delete[] reinterpret_cast<char*>(dtp);
 		dtp = nullptr;
 	}
 }
 
 void DTPDataSection::HandleResourceData(uint32_t id, void* src, uint32_t size, uint32_t offset) {
-	memcpy(dtpData[id]->data + offset, src, size);
+	if (id >= 0x18000 || !dtpData[id] || !size || !src) return;
+	auto* dtp = dtpData[id];
+	if (offset > dtp->payloadSize || size > dtp->payloadSize - offset) return;
+	memcpy(dtp->data + offset, src, size);
 }
 
 void DTPDataSection::HandleResourceEnd(uint32_t id, void *drmSectionHeader) {
@@ -57,11 +65,11 @@ void DTPDataSection::construct(uint32_t id, void *drmSectionHeader) {
 }
 
 void* DTPDataSection::GetBasePointer(uint32_t id) {
-	return (void*)dtpData[id]->data;
+	return id < 0x18000 && dtpData[id] ? dtpData[id]->data : nullptr;
 }
 
 uint32_t DTPDataSection::FindResource(uint32_t id) {
-	if (dtpData[id] && dtpData[id]->refCount > 0)
+	if (id < 0x18000 && dtpData[id] && dtpData[id]->refCount > 0)
 		return id;
 	return ~0u;
 }

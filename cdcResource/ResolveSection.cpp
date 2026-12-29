@@ -40,29 +40,4 @@ void ResolveSection::Destroy() {
 	delete g_resolveSections[12];
 }
 
-ResolveSection::~ResolveSection() {}
-
-uint32_t ResolveSection::StartResource(
-	uint32_t sectionId,
-	uint32_t unknown,
-	uint32_t size, 
-	bool& alreadyLoaded)
-{
-	return -1;
-}
-
-uint32_t ResolveSection::StartResource(
-	uint32_t sectionId,
-	uint32_t flags,
-	uint32_t unknown,
-	uint32_t size,
-	bool& alreadyLoaded)
-{
-	return StartResource(sectionId, unknown, size, alreadyLoaded);
-}
-
-void *ResolveSection::GetResolveBasePointer(uint32_t sectionId) {
-	return GetBasePointer(sectionId);
-}
-
 }

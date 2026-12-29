@@ -51,7 +51,7 @@ public:
 			processRequest();
 	}
 	virtual inline void processUntil(FileRequest *request) { // 38
-		while (request->getCompletionStatus() != 3)
+		while (request->getCompletionStatus() != 3 && request->getCompletionStatus() != 4)
 			processRequest();
 	}
 	virtual ~FileSystem() = default; // 60

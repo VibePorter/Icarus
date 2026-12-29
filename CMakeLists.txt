@@ -214,3 +214,12 @@ if (ENABLE_IMGUI)
 		PROPERTY COMPILE_DEFINITIONS
 		_CRT_USE_BUILTIN_OFFSETOF=1)
 endif()
+
+option(ICARUS_RUST "Use Rust archive CRC in dxhr" OFF)
+option(ICARUS_TESTS "Build synthetic archive checks" OFF)
+if(ICARUS_TESTS)
+    enable_testing()
+endif()
+if(ICARUS_TESTS OR ICARUS_RUST)
+    add_subdirectory(tests)
+endif()

@@ -71,6 +71,8 @@ extern ObjectManager *g_objectManager;
 
 ObjectTracker *getByObjectListIndex(uint32_t objectListIndex);
 ObjectTracker *allocObjectSlot(int32_t id, uint16_t state);
+void freeObjectSlot(ObjectTracker *ot);
+void objectCancelCallback(ObjectTracker *ot, ResolveObject *ro);
 void ensureObjectManager();
 void readAndParseObjectList();
 uint32_t objectIdByName(const char *name);
