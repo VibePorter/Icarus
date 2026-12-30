@@ -2,8 +2,10 @@
 #define NOMINMAX
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -12,6 +14,10 @@
 #include "config.h" // for ENABLE_IMGUI and ENABLE_D3DCOMPILER
 
 #include <windows.h>
+#include <windowsx.h>
+#ifdef _WIN32
+#include <psapi.h>
+#endif
 #include <d3d11_1.h>
 #if ENABLE_D3DCOMPILER
 #include <d3dcompiler.h>
@@ -21,6 +27,7 @@
 #include "UIActions.h"
 #include "camera/CameraManager.h"
 #include "camera/GenericCamera.h"
+#include "cdcAnim/AnimComponentV2.h"
 #include "cdc/dtp/objectproperties/imfref.h"
 #include "cdc/dtp/objectproperties/intermediatemesh.h"
 #include "cdc/dtp/objectproperties/sfxmarker.h"
@@ -44,11 +51,16 @@
 #include "game/LensFlareAndCoronaID.h"
 #include "game/LogicInput.h"
 #include "game/ObjectiveManager.h"
+#include "game/script/game/GameValues.h"
 #include "game/script/game/NsMainMenuMovieController.h"
+#include "game/script/game/TriggerVolumeData.h"
 #include "game/ui/FakeScaleform/fakescaleform.h"
 #include "game/ui/NsPopupRequest.h"
 #include "game/ui/Scaleform/ScaleformManager.h"
 #include "game/ui/Scaleform/ScaleformMovieInstance.h"
+#if ENABLE_IMGUI
+#include "game/ui/Movie/EngineMenu.h"
+#endif
 #include "cdcGameShell/cdcGameShell.h" // for LOAD_IMFFileName
 #ifdef _WIN32
 #include "cdcGameShell/win32/MainVM.h" // for yellowCursor
@@ -59,6 +71,7 @@
 #include "cdcMath/Math.h" // for cdc::Matrix
 #include "cdcMath/VectorInlines.h"
 #include "cdcObjects/ObjectManager.h" // for buildObjectsUI
+#include "cdcObjects/UberObject.h"
 #include "postprocessing/PPManager.h"
 #include "cdcRender/buffers/PCDX11ConstantBufferPool.h"
 #include "cdcRender/buffers/PCDX11IndexBuffer.h"
@@ -92,15 +105,18 @@
 #include "cdcRender/shaders/PCDX11VertexShader.h"
 #include "cdcRender/surfaces/PCDX11DefaultRenderTarget.h"
 #include "cdcRender/surfaces/PCDX11DepthBuffer.h"
+#include "cdcRender/surfaces/PCDX11RenderTarget.h"
 #include "cdcRender/surfaces/PCDX11Texture.h"
 #include "cdcRender/VertexDeclaration.h"
 #include "cdcResource/DRMIndex.h"
-#include "cdcResource/DTPDataSection.h"
+#include "cdcResource/DTPTypes.h"
 #include "cdcResource/ResolveObject.h"
 #include "cdcResource/ResolveReceiver.h"
 #include "cdcResource/ResolveSection.h"
+#include "cdcResource/DTPDataSection.h"
 #include "cdcResource/WaveSection.h"
 #include "cdcScript/Decompiler.h"
+#include "cdcScript/ScriptManager.h"
 #include "cdcScript/ScriptType.h"
 #include "cdcScene/cdcScene.h"
 #include "cdcScene/IMFTypes.h"
@@ -111,11 +127,15 @@
 #include "cdcSound/sfxmarker.h"
 #include "cdcSound/SoundPlex.h"
 #include "cdcSound/srmusic.h"
+#include "cdcCollide/Walk.h"
+#include "cdcWorld/CollisionWorld.h"
+#include "cdcWorld/GameTracker.h"
 #include "cdcWorld/Inspector.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstncG2.h"
 #include "cdcWorld/InstanceDrawable.h"
 #include "cdcWorld/InstanceManager.h"
+#include "cdcWorld/InstanceProcess.h"
 #include "cdcWorld/Object.h"
 #include "cdcWorld/RMIDrawableBase.h"
 #include "cdcWorld/stream.h" // for buildUnitsUI
@@ -196,6 +216,8 @@ void InitHalton(unsigned component, unsigned b) {
 class ImGuiDrawable : public cdc::IRenderDrawable {
 public:
 	std::function<void()> lastMinuteAdditions;
+	std::function<void()> scaleformDraw;
+	bool renderImGui = true;
 
 	void draw(uint32_t funcSetIndex, IRenderDrawable *other) override;
 	uint32_t compare(uint32_t funcSetIndex, IRenderDrawable *other) override { /*TODO*/ return 0; };
@@ -540,6 +562,10 @@ struct HackCamera : private cdc::ICamera {
 	float forward = 0.f;
 	float sideways = 0.f;
 	float m_nearPlane = 40.f;
+	bool walks = false; // otherwise it flies through everything
+	bool crouches = false;
+	cdc::Walker walker;
+	cdc::Vector walkerEyes { 0.f, 0.f, 0.f };
 	cdc::Matrix viewMatrix = cdc::identity4x4;
 
 	cdc::ICamera *asCamera() { return static_cast<cdc::ICamera*>(this); }
@@ -559,14 +585,15 @@ struct HackCamera : private cdc::ICamera {
 		cdc::Matrix cameraRotate = rotateX * rotateZ * z180;
 
 		// HACK: apply motion as side-effect of query
-		cameraPosition += cdc::Vector{
+		cdc::Vector motion = cdc::Vector{
 			cameraRotate.m[0][1],
 			cameraRotate.m[1][1],
 			cameraRotate.m[2][1]} * forward;
-		cameraPosition += cdc::Vector{
+		motion += cdc::Vector{
 			cameraRotate.m[0][0],
 			cameraRotate.m[1][0],
 			cameraRotate.m[2][0]} * sideways;
+		cameraPosition += motion;
 		forward = sideways = 0.f;
 
 		viewMatrix = zUpWorld * cameraRotate * cameraTranslate;
@@ -574,6 +601,34 @@ struct HackCamera : private cdc::ICamera {
 	}
 
 	float getNearPlane() override { return m_nearPlane; }
+
+	cdc::Vector3 getFeet() const {
+		if (walks)
+			return {walker.position.x, walker.position.y, walker.position.z};
+		return {cameraPosition.x, cameraPosition.y, cameraPosition.z - cdc::walkStanding.eyes};
+	}
+
+	// Values from -1 to 1, relative to where the camera looks
+	void walk(float forward, float sideways, bool sprint, bool jump, float seconds) {
+		struct : cdc::WalkSpace {
+			cdc::Vector move(const cdc::CollideBody& body, cdc::VectorArg from, cdc::VectorArg delta) override { return COLLISION_Move(body, from, delta); }
+			bool floor(cdc::VectorArg from, float depth, cdc::CollideHit& hit) override { return COLLISION_Floor(from, depth, hit); }
+			bool fits(const cdc::CollideBody& body, cdc::VectorArg at) override { return COLLISION_Fits(body, at); }
+		} space;
+		// Something else has moved the camera
+		if (cameraPosition.x != walkerEyes.x || cameraPosition.y != walkerEyes.y || cameraPosition.z != walkerEyes.z)
+			walker.place(cameraPosition + cdc::Vector{0.f, 0.f, -cdc::walkStanding.eyes});
+		if (jump)
+			crouches = false;
+		cdc::WalkInput input;
+		const float c = cosf(cameraRotation.z), s = sinf(cameraRotation.z); // as in getMatrix, without looking up or down
+		input.direction = {s * forward - c * sideways, -c * forward - s * sideways, 0.f, 0.f};
+		input.sprint = sprint;
+		input.crouch = crouches;
+		input.jump = jump;
+		walker.update(space, input, seconds);
+		cameraPosition = walkerEyes = walker.eyes();
+	}
 
 	void applyMouseDelta(float x, float y) {
 		cameraRotation.x -= y;
@@ -714,9 +769,84 @@ struct SpinnyUIActions : public UIActions, public HackCamera {
 
 #endif
 
+static bool reportSceneFrame(ID3D11Device *device, ID3D11DeviceContext *context, ID3D11Resource *resource, unsigned pass) {
+	ID3D11Texture2D *source = nullptr;
+	if (!resource || FAILED(resource->QueryInterface(IID_PPV_ARGS(&source)))) return false;
+	D3D11_TEXTURE2D_DESC desc;
+	source->GetDesc(&desc);
+	desc.Usage = D3D11_USAGE_STAGING;
+	desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+	desc.BindFlags = 0;
+	desc.MiscFlags = 0;
+	ID3D11Texture2D *staging = nullptr;
+	if (desc.SampleDesc.Count != 1 || (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM &&
+		desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM_SRGB && desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM) ||
+		FAILED(device->CreateTexture2D(&desc, nullptr, &staging))) {
+		source->Release();
+		return false;
+	}
+	context->CopyResource(staging, source);
+	source->Release();
+	D3D11_MAPPED_SUBRESOURCE mapped;
+	bool success = SUCCEEDED(context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped));
+	if (success) {
+		uint64_t checksum = 14695981039346656037ull;
+		uint32_t minColor = UINT32_MAX, maxColor = 0;
+		const char *capture = std::getenv("ICARUS_SCENE_CAPTURE");
+		std::unique_ptr<FILE, decltype(&std::fclose)> output(nullptr, &std::fclose);
+		std::vector<uint8_t> rgb;
+		if (capture) {
+			const auto path = std::string(capture) + "." + std::to_string(pass) + ".ppm";
+			output.reset(std::fopen(path.c_str(), "wb"));
+			if (output) {
+				std::fprintf(output.get(), "P6\n%u %u\n255\n", desc.Width, desc.Height);
+				rgb.resize(size_t(desc.Width) * 3);
+			}
+		}
+		for (uint32_t y = 0; y < desc.Height; ++y) {
+			const auto *row = static_cast<const uint8_t*>(mapped.pData) + size_t(y) * mapped.RowPitch;
+			for (uint32_t x = 0; x < desc.Width; ++x) {
+				uint32_t color = uint32_t(row[4*x]) | uint32_t(row[4*x+1]) << 8 | uint32_t(row[4*x+2]) << 16;
+				minColor = std::min(minColor, color);
+				maxColor = std::max(maxColor, color);
+				for (uint32_t channel = 0; channel < 3; ++channel) {
+					checksum = (checksum ^ row[4*x + channel]) * 1099511628211ull;
+					if (output) {
+						const auto sourceChannel = desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM ? 2 - channel : channel;
+						rgb[3*x + channel] = row[4*x + sourceChannel];
+					}
+				}
+			}
+			if (output) std::fwrite(rgb.data(), 1, rgb.size(), output.get());
+		}
+		context->Unmap(staging, 0);
+		std::fprintf(stderr, "Scene smoke frame %ux%u RGB checksum %016llx, color range %06x-%06x\n",
+			desc.Width, desc.Height, static_cast<unsigned long long>(checksum), minColor, maxColor);
+		if (capture && (!output || std::fflush(output.get()) || std::ferror(output.get()))) success = false;
+	}
+	staging->Release();
+	return success;
+}
+
+static void reportSceneResources(const cdc::PCDX11RenderDevice& renderDevice, const char *phase, unsigned pass) {
+	std::fprintf(stderr, "Scene smoke %s %u: DRM cache %zu, instances %zu", phase, pass,
+		cdc::ResolveObject::cachedCount(), InstanceManager::s_instances.size());
+	std::fprintf(stderr, ", static vertex ranges %zu across %zu pages, index ranges %zu across %zu pages",
+		renderDevice.m_pStaticVertexPool->m_liveAllocations, renderDevice.m_pStaticVertexPool->m_buffers.size(),
+		renderDevice.m_pStaticIndexPool->m_liveAllocations, renderDevice.m_pStaticIndexPool->m_buffers.size());
+#ifdef _WIN32
+	PROCESS_MEMORY_COUNTERS_EX memory{};
+	if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory)))
+		std::fprintf(stderr, ", private KiB %zu, working set KiB %zu",
+			size_t(memory.PrivateUsage / 1024), size_t(memory.WorkingSetSize / 1024));
+#endif
+	std::fputc('\n', stderr);
+}
+
 int spinnyCube(HWND window,
 	ID3D11Device *baseDevice,
-	ID3D11DeviceContext *baseDeviceContext) {
+	ID3D11DeviceContext *baseDeviceContext,
+	const char *startScene) {
 
 	localstr_set_language(language_english, language_default);
 	registerPopupHandler();
@@ -884,6 +1014,9 @@ int spinnyCube(HWND window,
 
 	// unrelated: get the name of the first map in the game
 	printf("first map is: %s\n", globalDatabase->newGameMap);
+	const auto defaultScripts = getDefaultScripts(cdc::getByObjectListIndex(cdc::objectIdByName("generalbank")));
+	cdc::ScriptManager::s_instance->defaultUnitType = defaultScripts.unit;
+	cdc::ScriptManager::s_instance->defaultInstanceType = defaultScripts.instance;
 
 	auto bottleTexture = (cdc::PCDX11Texture*)cdc::g_resolveSections[5]->GetBasePointer(0x0396);
 	printf("have bottle cdc texture: %p\n", bottleTexture);
@@ -1093,14 +1226,12 @@ int spinnyCube(HWND window,
 
 	cdc::ScriptType *mainMenuScriptType =
 		(cdc::ScriptType*)cdc::g_resolveSections[8]->GetBasePointer(0x154a7); // pc-w/globaloutershell.drm section 0xb7
-	ScaleformMovieInstance mainMenuInstance(&mainMenuMovie);
 	NsMainMenuMovieController mainMenuMovieController(mainMenuScriptType);
 	cdc::GCPtr<NsMainMenuMovieController> keepControllerAlive(&mainMenuMovieController); // garbage collected else
 
-	// unsure how this link is established in the game
+	ScaleformMovieInstance mainMenuInstance(&mainMenuMovie);
 	mainMenuInstance.m_controllerArray.push_back(&mainMenuMovieController);
 	mainMenuMovieController.movieInstance = &mainMenuInstance;
-
 	mainMenuInstance.init();
 #else
 	mouseLook = true;
@@ -1111,12 +1242,101 @@ int spinnyCube(HWND window,
 	InventoryContainer inventoryContainer(6, 6);
 	AugmentationSystem augmentationSystem; // expects globalplayerinfo to be loaded
 
-	std::unordered_map<cdc::IRenderTerrain*, cdc::CommonRenderTerrainInstance *> renderTerrainInstances;
+	std::unordered_map<cdc::IRenderTerrain*, std::unique_ptr<cdc::CommonRenderTerrainInstance>> renderTerrainInstances;
 
+	const char *smokeScene = std::getenv("ICARUS_SCENE_SMOKE");
+	const char *sceneName = startScene ? startScene : smokeScene;
+	bool mainMenuActive = !sceneName;
+	const char *menuSmoke = std::getenv("ICARUS_MENU_SMOKE");
+	unsigned menuFrames = 0, menuWorldFrames = 0;
+	if (menuSmoke && (sceneName || (std::strcmp(menuSmoke, "idle") && std::strcmp(menuSmoke, "newgame") && std::strcmp(menuSmoke, "exit") && std::strcmp(menuSmoke, "back")))) {
+		std::fprintf(stderr, "ICARUS_MENU_SMOKE requires startup without a scene and idle/newgame/exit/back\n");
+		return 2;
+	}
+#if ENABLE_IMGUI
+	icarus::movie::EngineMenu movieMenu;
+	if (mainMenuActive) movieMenu.initialize(renderDevice->getD3DDeviceContext());
+#endif
+	const char *cycles = std::getenv("ICARUS_SCENE_CYCLES");
+	unsigned smokeCycles = smokeScene ? 2 : 0;
+	if (cycles) {
+		char *end = nullptr;
+		const auto parsed = std::strtoul(cycles, &end, 10);
+		if (!sceneName || !parsed || !*cycles || *end || cycles[0] == '-' || parsed >= UINT32_MAX) {
+			std::fprintf(stderr, "ICARUS_SCENE_CYCLES requires a scene and a positive cycle count\n");
+			return 2;
+		}
+		smokeCycles = static_cast<unsigned>(parsed);
+	}
+	const bool smoke = smokeCycles != 0;
+	StreamUnit *startupUnit = nullptr;
+	unsigned smokeFrames = 0;
+	unsigned smokeLoads = 0;
+	int exitCode = 0;
+	if (smoke) {
+		const auto ready = std::count_if(pickupDatabase.begin(), pickupDatabase.end(),
+			[](uint32_t id) { return cdc::getDtp<dtp::Pickup>(id) != nullptr; });
+		std::fprintf(stderr, "Scene smoke pickups available %zu/%zu\n", static_cast<size_t>(ready), pickupDatabase.size());
+	}
+
+	auto previousFrameTime = std::chrono::steady_clock::now();
 	cdc::GameShell::UpdateLoop(0.5);
+	if (smoke) reportSceneResources(*renderDevice, "baseline", 0);
+
+	// The object of the player is where the camera stands or flies, and looks the same way.
+	// It is not drawn, because the view is from inside its head.
+	auto placePlayer = [&camera] {
+		auto *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+		Instance *instance = player ? player->instance : nullptr;
+		if (!instance || !instance->instanceDrawable) return;
+		static_cast<cdc::InstanceDrawable*>(instance->instanceDrawable)->EnableNoDraw();
+		cdc::Euler rotation = instance->rotation;
+		rotation.z = camera.cameraRotation.z;
+		cdc::G2Instance_Place(instance, camera.getFeet(), rotation);
+	};
 
 	while (true)
 	{
+		const auto frameTime = std::chrono::steady_clock::now();
+		const float frameSeconds = std::clamp(
+			std::chrono::duration<float>(frameTime - previousFrameTime).count(), 0.0f, 0.25f);
+		previousFrameTime = frameTime;
+		cdc::GameShell::UpdateLoop(frameSeconds * 30.0f);
+		const auto menuAction = Gameloop::ConsumeMainMenuAction();
+		if (menuAction == Gameloop::MainMenuAction::ExitGame) {
+			if (menuSmoke) std::fprintf(stderr, "Menu smoke: ExitGame received at frame %u, %u sounds started\n", menuFrames, movieMenu.soundsStarted);
+			goto end;
+		}
+		if (menuAction == Gameloop::MainMenuAction::StartNewGame) {
+			if (menuSmoke) std::fprintf(stderr, "Menu smoke: StartNewGame received at frame %u\n", menuFrames);
+			mainMenuActive = false;
+			sceneName = globalDatabase->newGameMap;
+			mouseLook = true;
+			mouseKeyboard->setCursorGrab(true);
+		}
+
+		if (sceneName && !startupUnit) {
+			startupUnit = STREAM_LevelLoadAndInit(sceneName);
+			if (!startupUnit || !startupUnit->level) {
+				std::fprintf(stderr, "Could not load scene %s\n", sceneName);
+				exitCode = 1;
+				goto end;
+			}
+			const auto *admd = startupUnit->level->admdData;
+			const auto *intro = !smoke ? STREAM_GetSceneSpawn(*startupUnit) :
+				admd->numObjects ? admd->objects : nullptr;
+			if (intro) uiact.camTeleport({intro->position[0], intro->position[1],
+				intro->position[2] + (!smoke ? 580.f : 1.6f)}, intro->rotation[2]);
+			if (!smoke) placePlayer(); // hidden before anything asks for collision
+			cdc::CollideHit floor;
+			camera.walks = !smoke && COLLISION_Floor(camera.cameraPosition, 100.f * cdc::walkMetre, floor);
+			if (!smoke && !camera.walks)
+				std::fprintf(stderr, "No floor below the start of %s, flying instead (N to walk)\n", sceneName);
+			if (!smoke) startupUnit->imfShowRange[1] = static_cast<int>(admd->numIMFRefs);
+			if (smoke)
+				std::fprintf(stderr, "Scene smoke loaded %s, unit %d, intros %u, IMF references %u\n",
+					sceneName, startupUnit->StreamUnitID, admd->numObjects, admd->numIMFRefs);
+		}
 #ifdef _WIN32
 		MSG msg;
 
@@ -1131,6 +1351,9 @@ int spinnyCube(HWND window,
 				goto end;
 			}
 
+			#if ENABLE_IMGUI
+			if (mainMenuActive && !menuSmoke && movieMenu.active()) movieMenu.message(msg.message, msg.wParam, msg.lParam);
+			#endif
 			mouseKeyboard->processWndProc(msg.message, msg.wParam, msg.lParam);
 
 			//if (msg.message == WM_KEYDOWN) return 0;
@@ -1164,7 +1387,9 @@ int spinnyCube(HWND window,
 
 		float forward = 0;
 		float sideways = 0;
-		float speedModifier = 100.0f;
+		float speedModifier = 100.0f; // of the flying camera
+		bool sprint = false;
+		bool jump = false;
 
 #if ENABLE_IMGUI
 		ImGui_ImplDX11_NewFrame();
@@ -1204,6 +1429,9 @@ int spinnyCube(HWND window,
 				mouseKeyboard->setCursorGrab(mouseLook);
 			}
 
+			if (ImGui::IsKeyPressed(ImGuiKey_N, false))
+				camera.walks = !camera.walks;
+
 			bool openInventory = false;
 			if (false) {
 				if (ImGui::IsKeyDown(ImGuiKey_W))
@@ -1228,6 +1456,13 @@ int spinnyCube(HWND window,
 				sideways += inputSystem.GetValue(cdc::Input_MovementAD);
 				if (mouseLook && inputSystem.IsKeyPressed(cdc::Input_Inventory))
 					openInventory = true;
+			}
+
+			sprint = inputSystem.IsKeyDown(cdc::Input_Sprint);
+			if (mouseLook) {
+				jump = inputSystem.IsKeyPressed(cdc::Input_Jump);
+				if (inputSystem.IsKeyPressed(cdc::Input_Crouch))
+					camera.crouches = !camera.crouches;
 			}
 
 			if (openInventory) {
@@ -1278,9 +1513,14 @@ int spinnyCube(HWND window,
 			}
 		}
 
-		camera.forward += speedModifier * forward;
-		camera.sideways += speedModifier * sideways;
+		if (camera.walks) {
+			camera.walk(forward, sideways, sprint, jump, frameSeconds);
+		} else {
+			camera.forward += speedModifier * forward;
+			camera.sideways += speedModifier * sideways;
+		}
 		cameraManager.update();
+		if (!smoke) placePlayer(); // where scripts expect it. Automatic runs leave it at its spawn point
 
 		///////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1310,7 +1550,7 @@ int spinnyCube(HWND window,
 								if (renderTerrainInstances.find(rt) != renderTerrainInstances.end())
 									continue;
 								auto *rti = (cdc::CommonRenderTerrainInstance*)renderDevice->createRenderTerrainInstance(rt);
-								renderTerrainInstances[rt] = rti;
+								renderTerrainInstances[rt].reset(rti);
 								printf("created RenderTerrainInstance %p for RenderTerrain %p\n", rti, rt);
 							}
 						}
@@ -1323,7 +1563,7 @@ int spinnyCube(HWND window,
 						if (renderTerrainInstances.find(rt) != renderTerrainInstances.end())
 							continue;
 						auto *rti = (cdc::CommonRenderTerrainInstance*)renderDevice->createRenderTerrainInstance(rt);
-						renderTerrainInstances[rt] = rti;
+						renderTerrainInstances[rt].reset(rti);
 						printf("created RenderTerrainInstance %p for RenderTerrain %p\n", rti, rt);
 					}
 				}
@@ -1357,21 +1597,41 @@ int spinnyCube(HWND window,
 		cdc::Matrix viewMatrix = *cameraManager.getMatrix();
 		renderViewport.nearz = cameraManager.getNearPlane();
 
-		// HACK: apply parabola movement
-		for (Instance *instance : InstanceManager::s_instances) {
-			// this happens in the Process phase via PhysicsSystem
-			INSTANCE_parabola_update(instance, 1/60.f);
-			// this happens in the AdditionalCollide phase via NeActor
-			if (!instance->ballisticComponent.m_accl.IsZero3()) {
-				static_cast<cdc::InstanceDrawable*>(instance->instanceDrawable)->AddToDirtyList();
-				instance->GetTransformComponent().m_matrix[-1].m[3][0] = instance->position.x;
-				instance->GetTransformComponent().m_matrix[-1].m[3][1] = instance->position.y;
-				instance->GetTransformComponent().m_matrix[-1].m[3][2] = instance->position.z;
+		gameTrackerX.seconds = smoke ? 1/180.f : frameSeconds; // the smoke run has to draw the same frames each time
+		cdc::ScriptManager::s_instance->Process(gameTrackerX.seconds);
+		{
+			// This replaces the contextual actions of the player, which depend on the camera as well.
+			// TODO: retail has other keys for the other inputs
+			const cdc::Vector direction {viewMatrix.m[0][2], viewMatrix.m[1][2], viewMatrix.m[2][2], 0.f};
+			UberObjectTarget target;
+			if (mouseLook && UBEROBJECT_FindTarget(camera.cameraPosition, direction, target)) {
+#if ENABLE_IMGUI
+				const char *hint = "[E]";
+				const ImVec2 size = ImGui::CalcTextSize(hint);
+				ImGui::GetForegroundDrawList()->AddText({(viewport.Width - size.x) / 2, (viewport.Height - size.y) / 2},
+					IM_COL32(255, 200, 80, 255), hint);
+				const bool typing = io.WantCaptureKeyboard;
+#else
+				const bool typing = false;
+#endif
+				if (!typing && inputSystem.IsKeyPressed(cdc::Input_Action))
+					UBEROBJECT_Use(target);
 			}
 		}
+		INSTANCE_ProcessAll(&gameTrackerX);
+		UpdateScriptSounds();
+		{
+			const cdc::Vector3 feet = camera.getFeet();
+			auto *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+			UpdateScriptSensors(player ? player->instance : nullptr, feet);
+			UpdateTriggerVolumes(player ? player->instance : nullptr, feet);
+		}
 
-		cdc::G2Instance_UpdateAllAnimComponents(1/6.f); // dummy value (slightly too slow)
+		cdc::G2Instance_UpdateAllAnimComponents(gameTrackerX.seconds * 30.f);
+		INSTANCE_MoveAll(&gameTrackerX);
+		INSTANCE_AdditionalCollideAll(&gameTrackerX);
 		cdc::G2Instance_BuildAllTransforms(); // this will evaluate animations
+		COLLISION_InstancesMoved();
 		SceneLayer::Update(); // this will create SceneEntities for Instances that don't have any yet
 
 		cdc::PCDX11RenderTarget *tempRenderTarget = nullptr;
@@ -1519,6 +1779,7 @@ int spinnyCube(HWND window,
 			cdc::Vector4 pos;
 			std::string label;
 			ButtonItem item;
+			cdc::Vector worldPos {}; // only after projection
 		};
 
 		std::vector<FloatingButton> fbs {
@@ -1587,7 +1848,10 @@ int spinnyCube(HWND window,
 				putObject(renderModel, instanceMatrix, objFamily, extraData);
 			}
 
-			for (uint32_t i=unit.imfShowRange[0]; i<numIMFRefs && i<unit.imfShowRange[1]; i++) {
+			const auto firstImf = static_cast<uint32_t>(std::max(0, unit.imfShowRange[0]));
+			const auto endImf = std::min(numIMFRefs, static_cast<uint32_t>(std::max(0, unit.imfShowRange[1])));
+			bool pendingImfs = false;
+			for (uint32_t i = firstImf; i < endImf; ++i) {
 				dtp::IMFRef &ref = imfrefs[i];
 				if (ref.m_imfDRMName && ref.m_pResolveObject == nullptr) {
 					char path[256];
@@ -1600,8 +1864,12 @@ int spinnyCube(HWND window,
 						nullptr,
 						0,
 						cdc::FileRequest::NORMAL);
-					cdc::archiveFileSystem_default->processAll();
+					pendingImfs = true;
 				}
+			}
+			if (pendingImfs) cdc::archiveFileSystem_default->processAll();
+			for (uint32_t i = firstImf; i < endImf; ++i) {
+				dtp::IMFRef &ref = imfrefs[i];
 				if (showIntroButtonsIMF && ref.m_imfDRMName && strrchr(ref.m_imfDRMName, '\\'))
 					fbs.push_back(FloatingButton{
 						{ref.m_transform.m[3][0],
@@ -1614,7 +1882,7 @@ int spinnyCube(HWND window,
 				if (isLoaded(ref.m_pResolveObject) || ref.m_imfDRMName == nullptr) {
 					//printf("%d %04x %s ", i, ref.dtpID, ref.m_imfDRMName);
 					dtp::IntermediateMesh *im = cdc::GetIMFPointerFromId(ref.dtpID);
-					if (im) {
+					if (im && im->m_type != cdc::IMFType_TerrainInstance) {
 						//printf("%p ", im);
 						cdc::RenderMesh *model = im->pRenderModel;
 						//printf("%p\n", model);
@@ -1674,19 +1942,13 @@ int spinnyCube(HWND window,
 			renderDevice->DrawLineList(&cdc::identity4x4, lineVerts, 3, 0);
 		}
 
-		if (auto i = uiact.selectedInstance; i && i->objectFamilyId == 82) { // trigger
-			struct TriggerIntroData {
-				char pad[0x18];
-				uint32_t shape;
-				float extents[3];
-				float radius;
-			};
+		if (auto i = uiact.selectedInstance; i && i->introData && i->objectFamilyId == TriggerVolumeExtraData::family) {
+			auto *data = static_cast<const TriggerVolumeExtraData*>(i->introData);
+			const bool sphere = data->shape == TriggerVolumeExtraData::SPHERE;
 
-			auto *data = (TriggerIntroData*)i->introData;
-
-			float x = data->shape ? data->extents[0] : data->radius;
-			float y = data->shape ? data->extents[1] : data->radius;
-			float z = data->shape ? data->extents[2] : data->radius;
+			float x = sphere ? data->radius : data->halfSize[0];
+			float y = sphere ? data->radius : data->halfSize[1];
+			float z = sphere ? data->radius : data->halfSize[2];
 
 			// draw red/green/blue X/Y/Z lines
 			cdc::LineVertex lineVerts[24] = {
@@ -1720,7 +1982,7 @@ int spinnyCube(HWND window,
 			auto rtiIt = renderTerrainInstances.find(renderTerrain);
 			if (rtiIt == renderTerrainInstances.end())
 				return;
-			cdc::CommonRenderTerrainInstance *rti = rtiIt->second;
+			cdc::CommonRenderTerrainInstance *rti = rtiIt->second.get();
 
 			bool visible = true;
 			if (useFrustumCulling) {
@@ -1853,7 +2115,8 @@ int spinnyCube(HWND window,
 			renderContext->depthBuffer,
 			nullptr,
 			nullptr);
-		renderDevice->recordDrawable(&imGuiDrawable, /*mask=*/ 0x100, /*addToParent=*/ 0);
+		if (!smoke)
+			renderDevice->recordDrawable(&imGuiDrawable, /*mask=*/ 0x100, /*addToParent=*/ 0);
 		renderDevice->finishScene();
 		imguiScene->debugName = "imgui";
 
@@ -1897,6 +2160,7 @@ int spinnyCube(HWND window,
 				if (ImGui::MenuItem("Editor mode", nullptr, editorMode)) { editorMode = !editorMode; }
 				if (ImGui::MenuItem("Intro Buttons", nullptr, showIntroButtons)) { showIntroButtons = !showIntroButtons; }
 				if (ImGui::MenuItem("Intro Buttons IMF", nullptr, showIntroButtonsIMF)) { showIntroButtonsIMF = !showIntroButtonsIMF; }
+				if (ImGui::MenuItem("Walk", "N", camera.walks)) { camera.walks = !camera.walks; }
 				if (ImGui::MenuItem("Disable SFX", nullptr, cdc::neverInsideSfxPerimeter)) { cdc::neverInsideSfxPerimeter = !cdc::neverInsideSfxPerimeter; }
 				ImGui::EndMenu();
 			}
@@ -1997,7 +2261,7 @@ int spinnyCube(HWND window,
 				projPos.z /= projPos.w;
 
 				if (viewPos.z >= 0 && viewPos.z < 5000.0f)
-					fbs2.push_back({projPos, (std::string&&) fb.label, fb.item});
+					fbs2.push_back({projPos, (std::string&&) fb.label, fb.item, fb.pos});
 			}
 
 			std::sort(fbs2.begin(), fbs2.end(), [](FloatingButton const &a, FloatingButton const &b) {
@@ -2023,8 +2287,9 @@ int spinnyCube(HWND window,
 				ImGui::SetNextWindowPos(window_pos, ImGuiCond_Always, window_pos_pivot);
 				bool open=true;
 				char name[128];
-				// this ensures that objects at the same position are packed into the same window
-				snprintf(name, 128, "fb%f,%f,%f", fb.pos.x, fb.pos.y, fb.pos.z);
+				// this ensures that objects at the same position are packed into the same window.
+				// ImGui keeps every window it has seen, so the name must not change with the camera
+				snprintf(name, 128, "fb%f,%f,%f", fb.worldPos.x, fb.worldPos.y, fb.worldPos.z);
 				auto& fbit = fb.item;
 				if (ImGui::Begin(name, &open, window_flags)) {
 					ImGui::PushID((void*)(
@@ -2088,6 +2353,22 @@ int spinnyCube(HWND window,
 				ImGui::End();
 			}
 		};
+		imGuiDrawable.renderImGui = true;
+		if (mainMenuActive) {
+			if (movieMenu.active()) {
+				movieMenu.draw(menuSmoke ? 1.0 / 30.0 : frameSeconds);
+#ifdef _WIN32
+				if (menuSmoke) {
+					unsigned key = 0;
+					if (!std::strcmp(menuSmoke, "newgame") && (menuFrames == 60 || menuFrames == 90)) key = VK_RETURN;
+					if (!std::strcmp(menuSmoke, "exit")) { if (menuFrames == 60) key = VK_UP; if (menuFrames == 90) key = VK_RETURN; }
+					if (!std::strcmp(menuSmoke, "back")) { if (menuFrames == 60 || menuFrames == 150) key = VK_RETURN; if (menuFrames == 90) key = VK_ESCAPE; if (menuFrames == 120) key = VK_UP; }
+					if (key) { movieMenu.message(WM_KEYDOWN, key, 0); movieMenu.message(WM_KEYUP, key, 0); }
+				}
+#endif
+			}
+			else mainMenuInstance.buildUI();
+		}
 		if (showFilesystemWindow) {
 			// TODO
 		}
@@ -2819,7 +3100,7 @@ int spinnyCube(HWND window,
 			ImGui::End();
 			if (ImGui::Begin("Shop", &showInventory)) {
 				for (uint32_t dtpId : pickupDatabase) {
-					auto *pickup = static_cast<dtp::Pickup*>(DTPDataSection::getPointer(dtpId));
+					auto *pickup = cdc::getDtp<dtp::Pickup>(dtpId);
 					if (!pickup) continue;
 					ImGui::PushID(dtpId);
 					if (ImGui::SmallButton("+10")) {
@@ -2843,11 +3124,51 @@ int spinnyCube(HWND window,
 			ImGui::End();
 		}
 		buildPopupsUI();
-
-		// mainMenuInstance.buildUI();
+		if (smoke) ImGui::EndFrame();
 #endif
 
 		renderDevice->drawRenderLists();
+		if (menuSmoke) {
+			++menuFrames;
+#if ENABLE_IMGUI
+			if (mainMenuActive && !movieMenu.active()) { std::fprintf(stderr, "Menu smoke: movie failed\n"); exitCode = 1; goto end; }
+#endif
+			if (menuFrames == 60 || menuFrames == 120) {
+				if (!reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), menuFrames)) { exitCode = 1; goto end; }
+			}
+			if (!std::strcmp(menuSmoke, "idle") && menuFrames == 120) { std::fprintf(stderr, "Menu smoke: idle playback passed\n"); goto end; }
+			if (!mainMenuActive && startupUnit && ++menuWorldFrames == 90) { std::fprintf(stderr, "Menu smoke: loaded %s and ran 90 world frames\n", sceneName); goto end; }
+			if (menuFrames >= 360) { std::fprintf(stderr, "Menu smoke: action timed out\n"); exitCode = 1; goto end; }
+		}
+
+		if (smoke && ++smokeFrames == 5) {
+			if (!reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), smokeLoads + 1))
+				exitCode = 1;
+			const auto *admd = startupUnit->level->admdData;
+			uint32_t meshRefs = 0, animated = 0, markerSounds = 0;
+			for (uint32_t i = 0; i < admd->numIMFRefs; ++i)
+				if (const auto *mesh = cdc::GetIMFPointerFromId(admd->imfrefs[i].dtpID); mesh && mesh->pRenderModel)
+					++meshRefs;
+			for (const auto *instance : InstanceManager::s_instances)
+				if (instance->animComponentV2 && instance->animComponentV2->graphOutput) ++animated;
+			for (uint32_t i = 0; i < admd->m_SfxMarkerCount; ++i) {
+				const auto *marker = admd->m_ppSfxMarkers[i];
+				if (!marker || !marker->soundHandles) continue;
+				for (uint32_t j = 0; j < marker->numSounds; ++j)
+					if (marker->soundHandles[j].isSet() && *marker->soundHandles[j]) ++markerSounds;
+			}
+			std::fprintf(stderr, "Scene smoke runtime: IMF references with meshes %u/%u, animated instances %u, active marker sounds %u\n",
+				meshRefs, admd->numIMFRefs, animated, markerSounds);
+			reportSceneResources(*renderDevice, "loaded", smokeLoads + 1);
+			recycleRMI.clear();
+			renderTerrainInstances.clear();
+			STREAM_DumpUnit(startupUnit, false);
+			STREAM_FreeResources();
+			startupUnit = nullptr;
+			smokeFrames = 0;
+			reportSceneResources(*renderDevice, "unloaded", smokeLoads + 1);
+			if (exitCode || ++smokeLoads == smokeCycles) goto end;
+		}
 
 		///////////////////////////////////////////////////////////////////////////////////////////
 
@@ -2855,11 +3176,11 @@ int spinnyCube(HWND window,
 
 		for (auto unit: removeInstancesAfterRender)
 			STREAM_RemoveInstancesWithIDInInstanceList(unit, /*DoSave=*/false);
+		if (!unloadAfterRender.empty()) renderTerrainInstances.clear();
 		for (auto unit: unloadAfterRender)
 			STREAM_DumpUnit(unit, /*DoSave=*/false);
 		STREAM_FreeResources(); // called through RenderG2_EndScene in DXHR
 
-		cdc::GameShell::UpdateLoop(1.0f /*TODO*/);
 	}
 end:
 #if ENABLE_IMGUI 
@@ -2883,14 +3204,20 @@ end:
 	cdc::releaseObject(lightIndex);
 	cdc::releaseObject(bottleIndex);
 
-	return 0;
+	return exitCode;
 }
 
 void ImGuiDrawable::draw(uint32_t funcSetIndex, IRenderDrawable *other) {
 #if ENABLE_IMGUI
-	if (lastMinuteAdditions)
-		lastMinuteAdditions();
-	ImGui::Render();
-	ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+	if (renderImGui) {
+		if (lastMinuteAdditions)
+			lastMinuteAdditions();
+		ImGui::Render();
+		ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+	} else {
+		ImGui::EndFrame();
+	}
 #endif
+	if (scaleformDraw)
+		scaleformDraw();
 }

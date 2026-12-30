@@ -1,4 +1,5 @@
 #include <unordered_set>
+#include <algorithm>
 #include "cdcRender/Culling/Primitives_inlines.h"
 #include "IDrawable.h"
 #include "Scene.h"
@@ -28,6 +29,13 @@ ISceneCellGroup *Scene::CreateCellGroup(CellGroupData *pData) {
 
 ISceneCellGroup *Scene::GetCellGroup(uint32_t index) { // line 1540
 	return sceneCellGroups[index];
+}
+
+void Scene::RemoveCellGroup(ISceneCellGroup *group) {
+	auto it = std::find(sceneCellGroups.begin() + 2, sceneCellGroups.end(), group);
+	if (it == sceneCellGroups.end()) return;
+	delete *it;
+	sceneCellGroups.erase(it);
 }
 
 ISceneEntity *Scene::CreateEntity() { // line 1570

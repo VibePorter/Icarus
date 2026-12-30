@@ -6,6 +6,8 @@
 #include "Instance.h"
 #include "InstanceDrawable.h"
 #include "StreamUnit.h"
+#include "cdcResource/Resolve.h"
+#include "cdcScene/cdcSceneCookdata.h"
 #include "cdc/dtp/objectproperties/imfref.h"
 
 namespace cdc {
@@ -80,23 +82,26 @@ void SceneLayer::StreamOut(StreamUnit *unit) { // line 1504
 	if (g_scene == nullptr || unit->level == nullptr)
 		return;
 	// TODO
+	for (uint32_t i=0; i < s_numStreamingCallbacks; i++)
+		s_streamingCallbacks[i]->UnitDumped(unit);
 	if (unit->sceneCellGroup) {
-		// TODO
-		for (uint32_t i=0; i < s_numStreamingCallbacks; i++)
-			s_streamingCallbacks[i]->UnitDumped(unit);
+		g_scene->RemoveCellGroup(unit->sceneCellGroup);
+		unit->sceneCellGroup = nullptr;
 	}
-	if (unit->coreUnit)
-		if (auto *admd = unit->level->admdData) {
-			auto *begin = admd->imfrefs;
-			auto *end = admd->imfrefs + admd->numIMFRefs;
-			for (dtp::IMFRef *imfref = begin; imfref < end; imfref++) {
-				if (imfref->m_imfDRMName) {
-					// TODO: g_ImfStreamingManager->StreamOutImfRef(imfref, unit);
-				} else {
-					
-				}
-			}
+	if (auto *cells = unit->level->pSceneData) {
+		for (uint32_t i = 0; i < cells->header->numStreamGroups; ++i) {
+			auto& resource = cells->streamgroups[i].resolveObject;
+			Resolve::Release(resource);
+			resource = nullptr;
 		}
+	}
+	if (auto *admd = unit->level->admdData) {
+		for (uint32_t i = 0; i < admd->numIMFRefs; ++i) {
+			auto& resource = admd->imfrefs[i].m_pResolveObject;
+			Resolve::Release(resource);
+			resource = nullptr;
+		}
+	}
 }
 
 void SceneLayer::AddInstance(Instance *instance) { // line 1998

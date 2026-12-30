@@ -2,6 +2,8 @@
 #include "cdcSound.h"
 #include "cdcSys/RCObject.h"
 
+namespace dtp { struct SoundPlex; }
+
 namespace cdc {
 
 class SoundPlex;
@@ -10,7 +12,8 @@ class Vector;
 class SoundOwner : public RCObject, protected SoundTypes {
 public:
 	SoundPlex *plex; // 8
-	Controls controls; // 14
+	dtp::SoundPlex *source = nullptr; // what was started
+	Controls controls = {}; // 14, TODO: defaults. Bit 0 of the flags is paused.
 	Controls3d controls3d = {{.playbackType=0}}; // 50
 
 	void SetPosition(Vector pos);

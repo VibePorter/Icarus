@@ -29,6 +29,8 @@ public:
 		// TODO
 	);
 
+	void StopAll(dtp::SoundPlex *snd);
+	SoundOwner *Find(dtp::SoundPlex *snd); // that was started with this data, or null
 	void Update(float time);
 };
 
@@ -36,7 +38,8 @@ extern SoundPlexCollection gSoundPlexCollection;
 
 class SoundPlex : protected SoundTypes { // 72
 protected:
-	uint32_t m_state; // 4
+	// low four bits: 1 not initialized, 2 waiting to play, 3 playing, 4 ending, 5 done
+	uint32_t m_state = 0; // 4
 	Controls *m_controls; // 8
 	Controls3d *m_controls3d; // C
 	SoundOwner *m_owner; // 10
@@ -86,6 +89,9 @@ SoundHandle SOUND_StartPaused(
 	float delay
 	// TODO
 );
+
+// Stops everything that was started with this data, at once. The data can go afterwards.
+void SOUND_StopAll(dtp::SoundPlex *snd);
 
 }
 

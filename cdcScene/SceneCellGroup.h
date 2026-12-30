@@ -31,6 +31,7 @@ public:
 
 	SceneCellGroup(Scene*, SpecialType);
 	SceneCellGroup(Scene*, CellGroupData*);
+	~SceneCellGroup();
 
 	void Init();
 

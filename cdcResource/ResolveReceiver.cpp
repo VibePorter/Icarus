@@ -113,9 +113,6 @@ std::vector<DRMSectionHeader> hackResolveReceiver(
 	auto record = std::make_unique<SectionRecord>();
 	record->link(dependencyRecords(resolveObject));
 #ifdef ICARUS_NATIVE_RESOURCES
-	// The standalone registry only permits generic, DTP and object storage.
-	for (const auto& section : plan.sections)
-		if (section.type != 0 && section.type != 7 && section.type != 11 && resolveSections[section.type]) return {};
 	constexpr auto storage = SectionRecord::Storage::NativeTable;
 #else
 	constexpr auto storage = SectionRecord::Storage::X86Payload;

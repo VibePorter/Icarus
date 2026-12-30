@@ -1,0 +1,203 @@
+#include <algorithm>
+#include <cmath>
+#include <vector>
+#include "NsTriggerVolume.h"
+#include "TriggerVolumeData.h"
+#include "GameValues.h"
+#include "cdcNative/game/NsInstance.h"
+#include "cdcScript/NativeScriptType.h"
+#include "cdcScript/NativeValues.h"
+#include "cdcScript/ScriptManager.h"
+#include "cdcWorld/Instance.h"
+#include "cdcWorld/InstanceManager.h"
+#include "cdcWorld/Object.h"
+#include "cdc/dtp/objectbasedata.h"
+
+// Trigger volumes tell their script while something enters, stays in or leaves a box or sphere: the
+// player, instances the script asks for, and on request all objects that are made for triggers.
+//
+// Missing: trigger planes, functions 16 to 20 (effects) and what happens to the player's effects in
+// a volume that gets visible.
+
+using namespace cdc;
+
+namespace {
+
+// How something moved since the last time, as the scripts get it
+enum TriggerType : int32_t { MOVED = 0, INTRODUCED = 1, TELEPORTED = 2 }; // TODO: nothing reports the last one yet
+
+class NsTriggerVolume final : public NsInstance {
+public:
+	bool visible = true; // 24, off means that nothing triggers
+	bool forPlayer = true; // 2C, bit 30
+	bool forOthers = false; // bit 29
+	bool ignoresCloaked = false; // bit 31, TODO: nobody can be cloaked yet
+	std::vector<uint32_t> tracked; // 30, ids
+
+	static std::vector<NsTriggerVolume*> all;
+
+	explicit NsTriggerVolume(ScriptType *type) : NsInstance(type) {
+		// Planes derive from volumes, but have other data
+		if (!FindNativeBase(type, "triggerplanebase")) // TODO
+			all.push_back(this);
+	}
+	~NsTriggerVolume() override { all.erase(std::remove(all.begin(), all.end(), this), all.end()); }
+
+	bool contains(const TriggerVolumeExtraData& data, Vector3 point, const Vector3& position, const Euler& rotation) const;
+};
+
+std::vector<NsTriggerVolume*> NsTriggerVolume::all;
+
+// The functions of the scripts, for the player. Those for others follow.
+enum Event : uint32_t { ENTER = 10, LEAVE = 11, INSIDE = 12, OTHERS = 3 };
+
+struct Report {
+	GCPtr<NsInstance> volume;
+	uint32_t id;
+	uint32_t event;
+	TriggerType type;
+};
+
+NsTriggerVolume& volumeOf(void *self) { return *static_cast<NsTriggerVolume*>(static_cast<ScriptObject*>(self)); }
+
+uint32_t idOf(DataValue *args) {
+	auto *script = static_cast<NsInstance*>(static_cast<ScriptObject*>(args[0].object));
+	return script && script->m_instance ? script->m_instance->introUniqueID : 0;
+}
+
+void track(void *self, int32_t, DataValue *args, void*) { // 0x4D68C0
+	auto& tracked = volumeOf(self).tracked;
+	const uint32_t id = idOf(args);
+	if (id && std::find(tracked.begin(), tracked.end(), id) == tracked.end())
+		tracked.push_back(id);
+}
+
+void stopTracking(void *self, int32_t, DataValue *args, void*) {
+	auto& tracked = volumeOf(self).tracked;
+	tracked.erase(std::remove(tracked.begin(), tracked.end(), idOf(args)), tracked.end());
+}
+
+template<bool NsTriggerVolume::*flag> void set(void *self, int32_t, DataValue *args, void*) {
+	volumeOf(self).*flag = args[0].int8Value;
+}
+
+template<bool NsTriggerVolume::*flag> void get(void *self, int32_t, DataValue*, void *result) {
+	*static_cast<uint8_t*>(result) = volumeOf(self).*flag;
+}
+
+bool NsTriggerVolume::contains(
+	const TriggerVolumeExtraData& data, Vector3 point, const Vector3& position, const Euler& rotation) const
+{
+	point.z += 200.0f; // above the feet, 0xA8F500
+	const float d[] = {point.x - position.x, point.y - position.y, point.z - position.z};
+	if (data.shape == TriggerVolumeExtraData::SPHERE)
+		return d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < data.radius * data.radius;
+	if (data.shape != TriggerVolumeExtraData::BOX)
+		return false;
+	Euler angles = rotation;
+	Matrix axes;
+	axes.Build_XYZOrder(angles.vec128);
+	for (uint32_t i = 0; i < 3; i++) // 0x495280
+		if (std::fabs(axes.m[i][0] * d[0] + axes.m[i][1] * d[1] + axes.m[i][2] * d[2]) > data.halfSize[i])
+			return false;
+	return true;
+}
+
+class NsTriggerVolumeBase_ScriptType final : public NativeScriptType {
+public:
+	NsTriggerVolumeBase_ScriptType() : NativeScriptType("game/script/game/game", "triggervolumebase") {}
+	bool InitType(ScriptType *scriptType) override {
+		NativeScriptType::InitType(scriptType);
+		InitFunction(0, track);
+		InitFunction(1, stopTracking);
+		InitFunction(2, set<&NsTriggerVolume::visible>);
+		InitFunction(3, get<&NsTriggerVolume::visible>);
+		InitFunction(4, set<&NsTriggerVolume::forPlayer>);
+		InitFunction(5, get<&NsTriggerVolume::forPlayer>);
+		InitFunction(6, set<&NsTriggerVolume::forOthers>);
+		InitFunction(7, get<&NsTriggerVolume::forOthers>);
+		InitFunction(8, set<&NsTriggerVolume::ignoresCloaked>);
+		InitFunction(9, get<&NsTriggerVolume::ignoresCloaked>);
+		return true;
+	}
+	ScriptObject *CreateObject(ScriptType *scriptType) override { return new NsTriggerVolume(scriptType); }
+};
+
+float squaredDistance(const Vector3& a, const Vector3& b) {
+	const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
+	return x * x + y * y + z * z;
+}
+
+}
+
+void RegisterTriggerVolumes(ScriptManager& manager) {
+	static NsTriggerVolumeBase_ScriptType type;
+	manager.RegisterNativeScriptType(&type);
+}
+
+void UpdateTriggerVolumes(Instance *player, const Vector3& playerPosition) { // 0x624D00
+	static uint32_t lastPlayer = 0;
+	static Vector3 oldPlayerPosition;
+	if (!player || player->isNew || lastPlayer != uint32_t(player->introUniqueID))
+		oldPlayerPosition = playerPosition;
+	lastPlayer = player ? player->introUniqueID : 0;
+
+	std::vector<Report> reports; // the scripts run afterwards
+	for (NsTriggerVolume *volume : NsTriggerVolume::all) {
+		Instance *at = volume->m_instance;
+		if (!at || !at->introData || at->objectFamilyId != TriggerVolumeExtraData::family || !volume->visible)
+			continue;
+		auto& data = *static_cast<const TriggerVolumeExtraData*>(at->introData);
+		auto check = [&](Instance *instance, const Vector3& before, const Vector3& now, uint32_t others) {
+			const bool was = volume->contains(data, before, at->oldPosition, at->oldRotation);
+			const bool is = volume->contains(data, now, at->position, at->rotation);
+			if (!was && !is) // it does not notice what passes through between two frames, like in retail
+				return;
+			const TriggerType type = instance->isNew ? INTRODUCED : MOVED;
+			auto report = [&](Event event) {
+				reports.push_back({GCPtr<NsInstance>(volume), uint32_t(instance->introUniqueID), event + others, type});
+			};
+			if (!is) {
+				report(LEAVE);
+				return;
+			}
+			if (!was || type != MOVED)
+				report(ENTER);
+			report(INSIDE);
+		};
+
+		if (volume->forPlayer && player)
+			check(player, oldPlayerPosition, playerPosition, 0);
+		auto& tracked = volume->tracked;
+		tracked.erase(std::remove_if(tracked.begin(), tracked.end(), [](uint32_t id) { return !Instance::Find(id); }), tracked.end());
+		for (uint32_t id : tracked) {
+			Instance *instance = Instance::Find(id);
+			if (instance != player) check(instance, instance->oldPosition, instance->position, OTHERS);
+		}
+		if (volume->forOthers && player && squaredDistance(at->position, playerPosition) < 998876160.0f) // 100 m
+			for (Instance *instance : InstanceManager::s_instances)
+				if (instance != player && instance->object->dtpData->dword0 & 0x100)
+					check(instance, instance->oldPosition, instance->position, OTHERS);
+	}
+
+	oldPlayerPosition = playerPosition;
+	for (Instance *instance : InstanceManager::s_instances) {
+		instance->oldPosition = instance->position;
+		instance->oldRotation = instance->rotation;
+		instance->isNew = false;
+	}
+
+	for (const Report& report : reports) {
+		Instance *instance = Instance::Find(report.id);
+		if (!report.volume->m_instance || !instance)
+			continue;
+		Function *function = FindNativeFunction(report.volume->GetType(), "triggervolumebase", report.event, 2);
+		if (!function)
+			continue;
+		DataValue args[2] {};
+		args[0].object = instance->m_scriptObject.Get();
+		args[1].intValue = report.type;
+		NsInstance *script = report.volume.Get();
+		script->CallFunction(script->GetFunction(script->GetState(), function->prototype->vtIndex), 2, args, nullptr);
+	}
+}

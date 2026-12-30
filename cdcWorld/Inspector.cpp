@@ -7,7 +7,7 @@
 #include "cdcRender/CommonMaterial.h"
 #include "cdcRender/MaterialData.h"
 #include "cdcRender/surfaces/PCDX11Texture.h"
-#include "cdcResource/DTPDataSection.h"
+#include "cdcResource/DTPTypes.h"
 #include "cdcResource/ResolveSection.h"
 #include "cdcScene/SceneEntity.h"
 #include "cdcSound/SoundPlex.h"
@@ -27,7 +27,7 @@ void buildUI(UIActions& uiact, dtp::IntroDataUberObject *extra) {
 		return;
 	}
 	if (extra->keycode) {
-		if (auto *keycode = static_cast<dtp::Keycode*>(DTPDataSection::getPointer(extra->keycode))) {
+		if (auto *keycode = cdc::getDtp<dtp::Keycode>(extra->keycode)) {
 			ImGui::Text("keycode: %s",
 				keycode->localized
 				? localstr_get(keycode->stridx_code)
@@ -38,7 +38,7 @@ void buildUI(UIActions& uiact, dtp::IntroDataUberObject *extra) {
 	ImGui::Text("%d email", extra->numEMail + extra->numConditionalEMail);
 	for (uint32_t i=0; i<extra->numEMail; i++) {
 		uint32_t emailDtp = extra->email[i];
-		if (auto *email = static_cast<dtp::EMail*>(DTPDataSection::getPointer(emailDtp))) {
+		if (auto *email = cdc::getDtp<dtp::EMail>(emailDtp)) {
 			auto *from    = localstr_get(email->stridx_from);
 			auto *to      = localstr_get(email->stridx_to);
 			auto *subject = localstr_get(email->stridx_subject);
@@ -60,13 +60,15 @@ void buildUI(UIActions& uiact, dtp::IntroDataUberObject *extra) {
 	for (uint32_t i=0; i<extra->numDefaultPrograms; i++) {
 		uint32_t programDtp = extra->defaultPrograms[i];
 		ImGui::Text("program %d: %x", i, programDtp);
-		if (auto *program = static_cast<dtp::TvProgram*>(DTPDataSection::getPointer(programDtp))) {
+		if (auto *program = cdc::getDtp<dtp::TvProgram>(programDtp)) {
 			uiact.origin((void*)program);
 			ImGui::Indent();
 			for (uint32_t j=0; j<program->numEntries; j++) {
 				ImGui::Text("show %d: %x", j, program->entries[j].showDtpId);
-				auto *show  = static_cast<dtp::TvShow*>(DTPDataSection::getPointer(program->entries[j].showDtpId));
+				auto *show  = cdc::getDtp<dtp::TvShow>(program->entries[j].showDtpId);
 				uiact.origin((void*)show);
+				if (!show || !show->ptr || !show->ptr->ptr || !show->ptr->ptr->ptr)
+					continue;
 				uint32_t soundPlexDtp = show->ptr->ptr->ptr->soundPlexDtp;
 				ImGui::Text("soundPlexDtp %x", soundPlexDtp);
 				auto *soundPlex = static_cast<dtp::SoundPlex*>(DTPDataSection::getPointer(soundPlexDtp));
@@ -86,7 +88,7 @@ void buildUI(UIActions& uiact, dtp::IntroDataUberObject *extra) {
 		for (uint32_t j=0; j<loot->numItems; j++) {
 			auto pickupDtpIndex = loot->items[j].pickupDtpIndex;
 			auto count = 0; // TODO
-			auto *item = static_cast<dtp::Pickup*>(DTPDataSection::getPointer(pickupDtpIndex));
+			auto *item = cdc::getDtp<dtp::Pickup>(pickupDtpIndex);
 			if (item)
 				ImGui::Text("%d x %d %s", count, pickupDtpIndex, localstr_get(item->nameStringIndex));
 			else
@@ -340,7 +342,7 @@ void buildUI(UIActions& uiact, dtp::Intro *intro) {
 				return;
 			}
 
-			auto *extraData = (dtp::IntroDataUberObject*) intro->extraData1;
+			auto *extraData = static_cast<dtp::IntroDataUberObject*>(STREAM_GetIntroExtraData(intro, objFamily));
 			buildUI(uiact, extraData);
 
 		} else if (objFamily == 0x50) {

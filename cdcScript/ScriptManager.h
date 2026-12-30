@@ -1,11 +1,14 @@
 #pragma once
 #include <string>
 #include <unordered_map>
+#include <vector>
+#include "cdcScript/GCObject.h"
 #include "cdcSys/RCObject.h"
 
 namespace cdc {
 
 class NativeScriptType;
+class ScriptObject;
 
 class ScriptManager : public RCObject {
 public:
@@ -25,6 +28,19 @@ public:
 
 	void RegisterNativeScriptType(NativeScriptType *nt);
 	NativeScriptType *GetNativeScriptType(const char *packageName, const char *nativeName);
+
+	// For units and instances without a script type of their own
+	uint32_t defaultUnitType = 0;
+	uint32_t defaultInstanceType = 0;
+
+	// Objects whose sequences continue with every call of Process. An object leaves when it has
+	// no more sequences.
+	void AddActiveObject(ScriptObject *object);
+	void RemoveActiveObject(ScriptObject *object);
+	void Process(float seconds); // since the last call. Nothing happens for zero.
+
+private:
+	std::vector<GCPtr<ScriptObject>> activeObjects; // 34, a hash set in retail
 };
 
 }

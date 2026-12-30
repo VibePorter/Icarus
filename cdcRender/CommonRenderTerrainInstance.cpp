@@ -18,4 +18,8 @@ CommonRenderTerrainInstance::CommonRenderTerrainInstance(CommonRenderTerrain *re
 	}
 }
 
+CommonRenderTerrainInstance::~CommonRenderTerrainInstance() {
+	delete[] instanceData;
+}
+
 }

@@ -1,16 +1,20 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 #include "ObjectData.h"
 #include "ObjectSection.h"
+#include "BlockCopy.h"
 #include "ResolveObject.h"
 #include "cdcAnim/AnimConvert.h"
 #include "cdcObjects/ObjectManager.h"
+#include "cdcObjects/UberObjectConvert.h"
 #include "cdcSound/SoundConvert.h"
 #include "cdc/dtp/animgraphcommon.h"
 #include "cdcWorld/Object.h"
+#include "game/dtp/modularhuman.h"
 
 namespace cdc {
 
@@ -43,7 +47,31 @@ struct NativeModel {
 	SegmentList list {};
 	dtp::BoneMap boneMap {}; // entries are borrowed, they contain no pointers
 	std::vector<Segment> segments, oldSegments;
+	std::unordered_map<uintptr_t, HInfo> infos; // by serialized address, the markers are borrowed
 };
+
+bool convertModularHuman(const SectionRecord& record, const SectionBlock& header, dtp::ModularHuman& out) {
+	uintptr_t address = header.at->remaining >= 0x4C ? header.address(0x48) : 0;
+	if (!address) address = reinterpret_cast<uintptr_t>(header.start) + 8;
+	SectionBlock block;
+	if (!block.find(record, address, 1, 0x40)) return false;
+	out.dword0 = block.word(0);
+	out.dword4 = block.word(4);
+	out.material8 = block.opaque<IMaterial>(8);
+	out.materialC = block.opaque<IMaterial>(0xC);
+	out.material10 = block.opaque<IMaterial>(0x10);
+	out.upperBody = block.opaque<RenderMesh>(0x14);
+	out.material18 = block.opaque<IMaterial>(0x18);
+	out.material1C = block.opaque<IMaterial>(0x1C);
+	out.hands = block.opaque<RenderMesh>(0x20);
+	out.material24 = block.opaque<IMaterial>(0x24);
+	out.lowerBody = block.opaque<RenderMesh>(0x28);
+	out.material2C = block.opaque<IMaterial>(0x2C);
+	out.material30 = block.opaque<IMaterial>(0x30);
+	out.material34 = block.opaque<IMaterial>(0x34);
+	out.count3C = block.word(0x3C);
+	return true;
+}
 }
 #endif
 
@@ -55,6 +83,8 @@ struct ObjectSection::Payload {
 	std::vector<dtp::Model*> models;
 	std::vector<std::unique_ptr<NativeModel>> modelStorage;
 	dtp::ObjectBaseData base {};
+	NativeUberObject uber;
+	dtp::ModularHuman modular {};
 	std::vector<dtp::ObjectBaseData::SoundHandle> sounds;
 	std::unique_ptr<NativeSounds> plexes;
 	AnimGraphStorage animGraphs;
@@ -148,7 +178,9 @@ static bool convertBase(
 	return true;
 }
 
-static bool convertSegments(const SectionRecord& record, uintptr_t address, uint32_t count, std::vector<Segment>& segments) {
+static bool convertSegments(const SectionRecord& record, uintptr_t address, uint32_t count, std::vector<Segment>& segments,
+	std::unordered_map<uintptr_t, HInfo>& infos)
+{
 	std::optional<SectionRecord::Location> at;
 	if (objectfile::findArray(record, address, count, objectfile::segmentBytes, at) != ObjectData::Status::Ready)
 		return false;
@@ -159,7 +191,31 @@ static bool convertSegments(const SectionRecord& record, uintptr_t address, uint
 		const uint32_t start = i * objectfile::segmentBytes;
 		const char *raw = reinterpret_cast<const char*>(address) + start;
 		COPY_RUN(pad0, parent, 0x00, 0x3C);
-		out.hInfo = reinterpret_cast<HInfo*>(at->pointerField(start + 0x3C).value_or(0)); // opaque
+		const uintptr_t info = at->pointerField(start + 0x3C).value_or(0);
+		if (!info)
+			continue;
+		const auto infoAt = record.locate(info);
+		if (!infoAt || infoAt->remaining < 0x28)
+			return false;
+		HInfo result {};
+		auto borrow = [&](uint32_t offset, uint32_t& count, auto *&items) {
+			const uint32_t number = drm::word(reinterpret_cast<const char*>(info) + offset);
+			const uintptr_t start = infoAt->pointerField(offset + 4).value_or(0);
+			std::optional<SectionRecord::Location> array;
+			if (objectfile::findArray(record, start, number, sizeof(*items), array) != ObjectData::Status::Ready || start % 4)
+				return false;
+			if (array) {
+				count = number;
+				items = reinterpret_cast<std::remove_reference_t<decltype(items)>>(start);
+			}
+			return true;
+		};
+		if (!borrow(0x00, result.numSpheres, result.spheres) || !borrow(0x08, result.numBoxes, result.boxes) ||
+			!borrow(0x10, result.numMarkers, result.markers) || !borrow(0x18, result.numCapsules, result.capsules))
+			return false;
+		result.numHulls = drm::word(reinterpret_cast<const char*>(info) + 0x20);
+		out.hInfo = &infos[info];
+		*out.hInfo = result;
 	}
 	return true;
 }
@@ -183,7 +239,7 @@ static bool convertModel(const SectionRecord& record, uintptr_t address, NativeM
 			fprintf(stderr, "Model: pointer at %X is not converted\n", site);
 	out.renderMesh = reinterpret_cast<RenderMesh*>(pointer(0x64)); // a runtime object, not serialized
 
-	if (!convertSegments(record, pointer(0x0C), out.oldNumSegments, native.oldSegments))
+	if (!convertSegments(record, pointer(0x0C), out.oldNumSegments, native.oldSegments, native.infos))
 		return false;
 	out.oldSegmentList = native.oldSegments.empty() ? nullptr : native.oldSegments.data();
 
@@ -192,7 +248,7 @@ static bool convertModel(const SectionRecord& record, uintptr_t address, NativeM
 		if (!listAt || listAt->remaining < 8)
 			return false;
 		const uint32_t count = drm::word(reinterpret_cast<const char*>(list));
-		if (count > INT32_MAX || !convertSegments(record, listAt->pointerField(4).value_or(0), count, native.segments))
+		if (count > INT32_MAX || !convertSegments(record, listAt->pointerField(4).value_or(0), count, native.segments, native.infos))
 			return false;
 		native.list.numSegments = static_cast<int32_t>(count);
 		native.list.segmentList = native.segments.empty() ? nullptr : native.segments.data();
@@ -413,6 +469,22 @@ bool ObjectSection::constructResolved(uint32_t domainId, const SectionRecord& re
 			object->dtpDataCopy = object->dtpData;
 		}
 	}
+#ifdef ICARUS_NATIVE_RESOURCES
+	SectionBlock tune;
+	if (tune.find(record, reinterpret_cast<uintptr_t>(object->data), 1, 8) &&
+		(tune.raw(4) & 0xFFFF) == 0xB00B) {
+		const auto family = tune.raw(0) >> 16;
+		if (family == 2) {
+			if (!convertUberObject(record, reinterpret_cast<uintptr_t>(object->data), payload.uber)) {
+				fprintf(stderr, "Object %u: malformed uber object properties\n", objects[domainId].objectListIndex);
+				return false;
+			}
+			object->data = &payload.uber.prop;
+		} else if (family == 93 && convertModularHuman(record, tune, payload.modular)) {
+			object->modularHuman = &payload.modular;
+		}
+	}
+#endif
 	printf("object %u domainId=%x dtpData=%p models=%u anims=%u\n",
 		objects[domainId].objectListIndex, domainId, (void*)object->dtpData,
 		object->numModels, object->numAnims);

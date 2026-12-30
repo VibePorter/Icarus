@@ -1,0 +1,289 @@
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <set>
+#include <vector>
+#include "NativeScriptType.h"
+#include "NativeValues.h"
+#include "ScriptManager.h"
+#include "ScriptObject.h"
+#include "ScriptStorage.h"
+
+namespace cdc {
+
+namespace {
+
+constexpr char core[] = "game/script/core/core", game[] = "game/script/game/game";
+constexpr uint32_t none = 0xFFFFFFFF;
+using Layout = NativeValueLayout;
+
+constexpr Layout layouts[] = {
+	{core, "symbol", 2, {0}, 2, {{2, 0, 0}}},
+	{core, "vector", 16, {0, 0, 0, 0}, 12, {{4, 0, 0}, {4, 4, 1}, {4, 8, 2}}},
+	{core, "rotation", 16, {0, 0, 0, 0}, 12, {{4, 0, 0}, {4, 4, 1}, {4, 8, 2}}},
+
+	{game, "instanceref", 8, {0, 0}, 4, {{4, 0, 0}}, Layout::ID_ONLY},
+	{game, "unitref", 12, {0, 0, 0}, 2, {{2, 0, 0}}, Layout::ID_ONLY},
+	{game, "scenarioref", 4, {0}, 4, {{4, 0, 0}}}, // retail leaves it uninitialized by default
+	{game, "objectref", 4, {0}, 2, {{2, 0, 0}}},
+	{game, "damagetype", 4, {0}, 4, {{4, 0, 0}}},
+	{game, "soundendtype", 4, {0}, 2, {{2, 0, 0}}},
+	{game, "aistate", 4, {0}, 4, {{4, 0, 0}}},
+	{game, "tvshow", 4, {0}, 4, {{4, 0, 0}}},
+	{game, "trophy", 4, {0}, 4, {{4, 0, 0}}},
+	{game, "hudgroup", 4, {0}, 4, {{4, 0, 0}}},
+	{game, "pickup", 4, {none}, 4, {{4, 0, 0}}},
+	{game, "accesscode", 4, {none}, 4, {{4, 0, 0}}},
+	{game, "goal", 4, {none}, 4, {{4, 0, 0}}},
+	{game, "barkevent", 4, {none}, 4, {{4, 0, 0}}},
+	{game, "lookat", 4, {none}, 4, {{4, 0, 0}}},
+
+	{game, "playerref", 4, {0}, 0, {}},
+	{game, "stickybool", 24, {0}, 2, {{2, 0, 1}}},
+	{game, "stickyint", 24, {0}, 2, {{2, 0, 1}}},
+	{game, "stickyfloat", 24, {0}, 2, {{2, 0, 1}}},
+
+	{game, "objective", 8, {0, 0}, 4, {{4, 0, 1}}, Layout::COPY_IGNORED},
+	{game, "mission", 8, {0, 0}, 4, {{4, 0, 1}}, Layout::COPY_IGNORED},
+	{game, "briefing", 8, {0, 0}, 8, {{4, 4, 1}}, Layout::COPY_IGNORED},
+
+	{game, "uberobjectevent", 16, {0, none, none, 0}, 8, {{2, 0, 0}, {4, 4, 2}}},
+	{game, "uberobjectquery", 12, {0, none, 0}, 8, {{2, 0, 0}, {4, 4, 1}}},
+	{game, "uberobjectsectionid", 4, {none}, 8, {{4, 4, 0}}},
+	{game, "uberobjectcommand", 8, {0, 0}, 8, {}, Layout::KEEPS_RECORD},
+	{game, "waypointnode", 16, {none, none, none, 0}, 8, {{2, 0, 0}, {2, 2, 1}, {4, 4, 2}}},
+};
+
+// Values can start at any 4-byte slot of a script, which is a pointer-wide one here
+uint8_t *wordAt(void *value, uint32_t i) { return static_cast<uint8_t*>(value) + i * 4 * slotScale; }
+
+uint32_t load(const void *value, uint32_t i = 0) {
+	uint32_t word;
+	memcpy(&word, wordAt(const_cast<void*>(value), i), 4);
+	return word;
+}
+
+void returnBool(void *result, bool value) { *static_cast<uint8_t*>(result) = value; }
+
+// Methods. A comparison with nothing leaves the result as it is, like in retail.
+
+template<uint32_t words> void equal(void *value, int32_t, DataValue *args, void *result) {
+	if (const void *other = args[0].nativeValue) {
+		bool same = true;
+		for (uint32_t i = 0; i < words; i++)
+			same = same && load(value, i) == load(other, i);
+		returnBool(result, same);
+	}
+}
+
+void equalSymbol(void *value, int32_t, DataValue *args, void *result) {
+	if (const void *other = args[0].nativeValue)
+		returnBool(result, !memcmp(value, other, 2));
+}
+
+void equalID(void *value, int32_t, DataValue *args, void *result) { // zero refers to nothing
+	if (const void *other = args[0].nativeValue)
+		returnBool(result, load(value) && load(value) == load(other));
+}
+
+void isValid(void *value, int32_t, DataValue*, void *result) {
+	returnBool(result, int32_t(load(value)) >= 0);
+}
+
+void equalValid(void *value, int32_t, DataValue *args, void *result) {
+	if (const void *other = args[0].nativeValue)
+		returnBool(result, int32_t(load(value)) >= 0 && load(value) == load(other));
+}
+
+template<uint32_t word> void getWord(void *value, int32_t, DataValue*, void *result) {
+	const uint32_t number = load(value, word);
+	memcpy(result, &number, 4);
+}
+
+// Sticky values belong to an instance or unit and outlive it. Setting one is not implemented, also
+// because it calls the script. So none was ever set, and what retail returns then is zero.
+template<uint32_t bytes> void neverSet(void*, int32_t, DataValue*, void *result) { memset(result, 0, bytes); }
+
+// Values of uber objects know the type of the script they are in. Retail refers to the type itself. This refers
+// to a list of names that stays, because an event can be copied and outlive a script.
+using Ancestry = std::vector<uint32_t>; // names and packages, the type itself first
+constexpr uint32_t eventOwner = 3, queryOwner = 2, commandOwner = 1;
+
+const Ancestry *ancestryOf(ScriptType *type) {
+	static std::set<Ancestry> known;
+	Ancestry list;
+	for (; type; type = type->getParentType())
+		list.push_back(type->blob->m_name.nocaseStr.m_id | uint32_t(type->blob->m_packageName) << 16);
+	return &*known.insert(std::move(list)).first;
+}
+
+const Ancestry *ownerOf(const void *value, uint32_t ownerWord) {
+	const Ancestry *owner;
+	memcpy(&owner, wordAt(const_cast<void*>(value), ownerWord), sizeof(owner));
+	return owner;
+}
+
+void setOwner(void *value, uint32_t ownerWord, ScriptType *type) {
+	const Ancestry *owner = ancestryOf(type);
+	memcpy(wordAt(value, ownerWord), &owner, sizeof(owner));
+}
+
+bool isA(const Ancestry& type, const Ancestry& base) {
+	return std::find(type.begin(), type.end(), base.front()) != type.end();
+}
+
+bool isMeantFor(const void *value, uint32_t ownerWord, ScriptType *type) {
+	const Ancestry *owner = ownerOf(value, ownerWord);
+	if (!owner)
+		return false;
+	if (isA(*ancestryOf(type), *owner))
+		return true;
+	fprintf(stderr, "Script: a query or command for an uber object is used with another kind of object\n");
+	return false;
+}
+
+void equalEvent(void *value, int32_t, DataValue *args, void *result) {
+	const void *other = args[0].nativeValue;
+	if (!other)
+		return;
+	const Ancestry *a = ownerOf(value, eventOwner), *b = ownerOf(other, eventOwner);
+	returnBool(result, a && b && (isA(*a, *b) || isA(*b, *a)) && load(value, 2) == load(other, 2));
+}
+
+std::vector<NativeMethod> methods; // of the game
+
+const NativeMethod plainMethods[] = {
+	{"symbol", 0, equalSymbol},
+	{"instanceref", 0, equalID},
+	{"unitref", 0, equalID},
+	{"scenarioref", 0, equal<1>},
+	{"objectref", 0, equal<1>},
+	{"damagetype", 0, equal<1>},
+	{"soundendtype", 0, equal<1>},
+	{"aistate", 0, equal<1>},
+	{"pickup", 0, equal<1>},
+	{"goal", 0, isValid},
+	{"goal", 1, equalValid},
+	{"stickybool", 1, neverSet<1>}, {"stickybool", 2, neverSet<1>},
+	{"stickyint", 1, neverSet<4>}, {"stickyint", 2, neverSet<4>},
+	{"stickyfloat", 1, neverSet<4>}, {"stickyfloat", 2, neverSet<4>},
+	{"uberobjectevent", 0, equalEvent},
+	{"uberobjectevent", 1, getWord<1>},
+	{"waypointnode", 0, equal<3>},
+	{"waypointnode", 1, getWord<0>},
+	{"waypointnode", 2, getWord<1>},
+	{"waypointnode", 3, getWord<2>},
+};
+
+class NativeValueType final : public NativeScriptType {
+	const NativeValueLayout& layout;
+	uint32_t ownerWord = 0;
+
+public:
+	explicit NativeValueType(const NativeValueLayout& layout) :
+		NativeScriptType(layout.package, layout.name), layout(layout)
+	{
+		if (!strcmp(name, "uberobjectevent")) ownerWord = eventOwner;
+		if (!strcmp(name, "uberobjectquery")) ownerWord = queryOwner;
+		if (!strcmp(name, "uberobjectcommand")) ownerWord = commandOwner;
+		size = layout.size;
+		align = layout.size < 4 ? 2 : 4;
+	}
+
+	bool InitType(ScriptType *scriptType) override {
+		NativeScriptType::InitType(scriptType);
+		for (auto& method : plainMethods)
+			if (!strcmp(method.type, name))
+				InitFunction(method.index, method.function);
+		for (auto& method : methods)
+			if (!strcmp(method.type, name))
+				InitFunction(method.index, method.function);
+		return true;
+	}
+
+	void InitValue(void *value, const void *record) override {
+		for (uint32_t i = 0; i * 4 < size; i++)
+			memcpy(wordAt(value, i), &layout.defaults[i], std::min(size, 4u));
+		if (!record)
+			return;
+		if (layout.flags & Layout::KEEPS_RECORD)
+			memcpy(value, &record, sizeof(record));
+		for (auto& from : layout.loads) {
+			uint32_t word = 0; // little endian
+			memcpy(&word, static_cast<const uint8_t*>(record) + from.offset, from.bytes);
+			if (from.bytes)
+				memcpy(wordAt(value, from.word), &word, std::min(size, 4u));
+		}
+	}
+
+	void CopyValue(void *value, const void *from) override {
+		if (layout.flags & Layout::COPY_IGNORED)
+			return;
+		memmove(value, from, (layout.flags & Layout::ID_ONLY ? 4 : size) * slotScale);
+	}
+
+	void AttachValue(void *value, ScriptObject *owner) override {
+		if (ownerWord)
+			setOwner(value, ownerWord, owner->GetType());
+	}
+};
+
+}
+
+UberObjectEventValue::UberObjectEventValue(uint32_t objectId, uint32_t actor, uint32_t reaction, ScriptType *owner) {
+	static_assert(sizeof(words) >= 16 * slotScale);
+	const uint32_t values[] = {objectId, actor, reaction};
+	for (uint32_t i = 0; i < 3; i++)
+		memcpy(wordAt(words, i), &values[i], 4);
+	setOwner(words, eventOwner, owner);
+}
+
+ScriptType *FindNativeBase(ScriptType *type, const char *base) {
+	while (type && (!type->blob->m_nativeScriptName || strcmp(type->blob->m_nativeScriptName, base)))
+		type = type->getParentType();
+	return type;
+}
+
+Function *FindNativeFunction(ScriptType *type, const char *base, uint32_t index, int32_t numArgs) {
+	type = FindNativeBase(type, base);
+	if (!type || !type->blob->m_functions || type->blob->m_functions.size() <= index)
+		return nullptr;
+	Function& function = type->blob->m_functions[index];
+	if (!function.prototype || int32_t(function.prototype->GetNumArgs()) != numArgs)
+		return nullptr;
+	return &function;
+}
+
+Function *FindUberObjectReaction(ScriptType *type) { return FindNativeFunction(type, "uberobjectbase", 6, 1); }
+Function *FindUberObjectUsed(ScriptType *type) { return FindNativeFunction(type, "uberobjectbase", 18, 0); }
+Function *FindUberObjectCanUse(ScriptType *type) { return FindNativeFunction(type, "uberobjectbase", 19, 0); }
+
+bool GetUberObjectQuery(const void *value, ScriptType *type, uint32_t& query) {
+	query = load(value, 1);
+	return uint16_t(load(value)) && int32_t(query) >= 0 && isMeantFor(value, queryOwner, type);
+}
+
+bool GetUberObjectCommand(const void *value, ScriptType *type, uint32_t& handler) {
+	const uint8_t *record;
+	memcpy(&record, value, sizeof(record));
+	if (!record || !isMeantFor(value, commandOwner, type))
+		return false;
+	memcpy(&handler, record + 4, 4);
+	return true;
+}
+
+const NativeValueLayout *FindNativeValue(const char *name) {
+	for (auto& layout : layouts)
+		if (!strcmp(layout.name, name))
+			return &layout;
+	return nullptr;
+}
+
+void RegisterNativeValues(ScriptManager& manager, std::vector<NativeMethod> gameMethods) {
+	methods = std::move(gameMethods);
+	static std::vector<NativeValueType> types(std::begin(layouts), std::end(layouts));
+	for (auto& type : types)
+		manager.RegisterNativeScriptType(&type);
+}
+
+}

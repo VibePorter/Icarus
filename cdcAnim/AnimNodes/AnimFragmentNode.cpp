@@ -20,6 +20,11 @@ AnimFragmentNode::AnimFragmentNode(AnimComponentV2 *ac, AnimFragment *fragment) 
 	// TODO
 }
 
+AnimFragmentNode::~AnimFragmentNode() {
+	delete boneMap;
+	delete[] decoders;
+}
+
 void AnimFragmentNode::SetAnimData(uint16_t anim, bool loop) {
 	// TODO
 	if (anim == 0xffff)
@@ -29,11 +34,13 @@ void AnimFragmentNode::SetAnimData(uint16_t anim, bool loop) {
 	uint32_t animID = object->animations[anim].animID;
 	if (animID) {
 		int32_t i = ANITRACKER_FindAnimation(animID);
-		fragment = (AnimFragment*)aniTracker[i].animationData;
+		fragment = i == -1 ? nullptr : aniTracker[i].animationData; // may not be loaded
 	} else {
 		fragment = nullptr;
 	}
 	elapsedTime = 0.0f;
+	delete boneMap; // that of the previous animation
+	boneMap = nullptr;
 }
 
 void AnimFragmentNode::Activate(Instance*, float) {
@@ -54,6 +61,8 @@ void AnimFragmentNode::GetSyncInfo(AnimSyncInfoData *sync, float *elapsedOut, fl
 }
 
 void AnimFragmentNode::Update(AnimUpdateData *data) {
+	if (!fragment)
+		return;
 	// HACK
 	elapsedTime += data->dt;
 	float end = fragment->mTimePerKey * fragment->mKeyCount;
@@ -86,26 +95,22 @@ void AnimFragmentNode::PrePhysics(AnimContextData *data) {
 
 void AnimFragmentNode::EnsureIDMap(dtp::Model *model) {
 	// TODO: keep these maps in a hashmap
-	if (boneMap &&
-		animID == boneMap->animID &&
-		boneMapHash == boneMap->boneMapHash)
+	if (boneMap && boneMapModel == model)
 		return;
 
 	if (boneMap)
 		delete boneMap;
 	boneMap = GenerateIDMaps(fragment, model);
-	
+	boneMapModel = model;
 }
 
 void AnimFragmentNode::EnsureDecoders() {
 	if (decoders || fragment == nullptr || fragment->mKeyCount == 0)
 		return;
 
-	uint32_t decoderCount = 6;
-	if (fragment->mExtraChannelCount > 0)
-		decoderCount++;
-
-	decoders = new AnimDecoder[decoderCount];
+	// Six channels and an extra one. This fragment may not have it, but
+	// SetAnimData can switch to one that does and keeps the decoders.
+	decoders = new AnimDecoder[7];
 }
 
 void AnimFragmentNode::DecompressPose(AnimContextData *data) {

@@ -66,6 +66,58 @@ bool deferred(const SectionRecord& record, uintptr_t address, NativeIntroExtraDa
 	return true;
 }
 
+bool triggerVolume(const SectionRecord& record, uintptr_t address, NativeIntroExtraData& native) {
+	Block block;
+	if (!block.find(record, address, 1, sizeof(native.trigger)))
+		return false;
+	copyWords(block, 0, sizeof(native.trigger), reinterpret_cast<char*>(&native.trigger));
+	return true;
+}
+
+bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtraData& native) {
+	Block block;
+	if (!block.find(record, address, 1, 0xE1)) return false;
+	auto& out = native.uber;
+	COPY_WORDS(dtp::IntroDataUberObject, type, numEMail, 0, 0x48);
+	out.numConditionalEMail = block.raw(0x4C);
+	out.keycode = block.word(0x5C);
+	out.numLoot = static_cast<uint8_t>(block.start[0xD9]);
+	out.numDefaultPrograms = static_cast<uint8_t>(block.start[0xE0]);
+	auto copyIds = [&](uint32_t slot, uint32_t count, std::vector<uint32_t>& ids) {
+		return forEach(record, block, slot, count, 4, [&](const Block& id, uint32_t) {
+			ids.push_back(id.word(0));
+			return true;
+		});
+	};
+	if (!copyIds(0x48, out.numEMail, native.email) ||
+		!copyIds(0x88, out.numDefaultPrograms, native.programs)) return false;
+	if (out.HasLinks()) {
+		out.numLinks = static_cast<uint8_t>(block.start[0xD8]);
+		if (!forEach(record, block, 0x68, out.numLinks, 0xC, [&](const Block& entry, uint32_t) {
+			copyWords(entry, 0, 0xC, reinterpret_cast<char*>(&native.links.emplace_back()));
+			return true;
+		})) return false;
+		out.links = native.links.empty() ? nullptr : native.links.data();
+	}
+	native.items.resize(out.numLoot);
+	if (!forEach(record, block, 0x6C, out.numLoot, 0xC, [&](const Block& entry, uint32_t index) {
+		auto& items = native.items[index];
+		auto& loot = native.loot.emplace_back();
+		loot.sectionIndex = entry.word(0);
+		loot.numItems = entry.raw(4);
+		if (!forEach(record, entry, 8, loot.numItems, 0x24, [&](const Block& item, uint32_t) {
+			copyWords(item, 0, 0x24, reinterpret_cast<char*>(&items.emplace_back()));
+			return true;
+		})) return false;
+		loot.items = items.empty() ? nullptr : items.data();
+		return true;
+	})) return false;
+	out.email = native.email.empty() ? nullptr : native.email.data();
+	out.defaultPrograms = native.programs.empty() ? nullptr : native.programs.data();
+	out.loot = native.loot.empty() ? nullptr : native.loot.data();
+	return true;
+}
+
 }
 
 std::unique_ptr<NativeIntroExtraData> convertIntroExtraData(const SectionRecord& record, uintptr_t address, uint32_t family) {
@@ -73,7 +125,10 @@ std::unique_ptr<NativeIntroExtraData> convertIntroExtraData(const SectionRecord&
 		return nullptr;
 	auto native = std::make_unique<NativeIntroExtraData>();
 	native->family = family;
-	if (!(family == NativeIntroExtraData::LensFlare ? lensFlare : deferred)(record, address, *native))
+	auto convert = family == NativeIntroExtraData::UberObject ? uberObject :
+		family == NativeIntroExtraData::LensFlare ? lensFlare :
+		family == NativeIntroExtraData::TriggerVolume ? triggerVolume : deferred;
+	if (!convert(record, address, *native))
 		return nullptr;
 	return native;
 }

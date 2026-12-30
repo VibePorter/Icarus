@@ -208,6 +208,7 @@ SoundHandle SoundPlexCollection::StartPaused( // 178
 	}
 
 	owner->plex = plex;
+	owner->source = snd;
 
 	if (plex) {
 		// TODO
@@ -216,7 +217,28 @@ SoundHandle SoundPlexCollection::StartPaused( // 178
 
 		return owner; // calls cdc::Handle<SoundOwner>::Handle(SoundOwner*)
 	}
+	delete owner;
 
+	return nullptr;
+}
+
+void SoundPlexCollection::StopAll(dtp::SoundPlex *snd) { // 0x5F3970
+	for (auto it = m_plexes.begin(); it != m_plexes.end();) {
+		SoundOwner& owner = **it;
+		if (owner.source != snd) {
+			++it;
+			continue;
+		}
+		delete owner.plex;
+		owner.plex = nullptr;
+		it = m_plexes.erase(it);
+	}
+}
+
+SoundOwner *SoundPlexCollection::Find(dtp::SoundPlex *snd) {
+	for (auto& owner : m_plexes)
+		if (owner->source == snd)
+			return &*owner;
 	return nullptr;
 }
 
@@ -239,6 +261,10 @@ SoundHandle SOUND_StartPaused( // 382
 	// TODO
 ) {
 	return gSoundPlexCollection.StartPaused(snd, delay);
+}
+
+void SOUND_StopAll(dtp::SoundPlex *snd) {
+	gSoundPlexCollection.StopAll(snd);
 }
 
 }

@@ -16,6 +16,7 @@ public:
 	virtual void Render(/*TODO*/) = 0; // 4
 	virtual void RenderWithoutCellTracing(RenderViewport& viewport /*TODO*/) = 0; // 8
 	virtual ISceneCellGroup *CreateCellGroup(CellGroupData*) = 0;
+	virtual void RemoveCellGroup(ISceneCellGroup*) = 0;
 	virtual ISceneCellGroup *GetCellGroup(uint32_t) = 0; // 24
 	virtual ISceneEntity *CreateEntity() = 0; // 28
 };

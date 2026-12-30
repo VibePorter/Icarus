@@ -6,6 +6,7 @@
 #include "cdcObjects/ObjectComponent.h"
 #include "cdcScript/GCObject.h"
 #include "cdcWorld/InstanceDrawable.h" // for MeshComponent
+#include "cdcWorld/InstanceMarkers.h"
 #include "cdcWorld/UserDataComponent.h"
 
 namespace cdc {
@@ -53,7 +54,13 @@ public:
 	uint32_t m_streamComponent__m_birthStreamUnitID; // 110
 	dtp::Intro *intro; // 124
 	void *introData; // 128
+	// For trigger volumes, set when they have been updated
+	cdc::Vector3 oldPosition; // F0
+	cdc::Euler oldRotation; // 100
+	bool isNew = true; // since then. Retail has a table of these
 	cdc::ObjectComponent objectComponent; // 138
+
+	InstanceMarkers markers; // 170, retail has a table of all collision shapes per model
 
 	cdc::MeshComponent meshComponent {this}; // 218
 

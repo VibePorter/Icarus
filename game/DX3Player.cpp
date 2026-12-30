@@ -75,11 +75,23 @@ void Player::Init(Instance *instance, GameTracker*) {
 	// TODO
 	auto *cdcPlayer = PlayerPair::s_pair->getPlayer();
 	auto *player = new Player();
+	delete cdcPlayer->playerAPI;
 	auto *api = new DXPlayerAPI(cdcPlayer);
 	UserDataComponent::CreateIfNeeded(instance)->userData = player;
 	cdcPlayer->instance = instance;
 	cdcPlayer->player = player;
 	cdcPlayer->playerAPI = api;
+}
+
+Player::~Player() {
+	// deleted together with its instance
+	auto *cdcPlayer = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+	if (!cdcPlayer || cdcPlayer->player != this)
+		return;
+	delete cdcPlayer->playerAPI;
+	cdcPlayer->playerAPI = nullptr;
+	cdcPlayer->player = nullptr;
+	cdcPlayer->instance = nullptr;
 }
 
 // -------------------------------------------------------------------------- //

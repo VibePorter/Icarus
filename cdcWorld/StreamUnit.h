@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include "cdc/dtp/admd.h"
+#include "cdcNative/game/NsUnit.h"
 #include "cdcScene/cdcScene.h"
 #include "Terrain.h"
 
@@ -29,10 +30,7 @@ struct Level { // UnitBlob
 	uint32_t dword34; // unused?
 	uint32_t dword38; // unused?
 	uint32_t dword3C; // unused?
-	uint32_t dword40;
-	uint32_t dword44;
-	uint32_t dword48;
-	uint32_t dword4C;
+	float origin[4]; // 40, place of the collision meshes. Retail can move a loaded level to another one (0x4B6E20)
 	CellGroupData *pSceneData; // 50
 };
 
@@ -47,6 +45,7 @@ struct StreamUnit {
 	uint8_t name[128]; // 10
 	cdc::ResolveObject *resolveObject_streamGroup; // 90
 	cdc::ResolveObject *resolveObject; // 98
+	cdc::GCPtr<NsUnit> scriptObject; // CC, null if the unit has no script
 	cdc::ISceneCellGroup *sceneCellGroup; // D4
 	StreamUnit *coreUnit; // D8
 

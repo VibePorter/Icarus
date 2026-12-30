@@ -23,6 +23,7 @@ public:
 	uint32_t m_bufferSize; // C
 	uint32_t m_binding; // 10, D3D11_BIND_FLAG
 	std::vector<ID3D11Buffer *> m_buffers; // 14
+	size_t m_liveAllocations = 0;
 	RangeAllocator m_rangeAlloc; // 20
 	PCDX11RenderDevice *m_pRenderDevice;
 

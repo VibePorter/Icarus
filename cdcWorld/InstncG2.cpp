@@ -3,6 +3,7 @@
 #include "cdcMath/Math.h"
 #include "cdcWorld/cdcWorldTypes.h"
 #include "cdcWorld/Instance.h"
+#include "cdcWorld/InstanceDrawable.h"
 #include "cdcWorld/InstanceManager.h"
 
 namespace cdc {
@@ -123,6 +124,14 @@ void G2Instance_SetTransformsToIdentity(Instance *instance) { // line 667
 		instance->GetMeshComponent().GetModel());
 
 	// these matrices are read by CalcSkeletonMatrices via InstanceDrawable::PrepareMatrixState
+}
+
+void G2Instance_Place(Instance *instance, Vector3 const& position, Euler const& rotation) {
+	instance->position = position;
+	instance->rotation = rotation;
+	G2Instance_SetTransformsToIdentity(instance); // an animated instance gets its pose afterwards
+	if (instance->instanceDrawable)
+		static_cast<InstanceDrawable*>(instance->instanceDrawable)->AddToDirtyList();
 }
 
 }

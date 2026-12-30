@@ -56,6 +56,7 @@ public:
 	);
 
 	static ResolveObject *find(const char *path);
+	static size_t cachedCount();
 
 	ResolveObject(const char *path, decltype(m_it) it);
 	~ResolveObject();

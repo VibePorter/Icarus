@@ -31,8 +31,8 @@ public:
 	LinearAllocator linear4; // 4
 	LinearAllocator *linear30; // 30
 	LinearAllocator *linear34; // 34
-	float m_frameTimeDelta; // 44
-	uint32_t m_currentTime; // 48
+	float m_frameTimeDelta = 0.0f; // 44
+	uint32_t m_currentTime = 0; // 48, milliseconds
 	uint32_t m_sceneCreationCount; // 54
 	uint32_t m_frameIndex; // 58
 public:

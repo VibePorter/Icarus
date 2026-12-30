@@ -14,7 +14,7 @@ public:
 	const char *package; // 8
 	const char *name; // C
 
-	uint32_t size; // 14
+	uint32_t size; // 14, bytes of a value as in the scripts. Zero if there are no values or they are not implemented
 	uint32_t align; // 18
 
 	ScriptType *type; // 1C
@@ -33,6 +33,14 @@ public:
 	}
 
 	virtual ScriptObject *CreateObject(ScriptType *type) { return nullptr; } // 10
+
+	// Values in members, locals and arguments of scripts. They have size * slotScale bytes, see
+	// ScriptStorage.h, that are zero before InitValue. With 8-byte pointers ScriptConvert.cpp has
+	// to convert the record of every type with a size.
+	virtual void InitValue(void *value, const void *record) {} // 18, the default if there is no record
+	virtual void DestroyValue(void *value) {} // 1C
+	virtual void CopyValue(void *value, const void *from) {} // 20, to one that is initialized
+	virtual void AttachValue(void *value, ScriptObject *owner) {} // 24, after the initialization of a member or local
 
 	void InitFunction(int32_t index, CallbackCallFunction *nativeFunc) {
 		auto& functions = type->blob->m_functions;

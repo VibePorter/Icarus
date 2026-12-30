@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "cdcObjects/ObjectIncludes.h"
 #include "cdcWorld/InstanceComponent.h"
 
 class Instance;
@@ -9,7 +10,7 @@ namespace cdc {
 class ObjectComponent : public InstanceComponent {
 public:
 	Instance *m_instance = nullptr;
-	// ObjectFamily m_family;
+	ObjectFamily m_family {}; // 8, a copy
 	uint32_t m_familyId = 0;
 	// uint32_t m_flags;
 public:

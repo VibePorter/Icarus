@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cstdlib>
 #include <windows.h>
 #include "config.h"
 #include "cdcFile/ArchiveFileSystem.h"
@@ -88,6 +89,8 @@ bool createRenderDevice() {
 }
 
 int WinMain2(HINSTANCE hInstance, LPSTR lpCmdLine) {
+	const char *startScene = nullptr;
+	if (!readStartScene(__argc, __argv, startScene)) return 2;
 	loadBuiltinResources(); // specific to this decompile
 
 	uint32_t showSetupOrConfig = 0;
@@ -142,13 +145,13 @@ int WinMain2(HINSTANCE hInstance, LPSTR lpCmdLine) {
 	}
 
 	// TODO
-	MainG2();
+	const int result = MainG2(startScene);
 
 	// TODO
 	cdcRenderLayer::Destroy();
 
 	// TODO
-	return 0;
+	return result;
 }
 
 bool IsAlreadyRunning() {

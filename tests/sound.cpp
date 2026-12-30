@@ -1,4 +1,5 @@
 #include "render.h"
+#include "heap.h"
 #include "cdcFile/FileHelpers.h"
 #include "cdcLocale/localstr.h"
 #include "cdcResource/DTPDataSection.h"
@@ -170,6 +171,31 @@ static void checkTree(Plex* root, const char* raw) {
     SOUND_Update(10);
     CHECK(voices.m_nVoices == 0);
     CHECK(!SOUND_StartPaused(nullptr, 0).isSet());
+
+    // End types 0, 2 and 3 only cancel a wave that has not been heard, the others stop it in any case
+    for (int type = 0; type <= 6; ++type)
+        for (bool heardAlready : {false, true}) {
+            list.m_counter = 2;
+            const auto handle = start();
+            CHECK(playing<SoundPlexWave>(handle) && voices.m_nVoices == 1);
+            if (heardAlready) SOUND_Update(0);
+            handle->End(SoundTypes::EndType(type));
+            const bool finishes = heardAlready && (type == 0 || type == 2 || type == 3);
+            CHECK(voices.m_nVoices == (finishes ? 1u : 0u));
+            SOUND_Update(10);
+            SOUND_Update(10);
+            CHECK(voices.m_nVoices == 0 && !*handle);
+        }
+    // A paused wave has not been heard yet
+    list.m_counter = 2;
+    const auto paused = start();
+    paused->controls.flags |= 1;
+    SOUND_Update(0);
+    paused->End(SoundTypes::k3);
+    CHECK(voices.m_nVoices == 0);
+    SOUND_Update(0);
+    CHECK(!*paused);
+    list.m_counter = 0;
 }
 
 static void checkMarker(Marker& marker, const char* raw) {
@@ -205,14 +231,25 @@ static void checkMarker(Marker& marker, const char* raw) {
     CHECK(heard({}));
     listenAt(16);
     CHECK(heard({"end 3"}));
-    static_cast<Plex::ChoiceList*>(marker.soundData[0]->m_data)->m_counter = 0;
-    gSoundPlexCollection.Update(10);
-    delete[] marker.soundHandles; // the engine never does
+
+    // Unloading stops a wave at once, since its sample goes away with the unit
+    auto& counter = static_cast<Plex::ChoiceList*>(marker.soundData[0]->m_data)->m_counter;
+    counter = 2;
+    SFXMARKER_Start(&marker, marker.triggers[0].actionData.Start);
+    CHECK(playing<SoundPlexWave>(marker.soundHandles[0]) && voices.m_nVoices == 1);
+    SFXMARKER_Destroy(&marker);
+    CHECK(voices.m_nVoices == 0 && !marker.soundHandles && heard({"stream a/b.mul", "end 1"}));
+    SFXMARKER_Destroy(&marker);
+    counter = 0;
+    SOUND_Update(10);
     StreamTracker[3].used = 0;
 }
 
 static void checkValid() {
-    for (int i = 0; i < 2; ++i) { // unload and reload
+    size_t blocks = 0;
+    for (int i = 0; i < 4; ++i) { // unload and reload
+        if (i == 2) blocks = heapBlocks; // tables and vectors have grown by now
+        CHECK(i < 3 || heapBlocks == blocks);
         SectionRecord record, again;
         CHECK(load(record, fixture()) && hasSample());
         auto* raw = reinterpret_cast<char*>(payload(record, 0));

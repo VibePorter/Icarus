@@ -1,0 +1,263 @@
+#include "DTPTypes.h"
+#ifdef ICARUS_NATIVE_RESOURCES
+#include "BlockCopy.h"
+#include "cdc/dtp/objectproperties/intermediatemesh.h"
+#include "cdc/dtp/objecttypes/uberobject.h"
+#include "game/LogicInput.h"
+#include "game/dtp/objective.h"
+#include "game/dtp/pickup.h"
+#include "input/Input.h"
+#include <map>
+
+namespace cdc {
+namespace {
+
+struct Blocks {
+	std::vector<std::shared_ptr<void>> allocations;
+
+	template<class T>
+	T *allocate(uint32_t count) {
+		if (!count) return nullptr;
+		auto elements = std::make_shared<T[]>(count);
+		T *start = elements.get();
+		allocations.emplace_back(std::move(elements));
+		return start;
+	}
+
+	bool string(const SectionRecord& record, const SectionBlock& block, uint32_t offset, const char *&result) {
+		const char *borrowed;
+		if (!block.string(record, offset, borrowed)) return false;
+		result = nullptr;
+		if (borrowed) {
+			const auto length = static_cast<uint32_t>(std::strlen(borrowed) + 1);
+			auto *text = allocate<char>(length);
+			std::memcpy(text, borrowed, length);
+			result = text;
+		}
+		return true;
+	}
+};
+
+template<class T, class Fill>
+std::shared_ptr<void> convert(const SectionRecord& record, uintptr_t address, uint32_t bytes, Fill fill, uint32_t alignment = 4) {
+	SectionBlock block;
+	if (!block.find(record, address, 1, bytes, alignment)) return {};
+	struct Value : Blocks { T data {}; };
+	auto native = std::make_shared<Value>();
+	if (!fill(block, native->data, *native)) return {};
+	return {native, &native->data};
+}
+
+template<class T, class Fill>
+bool array(const SectionRecord& record, const SectionBlock& owner, uint32_t offset, uint32_t count,
+	uint32_t stride, Blocks& storage, T *&out, Fill fill, uint32_t alignment = 4) {
+	uintptr_t address;
+	if (!owner.pointer(offset, address)) return false;
+	SectionBlock block;
+	if (count && !block.find(record, address, count, stride, alignment)) return false;
+	out = storage.allocate<T>(count);
+	for (uint32_t i = 0; i < count; ++i) {
+		if (!block.find(record, address + i * stride, 1, stride, alignment) || !fill(block, out[i]))
+			return false;
+	}
+	return true;
+}
+
+struct LogicNodes {
+	const SectionRecord& record;
+	Blocks& storage;
+	// A repeated address shares its data. A null value means that it is on
+	// the active path, which the game's recursive evaluator cannot process.
+	std::map<std::pair<uintptr_t, uint32_t>, void*> seen;
+
+	bool node(const SectionBlock& owner, uint32_t offset, LogicInputNode& out, uint32_t depth) {
+		if (depth >= 64) return false;
+		out.type = owner.raw(offset);
+		out.prevInRange = static_cast<uint8_t>(owner.start[offset + 8]);
+		uintptr_t address;
+		if (!owner.pointer(offset + 4, address)) return false;
+		if (!address) return true;
+		if (out.type > 5 || address % 4) return false;
+		const auto [it, fresh] = seen.try_emplace({address, out.type}, nullptr);
+		if (!fresh) {
+			out.dword4 = it->second;
+			return out.dword4 != nullptr;
+		}
+		if (!data(address, out, depth)) return false;
+		it->second = out.dword4;
+		return true;
+	}
+
+	template<class T>
+	bool scalar(uintptr_t address, LogicInputNode& out) {
+		SectionBlock block;
+		if (!block.find(record, address, 1, sizeof(T))) return false;
+		auto *value = storage.allocate<T>(1);
+		copyWords(block, 0, sizeof(T), reinterpret_cast<char*>(value));
+		out.dword4 = value;
+		return true;
+	}
+
+	bool data(uintptr_t address, LogicInputNode& out, uint32_t depth) {
+		SectionBlock block;
+		switch (out.type) {
+		case 0: case 5: return scalar<LogicInputNode0or5>(address, out);
+		case 1: {
+			struct Axis { LogicInputNode1 node; Deadzone deadzone; };
+			if (!block.find(record, address, 1, sizeof(LogicInputNode1))) return false;
+			auto *value = storage.allocate<Axis>(1);
+			copyWords(block, 0, sizeof(LogicInputNode1), reinterpret_cast<char*>(&value->node));
+			if (value->node.hasCustomDeadzone && !block.find(record, address, 1, sizeof(Axis))) return false;
+			out.dword4 = &value->node;
+			return true;
+		}
+		case 2: {
+			if (!block.find(record, address, 1, 0xC)) return false;
+			auto *gate = storage.allocate<LogicInputNode2>(1);
+			gate->any = block.raw(0);
+			gate->count = block.raw(4);
+			out.dword4 = gate;
+			return array(record, block, 8, gate->count, 0xC, storage, gate->nodes,
+				[&](const SectionBlock& child, LogicInputNode& value) { return node(child, 0, value, depth + 1); });
+		}
+		case 3: {
+			if (!block.find(record, address, 1, 0x20)) return false;
+			auto *sequence = storage.allocate<LogicInputNode3>(1);
+			copyWords(block, 0, 0xC, reinterpret_cast<char*>(sequence));
+			sequence->childCount = block.raw(0x18);
+			out.dword4 = sequence;
+			return node(block, 0xC, sequence->node, depth + 1) &&
+				array(record, block, 0x1C, sequence->childCount, 0x14, storage, sequence->nodesExt,
+					[&](const SectionBlock& entry, LogicInputNodeExt& value) {
+						copyWords(entry, 0, 8, reinterpret_cast<char*>(&value));
+						return node(entry, 8, value.node, depth + 1);
+					});
+		}
+		case 4: return scalar<LogicInputNode4>(address, out);
+		default: return false;
+		}
+	}
+};
+
+template<class T>
+std::shared_ptr<void> scalarDtp(const SectionRecord& record, uintptr_t address, uint32_t alignment) {
+	return convert<T>(record, address, sizeof(T), [](const auto& block, T& out, Blocks&) {
+		copyWords(block, 0, sizeof(T), reinterpret_cast<char*>(&out));
+		return true;
+	}, alignment);
+}
+
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, LogicInputBlob*) {
+	return convert<LogicInputBlob>(record, address, 0x10, [&](const auto& block, auto& out, Blocks& storage) {
+		LogicNodes nodes{record, storage, {}};
+		return storage.string(record, block, 0, out.name) && nodes.node(block, 4, out.mainNode, 0);
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::Pickup*) {
+	return convert<dtp::Pickup>(record, address, 0x4C, [&](const auto& block, auto& out, Blocks& storage) {
+		out.dword0 = block.word(0);
+		out.texture8 = block.word(8);
+		out.texture10 = block.word(0x10);
+		out.scaleform14 = block.template opaque<void>(0x14);
+		COPY_WORDS(dtp::Pickup, dword18, dtpId48, 0x18, 0x4C);
+		return storage.string(record, block, 4, out.scaleformPath4) &&
+			storage.string(record, block, 0xC, out.scaleformPathC);
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::Objective*) {
+	return convert<dtp::Objective>(record, address, 0x34, [&](const auto& block, auto& out, Blocks& storage) {
+		COPY_WORDS(dtp::Objective, titleStringIndex, noAlarmXP, 0, 0x24);
+		out.numRestrictedDomains = block.raw(0x28);
+		out.numLocatorGroups = block.raw(0x2C);
+		return array(record, block, 0x24, out.numRestrictedDomains, 8, storage, out.restrictedDomains,
+			[&](const SectionBlock& domain, dtp::ObjectiveRestrictedDomain& value) {
+				value.dword0 = domain.word(0);
+				return storage.string(record, domain, 4, value.groupName);
+			}) &&
+			array(record, block, 0x30, out.numLocatorGroups, 0x18, storage, out.locatorGroups,
+				[&](const SectionBlock& group, dtp::ObjectiveLocatorGroup& value) {
+					value.introId = group.word(0);
+					value.mode = group.word(4);
+					value.numStreamUnitIds = group.raw(8);
+					value.numLocators = group.raw(0x10);
+					return array(record, group, 0xC, value.numStreamUnitIds, 2, storage, value.streamUnitIds,
+						[](const SectionBlock& id, uint16_t& dst) {
+							std::memcpy(&dst, id.start, sizeof(dst));
+							return true;
+						}, 2) &&
+						array(record, group, 0x14, value.numLocators, 8, storage, value.locators,
+							[](const SectionBlock& locator, dtp::ObjectiveLocator& dst) {
+								dst.introId = locator.word(0);
+								dst.startActive = locator.start[4] != 0;
+								dst.suppressDefaultLocator = locator.start[5] != 0;
+								return true;
+							});
+				});
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::Mission*) {
+	return scalarDtp<dtp::Mission>(record, address, 2);
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::EMail*) {
+	return scalarDtp<dtp::EMail>(record, address, 4);
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::IntermediateMesh*) {
+	return convert<dtp::IntermediateMesh>(record, address, 8, [](const auto& block, auto& out, Blocks&) {
+		out.m_type = block.word(0);
+		uintptr_t model;
+		if (!block.pointer(4, model)) return false;
+		out.pRenderModel = reinterpret_cast<RenderMesh*>(model);
+		return true;
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::Keycode*) {
+	return convert<dtp::Keycode>(record, address, 8, [&](const auto& block, auto& out, Blocks& storage) {
+		out.localized = block.word(0);
+		if (!out.localized) return storage.string(record, block, 4, out.code);
+		out.stridx_code = static_cast<uint16_t>(block.word(4) >> 16);
+		return true;
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::TvProgram*) {
+	return convert<dtp::TvProgram>(record, address, 0xC, [&](const auto& block, auto& out, Blocks& storage) {
+		out.one = block.word(0);
+		out.numEntries = block.raw(4);
+		return array(record, block, 8, out.numEntries, 8, storage, out.entries,
+			[](const SectionBlock& entry, dtp::TvProgramEntry& value) {
+				value.showDtpId = entry.word(0);
+				value.dword4 = entry.word(4);
+				return true;
+			});
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::TvShow*) {
+	return convert<dtp::TvShow>(record, address, 0x10, [&](const auto& block, auto& out, Blocks& storage) {
+		COPY_WORDS(dtp::TvShow, pad0, pad0, 0, 0xC);
+		SectionBlock outer, middle, inner;
+		uintptr_t target;
+		if (!block.pointer(0xC, target)) return false;
+		if (!target) return true;
+		if (!outer.find(record, target, 1, 4) || !outer.pointer(0, target) ||
+			!middle.find(record, target, 1, 8) || !middle.pointer(4, target) ||
+			!inner.find(record, target, 1, 4)) return false;
+		out.ptr = storage.allocate<dtp::TvShow::Dummy2>(1);
+		out.ptr->ptr = storage.allocate<dtp::TvShow::Dummy1>(1);
+		out.ptr->ptr->dword0 = middle.word(0);
+		out.ptr->ptr->ptr = storage.allocate<dtp::TvShow::Dummy0>(1);
+		out.ptr->ptr->ptr->soundPlexDtp = inner.word(0);
+		return true;
+	});
+}
+
+}
+#endif

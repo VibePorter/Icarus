@@ -38,6 +38,7 @@ public:
 
 struct Player : InstanceUserData { // sizeof(Player) == 0x120
 	static void Init(Instance*, GameTracker*);
+	~Player() override;
 };
 
 class DXPlayerAPI : public cdc::PlayerAPI {

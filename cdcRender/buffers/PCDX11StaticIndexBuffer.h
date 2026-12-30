@@ -20,6 +20,7 @@ class PCDX11StaticIndexBuffer :
 
 public:
 	PCDX11StaticIndexBuffer(PCDX11StaticPool *pool, uint32_t count, void *data);
+	~PCDX11StaticIndexBuffer() override;
 
 	uint32_t getStartIndex() override { return m_alloc.m_offset / 2; }
 	ID3D11Buffer *getD3DBuffer() override { return m_alloc.m_pBuffer; }

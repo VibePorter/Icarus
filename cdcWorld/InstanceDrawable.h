@@ -31,6 +31,7 @@ public:
 	uint8_t GetCurrentRenderModelIndex() { return m_currentRenderModel; }
 	dtp::Model *GetModel();
 	dtp::Model *GetBaseModel();
+	bool SetRenderModel(uint32_t index); // keeps the base model and its matrices. False if it doesn't fit them
 	void SetModel(uint32_t index);
 	void SetModel(uint32_t index, dtp::Model *baseModel);
 };

@@ -155,8 +155,10 @@ inline bool decode(const char* data, size_t size, Plan& result) {
             }
         }
     }
+    // Files can store one-past-end addresses. Consumers that read through a
+    // relocation still need to validate the extent of the requested data.
     for (const auto& f : plan.fixups)
-        if (f.kind < 2 && f.offset >= plan.sections[f.target].size) return false;
+        if (f.kind < 2 && f.offset > plan.sections[f.target].size) return false;
     result = std::move(plan);
     return true;
 }

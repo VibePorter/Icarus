@@ -49,6 +49,7 @@ SoundPlex *SoundPlexStream::Update(float) {
 		Init();
 	}
 
+	delete this; // the stream plays on by itself
 	return nullptr;
 }
 

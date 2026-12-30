@@ -1,11 +1,18 @@
 #include <cstddef>
 #include <cstring>
 #include <map>
+#include <string_view>
 #include <type_traits>
 #include <unordered_set>
 #include "ByteCodeEnum.h"
 #include "ScriptConvert.h"
 #include "cdcResource/SectionRecord.h"
+#ifdef ICARUS_NATIVE_RESOURCES
+#include "NativeInit.h"
+#include "NativeValues.h"
+#include "cdc/dtp/script/scriptsound.h"
+#include "cdcSound/SoundConvert.h"
+#endif
 
 namespace cdc {
 namespace {
@@ -46,11 +53,15 @@ struct View {
 class Converter {
 	const ResolveSection *handler;
 	NativeScripts& out;
-	struct Payload { View view; const NativeScripts *converted; };
+	struct Payload { View view; const NativeScripts *converted; ScriptType *script; };
 	std::map<uintptr_t, Payload> payloads; // of this DRM and its dependencies
 	std::unordered_set<uintptr_t> types; // all script types among them
+	std::unordered_map<ScriptType*, ScriptTypeStreamData*> loaded; // converted now
 	struct Item { Kind kind; View from; void *to; };
 	std::vector<Item> work;
+#ifdef ICARUS_NATIVE_RESOURCES
+	std::vector<DataMember*> nativeInitializers;
+#endif
 
 	const Payload *payloadOf(uintptr_t address) const {
 		auto it = payloads.upper_bound(address);
@@ -188,10 +199,114 @@ class Converter {
 			return string(view, 0x10, member.m_init);
 		case DataType::NATIVE:
 			member.m_init = view.pointer(0x10);
+#ifdef ICARUS_NATIVE_RESOURCES
+			if (member.m_init) nativeInitializers.push_back(&member);
+#endif
 			return member.m_init ? find(member.m_init, target) && target.fits(0, 1, 4) : !view.strayPointer(0x10);
 		}
 		member.m_init = view.word(0x10);
 		return true;
+	}
+
+#ifdef ICARUS_NATIVE_RESOURCES
+	bool initializer(const SectionRecord& record, DataMember& member, const char *name) {
+		const std::string_view kind(name);
+		const bool soundInit = kind == "sound", actionInit = kind == "action", musicInit = kind == "music", markerInit = kind == "modelmarker";
+		uint32_t bytes = 0; // plain numbers, which keep their layout
+		if (const auto *layout = FindNativeValue(name))
+			bytes = layout->recordBytes;
+		else if (kind == "inventoryitem" || kind == "occupation" || kind == "sequencergraph")
+			bytes = 4;
+		else if (kind == "cinematic")
+			bytes = 8;
+		else if (kind == "actorsensor")
+			bytes = 32;
+		if (!soundInit && !actionInit && !musicInit && !markerInit && !bytes)
+			return true;
+
+		View reference;
+		View value;
+		if (!find(member.m_init, reference) || !reference.fits(0, 1, 4)) return false;
+		const uintptr_t address = reference.pointer(0);
+		if (!address || !find(address, value)) return false;
+		const void *converted;
+		if (soundInit) {
+			if (!value.fits(0, 1, 12)) return false;
+			auto sounds = std::make_shared<NativeSounds>();
+			dtp::SoundPlex *plex;
+			if (!sounds->convert(record, address, plex) || !plex) return false;
+			auto *sound = static_cast<dtp::ScriptSound*>(allocate(sizeof(dtp::ScriptSound)));
+			sound->m_plex = *plex;
+			sound->m_endType = value.half(8);
+			sound->m_refCount = value.half(10);
+			converted = sound;
+			out.sounds.push_back(std::move(sounds));
+		} else if (actionInit) {
+			if (!value.fits(0, 1, 4)) return false;
+			auto *action = static_cast<NativeActionInit*>(allocate(sizeof(NativeActionInit)));
+			if (const auto actionAddress = value.pointer(0)) {
+				View target;
+				if (!find(actionAddress, target) || !target.fits(0, 1, 4)) return false;
+				uintptr_t text;
+				if (!string(target, 0, text)) return false;
+				action->actionDtp = static_cast<NativeActionInit::Action*>(allocate(sizeof(NativeActionInit::Action)));
+				action->actionDtp->name = reinterpret_cast<const char*>(text);
+			} else if (value.strayPointer(0)) {
+				return false;
+			}
+			converted = action;
+		} else if (markerInit) {
+			if (!value.fits(0, 1, 16)) return false;
+			auto *marker = static_cast<NativeMarkerInit*>(allocate(sizeof(NativeMarkerInit)));
+			marker->type = value.half(0);
+			marker->pad = value.half(2);
+			marker->word4 = value.raw(4);
+			marker->kind = value.raw(8);
+			const uint32_t dataBytes = marker->kind == NativeMarkerInit::HOSTED ? 4 :
+				marker->kind == NativeMarkerInit::ADDED ? sizeof(NativeMarkerPlace) : 0;
+			if (dataBytes) {
+				View target;
+				if (!find(value.pointer(12), target) || !target.fits(0, 1, dataBytes)) return false;
+				void *copy = allocate(dataBytes);
+				std::memcpy(copy, target.start, dataBytes); // plain numbers
+				marker->data = copy;
+			}
+			converted = marker;
+		} else if (musicInit) {
+			uintptr_t text;
+			if (!value.fits(0, 1, 8) || !string(value, 0, text)) return false;
+			auto *music = static_cast<NativeMusicInit*>(allocate(sizeof(NativeMusicInit)));
+			music->name = reinterpret_cast<const char*>(text);
+			music->slotIndex = static_cast<uint32_t>(value.word(4));
+			converted = music;
+		} else {
+			if (value.size < bytes) return false;
+			auto *scalars = static_cast<char*>(allocate(bytes));
+			std::memcpy(scalars, value.start, bytes);
+			for (uint32_t i = 0; i + 4 <= bytes; i += 4) // some are references to other sections
+				if (value.slot(i)) drm::storeSlot(scalars + i, uint32_t(value.word(i)));
+			converted = scalars;
+		}
+		auto *slot = allocate(sizeof(void*));
+		std::memcpy(slot, &converted, sizeof(converted));
+		member.m_init = reinterpret_cast<uintptr_t>(slot);
+		return true;
+	}
+#endif
+
+	// Calls to a certain parent refer to the VTableArray inside its header.
+	bool vtables(const View& view, uint32_t at, uintptr_t& result) const {
+		const uintptr_t address = view.pointer(at);
+		const auto *payload = payloadOf(address);
+		result = 0;
+		if (!address)
+			return !view.strayPointer(at);
+		if (!payload || !payload->script || address - reinterpret_cast<uintptr_t>(payload->view.start) != 0x3C)
+			return false;
+		auto it = loaded.find(payload->script);
+		auto *data = it != loaded.end() ? it->second : payload->script->blob;
+		result = data ? reinterpret_cast<uintptr_t>(&data->m_vtables) : 0;
+		return data != nullptr;
 	}
 
 	// Operands follow their instruction and are never executed themselves.
@@ -220,21 +335,28 @@ class Converter {
 				return false;
 			if (operands == 2) {
 				++i;
-				code[i] = view.word(i * 4);
+				if (!vtables(view, i * 4, code[i]))
+					return false;
 			}
 			if (!operands)
 				continue;
 			++i;
 			const uint32_t at = i * 4;
+			// CALLU may carry an unrelocated binding value. Keep it
+			// distinguishable from aligned Function pointers on x64.
+			if (op == SCMD_CALLU && view.strayPointer(at)) {
+				code[i] = sizeof(uintptr_t) > 4 ? (uint64_t(view.raw(at)) << 1) | 1 : view.raw(at);
+				continue;
+			}
 			switch (op) {
-			case SCMD_PUSH: case SCMD_MOVEU: case SCMD_MOVET: case SCMD_MOVEAU: case SCMD_MOVEAT:
+			case SCMD_PUSH: case SCMD_MOVET: case SCMD_MOVEAT:
 				code[i] = view.word(at);
 				break;
 			case SCMD_PUSHC:
 				if (!string(view, at, code[i]))
 					return false;
 				break;
-			case SCMD_ISTYPE: case SCMD_NEW: {
+			case SCMD_ISTYPE: case SCMD_NEW: case SCMD_MOVEU: case SCMD_MOVEAU: {
 				ScriptType *type;
 				if (!script(view, at, type))
 					return false;
@@ -290,7 +412,10 @@ class Converter {
 		case FUNCTION: {
 			auto& f = *static_cast<Function*>(item.to);
 			f.flags = view.byte(4);
-			f.padding8 = view.raw(8);
+			f.field5 = view.byte(5);
+			f.m_localSize = view.half(6);
+			f.field8 = view.half(8);
+			f.m_stackSize = view.half(0x0A);
 			f.padding10 = view.raw(0x10);
 			f.nativeFunc = nullptr; // set by NativeScriptType::InitFunction
 			return node(PROTOTYPE, view.pointer(0), f.prototype) && node(MEMBERS, view.pointer(0x0C), f.m_locals.m_ptr) &&
@@ -313,23 +438,31 @@ class Converter {
 	bool convertHeader(const View& view, ScriptTypeStreamData& data) {
 		std::memcpy(static_cast<void*>(&data), view.start, 0x0C);
 		// Unknown fields. Relocated ones cannot be represented here.
-		for (uint32_t i = 0x1C; i < 0x2C; i += 4)
-			if (!view.slot(i))
-				std::memcpy(data.padding + i - 0x1C, view.start + i, 4);
+		data.m_instanceSize = view.half(0x1C);
+		for (uint32_t i = 0x1E; i < 0x2C; i++)
+			data.padding[i - 0x1E] = view.slot(i & ~3) ? 0 : view.byte(i);
 		data.padding30 = view.slot(0x30) ? 0 : view.raw(0x30);
-		data.m_prototypes = nullptr; // number of elements unknown, no users
 		data.m_depth = view.half(0x4C);
 		data.m_packageName = view.half(0x4E);
 		if (!string(view, 0x0C, data.m_nativeScriptPackageName) || !string(view, 0x10, data.m_nativeScriptName) ||
 			!script(view, 0x14, data.m_scriptType) || !script(view, 0x18, data.m_superScriptType) ||
-			!node(MEMBERS, view.pointer(0x2C), data.m_members.m_ptr))
+			!node(MEMBERS, view.pointer(0x2C), data.m_members.m_ptr) ||
+			!node(PROTOTYPE, view.pointer(0x34), data.m_prototypes))
 			return false;
 
 		VTableArray& tables = data.m_vtables;
 		tables.size = view.half(0x3C);
-		tables.field_2 = view.half(0x3E);
-		tables.field_4 = view.half(0x40);
-		tables.field_6 = view.half(0x42);
+		tables.numStateFunctions = view.byte(0x3E);
+		tables.field_3 = view.byte(0x3F);
+		if (tables.numStateFunctions) {
+			View entries;
+			if (!find(view.pointer(0x40), entries) || !entries.fits(0, tables.numStateFunctions, 4))
+				return false;
+			tables.stateFunctions = static_cast<Function**>(allocate(tables.numStateFunctions * sizeof(Function*)));
+			for (uint32_t i = 0; i < tables.numStateFunctions; i++)
+				if (!node(FUNCTION, entries.pointer(i * 4), tables.stateFunctions[i]))
+					return false;
+		}
 		if (tables.size) {
 			View entries;
 			if (!find(view.pointer(0x44), entries) || !entries.fits(0, tables.size, 4))
@@ -380,8 +513,9 @@ public:
 			auto *start = static_cast<const char*>(entry.base());
 			uint32_t size = entry.size;
 			const NativeScripts *converted = nullptr;
+			ScriptType *type = nullptr;
 			if (entry.handler == handler) {
-				auto *type = static_cast<ScriptType*>(entry.wrapped());
+				type = static_cast<ScriptType*>(entry.wrapped());
 				types.insert(reinterpret_cast<uintptr_t>(type));
 				// The entry has the requested size, which can differ for a cached script
 				if (size > type->size)
@@ -391,13 +525,12 @@ public:
 #endif
 			}
 			if (start && size)
-				payloads.emplace(reinterpret_cast<uintptr_t>(start), Payload{View{&owner, section, 0, size, start}, converted});
+				payloads.emplace(reinterpret_cast<uintptr_t>(start), Payload{View{&owner, section, 0, size, start}, converted, type});
 		});
 	}
 
 	bool run(const SectionRecord& record) {
 		std::vector<View> headers;
-		std::unordered_map<ScriptType*, ScriptTypeStreamData*> loaded;
 		for (uint32_t i = 0; i < record.size(); i++) {
 			const auto *entry = record.get(i);
 			if (!entry || entry->handler != handler || !entry->fresh)
@@ -429,6 +562,22 @@ public:
 				if (++steps > loaded.size())
 					return false;
 		}
+#ifdef ICARUS_NATIVE_RESOURCES
+		for (auto *member : nativeInitializers) {
+			auto& type = member->m_type;
+			if ((type.type & 0x80) && !type.m_compound) continue;
+			for (auto *script = type.GetScriptType(); script; ) {
+				auto it = loaded.find(script);
+				const auto *data = it != loaded.end() ? it->second : script->blob;
+				if (!data) break;
+				if (const char *name = data->m_nativeScriptName) {
+					if (!initializer(record, *member, name)) member->m_init = 0;
+					break;
+				}
+				script = data->m_superScriptType;
+			}
+		}
+#endif
 		return true;
 	}
 };

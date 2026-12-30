@@ -49,6 +49,7 @@ union GCNode {
 inline void GCMark(GCObject *object) {
 	if (object && !object->gcmark) {
 		GCNode *node = &GarbageCollector::s_nodes[object->gcnode];
+		object->gcmark = true;
 		node->m_alloc.mark = true;
 		if (GarbageCollector::s_markStackTop)
 			GarbageCollector::s_markStack[--GarbageCollector::s_markStackTop] = object->gcnode;
@@ -79,6 +80,7 @@ protected:
 		AddReference();
 	}
 	GCPtrBase() : target(nullptr) {}
+	~GCPtrBase() { RemReference(); }
 	void Assign(GCObject *other) {
 		if (target != other) {
 			RemReference();
@@ -113,7 +115,8 @@ public:
 	GCPtr& operator=(T *other) { Assign(other); return *this; }
 	GCPtr& operator=(GCPtr const& other) { Assign(other.Get()); return *this; }
 	T* Get() const { return (T*)target; }
-	operator T*() const { return target; }
+	operator T*() const { return Get(); }
+	T *operator->() const { return Get(); }
 };
 
 }

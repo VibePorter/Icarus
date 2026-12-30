@@ -20,9 +20,7 @@ uint32_t ScriptSection::StartResource(uint32_t sectionId, uint32_t unknown6, uin
 	if (ScriptType *ty = FindScript(sectionId)) {
  		alreadyLoaded = true;
 		ty->AddReference();
-#ifdef ICARUS_NATIVE_RESOURCES
 		ty->loads++;
-#endif
 		return sectionId;
 	}
 
@@ -36,28 +34,23 @@ uint32_t ScriptSection::StartResource(uint32_t sectionId, uint32_t unknown6, uin
 	// call operator[] which may call Handle::Handle
 	// then Handle::operator= which may call RemReference (not in practice though, sectionId is not in s_script on this path)
 	s_scripts[sectionId] = newHandle;
-#ifdef ICARUS_NATIVE_RESOURCES
 	ty->AddReference();
 	ty->loads++;
-#endif
 
 	// call Handle::~Handle for newHandle which will call RemReference
 	return sectionId;
 }
 
 void ScriptSection::ReleaseResource(uint32_t id) {
-#ifdef ICARUS_NATIVE_RESOURCES
 	ScriptType *ty = FindScript(id);
 	if (!ty)
 		return;
 	// Script objects can keep the type a little longer, but nobody finds it anymore.
-	if (--ty->loads == 0)
+	if (--ty->loads == 0) {
+		s_loader.RemoveLink(ty);
 		s_scripts.erase(id);
+	}
 	ty->RemReference();
-#else
-	// TODO
-	// s_loader.RemoveLink(ty);
-#endif
 }
 
 void ScriptSection::HandleResourceData(uint32_t domainId, void* src, uint32_t size, uint32_t offset) {

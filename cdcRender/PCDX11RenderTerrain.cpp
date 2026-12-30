@@ -28,6 +28,8 @@ PCDX11RenderTerrain::PCDX11RenderTerrain(PCDX11RenderDevice *renderDevice, uint3
 }
 
 PCDX11RenderTerrain::~PCDX11RenderTerrain() {
+	delete indexBuffer;
+	vertexBuffers.clear();
 	if (m_pResourceData) {
 	#ifdef _WIN32
 		VirtualFree(m_pResourceData, 0, MEM_RELEASE);
@@ -139,7 +141,7 @@ void PCDX11RenderTerrain::ProcessSinglePassList(
 */
 
 void PCDX11RenderTerrain::resFree() {
-	// TODO
+	delete this;
 }
 
 void PCDX11RenderTerrain::resFill(void* src, uint32_t size, uint32_t offset) {
@@ -205,11 +207,12 @@ void PCDX11RenderTerrain::resConstruct() {
 void PCDX11RenderTerrain::createResources(const std::vector<const void*>& vertices, const uint16_t *indices) {
 	for (uint32_t i=0; i<vertices.size(); i++) {
 		auto& buffer = m_pVertexBuffers[i];
-		buffer.pPrimaryVertexBuffer = new PCDX11StaticVertexBuffer(
+		auto &owned = vertexBuffers.emplace_back(std::make_unique<PCDX11StaticVertexBuffer>(
 			PCDX11RenderExternalResource::renderDevice->m_pStaticVertexPool,
 			buffer.pVertexDecl->vertStrideA,
 			buffer.numVertices,
-			const_cast<void*>(vertices[i]));
+			const_cast<void*>(vertices[i])));
+		buffer.pPrimaryVertexBuffer = owned.get();
 	}
 
 	indexBuffer = new PCDX11StaticIndexBuffer(

@@ -3,7 +3,7 @@
 #include <span>
 #include "ObjectiveManager.h"
 #include "cdcLocale/localstr.h"
-#include "cdcResource/DTPDataSection.h"
+#include "cdcResource/DTPTypes.h"
 #include "cdcSave/BinaryReaderWriter.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Intro.h"
@@ -64,7 +64,7 @@ Mission::Mission(ObjectiveManager *objectiveManager, uint32_t dtpIndex) {
 	m_active = false;
 	m_dword18 = 1;
 	m_objectiveManager = objectiveManager;
-	m_dtpMission = (dtp::Mission*) DTPDataSection::getPointer(dtpIndex);
+	m_dtpMission = cdc::getDtp<dtp::Mission>(dtpIndex);
 }
 
 const char *Mission::getName() const {
@@ -173,7 +173,7 @@ void Mission::stateTransition(ObjectiveState targetState, bool force) {
 	if (m_state == targetState)
 		return; // nothing to do
 
-	if (m_dtpMission->flags & dtp::Mission::kSideQuestOnlyForced) {
+	if (m_dtpMission && m_dtpMission->flags & dtp::Mission::kSideQuestOnlyForced) {
 		if (isMainMission())
 			return; // main mission can't transition
 		else if (!force)
@@ -215,13 +215,11 @@ void Mission::stateTransition(ObjectiveState targetState, bool force) {
 
 	// cancel associated objectives
 	if (targetState == kCancelled) {
-		for (Objective *objective : m_primaryObjectives)
-			if (objective->isInState(kInProgress))
-				objective->stateTransition(kCancelled, false);
-
-		for (Objective *objective : m_secondaryObjectives)
-			if (objective->isInState(kInProgress))
-				objective->stateTransition(kCancelled, false);
+		// Each transition moves the objective within its list, so go through copies
+		for (auto objectives : {m_primaryObjectives, m_secondaryObjectives})
+			for (Objective *objective : objectives)
+				if (objective->isInState(kInProgress))
+					objective->stateTransition(kCancelled, false);
 	}
 }
 
@@ -235,7 +233,7 @@ Objective::Objective(ObjectiveManager *objectiveManager, uint32_t dtpIndex) {
 	// m_ptr24 = nullptr;
 	// m_ptr28 = nullptr;
 	m_uiLocators = nullptr;
-	m_dtpObjective = (dtp::Objective*) DTPDataSection::getPointer(dtpIndex);
+	m_dtpObjective = cdc::getDtp<dtp::Objective>(dtpIndex);
 	m_notSeen = m_dtpObjective->noSeenBonusAvailable;
 	m_noAlarm = m_dtpObjective->noAlarmBonusAvailable;
 	m_mission = objectiveManager->getMission(m_dtpObjective->missionDtpId);
@@ -552,20 +550,18 @@ ObjectiveManager::~ObjectiveManager() {
 	// TODO: unregister message143
 }
 
-extern void *objectiveDatabase; // see Main.cpp
+extern std::vector<uint32_t> objectiveDatabase; // see Main.cpp
 
 void ObjectiveManager::loadAll() {
-	uint32_t *db = (uint32_t*)objectiveDatabase;
-	uint32_t numObjectives = *db++; // count, dtpIndex0, dtpIndex1, ...
-	for (uint32_t i=0; i<numObjectives; i++)
-		new Objective(this, *db++);
+	for (uint32_t id : objectiveDatabase)
+		getOrCreateObjective(id);
 }
 
 Objective *ObjectiveManager::getOrCreateObjective(uint32_t dtpIndex) {
 	if (auto *objective = getObjective(dtpIndex))
 		return objective;
 
-	return new Objective(this, dtpIndex);
+	return cdc::getDtp<dtp::Objective>(dtpIndex) ? new Objective(this, dtpIndex) : nullptr;
 }
 
 void ObjectiveManager::startMission(Mission *mission) {

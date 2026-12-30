@@ -13,8 +13,13 @@ namespace cdc {
 
 inline void copyWords(const SectionBlock& block, uint32_t begin, uint32_t end, char *out) {
 	for (uint32_t at = begin; at < end; at += 4) {
-		const uint32_t value = block.word(at);
-		std::memcpy(out + at - begin, &value, end - at < 4 ? end - at : 4);
+		const uint32_t bytes = std::min(end - at, 4u);
+		if (bytes < 4 && !block.slot(at)) {
+			std::memcpy(out + at - begin, block.start + at, bytes);
+		} else {
+			const uint32_t value = block.word(at);
+			std::memcpy(out + at - begin, &value, bytes);
+		}
 	}
 }
 

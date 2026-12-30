@@ -1,7 +1,7 @@
 #include <cstdio>
 #include <vector>
 #include "cdcGameShell/cdcGameShell.h"
-#include "cdcResource/DTPDataSection.h"
+#include "cdcResource/DTPTypes.h"
 #include "cdcResource/ResolveObject.h"
 #include "cdcFile/FileHelpers.h"
 #include "cdcFile/FileSystem.h"
@@ -50,7 +50,7 @@ void logicinput_load_database() {
 	}
 	s_logicInputs = new LogicInput[ids.size()];
 	for (auto id : ids) {
-		if (DTPDataSection::getPointer(id))
+		if (cdc::getDtp<LogicInputBlob>(id))
 			s_logicInputs[s_numLogicInputs++].fromDTP(id);
 	}
 }
@@ -63,7 +63,7 @@ LogicInput *logicinput_from_dtp_index(uint32_t dtpId) {
 }
 
 void LogicInput::fromDTP(uint32_t dtpId) {
-	m_dtpData = (LogicInputBlob*) DTPDataSection::getPointer(dtpId);
+	m_dtpData = cdc::getDtp<LogicInputBlob>(dtpId);
 	m_dtpIndex = dtpId;
 	for (uint32_t i=0; i<4; i++) {
 		m_time[i] = 0.0f;
@@ -323,7 +323,7 @@ static void buildUI(UIActions& uiact, LogicInputNode *node, LogicInputNodeExt *e
 		return;
 
 	} else if (auto *ind = node->asIndirectNode()) { // 4
-		auto *blob = (LogicInputBlob*) DTPDataSection::getPointer(ind->dtpIndex);
+		auto *blob = cdc::getDtp<LogicInputBlob>(ind->dtpIndex);
 		const char *name = blob ? blob->name : "(null)";
 		ImGui::Text("%*suse logicinput %s (%04x)", indent, "", name, ind->dtpIndex);
 		uiact.origin(node);

@@ -17,6 +17,46 @@ set(ENABLE_MINIAUDIO OFF)
 configure_file(../config.h.in backend_config/config.h)
 
 if(ICARUS_TESTS)
+    add_executable(movie_checks movie.cpp ../game/ui/Movie/MovieFile.cpp ../game/ui/Movie/Requirements.cpp ../3rdParty/miniz/miniz.c)
+    target_include_directories(movie_checks PRIVATE .. ../3rdParty)
+    target_compile_features(movie_checks PRIVATE cxx_std_17)
+    add_test(NAME movie_parser COMMAND movie_checks)
+    add_executable(movie_inspect ../tools/movie_inspect.cpp ../game/ui/Movie/MovieFile.cpp ../game/ui/Movie/Requirements.cpp ../game/ui/Movie/DisplayList.cpp ../game/ui/Movie/Tessellation.cpp ../3rdParty/miniz/miniz.c)
+    target_include_directories(movie_inspect PRIVATE .. ../3rdParty)
+    target_compile_features(movie_inspect PRIVATE cxx_std_17)
+    add_executable(movie_display movie_display.cpp ../game/ui/Movie/DisplayList.cpp)
+    target_include_directories(movie_display PRIVATE ..)
+    target_compile_features(movie_display PRIVATE cxx_std_17)
+    add_test(NAME movie_display COMMAND movie_display)
+    add_executable(movie_render movie_render.cpp ../game/ui/Movie/Tessellation.cpp ../game/ui/Movie/RasterPreview.cpp)
+    target_include_directories(movie_render PRIVATE ..)
+    target_compile_features(movie_render PRIVATE cxx_std_17)
+    add_test(NAME movie_render COMMAND movie_render)
+    add_executable(movie_assets movie_assets.cpp ../game/ui/Movie/Assets.cpp ../game/ui/Movie/Requirements.cpp)
+    target_include_directories(movie_assets PRIVATE .. ../3rdParty)
+    target_compile_features(movie_assets PRIVATE cxx_std_17)
+    add_test(NAME movie_assets COMMAND movie_assets)
+    add_executable(movie_startup_checks movie_startup.cpp ../game/ui/Movie/Startup.cpp ../game/ui/Movie/Scene.cpp ../game/ui/Movie/DisplayList.cpp ../game/ui/Movie/Text.cpp)
+    target_include_directories(movie_startup_checks PRIVATE ..)
+    target_compile_features(movie_startup_checks PRIVATE cxx_std_17)
+    add_test(NAME movie_startup COMMAND movie_startup_checks)
+    add_executable(movie_script movie_script.cpp ../game/ui/Movie/Startup.cpp ../game/ui/Movie/Scene.cpp ../game/ui/Movie/DisplayList.cpp ../game/ui/Movie/ScalingGrid.cpp ../game/ui/Movie/Text.cpp ../game/ui/Movie/Assets.cpp ../game/ui/Movie/Requirements.cpp)
+    target_include_directories(movie_script PRIVATE .. ../3rdParty)
+    target_compile_features(movie_script PRIVATE cxx_std_17)
+    add_test(NAME movie_script COMMAND movie_script)
+    add_executable(movie_runtime movie_runtime.cpp ../game/ui/Movie/Startup.cpp ../game/ui/Movie/Scene.cpp ../game/ui/Movie/DisplayList.cpp ../game/ui/Movie/ScalingGrid.cpp ../game/ui/Movie/Text.cpp ../game/ui/Movie/Tessellation.cpp ../game/ui/Movie/RasterPreview.cpp)
+    target_include_directories(movie_runtime PRIVATE ..)
+    target_compile_features(movie_runtime PRIVATE cxx_std_17)
+    add_test(NAME movie_runtime COMMAND movie_runtime)
+    if(MSVC)
+        target_compile_options(movie_display PRIVATE /EHsc)
+        target_compile_options(movie_inspect PRIVATE /EHsc)
+        target_compile_options(movie_render PRIVATE /EHsc)
+        target_compile_options(movie_assets PRIVATE /EHsc)
+        target_compile_options(movie_startup_checks PRIVATE /EHsc)
+        target_compile_options(movie_runtime PRIVATE /EHsc)
+        target_compile_options(movie_script PRIVATE /EHsc)
+    endif()
     if(NOT WIN32)
         message(FATAL_ERROR "Archive timing harness requires Windows QPC")
     endif()
@@ -24,6 +64,15 @@ if(ICARUS_TESTS)
     target_include_directories(resource_checks PRIVATE .. ../3rdParty)
     target_compile_features(resource_checks PRIVATE cxx_std_17)
     add_test(NAME resource_layout COMMAND resource_checks)
+    add_executable(dtp_checks dtp.cpp ../3rdParty/miniz/miniz.c
+        ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp
+        ../cdcResource/GenericSection.cpp ../cdcSound/SoundConvert.cpp)
+    target_include_directories(dtp_checks PRIVATE .. ../3rdParty ../eventually_generated backend_config)
+    target_compile_features(dtp_checks PRIVATE cxx_std_20)
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        target_compile_definitions(dtp_checks PRIVATE ICARUS_NATIVE_RESOURCES)
+    endif()
+    add_test(NAME dtp_layout COMMAND dtp_checks)
     add_executable(section_checks sections.cpp ../cdcResource/GenericSection.cpp)
     target_include_directories(section_checks PRIVATE .. ../3rdParty)
     target_compile_features(section_checks PRIVATE cxx_std_17)
@@ -45,7 +94,7 @@ if(ICARUS_TESTS)
     endif()
     add_test(NAME section_lifetime COMMAND section_checks)
     add_executable(object_checks object.cpp ../3rdParty/miniz/miniz.c
-        ../cdcObjects/ObjectTracker.cpp ../cdcResource/ObjectSection.cpp ../cdcAnim/AnimConvert.cpp
+        ../cdcObjects/ObjectTracker.cpp ../cdcObjects/UberObjectConvert.cpp ../cdcResource/ObjectSection.cpp ../cdcAnim/AnimConvert.cpp
         ../cdcResource/ResolveObject.cpp ../cdcResource/ResolveReceiver.cpp
         ../cdcResource/GenericSection.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DRMIndex.cpp ../cdcSound/SoundConvert.cpp
         ../cdcFile/ArchiveFileSystem.cpp ../cdcFile/FileSystemLayer.cpp
@@ -58,6 +107,11 @@ if(ICARUS_TESTS)
     endif()
     add_test(NAME object_construct COMMAND object_checks)
     set_tests_properties(object_construct PROPERTIES TIMEOUT 20)
+    add_executable(range_checks ranges.cpp ../cdcRender/RangeAllocator.cpp)
+    target_include_directories(range_checks PRIVATE .. ../cdcRender)
+    target_compile_features(range_checks PRIVATE cxx_std_20)
+    add_test(NAME range_allocator COMMAND range_checks)
+    set_tests_properties(range_allocator PROPERTIES TIMEOUT 60)
     add_executable(mesh_checks mesh.cpp ../3rdParty/miniz/miniz.c ../cdcRender/MeshData.cpp
         ../cdcRender/RenderResource.cpp ../cdcResource/RenderResourceSection.cpp ../cdcResource/GenericSection.cpp)
     target_include_directories(mesh_checks PRIVATE .. ../3rdParty)
@@ -82,10 +136,47 @@ if(ICARUS_TESTS)
         target_compile_definitions(material_checks PRIVATE ICARUS_NATIVE_RESOURCES)
     endif()
     add_test(NAME material_layout COMMAND material_checks)
+    # Objectives and missions of the engine, used by the script methods
+    add_executable(native_checks natives.cpp ../3rdParty/miniz/miniz.c ../game/script/game/NativeMethods.cpp
+        ../game/ObjectiveManager.cpp ../game/DX3Player.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp
+        ../cdcResource/GenericSection.cpp ../cdcSound/SoundConvert.cpp ../cdcScript/GarbageCollector.cpp
+        ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
+    set(script_runtime ../cdcScript/ScriptObject.cpp ../cdcScript/ScriptExec.cpp ../cdcScript/ScriptStorage.cpp
+        ../cdcScript/NativeValues.cpp ../cdcScript/NativeFunctions.cpp ../cdcScript/ScriptDataCursor.cpp ../cdcScript/ByteCodeNames.cpp)
     add_executable(script_checks script.cpp ../3rdParty/miniz/miniz.c ../cdcResource/ScriptSection.cpp
         ../cdcScript/ScriptConvert.cpp ../cdcScript/ScriptType.cpp ../cdcScript/ScriptManager.cpp
+        ../cdcScript/DataType.cpp ../cdcSound/SoundConvert.cpp
         ../cdcScript/PackageBinaryLoader.cpp ../cdcScript/DataType.cpp ../cdcSys/RCObject.cpp
+        ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ${script_runtime} ../cdcSys/Assert.cpp
         ../cdcResource/GenericSection.cpp)
+    # Runs synthetic bytecode with the engine's interpreter
+    add_executable(script_exec scriptexec.cpp ../3rdParty/miniz/miniz.c ../cdcResource/ScriptSection.cpp
+        ../cdcScript/ScriptConvert.cpp ../cdcScript/ScriptType.cpp ../cdcScript/ScriptManager.cpp
+        ../cdcScript/DataType.cpp ../cdcSound/SoundConvert.cpp ../cdcScript/PackageBinaryLoader.cpp
+        ../cdcSys/RCObject.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ${script_runtime}
+        ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
+    # Anchors, markers and sounds of scripts, with sounds on the silent audio device
+    add_executable(value_checks gamevalues.cpp ../3rdParty/miniz/miniz.c ../game/script/game/Anchor.cpp ../game/script/game/GameValues.cpp
+        ../game/script/game/NtSound.cpp ../game/script/game/NtCinematic.cpp ../game/script/game/NtMusic.cpp ../cdcWorld/InstanceMarkers.cpp
+        ../cdcWorld/CollisionWorld.cpp ../cdcCollide/Collide.cpp ../game/script/game/NtActorSensor.cpp ../game/script/game/NsTriggerVolume.cpp
+        ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexWave.cpp
+        ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp
+        ../cdcSound/SilentAudioDevice.cpp ../cdcSound/Microphone.cpp ../cdcSound/RingBuffer.cpp ../cdcResource/WaveSection.cpp ../cdcMath/Math.cpp
+        ../cdcResource/DTPDataSection.cpp ../cdcResource/ScriptSection.cpp ../cdcScript/ScriptConvert.cpp ../cdcScript/ScriptType.cpp
+        ../cdcScript/ScriptManager.cpp ../cdcScript/DataType.cpp ../cdcSound/SoundConvert.cpp ../cdcScript/PackageBinaryLoader.cpp
+        ../cdcSys/RCObject.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ${script_runtime}
+        ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
+    # States of uber objects from the serialized properties
+    add_executable(uber_checks uber.cpp ../3rdParty/miniz/miniz.c ../cdcObjects/UberObjectState.cpp
+        ../cdcObjects/UberObjectConvert.cpp ../cdcResource/GenericSection.cpp)
+    # Lines and moving bodies against meshes and shapes
+    add_executable(process_checks process.cpp ../cdcWorld/InstanceProcess.cpp ../cdcWorld/InstanceManager.cpp ../cdcObjects/ObjectComponent.cpp
+        ../cdcMath/Math.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
+    add_test(NAME object_process COMMAND process_checks)
+    add_executable(collide_checks collide.cpp ../cdcCollide/Collide.cpp ../cdcCollide/Walk.cpp)
+    add_test(NAME collision COMMAND collide_checks)
+    set_tests_properties(collision PROPERTIES TIMEOUT 60)
+    add_executable(gc_checks gc.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
     # The engine's animation node decodes what the section handler loads.
     add_executable(anim_checks anim.cpp ../3rdParty/miniz/miniz.c ../cdcResource/AnimationSection.cpp
         ../cdcAnim/AnimConvert.cpp ../cdcAnim/AnimDecoder.cpp ../cdcAnim/AnimFragment.cpp ../cdcAnim/AnimPipelineNode.cpp
@@ -103,7 +194,7 @@ if(ICARUS_TESTS)
         ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp ../cdcSound/SilentAudioDevice.cpp ../cdcSound/sfxmarker.cpp
         ../cdcSound/Microphone.cpp ../cdcSound/RingBuffer.cpp ../cdcLocale/localstr.cpp
         ../cdcResource/WaveSection.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/GenericSection.cpp
-        ../cdcMath/Math.cpp ../cdcSys/RCObject.cpp)
+        ../cdcMath/Math.cpp ../cdcSys/RCObject.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
     # stream.cpp loads units from files. The scene and instances are stand-ins.
     add_executable(level_checks level.cpp ../3rdParty/miniz/miniz.c ../cdcWorld/LevelConvert.cpp ../cdcWorld/IntroExtraDataConvert.cpp ../cdcWorld/stream.cpp
         ../postprocessing/ActiveSetConvert.cpp ../cdcScene/SceneConvert.cpp ../cdcSound/SfxMarkerConvert.cpp
@@ -111,12 +202,15 @@ if(ICARUS_TESTS)
         ../cdcResource/ResolveObject.cpp ../cdcResource/ResolveReceiver.cpp ../cdcResource/DRMIndex.cpp
         ../cdcResource/GenericSection.cpp ../cdcResource/DTPDataSection.cpp
         ../cdcFile/ArchiveFileSystem.cpp ../cdcFile/FileSystemLayer.cpp
-        ../cdcFile/FileUserBufferReceiver.cpp ../cdcFile/HackFileSystem.cpp ../cdcSys/Assert.cpp)
+        ../cdcFile/FileUserBufferReceiver.cpp ../cdcFile/HackFileSystem.cpp ../cdcSys/Assert.cpp
+        ../cdcResource/ScriptSection.cpp ../cdcScript/ScriptConvert.cpp ../cdcScript/ScriptType.cpp
+        ../cdcScript/ScriptManager.cpp ../cdcScript/DataType.cpp ../cdcScript/PackageBinaryLoader.cpp ../cdcSys/RCObject.cpp
+        ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ${script_runtime})
     # The objects loaded at startup, read by the engine's own users of them
     add_executable(global_checks globals.cpp ../3rdParty/miniz/miniz.c ../game/GlobalData.cpp ../game/GlobalParamManager.cpp
         ../game/PackedVector.cpp ../game/Actor/AugmentationSystem.cpp ../game/ui/Scaleform/ScaleformManager.cpp
         ../postprocessing/ActiveSetConvert.cpp ../postprocessing/VarPassTexConvert.cpp
-        ../cdcObjects/ObjectManager.cpp ../cdcObjects/ObjectTracker.cpp ../cdcSound/SoundConvert.cpp
+        ../cdcObjects/ObjectManager.cpp ../cdcObjects/ObjectTracker.cpp ../cdcObjects/UberObjectConvert.cpp ../cdcSound/SoundConvert.cpp
         ../cdcResource/ObjectSection.cpp ../cdcAnim/AnimConvert.cpp ../cdcResource/ResolveObject.cpp ../cdcResource/ResolveReceiver.cpp
         ../cdcResource/DRMIndex.cpp ../cdcResource/GenericSection.cpp ../cdcResource/DTPDataSection.cpp
         ../cdcFile/ArchiveFileSystem.cpp ../cdcFile/FileSystemLayer.cpp
@@ -139,7 +233,7 @@ if(ICARUS_TESTS)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${fmod}/fmodex.dll" "$<TARGET_FILE_DIR:audio_fmod>")
         list(APPEND audio_targets audio_fmod)
     endif()
-    foreach(target script_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
+    foreach(target process_checks collide_checks native_checks value_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
         target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/backend_config" .. ../3rdParty ../eventually_generated)
         target_compile_features(${target} PRIVATE cxx_std_17)
         if(CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -147,6 +241,9 @@ if(ICARUS_TESTS)
         endif()
     endforeach()
     target_compile_features(scene_checks PRIVATE cxx_std_20)
+    target_compile_features(native_checks PRIVATE cxx_std_20)
+    target_compile_features(value_checks PRIVATE cxx_std_20)
+    target_compile_features(process_checks PRIVATE cxx_std_20)
     target_compile_features(sound_checks PRIVATE cxx_std_20)
     target_compile_features(level_checks PRIVATE cxx_std_20)
     target_compile_features(global_checks PRIVATE cxx_std_20)
@@ -166,6 +263,14 @@ if(ICARUS_TESTS)
     endif()
     # Not in CTest because it needs audio hardware: audio_checks output
     add_test(NAME script_layout COMMAND script_checks)
+    add_test(NAME script_exec COMMAND script_exec)
+    set_tests_properties(script_exec PROPERTIES TIMEOUT 20)
+    add_test(NAME native_methods COMMAND native_checks)
+    add_test(NAME game_values COMMAND value_checks)
+    add_test(NAME uber_objects COMMAND uber_checks)
+    set_tests_properties(uber_objects PROPERTIES TIMEOUT 20)
+    add_test(NAME garbage_collection COMMAND gc_checks)
+    set_tests_properties(garbage_collection PROPERTIES TIMEOUT 20)
     add_test(NAME anim_layout COMMAND anim_checks)
     add_test(NAME intro_layout COMMAND intro_checks)
     add_test(NAME scene_layout COMMAND scene_checks)

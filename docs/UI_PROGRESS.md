@@ -1,0 +1,307 @@
+# UI movie player progress
+
+Milestones of the player described in UI_WITHOUT_SCALEFORM.md. New milestones go at the end.
+
+## Main-menu loop work
+
+Frame timing remains measured and clamped to 250 ms. The previous external middleware experiment has been removed. The independent player plan below supersedes it.
+
+### Replacement UI plan (supersedes the SDK plan above)
+
+Follow docs/UI_WITHOUT_SCALEFORM.md. The owner requests an independent movie player and prefers no Ruffle dependency. No SDK code, headers, libraries or reference material may be used for the replacement. SDK discovery, linkage and the wrapper have been removed; no replacement code is derived from them.
+
+The independent reader now validates movie container and tag framing. Rendering and AVM1 execution remain outstanding.
+1. Completed removal of SDK discovery, linkage and the wrapper; restored the ImGui menu. Preserve native resource conversion, frame timing, menu action requests and backend-neutral draw/input hooks. Build x64 and Win32 and run the suites in separate build directories.
+2. Implement a bounded reader for the length-prefixed CFX movie container and SWF tags, plus a movie inventory tool. Identify movie bytes by content and DTP ID, not path suffixes. Use original synthetic fixtures and malformed-input tests.
+3. Implement a portable display list and draw commands. Add shapes, external texture bindings, clipping, color transforms, imported fonts/text and scaling grids. Display the retail main frame before enabling scripts.
+4. Implement AVM1/ActionScript 2 execution and required player classes incrementally, with instruction, allocation and recursion limits. Trace missing methods explicitly. The 65-opcode inventory limits scope but does not establish that runtime compatibility is small.
+5. Connect movie callbacks with their arguments and return values, localization and input. Resolve the gfxres layout, controller prefixes, GetMenuInfo, fonts, textures and img:// from shipped data, public format documentation and retail behavior.
+6. Verify retail menu drawing, mouse/keyboard, new game and exit on both widths; then extend to loading screens, popups and HUD. Record exact checks and remaining gaps here.
+
+Ruffle is not selected: the owner prefers an independent player and the proposed portable parser/interpreter/render-command boundary supports that direction. No Ruffle integration or compatibility evaluation was performed during this review.
+
+### Independent movie reader milestone, 2026-12-29
+
+Removed the experimental wrapper files and build discovery. Kept `ICARUS_NATIVE_RESOURCES`, the measured game clock, menu action queue, draw hook and input forwarding location. The fallback menu is drawn on no-scene startup and its New Game / Exit requests are consumed by the loop. The fallback's controller is attached before initialization, and its ImGui Begin/End pairing is fixed. The erroneous suffix-based DTP file opener was removed. Shared gameplay/script/resource conversion changes were preserved.
+
+Added `game/ui/Movie/MovieFile.{h,cpp}`, `tools/movie_inspect.cpp`, a standalone `tools/CMakeLists.txt`, and original synthetic `tests/movie.cpp` fixtures. The reader handles raw FWS/CWS/GFX/CFX, the movie length prefix, signed RECT, frame timing, short and long tags, nested sprites, and opaque engine metadata. It has byte/tag/depth limits and rejects malformed framing and zlib data without replacing the previous output. Unknown tag bodies are not semantically validated. Rendering and script execution are not implemented.
+
+Important correction to the brief: the length prefix bounds the compressed movie, not the whole DTP section. In local DTP 87220 the section is 197,904 bytes, its movie slice is 180,211 bytes, the decompressed movie is 543,708 bytes, and trailing metadata is 17,689 bytes. The new inspector accepts all five movie sections in `globaloutershell.drm`; the main menu reports version 8, 1280x720, 30 fps, one root frame, 245 sprites, 48 edit-text fields and 63 external image tags. Metadata layout remains unknown. Assets and extraction outputs stayed in the temporary directory.
+
+Verification with MSVC 19.44, RelWithDebInfo, Rust off:
+
+* Engine x64 and Win32 builds completed using miniaudio (`ENABLE_FMOD=OFF`). Both no-scene executables remained running with a game window after seven seconds and closed through `CloseMainWindow`. Menu clicks and scene transitions were not exercised. This is the ImGui fallback, not the retail movie.
+* x64 standalone full suite passed 25/25 before subsequent concurrent gameplay edits. Win32 passed 26/27; `object_construct` could not build because `tests/object.cpp:246` refers to `Segment::pad30`, absent in the current shared header. That test/header belongs to the concurrent gameplay work and was left untouched. No full-suite success is claimed for the final shared tree.
+* The final parser test passed on x64 and Win32 and under AddressSanitizer on both. ASan requires the corresponding MSVC `bin/Hostx64/x64` or `bin/Hostx64/x86` directory in PATH. An initial run without it failed to locate the runtime DLL; reruns passed.
+* The independent tools build and its parser CTest passed on x64. No Linux, Vulkan, ARM64 or console build was run. No script interpreter tests exist yet.
+
+Reproduce with separate build directories (the names below were placed under `$env:TEMP`):
+
+```powershell
+cmake -S tools -B <movie-tools> -G "Visual Studio 17 2022" -A x64
+cmake --build <movie-tools> --config RelWithDebInfo
+ctest --test-dir <movie-tools> -C RelWithDebInfo --output-on-failure
+<movie-tools>/RelWithDebInfo/movie_inspect.exe <uncompressed-globaloutershell.drm>
+cmake -S tests -B <tests64> -G "Visual Studio 17 2022" -A x64
+cmake --build <tests64> --config RelWithDebInfo
+ctest --test-dir <tests64> -C RelWithDebInfo --output-on-failure
+# Repeat in a separate directory with -A Win32.
+# For the parser ASan build, add both:
+# -DCMAKE_CXX_FLAGS=/fsanitize=address -DCMAKE_C_FLAGS=/fsanitize=address
+# Build target movie_checks and run ctest -R movie_parser.
+cmake -S <source-junction> -B <engine64> -G "Visual Studio 17 2022" -A x64 -DENABLE_FMOD=OFF
+cmake --build <engine64> --config RelWithDebInfo
+```
+
+Actual directories: `icarus-ui-engine64`, `icarus-ui-engine86`, `icarus-ui-tests64`, `icarus-ui-alias86`, `icarus-ui-asan64`, `icarus-ui-asan86`, and `icarus-ui-tools`. Builds used a source junction `icarus-source` in the temporary directory to avoid the install path's apostrophe breaking MSBuild library expressions; an initial Win32 test build using the original path failed in the FMOD targets. Do not reuse another agent's build directory.
+
+Next: extend the inspection tool with bounded image/font/import and AVM1 requirement readers, reproduce the complete 234-movie inventory, then implement the display list and static main-menu draw commands. The current tool lists tag counts, accepts raw movies or uncompressed DRM, and does not unpack BIGFILE/CDRM itself. No dependency on Ruffle was introduced.
+
+### Movie requirements and corpus census, 2026-12-29
+
+Added `Requirements.{h,cpp}` beside the portable reader. It decodes external-image declarations, imports/exports and embedded font headers; scans DoAction/DoInitAction and their nested Function/Function2, With and Try bodies; counts opcodes and collects static string operands. It limits instructions, nesting and copied strings/names. It preserves the previous result on failure. Clip/button event scripts, most opcode operands, branch destinations and font glyph bodies are still outside this analyzer. These findings do not establish executable UI support.
+
+`movie_inspect` now prints those requirements and accepts `--summary` and `--list <paths.txt>`. `tools/movie_census.py` reads the installed BIGFILE and a supplied file list, unpacks CDRM with bounds checks, discovers length-prefixed movies by content, deduplicates payloads and invokes the C++ analyzer via temporary files. It does not download tools, commit assets, or use external runtime code. Temporary movie payloads are deleted automatically. Inspection reports can include game text and must stay outside the checkout.
+
+The local scan completed with **12,947 listed/scanned DRMs, zero missing entries, zero extraction errors, 234 unique movie payloads, and zero C++ analysis errors**. Results match the UI brief: versions 8/9/10/17 have 98/108/26/2 movies; 164 movies have timeline/init scripts; those contain 14,927,518 bytes and 2,810,915 non-End AVM1 instructions across 65 opcodes. No AS3 tags. 220 movies contain external-image tags, 118 ImportAssets2, nine DefineFont3, and six DefineVideoStream. Main-menu DTP 87220 has 54,925 instructions in 313,009 timeline/init script bytes and imports `$HUDFont` from `../../gfxfontlib.swf`.
+
+Commands/results (MSVC 19.44, RelWithDebInfo, Rust off):
+
+```powershell
+cmake --build <movie-tools> --config RelWithDebInfo
+ctest --test-dir <movie-tools> -C RelWithDebInfo --output-on-failure
+python -B tools/movie_census.py <BIGFILE.000> <bigfile.filelist> <movie_inspect.exe> > <report-outside-checkout>
+# Separate tools builds: -A x64 and -A Win32, both with
+# -DCMAKE_CXX_FLAGS=/fsanitize=address -DCMAKE_C_FLAGS=/fsanitize=address
+# Add matching MSVC bin/Hostx64/{x64,x86} to PATH before ASan CTest.
+```
+
+Tools CTest passed parser/requirements plus the Python census framing tests (2/2). C++ checks cover original image/import/font records, nested function/with/try actions, malformed lengths and strings, invalid Push types, bad tag ranges and resource limits. Both widths passed the requirements tests under ASan. Full suite attempts against the concurrently changing shared tree were not green: x64 passed 23/26 (object_construct and script_exec failed, game_values could not link); Win32 passed 25/28 (script_exec and sound_layout failed, game_values could not link). The value_checks linker error is unresolved FSHelper_ReadFile. These are in concurrent gameplay/resource tests and were left unchanged; no full-suite pass is claimed. Engine binaries were not rebuilt or launched during this analysis-only step. Vulkan, Linux, ARM64 and console checks were not run.
+
+Temporary directories used: `icarus-ui-tools`, `icarus-ui-analysis-asan64`, `icarus-ui-analysis-asan86`; corpus output `icarus-ui-census.out/.err` is outside the checkout. The corpus file list was the locally available Director's Cut list used for the earlier brief, with `s_` entries excluded. The scan deduplicates full DTP payloads, including trailing engine metadata.
+
+Next: implement the dictionary and shape/placement readers, then a portable display list producing static draw commands for the main menu. External-image-to-engine-texture binding, imported-font resolution, clipping/text rendering and the AVM1 interpreter are still required before the retail menu can be displayed and used. Ruffle and middleware dependencies remain absent.
+
+### Shape dictionary and static display list, 2026-12-29
+
+Added `game/ui/Movie/DisplayList.{h,cpp}` with bounded bit/byte readers for RECT, MATRIX, color transforms and DefineShape 1/2/3/4. Shape geometry keeps directed straight/quadratic edges, left/right fill and stroke indices, new-style offsets, solid/gradient/bitmap styles and Shape4 stroke/winding parameters. It does not tessellate or draw those shapes. Geometry uses twips and remains independent of Windows, D3D11 and Vulkan.
+
+The dictionary owns shapes and sprite timelines and recognizes other character definitions as unsupported render types. `firstFrame` applies PlaceObject 1/2/3, move/update semantics and RemoveObject 1/2, orders by depth and recursively expands sprite first frames with composed matrices and color transforms. Mask commands have separate begin/build, content activation and end phases. Text/images and unknown characters emit unsupported commands and diagnostics. Filter payloads are bounded/skipped and flagged for pending rendering; blend modes and clip event scripts are diagnosed. Event bytecode, imported character resolution and later frames are not executed. Crossing mask ranges are rejected instead of approximated. Recursive sprite placement, instance expansion, command count, style count, edge/shape-record budgets and coordinate overflow are checked. Errors leave the caller's prior result intact.
+
+The inspection tool accepts `--frame`; the census wrapper accepts an optional final `--frame` argument. All five `globaloutershell.drm` movies produced static command lists. Main-menu DTP 87220: **80 shapes, 1,204 edges, 245 sprites, 957 commands, 182 pending-render/effect diagnostics**. A full non-s_ archive rescan read all 12,947 DRMs and all 234 unique movie payloads successfully built dictionaries and first-frame command lists, with no extraction or C++ errors. This checks every shape definition but only the placements reached by static first-frame expansion, not all later frames or script-created clips. No rendered image or retail-menu interaction is claimed.
+
+Verification: MSVC 19.44 RelWithDebInfo, Rust off. Portable tools CTest passed 3/3 (parser/requirements, display list, Python census). The same three tests passed under ASan on x64 and Win32. Original synthetic display fixtures cover solid fills and quadratic edges, negative translations, depth ordering, show-frame boundaries, moves/removals, nested sprite scaling/color transforms, mask phases, invalid crossing masks, malformed/truncated shapes, duplicate character IDs, unsupported characters, recursion and budgets. Full engine-test builds completed: x64 CTest passed 27/27; Win32 passed 28/29 with `sound_layout` aborting at the voice-count assertion (`voices.m_nVoices == 0`). That concurrent sound test was left unchanged. No engine launch, GPU rendering, Linux, ARM64 or console check was run for this portable-data change.
+
+Commands (existing independent directories below `$env:TEMP`):
+
+```powershell
+cmake --build <movie-tools> --config RelWithDebInfo
+ctest --test-dir <movie-tools> -C RelWithDebInfo --output-on-failure
+<movie-tools>/RelWithDebInfo/movie_inspect.exe --summary --frame <local-movie-or-uncompressed-DRM>
+python -B tools/movie_census.py <BIGFILE.000> <bigfile.filelist> <movie_inspect.exe> --frame > <report-outside-checkout>
+# ASan tools builds: icarus-ui-analysis-asan64 and icarus-ui-analysis-asan86.
+# Full suites: icarus-ui-tests64 and icarus-ui-alias86.
+```
+
+Reports are `icarus-ui-static-shell.txt`, `icarus-ui-static-census.out/.err` and `icarus-ui-display-suite{64,86}.ctest` outside the checkout. No assets, extracted strings or captures were added to the repository. Next: construct fill contours and tessellate the shape draws, bind external textures/imported fonts, and connect a static rendering backend. The retail main menu still requires text/masks/effects rendering and AVM1 execution before it becomes usable.
+
+### Fill tessellation and CPU preview, 2026-12-29
+
+Added `Tessellation.{h,cpp}` and `RasterPreview.{h,cpp}` to the portable UI code. The tessellator joins exact endpoints, reverses left-fill edges, flattens quadratic curves adaptively, splits scan bands at edge intersections and emits triangles using even-odd or nonzero winding. It supports holes, concave contours and self intersections. Budgets cover directed/flattened segments, triangles, curve depth and pair/band work; malformed/open contours fail without replacing output. Default tolerance is five local twips. Runtime performance has not been profiled, and the pairwise intersection pass is intended as a bounded correctness reference.
+
+The CPU renderer produces transparent RGBA pixels for solid and linear/radial gradient fills, inherited color transforms, normal source-over alpha and nested binary masks. It uses one sample per pixel and top-left triangle coverage, unions per-fill coverage to prevent diagonal alpha seams, and caches tessellation using the largest instance's screen scale. Pixel/work/triangle/cache/mask limits are enforced. Bitmap fills, focal gradients, stroke rasterization, text, external assets, filters and non-normal blend modes remain missing and diagnosed. Unsupported characters are omitted rather than replaced with invented content. This backend is a standalone CPU reference; the game frame loop and GPU renderer do not call it yet.
+
+Added `tools/movie_preview.cpp` to write local movie previews as PNG, and `movie_inspect --mesh` / census `--mesh` to exercise all shape definitions. All five outer-shell movies passed mesh construction. The main menu's complete dictionary yields 158 fill contours and 1,833 triangles at default tolerance. The full corpus scan read 12,947 DRMs without missing entries/extraction errors; all 234 unique movie payloads tessellated successfully: **4,243 shapes, 172,473 original edges, 20,508 contours, 582,872 triangles**. Counts are summed across movie dictionaries; shared shapes are not globally deduplicated.
+
+Generated and visually inspected a 640x360 PNG from local main-menu DTP 87220. It is effectively black/transparent with the current supported paints, and is not a useful retail-menu image. The preview reported 948 shape draws, 50 cached triangles for reached shapes, and 223,281 nontransparent pixels. Text/images and script-controlled startup state remain absent; the relative contribution of missing paints versus visibility scripts has not been established. A map-selector preview was likewise black/transparent. No on-screen retail-menu success is claimed. Outputs stayed outside the checkout and no extracted assets were committed.
+
+Original synthetic `tests/movie_render.cpp` covers analytic area for squares, holes, concavity and self intersections; quadratic-curve area; both winding rules; invalid fill references/open contours; segment/triangle/work limits; alpha seams within and across fills; source-over blending; masks and nested mask intersections; linear-gradient sampling; color transforms; unsupported bitmap behavior; invalid mask sequencing, NaNs, dimensions and transactional failures.
+
+Verification: MSVC 19.44 RelWithDebInfo, Rust off. Portable tools passed 4/4 CTest, also under ASan on x64 and Win32. Full suite attempts passed x64 28/28 and Win32 29/30; the remaining Win32 `sound_layout` voice-count assertion is outside this UI change and was left untouched. The full engine executable was not rebuilt/launched, and no DX11/Vulkan GPU readback, Linux, ARM64 or console check was run. CPU image inspection and synthetic pixel assertions do not establish retail visual fidelity.
+
+```powershell
+cmake --build <movie-tools> --config RelWithDebInfo
+ctest --test-dir <movie-tools> -C RelWithDebInfo --output-on-failure
+<movie-tools>/RelWithDebInfo/movie_preview.exe <local-length-prefixed-movie> <output-outside-checkout.png>
+<movie-tools>/RelWithDebInfo/movie_inspect.exe --summary --mesh <local-uncompressed-DRM>
+python -B tools/movie_census.py <BIGFILE.000> <bigfile.filelist> <movie_inspect.exe> --mesh > <report-outside-checkout>
+```
+
+Actual external outputs: `icarus-mainmenu-static.png/.log`, `icarus-mapselector-static.png/.log`, `icarus-ui-shell-mesh.log`, `icarus-ui-mesh-census.out/.err` and `icarus-ui-tess-suite{64,86}.ctest` below the temporary directory. ASan tools directories remain `icarus-ui-analysis-asan64` and `icarus-ui-analysis-asan86` with the matching compiler runtime directory in PATH. Next: external texture/imported font binding and text layout, then engine rendering integration and AVM1 startup to make the menu visible and interactive. No Ruffle or middleware dependency was added.
+
+### Texture/font bindings and first startup execution, 2026-12-29
+
+Added `Assets.{h,cpp}` and `Startup.{h,cpp}`. The texture table after main-menu CFX bytes contains 63 fixed 260-byte name/ID records. Their ID fields are the targets of DRM kind-4 references to resource section type 5. All 63 IDs resolve to PCD9 texture payloads in the raw outer-shell DRM. The remaining counted table is preserved as `other` and its runtime role is not inferred. Resource binding compares full normalized names (only slash/case and `.tga` normalization); no basename or suffix search is used. Reads are from original disk bytes, not relocated pointers.
+
+The texture decoder validates headers/ranges and converts top-mip BC1, BC2, BC3 and selected 32-bit pixel formats into owned straight-alpha RGBA. The raster backend supports repeating/clamped and nearest/smoothed bitmap fills, interpolating premultiplied samples and preserving logical dimensions independently of physical texture sizes. For example, resource 9418 has a 32x128 physical image but a 128x512 movie declaration. The preview tool caps aggregate decoded texture pixels and samples only covered bounds instead of scanning the entire canvas per fill; the old full-canvas loop exhausted its raster budget when textures were enabled.
+
+The new texture-bound 640x360 PNG was visually inspected: **the game's logo and gold triangular background are visible**, replacing the previous black-only result. All 63 image declarations bound and decoded. This remains a standalone partial static CPU rendering with no text layout or script execution applied to its scene. Normal compositing substitutes no claimed filter/blend fidelity: required blend mode 8 and other effects are still diagnosed. No interactive menu, in-engine window output or retail screenshot comparison is claimed.
+
+Font parsing retains Font2/3 headers, glyph code tables, bounded SHAPE byte slices, layout metrics, advances and kerning; text rendering remains pending. The supplied font movie had no `$HUDFont` export. Tracing globaldatabase DTP 86845 established the configuration alias `$HUDFont` -> `DeusEx3_Hud`. The new alias reader uses bounded same-section relocation offsets and selects language 0 / variant 0 for the tool. Aliases with non-default style/transform fields fail explicitly. With local movie DTP 86895 supplied, the main menu's one font import resolves against two fonts and 1,480 glyph records. Font choice is explicit input to the preview tool; no operating-system font fallback or guessed family substitution is introduced. Other locale variants remain unverified.
+
+The AVM1 diagnostic starts executing bytecode instead of only counting it. It has bounded temporary objects/prototypes, basic Object/Array construction, properties, functions, registers, captured constant pools, primitive arithmetic, traces, inheritance and instruction-boundary-checked branches. Instruction/decode/call-depth/stack/object/property/string budgets are enforced. Missing opcodes and native methods stop with a precise report. Empty discard instructions are tolerated and counted; other stack underflows halt. Function closure scopes/coercions/player builtins are incomplete, so this is deliberately a bootstrap diagnostic, not yet the persistent movie runtime or a full AS2 interpreter.
+
+Retail main-menu execution reaches **59 instructions, 13 objects, offset 227311 (decompressed movie bytes), opcode 0x69 / ActionExtends**. It then stops because the MovieClip superclass constructor/player behavior is missing. **Zero initializers and zero root action blocks complete.** The object arena is released after reporting; these partial mutations do not drive the preview. The next startup work is a persistent MovieClip scene graph/native surface, followed by additional builtins/opcodes as encountered. Do not paper over this blocker with a generic Object placeholder.
+
+Verification: MSVC 19.44, RelWithDebInfo, Rust off. Portable tools CTest passes 6/6, including new asset/startup tests, and all six pass under ASan on x64 and Win32. Original fixtures cover resource table truncation and exact name binding; BC1/2/3 blocks and alpha cases; font offsets/code tables/aliases; missing locale and unsupported alias styles; logical/physical bitmap scaling and premultiplied alpha filtering; startup arithmetic/function arguments/captured pools; malformed branches/stacks/operands; missing native functions and 1,000 bounded random bytecode inputs. Full shared-tree attempts passed x64 29/30 and Win32 30/32. `game_values` could not link on either width because `RegisterActorSensors` is unresolved in concurrent gameplay work; Win32 `sound_layout` also failed the existing voice-count assertion. These were left unchanged. No complete-suite pass is claimed for this shared-tree state.
+
+```powershell
+cmake --build <movie-tools> --config RelWithDebInfo
+ctest --test-dir <movie-tools> -C RelWithDebInfo --output-on-failure
+<movie-tools>/RelWithDebInfo/movie_preview.exe <mainmenu.cfx> <preview-outside-checkout.png> --resources <globaloutershell.raw.drm> --font <font86895.cfx> --font-config <globaldatabase.raw.drm>
+<movie-tools>/RelWithDebInfo/movie_startup.exe <mainmenu.cfx>
+# movie_startup intentionally returns 1 for the current unsupported MovieClip superclass.
+```
+
+External artifacts below the temporary directory: `icarus-menu-bound.png/.log` (the current visible artwork preview), `icarus-menu-textures.png/.log`, extracted local `icarus-font-*.cfx`, raw `icarus-ui-globaldatabase.raw.drm` and `icarus-ui-bindings-suite{64,86}.ctest`. The raw DRM and font extraction was local and used the existing archive/DRM formats; no assets were fetched or added to Git. GPU rendering, full engine launch, audible output, non-English fonts, Linux, ARM64 and console runs were not exercised. Next: glyph outline/text rendering and the real MovieClip object model, then root startup/event progression and engine-loop integration. Ruffle and SDK dependencies remain absent.
+
+### Persistent clip instances and glyph text, 2026-12-29
+
+Added `Movie/Scene.{h,cpp}` and `Movie/Text.{h,cpp}`. `MovieScene` owns a bounded first-frame instance tree with persistent IDs, parent/child/depth lookup, translation/alpha/visibility/name/text state, empty dynamic clips, frame-one sprite attachment and subtree removal. Removed IDs never alias replacements within a load. Scene initialization and snapshots are transactional; aggregate scene strings have an eight-million-byte cumulative allocation budget. Snapshots retain IDs for per-instance text overrides. Play/stop flags are stored, but time advancement and later-frame navigation are still missing. Registered clip constructor dispatch, scale/rotation decomposition and timeline-owned clip removal remain explicitly rejected by native bindings.
+
+`MovieRuntime` now owns a copied movie, dictionary, scene and AVM1 arena until reload/destruction. Loading is transactional, startup is attempted once per load, and partial state remains available after an unsupported operation halts execution. Actual scene instances are lazily bound to script objects, with MovieClip prototypes/native methods and plain TextField `.text` properties. The old `runStartup` script-only temporary diagnostic remains available for isolated fixtures. `movie_startup` uses the persistent runtime, and `movie_preview --startup` renders its retained partial scene while printing the halt report. Neither tool skips missing native calls.
+
+The dictionary parser now decodes bounded DefineEditText fields. Glyph SHAPE records reuse the shape parser with one implicit fill and no line styles. Text layout supports plain UTF-8 BMP characters, font metrics and kerning, explicit line breaks, margins/indentation and left/right/center alignment. Geometry expansion caches glyph/color combinations and clips each field with a rectangle mask. It is transactional and bounded by glyph, edge, character-ID and command budgets. HTML, wrapping, password/autosize fields, justification, complex shaping, text format changes, variable-name synchronization, static DefineText and interactive selection/input are not implemented. Unsupported fields are diagnosed, never replaced with operating-system fonts. The current two-pixel gutter/baseline placement is a reference implementation, not a retail-fidelity measurement.
+
+Retail main-menu DTP 87220 now reaches **178 instructions and 86 script objects**, stopping at decompressed byte offset **230721**, opcode **0x52 / ActionCallMethod**, missing **`addProperty`**. This passes the earlier missing MovieClip superclass, but **zero initializers and zero root action blocks complete**. All 63 texture bindings and the one English font import resolve. All **1,480 glyph outlines** in font movie 86895 decode. The preview with partial startup renders 966 shape draws / 286 cached triangles at 640x360; remaining paint diagnostics are blend mode 8, strokes and HTML text character 367. The image was visually inspected; it has the game's logo/background and limited authored text, not the interactive main-menu choices. x64 and Win32 ASan runs produced byte-identical PNGs. No full engine launch, GPU rendering, retail screenshot comparison, non-English font validation, Linux, ARM64 or console run was performed.
+
+Verification: MSVC 19.44, RelWithDebInfo, Rust off. Portable tools pass **7/7**, and ASan tools pass **7/7 on x64 and Win32**. Full standalone suites pass **31/31 x64 and 33/33 Win32** after clean rebuilds. Initial incremental runs had incompatible old/new Dictionary and DrawCommand layouts, causing display-test crashes and an ASan container report; clean rebuilding every translation unit resolved those reports. The initial Win32 sound assertion also passes in the clean full build; no sound/gameplay code was changed by this UI milestone. Always use `--clean-first` after shared header/layout changes here, including the junction-based build directories. Original `tests/movie_runtime.cpp` covers persistent script mutations and reloads, halt retention, dead handles, attachment/removal, text parsing/truncation, glyph decoding/budgets, UTF-8 rejection, kerning/alignment/multiline layout, transactional expansion and masked CPU pixels. The corpus rescan read all 12,947 DRMs without extraction errors; all 234 movie dictionaries/first-frame traversals still pass with DefineEditText decoding enabled.
+
+```powershell
+cmake --build <movie-tools> --config RelWithDebInfo --clean-first --parallel 4
+ctest --test-dir <movie-tools> -C RelWithDebInfo --output-on-failure
+<movie-tools>/RelWithDebInfo/movie_startup.exe <mainmenu.cfx>
+# Exit 1 currently means the explicitly reported addProperty blocker.
+<movie-tools>/RelWithDebInfo/movie_preview.exe <mainmenu.cfx> <preview-outside-checkout.png> --resources <globaloutershell.raw.drm> --font <font86895.cfx> --font-config <globaldatabase.raw.drm> --startup
+python -B tools/movie_census.py <BIGFILE.000> <bigfile.filelist> <movie_inspect.exe> --frame
+# Clean build and CTest repeated in icarus-ui-analysis-asan64 / -asan86,
+# with the matching MSVC ASan runtime directory on PATH.
+# Full standalone suites: icarus-ui-tests64 and icarus-ui-alias86.
+```
+
+External artifacts below the temporary directory: `icarus-menu-runtime.png/.log`, `icarus-menu-runtime-x64.png/.log`, `icarus-menu-runtime-x86.png/.log`, `icarus-ui-runtime-census.out/.err`, `icarus-ui-runtime-{tools,asan64,asan86,suite64,suite86}.ctest` and their clean-build logs. Assets/previews stayed outside the checkout; no SDK or Ruffle dependency was introduced. Next: implement accessor properties (`addProperty` plus inherited getter/setter invocation), dispatch registered clip constructors, then continue startup to the next measured missing builtin/opcode. HTML/text formatting, child timeline actions/events, timer/input dispatch and the game bridge must follow before engine rendering/input can replace the fallback menu.
+
+### AVM1 accessor properties, 2026-12-30
+
+Implemented `Object.prototype.addProperty` in `Movie/Startup.cpp`. Object properties now carry either a data value or getter/setter descriptors. Registration validates the property name and callable getter/setter, returns false for invalid signatures, accepts a null setter for read-only access, and replaces an existing own property. Reads/writes traverse prototypes and invoke callbacks with the original receiver as `this`. Read-only writes are ignored; setter return values are discarded. Descriptors are copied before invoking script, allowing reentrant replacement. Callback recursion shares ordinary call-depth and instruction/allocation budgets. Name/property charges include accessor descriptors; replacing one does not consume another property slot. Explicit own-property definitions for local declarations/parameters, literal fields, function prototypes and internal argument properties avoid accidentally invoking inherited setters. Native display property replacement remains rejected rather than silently ignored. Full property flags, enumeration/deletion, watchpoints and coercion/closure completeness are still pending. Reference: the public AS2 Object language reference linked in the movie README; no SDK/player implementation was consulted.
+
+Original accessor fixtures were added to `tests/movie_startup.cpp`: inherited getters/setters on two distinct instances, receiver isolation, ignored setter returns, read-only writes, data/accessor replacement, invalid arguments preserving existing descriptors, root GetVariable/SetVariable dispatch, a getter replacing its own descriptor, recursive getter/setter limits, property-budget accounting and a real MovieClip accessor updating retained native translation. Existing malformed/random-bytecode checks remain enabled.
+
+Retail main-menu DTP 87220 passes the former `addProperty` blocker and now reaches **218 instructions / 87 script objects**, stopping at decompressed byte offset **230917**, opcode **0x3d / ActionCallFunction**, missing **`ASSetPropFlags`**. Both x64 and Win32 ASan startup runs produce the same diagnostic with no sanitizer report. **Zero initializers and zero root action blocks complete**; this change does not establish a usable main menu. No rendering/backend, input, engine launch or asset-binding behavior was changed or revalidated in this milestone.
+
+Verification: MSVC 19.44, RelWithDebInfo, Rust off. Portable tools pass **7/7**, ASan tools pass **7/7 on x64 and Win32**, and the full standalone suites pass **31/31 x64 and 33/33 Win32**. This changes only private implementation types in Startup.cpp, so no shared header layout change or clean rebuild was needed. No parser/census rescan or GPU/retail screenshot comparison was needed for the interpreter-only change. Linux, ARM64 and consoles remain unverified. Relevant commands:
+
+```powershell
+cmake --build <build-dir> --config RelWithDebInfo --parallel 4
+ctest --test-dir <build-dir> -C RelWithDebInfo --output-on-failure
+<movie-tools>/RelWithDebInfo/movie_startup.exe <local-mainmenu.cfx>
+# Startup currently returns 1 for the explicitly reported ASSetPropFlags blocker.
+# Applied to icarus-ui-tools, icarus-ui-analysis-asan64 / -asan86,
+# and full suites icarus-ui-tests64 / icarus-ui-alias86 below the temp directory.
+# ASan runs use their matching MSVC runtime directory on PATH.
+```
+
+The standalone tools' MSVC startup-test target now explicitly enables `/EHsc`, matching the root test target and avoiding the C4530 unwind warning with the larger accessor fixtures. Tools and both ASan suites were rebuilt/retested after this build-only adjustment. External build/test logs: `icarus-ui-accessors-build.log`, `icarus-ui-accessors-{tools,asan64,asan86,suite64,suite86}.build/.ctest` below the temporary directory. No proprietary assets or generated captures were added. Next measured startup task: implement actual `ASSetPropFlags` property attributes and honor them in property operations; do not install a no-op. Registered clip constructor dispatch, child actions/events, HTML/text formatting, timers/input, the game bridge and engine rendering integration remain necessary afterward.
+
+### AVM1 property flags, deletion and enumeration, 2026-12-30
+
+Implemented `ASSetPropFlags` in `Movie/Startup.cpp` with real descriptor attributes: DontEnum (1), DontDelete (2) and ReadOnly (4). It accepts explicit comma-separated names, names from an InitArray/Array instance, or null for all existing own script properties. The optional fourth argument clears flags before the third argument sets them; setting wins when masks overlap. Missing and inherited selections do not create properties or alter prototypes. Unknown flag bits and unsupported selector/native-display operations halt explicitly. The native returns undefined. The flag reference is linked in the movie README; no SDK or third-party player source was used.
+
+Writes, local definitions and accessor replacement honor read-only state and preserve existing descriptor flags. A protected inherited descriptor prevents an instance write from shadowing it. Read-only accessor writes do not invoke setters. Added ActionDelete/Delete2 and Enumerate/Enumerate2: deletion honors DontDelete; enumeration snapshots visible script/child names across prototypes, suppresses duplicates and hidden shadows, and never invokes getters. Builtins and function constructor/prototype links start hidden. Array length is hidden and InitArray now carries its Array prototype/type. DefineLocal2 preserves an existing local instead of resetting it. The implementation retains the existing incomplete path/closure-scope model; full native display property reconfiguration/deletion and extended/version flags are not implemented. Enumeration order is unspecified. Native property traversal has a separate work counter bounded by the startup instruction limit; stack/string/selection budgets also apply.
+
+Added original synthetic fixtures to `tests/movie_startup.cpp`. They exercise all 512 low-bit initial/set/clear combinations through actual writes, enumerations, deletes and reads; comma and both array selector paths; missing/inherited selections; omitted clear masks; accessor write/replacement/deletion protection and restoration; hidden shadows; Delete2/Enumerate; unsupported inputs; operand-stack and property-work exhaustion. Existing accessor, random/malformed bytecode and runtime tests still run. Assets were not embedded in tests.
+
+Retail main-menu DTP 87220 passes `ASSetPropFlags` and now reaches **311 instructions / 110 script objects**, completing **one initializer**. It halts at decompressed byte offset **232202**, opcode **0x49 / ActionEquals2**, status **loose mixed-type equality not implemented**. **Zero root action blocks complete**. x64 and Win32 ASan startup runs produce the same diagnostic with no sanitizer report. No successful menu startup or interactive rendering is claimed. This interpreter change did not alter rendering, fonts, textures, input or engine integration; those paths were not revalidated.
+
+Verification: MSVC 19.44, RelWithDebInfo, Rust off. Portable tools pass **7/7**, and ASan tools pass **7/7 on x64 and Win32**. Full shared-tree builds completed, but CTest passed **30/32 x64 and 31/34 Win32**. Both widths have a 60-second `collision` timeout and `game_values` assertion at line 555 (sensor movement/collision expectations). Win32 also fails `level_layout` at line 348 (`!!level == valid`). These are outside the UI targets and coincide with concurrent collision/gameplay/level changes; their causes were not diagnosed or modified here. No complete-suite pass is claimed. Shared-header layouts were not changed by this task, so the UI implementation was rebuilt incrementally. Linux, ARM64, consoles, graphics/backend probes and full game launch remain unverified.
+
+```powershell
+cmake --build <build-dir> --config RelWithDebInfo --parallel 4
+ctest --test-dir <build-dir> -C RelWithDebInfo --output-on-failure
+<movie-tools>/RelWithDebInfo/movie_startup.exe <local-mainmenu.cfx>
+# Startup now returns 1 for the explicitly reported mixed-type equality blocker.
+# Applied to temp builds icarus-ui-tools, icarus-ui-analysis-asan64 / -asan86,
+# and full suites icarus-ui-tests64 / icarus-ui-alias86.
+# ASan runs use their matching MSVC runtime directory on PATH.
+```
+
+External logs: `icarus-ui-propflags-build.log` and `icarus-ui-propflags-{tools,asan64,asan86,suite64,suite86}.build/.ctest` below the temporary directory. No assets/captures, SDK or Ruffle dependencies were added. Next measured startup task: implement ActionEquals2 mixed-type coercions with original tests, then continue to the next explicit missing behavior. Registered clip constructor dispatch, child actions/events, HTML/text formatting, timers/input, the game bridge and engine rendering integration still follow.
+
+### AVM1 mixed-type equality, 2026-12-30
+
+Implemented ActionEquals2 coercions in `game/ui/Movie/Startup.cpp`: null equals undefined; boolean operands convert numerically; numbers compare against numeric strings; same-type numbers/strings/booleans compare by value and objects by identity. NaN never equals anything, and positive/negative zero compare equal. ActionStrictEquals retains type-sensitive comparison without callbacks. Object/primitive equality resolves inherited/accessor-supplied valueOf and then toString, invokes callable hooks with the original receiver and stops at the first primitive return. Each hook is resolved immediately before its call, allowing an earlier callback to replace a later descriptor. Null/undefined and object/object comparisons do not invoke hooks. Native property work, callback recursion, instruction and allocation limits remain enforced.
+
+Primitive string-to-number conversion now uses validated decimal/hex grammar and locale-independent C++17 from_chars. It trims supported UTF-8 whitespace, handles signed Infinity, exponent overflow/underflow and signed zero, and rejects partial numbers, signed hex and C-specific hexadecimal floats/infinity spellings. This helper also serves existing numeric arithmetic/conversion/display-assignment paths. Default native object/array/function/clip conversion methods, primitive boxing, Date conversion and legacy movie-version semantics remain unimplemented/unverified. Objects without a supported primitive-producing hook halt explicitly; no generic object string or guessed value is substituted. Other object coercion paths are still incomplete. Public AS2/ECMA references are linked in the movie README; no SDK or third-party player source was used.
+
+Added original synthetic fixtures in `tests/movie_startup.cpp`: an 11-by-11 primitive matrix for both loose and strict equality, both numeric-string operand orders, decimal/hex syntax, Unicode whitespace, NaN/infinities/zero, overflow/underflow, object identity, hook receiver/prototype/accessor behavior, non-callable hooks, hook replacement during conversion, primitive-return short-circuiting, explicit conversion failures and recursive/looping callback limits. The existing accessor/property-flag, malformed/random-bytecode and persistent-runtime fixtures remain enabled. The first instruction-limit fixture hit the separate decode limit through repeated recursive function decoding; it was changed to a loop inside the conversion hook to exercise instruction exhaustion independently. Final runs pass.
+
+Retail main-menu DTP 87220 passes the equality blocker and now reaches **325 instructions / 110 script objects**, completing **one initializer**. It halts at decompressed byte offset **232255**, opcode **0x53 / ActionNewMethod**, status **unsupported AVM1 opcode 83**. Both x64 and Win32 ASan startup runs report the same result with no sanitizer report. **Zero root action blocks complete**; the menu is not usable yet. Rendering/font/texture/input/engine-integration paths were not changed or revalidated.
+
+Verification: MSVC 19.44, RelWithDebInfo, Rust off. Portable tools pass **7/7**, and ASan tools pass **7/7 on x64 and Win32**. Full standalone suites pass **32/32 x64 and 34/34 Win32** in the current shared tree. The collision/game_values/Win32 level_layout failures recorded in the previous UI milestone now pass; this task did not modify those subsystems or diagnose their prior failures. Only private interpreter types/implementation and startup tests changed, so incremental builds were sufficient; no shared-header layouts changed. Linux, ARM64, consoles, graphics/backend probes, full engine launch and retail comparison remain unverified.
+
+```powershell
+# All paths below are existing external build/asset directories.
+foreach ($build in @('icarus-ui-tools', 'icarus-ui-analysis-asan64', 'icarus-ui-analysis-asan86', 'icarus-ui-tests64', 'icarus-ui-alias86')) {
+    cmake --build "$env:TEMP\$build" --config RelWithDebInfo --parallel 4
+    ctest --test-dir "$env:TEMP\$build" -C RelWithDebInfo -j 4 --output-on-failure
+}
+# For each ASan architecture, prepend the matching MSVC runtime before testing:
+# <MSVC 14.44.35207>/bin/Hostx64/x64 or .../x86, respectively, on PATH.
+& "$env:TEMP\icarus-ui-analysis-asan64\RelWithDebInfo\movie_startup.exe" "$env:TEMP\icarus-ui-87220.cfx"
+& "$env:TEMP\icarus-ui-analysis-asan86\RelWithDebInfo\movie_startup.exe" "$env:TEMP\icarus-ui-87220.cfx"
+# Both startup diagnostics return 1 for the explicitly reported NewMethod blocker.
+```
+
+External logs: `icarus-ui-equality-{tools,asan64,asan86,suite64,suite86}.build/.ctest` and `icarus-ui-equality-{asan64,asan86}.startup` below the temporary directory. No proprietary assets, generated captures or dependencies were added. Next measured startup task: implement ActionNewMethod with real method lookup, instance/prototype initialization and constructor return semantics, tested independently of ActionNewObject. Then continue to the next explicit missing behavior. Registered clip constructors, child actions/events, HTML/text formatting, timers/input, the game bridge and engine rendering integration remain necessary.
+
+### The main menu in the engine, 2026-12-30
+
+The engine starts with the retail main menu, on x64 and Win32. It is read from the game archive, drawn with D3D11, and reacts to keyboard and mouse. New Game loads the first level and Exit Game ends the program. This entry also covers steps between the last entry and this one that were not recorded: the rest of the opcodes, clip classes, input, `MoviePlayer`, `MenuHost`, `Dx11MovieRenderer` and `EngineMenu`. The end of [game/ui/Movie/README.md](../game/ui/Movie/README.md) describes the parts as they are now.
+
+What was added to finish it:
+
+* **Interpreter**: timers, `try`/`catch`/`finally`/`throw`, `TargetPath`, `SetProperty`, `swapDepths`, text field `autoSize`, boxed primitives and `MovieClipLoader`. Every opcode in the menu movie is now supported. Writes of NaN to position, scale and alpha are ignored.
+* **Missing functions** no longer stop the movie. They give undefined, as in Flash, and are named once. Unknown opcodes, damaged code and limits still stop it.
+* **Scaling grids** (tag 78): buttons keep their corners. Before, labels stuck out of them.
+* **Options** have values, see `MenuSettings.h`.
+* **Sounds**: `PlaySound` starts the sound at that position in the list of the movie's descriptor.
+* **Speed**: decoded code and timeline frames are kept. On this machine a menu frame took about 11 ms of script and timeline work before and takes about 4.5 ms now. The slowest of 10,000 took 19 ms on x64 and 34 ms on Win32. These are single runs of RelWithDebInfo builds, two of them at the same time. GPU time and drawing in the engine were not measured.
+
+Taken from DXHRDC.exe and the shipped data:
+
+* `Math.min(a, b)` and `Math.max(a, b)` give `b` when either is NaN (0x904a00, 0x904990). Spinners need this before they have options.
+* The field of view is a position: 0 to 5 for 75 to 100 degrees. The list comes through a callback while the request still runs (0x7df1bb).
+* `PlaySound` uses only the number (0x7315f7, 0x729600). The count is at 8 in the descriptor and the list at 0xc. It holds data ids.
+* Starting values and ranges of the options.
+
+Assumed: `loadClip` of a file we do not have reports `URLNotFound`, and an interval runs at most once per frame.
+
+Checks. The runs use MSVC 19.44, RelWithDebInfo, Rust off:
+
+```sh
+cmake --build <build> --clean-first
+ctest --test-dir <build> -j 4 --output-on-failure
+# AddressSanitizer builds: the collision, script, sound, object and all movie tests
+# In the engine, with BIGFILE set and ICARUS_AUDIO=miniaudio:
+ICARUS_MENU_SMOKE=idle dxhr    # also newgame, exit, back
+# Without the engine, see the README of game/ui/Movie:
+movie_menu <outershell> <database> <locals> out.png --wait 10000
+```
+
+* CTest: 37/37 x64, 39/39 Win32. AddressSanitizer: 21/21 on both, including all seven movie tests. `tests/movie_script.cpp` is new. It found that a timer with a plain function stopped the movie, which is fixed.
+* The four engine runs pass on both widths. `newgame` loads the level and runs 90 frames of it. `back` opens New Game, returns and exits. The menu frames are identical: checksum `f8be4241e9278f4e` at frame 60 and `dbbd8d330e127bb8` at 120. The runs ignore real mouse and keyboard, because touching the window made two of them fail.
+* One captured engine frame was looked at: buttons, labels and background are right.
+* `movie_menu` visited every page by keyboard, changed sliders, switches and spinners, started a game as Normal and as Hard, and used mouse clicks and the wheel (x64). 10,000 idle frames on both widths ended with the same picture and no growth in objects.
+* Hangar and Sarif HQ draw the same frames as before.
+
+Gaps:
+
+* Options are not saved and change nothing in the engine. Volumes do not affect sound.
+* The video page and the language settings have no service behind them. They are reported as `no such service`.
+* Load is disabled, because there are no saved games. Tutorials, Credits, Making Of and the key bindings open nothing. Their movies or services are missing, and stderr names them.
+* Sounds start, but nobody listened to them. The default volume of sounds is still unknown, see [AUDIO.md](AUDIO.md).
+* Not drawn: blend modes 2 and 8, strokes, and turning in 3D (`_xrotation`). Edges are not smoothed.
+* Tutorials calls `concat` on something that is no array here. The effect is not visible, and the cause was not found.
+* Only this movie runs. The HUD, pause menu, computers and other movies were not tried, and the language is English.
+
+Not run: comparison with the retail menu side by side, real mouse and keyboard in the last build, a gamepad, other window sizes than 624x441 in this build, FMOD, Rust, GNU, Linux and Switch.

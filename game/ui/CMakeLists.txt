@@ -6,8 +6,17 @@ target_sources(dxhr PRIVATE
 	Scaleform/ScaleformMovieInstance.cpp
 	ui.cpp)
 
+target_sources(dxhr PRIVATE
+    Movie/MovieFile.cpp Movie/Requirements.cpp Movie/DisplayList.cpp
+    Movie/Scene.cpp Movie/ScalingGrid.cpp Movie/Text.cpp Movie/Tessellation.cpp Movie/RasterPreview.cpp
+    Movie/Assets.cpp Movie/Startup.cpp Movie/Player.cpp)
+
 if (ENABLE_IMGUI)
 	target_sources(dxhr PRIVATE
+		Movie/EngineMenu.cpp
 		FakeScaleform/mainmenu.cpp
 		FakeScaleform/popups.cpp)
+endif()
+if (CMAKE_HOST_WIN32 AND ENABLE_IMGUI AND ENABLE_D3DCOMPILER)
+    target_sources(dxhr PRIVATE Movie/Dx11MovieRenderer.cpp)
 endif()

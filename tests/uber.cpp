@@ -1,0 +1,519 @@
+#include "render.h"
+#include "cdcObjects/UberObjectConvert.h"
+#include "cdcObjects/UberObjectState.h"
+#include "cdcObjects/UberObjectUse.h"
+#include <functional>
+#include <optional>
+#include <string>
+
+// Uber objects from serialized properties. Offsets are written out here, apart from the engine's.
+using Words = std::vector<uint32_t>;
+struct Cond { int32_t section; uint32_t kind, sub, value; };
+struct Query { std::vector<Cond> conditions; bool any = false, invert = false, missing = false; };
+struct Act { uint32_t kind; Words args; };
+struct If { uint32_t bit; bool wanted; Act act; };
+struct Trans { uint32_t trigger = 0; int32_t target = 0; uint32_t value = 0; std::vector<std::pair<uint32_t, bool>> flags;
+    uint32_t options = 0, animation = 0xFFFF; int32_t chance = 0; std::optional<Query> query; };
+struct State { Words transitions; std::vector<Act> enter, leave; std::vector<If> enterIf, leaveIf; };
+struct Use { uint32_t kind = 0; float range = 0; uint32_t axis = 0; bool facing = false; std::vector<char> augmentations; };
+struct Section { std::vector<State> states; std::vector<Trans> transitions; uint32_t initial = 0; std::vector<char> flags; Use use; };
+struct Command { int32_t section; uint32_t kind; uint32_t arg = 0; uint32_t value = 0; Words more; };
+struct Handler { std::vector<Command> commands; std::vector<std::optional<Query>> queries; };
+struct Reaction { uint32_t kind; int32_t section, subject; uint32_t bit = 0, value = 0; bool once = false; uint32_t object = 0; std::vector<std::optional<Query>> queries; };
+struct Object { std::vector<Section> sections; std::vector<Handler> handlers; std::vector<Reaction> reactions; std::vector<Query> queries; Use use; };
+
+static uint32_t bits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
+
+struct Writer {
+    Part part{0, 1, std::vector<char>(0xAC)};
+    uint32_t reserve(size_t bytes) {
+        const auto at = uint32_t(part.bytes.size());
+        part.bytes.resize(at + (bytes + 3) / 4 * 4);
+        return at;
+    }
+    template<class T, class F> void array(uint32_t owner, uint32_t count, uint32_t pointer, uint32_t stride, const std::vector<T>& list, F write) {
+        part.put(owner + count, uint32_t(list.size()));
+        if (list.empty()) return;
+        const auto at = reserve(stride * list.size());
+        part.local(owner + pointer, at);
+        for (size_t i = 0; i < list.size(); ++i) write(at + uint32_t(i) * stride, list[i]);
+    }
+    void query(uint32_t at, const Query& q) {
+        part.bytes[at + 4] = q.invert;
+        part.put(at + 8, q.any);
+        if (q.missing) return;
+        if (q.conditions.empty()) part.local(at + 0x10, reserve(0)); // empty but there, the last one ends the section
+        array(at, 0xC, 0x10, 0x10, q.conditions, [&](uint32_t c, const Cond& cond) {
+            part.put(c, uint32_t(cond.section)), part.put(c + 4, cond.kind), part.put(c + 8, cond.sub), part.put(c + 0xC, cond.value);
+        });
+    }
+    void queryAt(uint32_t site, const std::optional<Query>& q) {
+        if (!q) return;
+        const auto at = reserve(0x14);
+        part.local(site, at);
+        query(at, *q);
+    }
+    void act(uint32_t at, const Act& a) {
+        part.put(at, a.kind);
+        for (size_t i = 0; i < a.args.size(); ++i) part.put(at + 4 + uint32_t(i) * 4, a.args[i]);
+    }
+    void use(uint32_t at, const Use& u) {
+        part.put(at, u.kind), part.put(at + 4, bits(u.range)), part.put(at + 0x1C, u.axis);
+        part.bytes[at + 0x18] = u.facing;
+        array(at, 0x24, 0x20, 1, u.augmentations, [&](uint32_t a, char id) { part.bytes[a] = id; });
+    }
+    void section(uint32_t at, const Section& s) {
+        use(at + 0x120, s.use);
+        uint32_t transitions = 0;
+        array(at, 0x14, 0x18, 0x40, s.transitions, [&](uint32_t t, const Trans& trans) {
+            if (&trans == &s.transitions[0]) transitions = t;
+            part.put(t + 4, uint32_t(trans.target)), part.put(t + 0x18, trans.trigger), part.put(t + 0x1C, trans.value);
+            part.put(t + 0x28, trans.animation << 16), part.put(t + 0x2C, uint32_t(trans.chance));
+            part.bytes[t + 0x3C] = char(trans.options);
+            queryAt(t + 0x1C, trans.query);
+            array(t, 0x34, 0x38, 8, trans.flags, [&](uint32_t f, const std::pair<uint32_t, bool>& flag) {
+                part.put(f, flag.first);
+                part.bytes[f + 4] = flag.second;
+            });
+        });
+        array(at, 0xC, 0x10, 0x34, s.states, [&](uint32_t w, const State& state) {
+            array(w, 0xC, 0x10, 4, state.transitions, [&](uint32_t p, uint32_t i) { part.local(p, transitions + i * 0x40); });
+            auto acts = [&](uint32_t o, const std::vector<Act>& list) { array(w, o, o + 4, 0x3C, list, [&](uint32_t a, const Act& x) { act(a, x); }); };
+            auto ifs = [&](uint32_t o, const std::vector<If>& list) {
+                array(w, o, o + 4, 0x44, list, [&](uint32_t a, const If& x) { part.bytes[a] = x.wanted; part.put(a + 4, x.bit); act(a + 8, x.act); });
+            };
+            acts(0x14, state.enter), acts(0x1C, state.leave), ifs(0x24, state.enterIf), ifs(0x2C, state.leaveIf);
+        });
+        part.put(at + 0x1C, s.initial);
+        array(at, 0x20, 0x24, 1, s.flags, [&](uint32_t f, char v) { part.bytes[f] = v; });
+        part.bytes[at + 0x28] = 3;
+        part.put(at + 0x2EC, 0xCAFE);
+    }
+    void queries(uint32_t at, const std::vector<std::optional<Query>>& list) {
+        array(at, 0, 4, 4, list, [&](uint32_t p, const std::optional<Query>& q) { queryAt(p, q); });
+    }
+    explicit Writer(const Object& o) {
+        part.put(0, 1 | 2 << 16), part.put(4, 0xB00B);
+        array(0, 8, 0xC, 0x2F0, o.sections, [&](uint32_t at, const Section& s) { section(at, s); });
+        array(0, 0x18, 0x1C, 0x14, o.handlers, [&](uint32_t at, const Handler& h) {
+            array(at, 4, 8, 0x44, h.commands, [&](uint32_t c, const Command& x) {
+                part.put(c, uint32_t(x.section)), part.put(c + 4, x.kind), part.put(c + 8, x.arg), part.put(c + 0xC, x.value);
+                for (size_t i = 0; i < x.more.size(); ++i) part.put(c + 0xC + uint32_t(i) * 4, x.more[i]);
+            });
+            queries(at + 0xC, h.queries);
+        });
+        array(0, 0x20, 0x24, 0x24, o.reactions, [&](uint32_t at, const Reaction& r) {
+            queries(at + 4, r.queries);
+            part.put(at + 0xC, uint32_t(r.section)), part.put(at + 0x10, r.kind), part.put(at + 0x14, uint32_t(r.subject));
+            part.put(at + 0x18, r.bit), part.put(at + 0x1C, r.value);
+            part.put(at + 0x20, uint32_t(r.once) | r.object << 16);
+        });
+        array(0, 0x30, 0x34, 0x14, o.queries, [&](uint32_t at, const Query& q) { query(at, q); });
+        use(0x84, o.use);
+    }
+};
+
+struct Loaded {
+    GenericSection generic;
+    ResolveSection* handlers[16] = {&generic};
+    std::vector<char> file;
+    SectionRecord record;
+    NativeUberObject converted;
+    bool valid = true;
+    const dtp::UberObjectProp* prop;
+    explicit Loaded(const Part& part) : file(build({part})) {
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        const auto address = reinterpret_cast<uintptr_t>(record.get(0)->base());
+        prop = reinterpret_cast<const dtp::UberObjectProp*>(address);
+        if (native) valid = convertUberObject(record, address, converted), prop = &converted.prop;
+    }
+};
+
+struct Host : UberObjectHost {
+    std::string log;
+    bool script = true;
+    int32_t random = 0;
+    float length = 0;
+    UberObjectState* state = nullptr;
+    std::function<void(uint32_t)> onReact, onOutput;
+    void add(char c, uint32_t n) { log += (log.empty() ? "" : " ") + std::string(1, c) + std::to_string(n); }
+    bool HasScript() override { return script; }
+    uint32_t user = 0; // of the last reaction
+    void React(uint32_t reaction, uint32_t object, uint32_t by) override { user = by; add('r', reaction + 1000 * object); if (onReact) onReact(reaction); }
+    void SendOutput(uint32_t output) override { add('o', output); if (onOutput) onOutput(output); }
+    void Broadcast(uint32_t signal) override { add('b', signal); state->Signal(signal); }
+    bool Act(uint32_t section, const dtp::UberObjectProp::Action& action) override {
+        if (action.kind == 9) return false;
+        add('a', section * 1000 + action.kind);
+        return true;
+    }
+    void PlayAnimation(uint32_t section, uint32_t animation) override { add('p', section * 100 + animation); }
+    float AnimationLength(uint32_t section, uint32_t animation) override { add('l', section * 100 + animation); return length; }
+    int32_t RandomPercent() override { return random; }
+    void Report(Missing what, uint32_t kind) override { // once in a row
+        const auto before = log;
+        add("tcx"[int(what)], kind);
+        const auto last = log.substr(log.rfind(' ') + 1);
+        if (before.size() >= last.size() && !before.compare(before.size() - last.size(), last.size(), last)) log = before;
+    }
+    std::string take() { return std::exchange(log, {}); }
+};
+
+struct Run {
+    Loaded loaded;
+    Host host;
+    UberObjectState state;
+    explicit Run(const Object& o) : loaded(Writer(o).part), state(*loaded.prop, host) { CHECK(loaded.valid); host.state = &state; }
+};
+static void inState(Run& run, uint32_t section, int32_t expected, int line) {
+    if (run.state.GetState(section) == expected) return;
+    std::fprintf(stderr, "line %d: section %u is in state %d\n", line, section, run.state.GetState(section));
+    std::abort();
+}
+#define IS(section, value) inState(run, section, value, __LINE__)
+#define LOG(text) do { auto t = run.host.take(); if (t != (text)) { std::fprintf(stderr, "line %d: got %s\n", __LINE__, t.c_str()); std::abort(); } } while (0)
+
+enum : uint32_t { TIME = 1, ALWAYS = 4, QUERY = 11, SIGNAL = 15, LOCAL = 18 };
+enum : uint32_t { ANIMATE = 1, WAIT = 2, CHANCE = 8 };
+enum : uint32_t { EVENT = 0xC, BROADCAST = 0x10, FLAG = 0x22, REMOVE = 5, PLAIN = 2 };
+
+static Act plain() { return {PLAIN, {}}; }
+
+// A door: closed (0), open (1), closes after two seconds, and a lock that has to be off
+static void door() {
+    Object o;
+    Section leaf{{{{0}, {{1, {1}}}, {{2, {}}}}, {{1}, {{3, {}}}, {{4, {}}}}}, {{LOCAL, 1, 50, {}, ANIMATE | WAIT, 7}, {TIME, 0, bits(2.f)}}};
+    Section lock{{{{0}}, {{}}}, {{LOCAL, 1, 51}}};
+    o.sections = {leaf, lock};
+    const Query locked{{{1, 1, 0, 0}}}, unlocked{{{1, 1, 1, 0}}};
+    o.handlers = {{{{0, 4, 50}}, {unlocked}}, {{{1, 4, 51}, {0, 7, 3}}}, {{{0, 1, 1}}, {std::nullopt}}};
+    o.queries = {{{{0, 1, 0, 1}}}, locked};
+    o.reactions = {{1, 0, 1}, {2, 0, 1}, {3, 0, 0}, {4, 0, 0, 0, 0, false, 5}, {1, 1, 0}, {1, 0, 0, 0, 0, true}, {2, 0, 0, 0, 0, false, 0, {std::nullopt, locked}}};
+    Run run(o);
+    run.host.length = 1.f;
+    IS(0, -1);
+    LOG("");
+    CHECK(!run.state.Test(0) && !run.state.Test(1) && !run.state.Test(2));
+    run.state.Process(0.25f);
+    IS(0, 0), IS(1, 0);
+    LOG("a1 r5 r4");
+    CHECK(run.state.Test(1));
+    run.state.Event(0); // locked
+    LOG("");
+    run.state.Event(1);
+    LOG("o3");
+    IS(1, 1);
+    run.state.Event(0);
+    LOG("a2 p7 l7 r2"); // leaves, then plays the animation
+    IS(0, -1);
+    CHECK(run.state.GetTransition(0) == 0 && !run.state.Test(0));
+    run.state.Event(0); // busy
+    run.state.Process(0.5f);
+    IS(0, -1);
+    run.state.Process(0.5f);
+    IS(0, 1);
+    LOG("r5003 a3 r0");
+    CHECK(run.state.Test(0) && run.state.GetTransition(0) == -1);
+    for (int i = 0; i < 8; ++i) run.state.Process(0.25f);
+    IS(0, 1);
+    LOG("");
+    run.state.Process(0.25f); // two seconds have passed
+    IS(0, 0);
+    LOG("a4 r1 a1"); // the reaction to closing happens only once
+    run.state.Event(2); // at once, and a missing query is ignored
+    IS(0, 1);
+    LOG("a2 a3 r0");
+    run.state.Event(3);
+    run.state.Event(UINT32_MAX);
+    LOG("");
+}
+
+static void queries() {
+    Object o;
+    o.sections = {{{{}, {}}, {}, 1, {0, 1, 1}}, {{{}}, {}}};
+    struct Case { Query query; bool expected; };
+    const Cond yes{0, 1, 0, 1}, no{0, 1, 0, 0};
+    const std::vector<Case> cases{
+        {{{yes}}, true}, {{{no}}, false}, {{{yes, no}}, false}, {{{no, yes}, true}, true}, {{{no, no}, true}, false},
+        {{{yes}, false, true}, false}, {{{no}, false, true}, true}, {{{yes, no}, true, true}, false},
+        {{{}, false}, true}, {{{}, true}, false}, {{{}, false, true}, false}, {{{}, false, true, true}, true}, // empty and missing
+        {{{{0, 1, 1, 0}}}, true}, {{{{0, 1, 1, 1}}}, false}, {{{{2, 1, 0, 0}}}, false}, {{{{2, 1, 1, 0}}}, false}, {{{{-1, 1, 1, 0}}}, false},
+        {{{{0, 2, 0, 0}}}, false}, {{{{2, 2, 0, 0}}}, true}, {{{{-1, 2, 0, 0}}}, true},
+        {{{{0, 3, 1, 0}}}, true}, {{{{0, 3, 0, 0}}}, false}, {{{{0, 3, 0, 1}}}, true}, {{{{0, 3, 2, 1}}}, false}, {{{{5, 3, 0, 1}}}, false},
+        {{{{0, 3, 0, 2}}}, true}, {{{{5, 3, 0, 2}}}, false}, {{{{0, 1, 2, 0}}}, true}, {{{no, {0, 8, 0, 0}}, true}, false}, {{{yes, {5, 8, 0, 0}}}, true}, {{}, true}};
+    for (auto& c : cases) o.queries.push_back(c.query);
+    Run run(o);
+    CHECK(run.state.GetFlags(0) == 6 && run.state.NumQueries() == cases.size());
+    run.state.Process(0.f);
+    for (uint32_t i = 0; i < cases.size(); ++i)
+        if (run.state.Test(i) != cases[i].expected) { std::fprintf(stderr, "query %u\n", i); std::abort(); }
+    run.state.RemoveSection(0);
+    CHECK(!run.state.HasSection(0) && run.state.HasSection(1) && !run.state.HasSection(2) && !run.state.HasSection(-1));
+    CHECK(!run.state.Test(0) && !run.state.Test(12) && run.state.Test(17) && !run.state.Test(20) && !run.state.Test(22));
+    run.state.RemoveSection(9);
+}
+
+static void commands() {
+    Object o;
+    Section a{{{{0, 1, 2, 3}}, {{4}}, {}}, {{SIGNAL, 1, 5}, {LOCAL, 1, 6}, {0x13, 1, 0}, {SIGNAL, 2, 7, {{0, true}, {3, false}}}, {ALWAYS, 0, 0, {{4, true}}}}};
+    Section b{{{{0}}, {}}, {{SIGNAL, 1, 5}}};
+    o.sections = {a, b};
+    o.handlers = {
+        {{{0, 3, 5}}}, {{{0, 4, 6}}}, {{{0, 10, 0x13}}}, {{{0, 2, 1}}}, {{{0, 2, 4}}}, {{{0, 2, 99}}}, // 0 to 5
+        {{{0, 1, 0}}}, {{{0, 3, 7}}}, {{{0, 5, 0, 1}}}, {{{0, 5, 3, 1}, {0, 5, 0, 0}}}, // 6 to 9
+        {{{0, 1, 77}, {0, 1, uint32_t(-1)}, {7, 1, 0}, {-2, 1, 0}}}, // 10
+        {{{0, 8, 1}, {0, 9, 1}, {0, 6, PLAIN}, {0, 6, BROADCAST, 5}, {0, 6, 9}}}, // 11
+        {{{0, 5, 4, 1}}}}; // 12
+    o.reactions = {{5, 9, 0, 3, 1}, {5, 9, 0, 0, 0}, {5, 0, 1, 0, 1}};
+    Run run(o);
+    run.state.Event(0); // starts the section first
+    IS(0, 1), IS(1, -1);
+    auto reset = [&] { run.state.Event(6); IS(0, 0); };
+    reset(), run.state.Event(1), IS(0, 1);
+    reset(), run.state.Event(2), IS(0, 1);
+    reset(), run.state.Event(3), IS(0, 1);
+    reset(), run.state.Event(4), IS(0, 0); // the state doesn't have it
+    run.state.Event(5), IS(0, 0);
+    run.state.Event(7), IS(0, 0); // needs a flag
+    run.state.Event(8), run.state.Event(7), IS(0, 2);
+    LOG(""); // the player has to use it
+    reset(), run.state.Event(9), run.state.Event(7), IS(0, 0);
+    LOG("r0 r1");
+    run.state.Event(10), IS(0, 0);
+    run.state.Process(0.f);
+    LOG("");
+    run.state.Event(11);
+    LOG("c8 c9 a2 b5 x9");
+    IS(0, 1), IS(1, 1);
+    run.state.Event(12);
+    IS(0, 1);
+    run.state.Process(0.f);
+    IS(0, 0);
+}
+
+// Changes while a section changes wait for it
+static void nesting() {
+    { // actions and reactions that change the state again
+        Object o;
+        o.sections = {{{{{}, {{EVENT, {0}}, plain()}}, {{}, {{3, {}}}}, {}}, {}}};
+        o.handlers = {{{{0, 1, 1}}}, {{{0, 1, 2}}}, {{{0, 1, 0}, {0, 1, 2}}}};
+        o.reactions = {{1, 0, 0}, {1, 0, 1}, {1, 0, 2}};
+        Run run(o);
+        run.state.Process(0.f);
+        IS(0, 1);
+        LOG("a2 r0 a3 r1");
+        run.host.onReact = [&](uint32_t r) { if (r == 0) run.state.Event(1); };
+        run.state.Event(2);
+        LOG("a2 r0 r2"); // the last request counts, then the command finds it there
+        IS(0, 2);
+    }
+    { // a circle that takes no time stops, and goes on later
+        Object o;
+        o.sections = {{{{{0}, {plain()}}, {{1}, {{3, {}}}}}, {{ALWAYS, 1}, {ALWAYS, 0}}}};
+        Run run(o);
+        run.state.Process(0.f);
+        const auto first = run.host.take();
+        CHECK(first.size() > 6 && first.size() < 500);
+        CHECK(run.state.GetState(0) >= 0 && run.state.GetTransition(0) < 0);
+        run.state.Process(0.f);
+        CHECK(!run.host.take().empty());
+    }
+    { // the same with a signal to itself in the queue
+        Object o;
+        o.sections = {{{{{0}, {{EVENT, {0}}}}, {{1}, {{EVENT, {0}}}}}, {{LOCAL, 1, 5}, {LOCAL, 0, 5}}}};
+        o.handlers = {{{{0, 4, 5}}}};
+        Run run(o);
+        run.state.Process(0.f);
+        CHECK(run.state.GetTransition(0) >= 0); // stopped on the way
+        run.state.Process(0.f);
+    }
+    { // two sections that push each other
+        Object o;
+        o.sections = {{{{{}, {{EVENT, {0}}}}, {{}, {{EVENT, {1}}}}}, {}}, {{{{}, {{EVENT, {2}}}}, {{}, {{EVENT, {3}}}}}, {}}};
+        o.handlers = {{{{1, 1, 1}}}, {{{1, 1, 0}}}, {{{0, 1, 0}}}, {{{0, 1, 1}}}};
+        Run run(o);
+        run.state.Process(0.f);
+        run.state.Process(0.f);
+        CHECK(run.state.GetState(0) >= 0 && run.state.GetState(1) >= 0);
+    }
+    { // removed by its own action, the later ones still run
+        Object o;
+        o.sections = {{{{{0}, {{REMOVE, {}}, plain()}}, {}}, {{ALWAYS, 1}}}, {{{}}, {}}};
+        o.handlers = {{{{0, 1, 1}, {1, 1, 0}}}};
+        Run run(o);
+        run.state.Process(0.f);
+        LOG("a5 a2");
+        CHECK(!run.state.HasSection(0) && run.state.HasSection(1));
+        run.state.Event(0), run.state.Signal(1), run.state.Process(1.f);
+        LOG("");
+    }
+}
+
+static void transitions() {
+    Object o;
+    Section s;
+    s.flags = {0, 1};
+    s.transitions = {
+        {ALWAYS, 1, 0, {}, CHANCE, 0xFFFF, 40},                       // 0
+        {QUERY, 2, 0, {}, 0, 0xFFFF, 0, Query{{{0, 3, 5, 0}}}},       // 1
+        {QUERY, 0},                                                   // 2, without a query
+        {TIME, 3, bits(0.5f), {}, ANIMATE, 4},                        // 3, doesn't wait
+        {ALWAYS, -1},                                                 // 4, shipped objects have these
+        {0x1D, 0}, {0x1C, 5}, {0x1C, 0}, {0x1D, 0}, {2, 0}, {14, 0}, {0x99, 0}};
+    s.states = {{{0}}, {{2, 1}, {plain()}, {}, {{1, true, {3, {}}}, {0, true, {4, {}}}, {0, false, {6, {}}}}, {{1, false, {7, {}}}, {1, true, {8, {}}}}},
+        {{3}}, {{4}}, {{5, 6}}, {{7, 8, 9, 10, 11}, {{0x38, {1}}}}};
+    o.sections = {s};
+    o.handlers = {{{{0, 5, 5, 1}}}, {{{0, 1, 4}}}};
+    Run run(o);
+    run.host.random = 40;
+    run.state.Process(1.f), IS(0, 0);
+    run.host.random = 39;
+    run.state.Process(1.f), IS(0, 1);
+    LOG("a2 a3 a6");
+    run.state.Process(1.f), IS(0, 1);
+    run.state.Event(0), IS(0, 1);
+    run.state.Process(0.f), IS(0, 2);
+    LOG("a8");
+    run.state.Process(0.499f), run.state.Process(0.f); // retail allows a millisecond
+    IS(0, -1);
+    CHECK(run.state.GetTransition(0) == 4); // 3 led to state 3 at once, which starts 4 that never ends
+    for (int i = 0; i < 3; ++i) run.state.Process(1.f);
+    IS(0, -1);
+    CHECK(run.state.GetTransition(0) == 4);
+    LOG("p4");
+    run.state.Event(1);
+    IS(0, 5); // no item counts as missing, until a check that isn't implemented
+    LOG("a56 t28 t29 t2 t14");
+    run.state.Process(0.f);
+    LOG("t28 t29 t2 t14");
+}
+
+static void signals() {
+    Object o;
+    Section s{{{{0}}, {}}, {{SIGNAL, 1, 5}}};
+    Section sender{{{{0}, {{BROADCAST, {5}}, {FLAG, {1, 3, 1}}, {FLAG, {9, 3, 1}}, {0x37, {8}}}}, {}}, {{SIGNAL, 1, 5}}};
+    o.sections = {s, s, sender, s};
+    Run run(o);
+    run.host.script = false;
+    run.state.Signal(5); // none has started
+    IS(0, -1);
+    run.state.Process(0.f);
+    LOG("b5 o8");
+    IS(0, 1), IS(1, 1), IS(2, 1), IS(3, 0); // for the sender itself it waits, and the last hadn't started
+    CHECK(run.state.GetFlags(1) == 8);
+    run.state.Signal(4), IS(3, 0);
+    run.state.Signal(5), IS(3, 1), IS(2, 1);
+    LOG("");
+}
+
+// A door that the player opens and a panel that only works while a flag is set
+static void uses() {
+    constexpr uint32_t USE = 0x13;
+    Object o;
+    Section leaf{{{{0, 1}}, {{2}}}, {{TIME, 0, bits(100.f)}, {USE, 1, 8, {}, ANIMATE | WAIT, 2}, {USE, 0, 10, {}, ANIMATE, 3}}};
+    Section panel{{{{0, 1}}, {}}, {{USE, 1, 14, {{0, true}}}, {USE, 1, 8, {{1, true}}}}};
+    panel.use = {4, 1.5f};
+    Section other{{{}}, {}};
+    other.use = {6};
+    o.sections = {leaf, panel, other};
+    o.use = {4, 2.f, 2, true, {5}};
+    o.handlers = {{{{1, 5, 1, 1}}}};
+    o.reactions = {{3, 0, 1}, {4, 0, 1}, {5, 0, 1, 1, 1}, {1, 1, 0}};
+    Run run(o);
+    auto& s = run.state;
+    CHECK(s.FindUse(0) == -1); // hasn't started
+    s.Process(0.f);
+    LOG("r3");
+    CHECK(run.host.user == ~0u);
+    CHECK(s.GetUse(0) == &run.loaded.prop->use && s.GetUse(1)->range == 1.5f && !s.GetUse(2) && !s.GetUse(3));
+    CHECK(s.FindUse(0) == 1 && s.FindUse(1) == -1 && s.FindUse(2) == -1 && s.FindUse(3) == -1);
+    CHECK(run.loaded.prop->sectionList[0].transitions[1].input == 8);
+    s.Use(0, 0, 5), s.Use(0, 2, 5), s.Use(0, -1, 5), s.Use(1, 0, 5), s.Use(7, 0, 5); // not offered
+    IS(0, 0), IS(1, 0);
+    LOG("");
+    run.host.length = 1.f;
+    s.Use(0, 1, 42);
+    LOG("p2 l2 r0");
+    CHECK(run.host.user == 42 && s.FindUse(0) == -1); // busy
+    s.Use(0, 1, 43);
+    LOG("");
+    s.Process(1.f);
+    LOG("r1");
+    CHECK(run.host.user == 42);
+    IS(0, 1);
+    CHECK(s.FindUse(0) == 2);
+    s.Use(0, 2, 43);
+    LOG("p3"); // doesn't wait for it
+    IS(0, 0);
+    s.Event(0);
+    LOG("r2");
+    CHECK(run.host.user == ~0u && s.FindUse(1) == 1); // of the section with the flag
+    s.RemoveSection(1);
+    CHECK(s.FindUse(1) == -1 && !s.GetUse(1));
+}
+
+static void rays() {
+    using namespace cdc;
+    const Vector min{-1, -2, 0}, max{1, 2, 3};
+    float d = -1;
+    // Turned by 90 degrees around Z, twice as large along its X, at (10, 20, 30)
+    const Matrix m{{{0, 2, 0, 0}, {-1, 0, 0, 0}, {0, 0, 1, 0}, {10, 20, 30, 1}}};
+    CHECK(RayHitsBox({0, 20, 31}, {1, 0, 0}, m, min, max, d) && d == 8);
+    CHECK(RayHitsBox({10, 10, 31}, {0, 1, 0}, m, min, max, d) && d == 8);
+    CHECK(RayHitsBox({10, 20, 40}, {0, 0, -1}, m, min, max, d) && d == 7);
+    CHECK(RayHitsBox({11, 21, 32}, {0, 0, -1}, m, min, max, d) && d == 0); // inside
+    CHECK(!RayHitsBox({0, 20, 31}, {-1, 0, 0}, m, min, max, d)); // behind
+    CHECK(!RayHitsBox({0, 23, 31}, {1, 0, 0}, m, min, max, d) && RayHitsBox({0, 21.9f, 31}, {1, 0, 0}, m, min, max, d));
+    CHECK(!RayHitsBox({0, 20, 34}, {1, 0, 0}, m, min, max, d) && !RayHitsBox({0, 0, 31}, {.6f, .8f, 0}, m, {0, 0, 0}, {0, 0, 0}, d));
+    CHECK(!RayHitsBox({0, 20, 31}, {1, 0, 0}, m, max, min, d) && !RayHitsBox({0, 20, 31}, {1, 0, 0}, Matrix{}, min, max, d));
+    const Vector ahead{0, -1, 0}; // the box's X points to +Y
+    CHECK(FacesSide(ahead, m, 0) && !FacesSide(ahead, m, 1) && !FacesSide(ahead, m, 2) && !FacesSide(ahead, m, 3) && FacesSide(ahead, m, 9));
+    CHECK(FacesSide({0, 1, 0}, m, 3) && FacesSide({1, 0, 0}, m, 1) && FacesSide({-1, 0, 0}, m, 4) && FacesSide({0, 0, 1}, m, 5) && FacesSide({0, 0, -1}, m, 2));
+}
+
+static void malformed() {
+    Object o;
+    o.sections = {{{{{0, 1}, {plain()}, {plain()}, {{0, true, plain()}}, {{0, true, plain()}}}}, {{QUERY, 0, 0, {{0, true}}, 0, 0xFFFF, 0, Query{{{0, 1, 0, 0}}}}, {TIME, 0}}, 0, {1, 1, 1}}, {}};
+    o.handlers = {{{{0, 1, 0}}, {Query{{{0, 1, 0, 0}}}}}};
+    o.reactions = {{1, 0, 0, 0, 0, false, 0, {Query{{{0, 1, 0, 0}}}}}};
+    o.queries = {{{{0, 1, 0, 0}}}};
+    o.use = {4, 2.f, 3, true, {5, 7}};
+    o.sections[0].use = {6, 1.f};
+    const Part good = Writer(o).part;
+    {
+        Loaded l(good);
+        CHECK(l.valid);
+        auto& p = *l.prop;
+        CHECK(p.family == 2 && p.id == 0xB00B && p.numSections == 2 && p.sectionList[0].modelIndex == 3);
+        CHECK(p.sectionList[0].states[0].transitions[1] == &p.sectionList[0].transitions[1]);
+        CHECK(!p.sectionList[1].states && p.reactions[0].queries[0]->conditions[0].kind == 1);
+        CHECK(!std::memcmp(p.sectionList[0].pad148 + 0x2EC - 0x148, "\xFE\xCA", 2));
+        CHECK(p.use.kind == 4 && p.use.range == 2.f && p.use.axis == 3 && p.use.needsFacing && p.use.numAugmentations == 2 && p.use.augmentations[1] == 7);
+        CHECK(p.sectionList[0].use.kind == 6 && !p.sectionList[1].use.kind && !p.sectionList[1].use.augmentations);
+    }
+    if (!native) return; // the 32-bit engine uses the data as it is
+    auto refuse = [&](const Part& p) { CHECK(!Loaded(p).valid); };
+    const auto& links = good.fixups[0];
+    for (size_t i = 0; i < links.size(); i += 2) { // each pointer
+        Part p = good;
+        p.fixups[0][i + 1] = uint32_t(good.bytes.size()) - 1; // too short for the flags and augmentations, unaligned for the others
+        refuse(p);
+        p = good;
+        p.fixups[0].erase(p.fixups[0].begin() + i, p.fixups[0].begin() + i + 2);
+        p.put(links[i], 0x1234); // not a pointer
+        refuse(p);
+    }
+    for (uint32_t at : {8u, 0x18u, 0x20u, 0x30u, 0x84u + 0x24, 0xACu + 0xC, 0xACu + 0x14, 0xACu + 0x20, 0xACu + 0x120 + 0x24})
+        for (uint32_t count : {0x10000u, 0x20000000u, UINT32_MAX}) { Part p = good; p.put(at, count); refuse(p); }
+    Part cut = good;
+    cut.bytes.resize(0x34);
+    for (auto& f : cut.fixups) f.clear();
+    refuse(cut);
+}
+
+int main() {
+    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), uses(), rays(), malformed();
+    std::puts("states, queries, commands, nesting, transitions, signals, uses, rays and malformed data checked");
+}

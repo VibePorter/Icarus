@@ -18,12 +18,68 @@ using PostProcessing = UnitData::PostProcessing;
 using Block = SectionBlock;
 
 constexpr uint32_t levelBytes = 0x54, terrainBytes = 0x24, portalBytes = 0x100, admdBytes = 0xB0, introBytes = 0x70,
-	imfRefBytes = 0x90, overrideBytes = 8, unitDataBytes = 0x148, postprocessingBytes = 0x130;
+	meshBytes = 0x44, instanceStride = 0x80, instanceBytes = 0x7A, imfRefBytes = 0x90, overrideBytes = 8, unitDataBytes = 0x154, postprocessingBytes = 0x130;
 constexpr uint32_t playerObject = 0x12, playerIntroType = 0x40B; // see STREAM_LevelLoadAndInit
 
 struct Converter {
 	const SectionRecord& record;
 	NativeLevel& native;
+
+	// Vertices, faces and nodes stay where they are. The padding after the last element of an array
+	// is not always there.
+	bool collision(const Block& terrain, Terrain& out) {
+		uintptr_t meshes, instances;
+		if (!terrain.pointer(0x18, instances) || !terrain.pointer(0x20, meshes))
+			return false;
+		out.numMeshInstances = instances ? terrain.word(0x14) : 0;
+		out.numMeshes = meshes ? terrain.word(0x1C) : 0;
+		Block block;
+		if (out.numMeshes && !block.find(record, meshes, out.numMeshes, meshBytes))
+			return false;
+		native.meshes.resize(out.numMeshes);
+		for (uint32_t i = 0; i < out.numMeshes; i++) {
+			CollisionMesh& out = native.meshes[i];
+			if (!block.find(record, meshes + i * meshBytes, 1, meshBytes))
+				return false;
+			COPY_WORDS(CollisionMesh, min, max, 0x00, 0x20);
+			COPY_WORDS(CollisionMesh, numNodes, depth, 0x2C, 0x44);
+			if (!plain(block, 0x20, out.numVertices, out.vertexFormat ? 12 : 6, 0, out.vertices) ||
+				!plain(block, 0x24, out.numFaces, sizeof(CollisionFace), 1, out.faces) ||
+				!plain(block, 0x28, out.numNodes, sizeof(CollisionNode), 1, out.nodes))
+				return false;
+		}
+		const uint32_t numInstances = out.numMeshInstances;
+		if (numInstances > UINT32_MAX / instanceStride || (numInstances &&
+			!block.find(record, instances, numInstances * instanceStride - (instanceStride - instanceBytes), 1)))
+			return false;
+		native.meshInstances.resize(numInstances);
+		for (uint32_t i = 0; i < numInstances; i++) {
+			CollisionMeshInstance& out = native.meshInstances[i];
+			uintptr_t mesh;
+			if (!block.find(record, instances + i * instanceStride, 1, instanceBytes) || !block.pointer(0x74, mesh))
+				return false;
+			COPY_WORDS(CollisionMeshInstance, matrix, max, 0x00, 0x70);
+			COPY_WORDS(CollisionMeshInstance, flags, flags, 0x78, 0x7A);
+			if (mesh && (mesh < meshes || (mesh - meshes) % meshBytes || (mesh - meshes) / meshBytes >= native.meshes.size()))
+				return false;
+			out.mesh = mesh ? &native.meshes[(mesh - meshes) / meshBytes] : nullptr;
+		}
+		out.meshes = native.meshes.empty() ? nullptr : native.meshes.data();
+		out.meshInstances = native.meshInstances.empty() ? nullptr : native.meshInstances.data();
+		return true;
+	}
+
+	template<class T>
+	bool plain(const Block& owner, uint32_t offset, uint32_t count, uint32_t stride, uint32_t missing, const T *&out) {
+		uintptr_t address;
+		if (!owner.pointer(offset, address) || count > UINT32_MAX / stride)
+			return false;
+		Block block;
+		if (count && !block.find(record, address, count * stride - missing, 1))
+			return false;
+		out = count ? reinterpret_cast<const T*>(address) : nullptr;
+		return true;
+	}
 
 	bool terrain(uintptr_t address) {
 		Terrain& out = native.terrain;
@@ -34,10 +90,8 @@ struct Converter {
 		out.countWaterSurfaces = block.word(0x08);
 		out.pptrC = block.opaque<void*>(0x0C);
 		out.ptr10 = block.opaque<void>(0x10);
-		out.numMatricesAndCDLinks = block.word(0x14);
-		out.matricesAndCDLinks = block.opaque<Matrix>(0x18);
-		out.numCollisionData = block.word(0x1C);
-		out.collisionData = block.opaque<Mesh>(0x20);
+		if (!collision(block, out))
+			return false;
 		native.portals.resize(out.num_signalConnections);
 		out.signalConnections = native.portals.empty() ? nullptr : native.portals.data();
 		return forEach(record, block, 0x04, out.num_signalConnections, portalBytes, [&](const Block& block, uint32_t i) {
@@ -58,6 +112,7 @@ struct Converter {
 			UnitData& out = native.unitData;
 			const Block& block = unit;
 			COPY_WORDS(UnitData, dword4, dword140, 0x04, 0x144);
+			COPY_WORDS(UnitData, dword148, startIntro, 0x148, 0x154);
 		}
 		if (!postprocessing)
 			return true;
@@ -180,7 +235,7 @@ struct Converter {
 			!block.pointer(0x30, admdAt) || !block.pointer(0x50, cellsAt))
 			return "header";
 		COPY_WORDS(Level, float4, dword28, 0x04, 0x2C);
-		COPY_WORDS(Level, dword34, dword4C, 0x34, 0x50);
+		COPY_WORDS(Level, dword34, origin, 0x34, 0x50);
 
 		// Some units have no cells, but intros can refer to stream groups.
 		native.cells = cellsAt ? convertCellGroup(record, cellsAt) : std::make_unique<NativeCellGroup>();

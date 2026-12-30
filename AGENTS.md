@@ -33,7 +33,7 @@ Icarus modernizes the CDC engine incrementally. Read README.md and any current N
 - For Rust changes run formatting checks, tests and Clippy where available. Exercise the C++ caller for ABI changes.
 - For rendering changes, run available DX11 and Vulkan probes and compare readback. Enable Vulkan validation when installed. Standalone probes do not establish engine integration or Switch support.
 - Validate resource changes against locally owned Director's Cut assets when available. Record missing assets or hardware as unverified.
-- Run the full available suite before completing a milestone. Record exact commands and results in NEXT_STEPS.md. Keep benchmarks separate from correctness tests and compare equivalent release workloads.
+- Run the full available suite before completing a milestone. Record exact commands and results in the topic file under docs/ (docs/README.md lists them). Keep benchmarks separate from correctness tests and compare equivalent release workloads.
 - Compare equivalent workloads, hardware and optimized build settings. Report CPU and GPU costs separately. Distinguish measured improvements from hypotheses.
 - Record failures, skipped checks and their reasons. Continue independent work when one path is blocked.
-- Keep docs and NEXT_STEPS.md current after development milestones. Summarize changed files, commands, results, blockers and next steps. Never claim a platform works without testing it.
+- Keep docs and NEXT_STEPS.md current after development milestones. docs/STATUS.md says what works and what is missing, docs/ROADMAP.md has the plans. NEXT_STEPS.md holds only open problems and what comes next, on about a page. Everything else goes in the topic file. Summarize changed files, commands, results, blockers and next steps. Never claim a platform works without testing it.

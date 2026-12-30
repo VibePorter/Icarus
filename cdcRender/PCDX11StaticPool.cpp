@@ -36,6 +36,7 @@ PCDX11StaticPool::Allocation PCDX11StaticPool::Alloc(uint32_t stride, uint32_t n
 		desc.BindFlags = (D3D11_BIND_FLAG) m_binding;
 		deviceManager->getD3DDevice()->CreateBuffer(&desc, nullptr, &m_buffers[bufnum]);
 	}
+	++m_liveAllocations;
 	return {
 		(b->m_start + b->m_padding) % m_rangeAlloc.m_pageSize - m_rangeAlloc.m_firstPage,
 		size,
@@ -46,12 +47,13 @@ PCDX11StaticPool::Allocation PCDX11StaticPool::Alloc(uint32_t stride, uint32_t n
 
 void PCDX11StaticPool::Free(Allocation const& alloc) {
 	m_rangeAlloc.Free(alloc.m_pBlock);
+	--m_liveAllocations;
 }
 
 bool PCDX11StaticPool::internalCreate() { return true; };
 void PCDX11StaticPool::internalRelease() {
 	for (auto buffer : m_buffers)
-		buffer->Release();
+		if (buffer) buffer->Release();
 	m_buffers.clear();
 }
 

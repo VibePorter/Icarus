@@ -1,28 +1,76 @@
 #pragma once
 #include <cstdint>
+#include <memory>
+#include "cdcMath/Math.h"
 #include "cdcObjects/Objects.h"
+#include "cdcObjects/UberObjectState.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
 
 // There is a string .\game\Objects\UberObject.cpp in DXHRDC.exe suggesting this file should go there,
 // but Tomb Raider later moved it to cdcObjects/ which makes more sense IMO.
 
 class Instance;
+struct GameTracker;
 
 Instance *UBEROBJECT_BirthSectionInstance(Instance *parent, uint32_t modelIndex, uint32_t id);
 
-class UberObjectComposite : public ObjState {
+// The process function of the family. Sections have none, their composite takes care of them.
+void UBEROBJECT_Process(Instance*, GameTracker*);
+
+// Something that the player can use now
+struct UberObjectTarget {
+	uint32_t object; // id of the composite's instance
+	uint32_t section;
+	int32_t transition;
+	uint8_t input; // see dtp::UberObjectProp::Transition
+	float distance;
+};
+
+// The section that the player looks at, if it can be used. The direction has a length of one.
+// Retail casts a ray at the collision of everything. This one tests boxes around the models of usable
+// sections, which stay where a door was when closed, and then whether something is in front of them.
+bool UBEROBJECT_FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target);
+void UBEROBJECT_Use(const UberObjectTarget& target);
+
+class UberObjectComposite : public ObjState, private UberObjectHost {
 	Instance *instance; // 54
 	bool createdSections = false; // 5D
 	uint32_t sectionsIntroUniqueID = ~0u; // 60
 	int32_t *sectionList = nullptr; // 64
 	uint32_t numSections = 0; // 68
+	UberObjectComposite *lastTarget = nullptr; // 84, only for comparison
+	uint32_t repeatedOutputs = 0; // 88
+	std::shared_ptr<UberObjectState> state; // the only strong reference
+
+	Instance *GetSection(uint32_t index);
+	bool HasScript() override;
+	void React(uint32_t reaction, uint32_t objectId, uint32_t user) override;
+	void SendOutput(uint32_t output) override;
+	void Broadcast(uint32_t signal) override;
+	bool Act(uint32_t section, const dtp::UberObjectProp::Action& action) override;
+	void PlayAnimation(uint32_t section, uint32_t animation) override;
+	void PlayAnimation(uint32_t section, uint32_t animation, bool loop);
+	bool ScriptAllowsUse();
+	bool IsHidden(cdc::VectorArg position, cdc::VectorArg direction, float distance);
+	float AnimationLength(uint32_t section, uint32_t animation) override;
+	int32_t RandomPercent() override;
+	void Report(Missing what, uint32_t kind) override;
 public:
 	UberObjectComposite(Instance *instance, bool deferSectionInit);
+	~UberObjectComposite() override;
+	static UberObjectComposite *Get(Instance *instance); // null if it is something else
+	std::shared_ptr<UberObjectState> const& GetState() { return state; }
+	void Process(float seconds);
+	bool FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target); // if it is closer
+	void Use(uint32_t section, int32_t transition);
 	void CreateSections(Instance *instance);
 	Instance *CreateSectionInstance(Instance *instance, dtp::UberObjectProp::SectionProp *info, uint32_t index);
 };
 
 class UberObjectSection : public ObjState {
+	std::weak_ptr<UberObjectState> state; // of the composite, which can go first
+	uint32_t index;
 public:
+	~UberObjectSection() override;
 	UberObjectSection(Instance *instance, UberObjectComposite *composite, dtp::UberObjectProp::SectionProp *info, uint32_t index);
 };

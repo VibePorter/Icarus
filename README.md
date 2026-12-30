@@ -1,6 +1,27 @@
-# Welcome
+# Icarus
 
 ![Screenshot](/res/screenshot2.webp)
+
+Icarus rebuilds the engine of Deus Ex: Human Revolution Director's Cut in C++, for 32-bit and 64-bit Windows. It runs with the files of your own copy of the game, which are not included. It continues [cdcEngineDXHR](https://github.com/rrika/cdcEngineDXHR) by rrika.
+
+**It is not a playable game yet.** You can start the retail main menu, choose New Game and walk through a level.
+
+| Works | Partly | Missing |
+|---|---|---|
+| Main menu, with New Game and Exit | Menu options: no effect, not saved | Enemies, weapons, health, hacking |
+| Walking, jumping, crouching | Collision: not for characters or moving objects | Conversations, HUD, pause menu |
+| Loading, drawing and unloading two levels | Doors, switches, sensors, object states | Animated characters and player body |
+| Native 64-bit data | Scripts: many native functions missing | Saved games, travelling between levels |
+| | Sound effects and music | Shadows, cinematics, gamepad |
+
+Next come more script functions and working options, then animation. Vulkan, Linux and other systems are longer plans.
+
+* [Status](docs/STATUS.md): every area in detail
+* [Roadmap](docs/ROADMAP.md): the plans
+* [Next steps](NEXT_STEPS.md): open problems and the next tasks
+* [All documentation](docs/README.md)
+
+# Where the code comes from
 
 Code here is decompiled with IDA Pro and manually cleaned up, uninlined and rewritten to use templates. It is not a matching decompilation, and there is no workflow to merge the functions here with functions from the binary. The .exe contains class names as part of RTTI (see objtree.txt) but there has been no source leak. There has however been a *debug info leak* for Tomb Raider (2013). It's a different game, but uses a similar engine. This debug info contains:
 - file names and line numbers
@@ -10,7 +31,24 @@ Code here is decompiled with IDA Pro and manually cleaned up, uninlined and rewr
 
 The first commit to integrate information from Tomb Raider is dated 14 July 2022. Some parts have no correspondence to Tomb Raider, for example everything in the 'camera', 'input' or 'postprocessing' subdirectory.
 
+# Where things are
+
+| Folder | Contents |
+|---|---|
+| `spinnycube.cpp` | The main loop and the debug windows |
+| `cdcFile`, `cdcResource` | Archives, loading and unloading |
+| `cdcWorld`, `cdcObjects`, `cdcCollide` | Levels, objects, collision |
+| `cdcScript`, `cdcNative` | Script interpreter and native functions |
+| `cdcRender`, `cdcScene`, `postprocessing` | Drawing with DX11 |
+| `cdcAnim`, `cdcSound` | Animation and sound |
+| `game` | What is specific to Deus Ex. `game/ui/Movie` is the Flash player of the menu |
+| `camera`, `input` | Cameras, keyboard and mouse |
+| `rust` | Optional Rust code and a Vulkan test program |
+| `tests`, `tools` | Tests that need no game files, and programs to inspect movies |
+
 # How to build (Linux 32-bit binary on Linux)
+Neither Linux build was tried since Icarus split from the original project. They may need fixes.
+
 This build uses DirectX 11 through the [dxvk-native](https://github.com/Joshua-Ashton/dxvk-native) project. CMake will automatically download and build the sources.
 
     git clone https://github.com/rrika/cdcEngineDXHR.git
@@ -37,8 +75,16 @@ The CMake build of this project expects to be in a directory adjacent to `winsdk
     cmake ..
     make
 
-# How to build (Windows 32-bit binary on Windows)
-In Visual Studio 2019 choose "Open a local folder" on start-up. VS should detect the CMakeLists.txt file and set up the build for you. Be sure to select x86, not x64.
+# How to build on Windows
+
+From an MSVC developer prompt targeting x64 or x86, configure with CMake and Ninja. Use a separate build directory for each architecture.
+
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build build
+
+Ninja does not track headers below "Program Files", which includes the default Steam folder. There, add `--clean-first` after changing a header.
+
+The x64 build uses native resource layouts and miniaudio by default. The Win32 reference defaults to the bundled FMOD library.
 
 # How to run
 This project requires a copy of Deus Ex: Human Revolution Director's Cut to run. In the installation location you will find a number of files:
@@ -55,4 +101,30 @@ Run the binary as follows:
     ./dxhr     # for linux build
     ./dxhr.exe # for windows build
 
+From the build directory, pass a unit name to open it directly:
+
+    .\dxhr.exe --scene det_sarifhq_rail_tutorial
+
+Without it, the main menu opens. With it, the viewer loads the unit and its static objects, then places the camera at the player spawn where the unit starts, when it has one. Only `det_sarifhq_rail_tutorial` and `dlc_cargo_sas_hangar` were tested.
+
+| Key | Action |
+|---|---|
+| Tab | Look around with the mouse, or free the pointer for the debug windows |
+| Escape | Free the pointer |
+| W, A, S, D | Walk |
+| Left Shift, Space, C | Sprint, jump, crouch |
+| E | Use a door or switch you look at |
+| I | Inventory, as a debug window |
+| N | Change between walking and a flying camera |
+
 In Visual Studio you can [set the environment](https://stackoverflow.com/questions/100543/) to `BIGFILE=C:/path/to/game/BIGFILE.000` in the project properties. If you have installed the game through Steam on windows/wine, the files will be detected automatically.
+
+# How to test
+
+The tests need no game files:
+
+    cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=RelWithDebInfo -G Ninja
+    cmake --build build-tests
+    ctest --test-dir build-tests --output-on-failure
+
+[SCENE_RUNS](docs/SCENE_RUNS.md) describes automatic runs with an installed game. Contributors, human or not, should read [AGENTS.md](AGENTS.md) for the rules on game files, tests and documentation.

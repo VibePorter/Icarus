@@ -42,6 +42,7 @@ void STREAM_RemoveInstancesWithIDInInstanceList(StreamUnit *streamUnit, bool doS
 void STREAM_DumpUnit(StreamUnit *unit, bool doSave);
 void STREAM_DumpAllLevels(int32_t, bool);
 StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName);
+const dtp::Intro *STREAM_GetSceneSpawn(const StreamUnit& unit);
 // Intro::extraData1 in the layout that the object family expects. Null if absent or malformed.
 void *STREAM_GetIntroExtraData(dtp::Intro *intro, uint32_t family);
 

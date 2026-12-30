@@ -4,6 +4,7 @@
 #include "cdcObjects/ObjectManager.h"
 #include "cdcResource/ResolveSection.h"
 #include "cdcResource/ScriptSection.h"
+#include "cdcScript/ScriptManager.h"
 #include "cdcScript/ScriptType.h"
 #include "cdcSys/Assert.h"
 #include "Instance.h"
@@ -113,11 +114,21 @@ Instance *Instance::IntroduceInstance(dtp::Intro *intro, int16_t streamUnitID, /
 
 bool Instance::ScriptAndUberInitCommon(uint32_t scriptTypeId, /*GCPtr<...>*/NsInstance *scriptObject, void *unknown) { // line 2793
 	// HACK
+	// The script of the intro, else the one of the object, else the default
 	auto *scriptSection = (cdc::ScriptSection*)cdc::g_resolveSections[8];
-	if (auto *scriptType = scriptSection->FindScript(scriptTypeId)) {
+	auto *scriptType = scriptSection->FindScript(scriptTypeId);
+	if (!scriptType && derivedObject)
+		scriptType = scriptSection->FindScript(derivedObject->dtpData->m_scriptTypeID);
+	if (!scriptType)
+		scriptType = scriptSection->FindScript(object->dtpData->m_scriptTypeID);
+	if (!scriptType && !(object->dtpData->dword4 & 0x40000))
+		scriptType = scriptSection->FindScript(ScriptManager::s_instance->defaultInstanceType);
+	if (scriptType) {
 		if (auto *scriptObject = (NsInstance*)scriptType->CreateObject()) {
 			m_scriptObject = scriptObject;
 			scriptObject->m_instance = this;
+			// TODO: retail sends the instance a message before and after this (0x607ef0)
+			scriptObject->Start();
 			return true;
 		}
 	}
@@ -149,9 +160,9 @@ void Instance::InitCommonComponents(bool initEffects, bool unknown) { // line 28
 
 	// TODO
 
+	objectComponent.SetInstance(this);
 	if (unknown)
 		objectComponent.SetProcessFunctions();
-	objectComponent.SetInstance(this);
 	objectComponent.InstanceInit(unknown);
 		// this calls GameAdditionalPostInit and creates drawables for deferred lights
 	// TODO
@@ -175,6 +186,8 @@ void Instance::DefaultInit( // line 2977
 
 	position = *pPosition;
 	rotation = *pRotation;
+	oldPosition = position;
+	oldRotation = rotation;
 
 	objectData = object->data;
 	introUniqueID = uniqueID;
@@ -215,15 +228,22 @@ void Instance::DefaultInit( // line 2977
 		derivedObjectFamilyId = derivedObjProp->family;
 	if (derivedObjectFamilyId == 93) {
 		auto realInstanceDrawable = static_cast<InstanceDrawable*>(instanceDrawable);
+#ifdef ICARUS_NATIVE_RESOURCES
+		auto *modular = derivedObject->modularHuman;
+		if (!modular) return;
+#else
 		auto *modular = *(dtp::ModularHuman**)(0x48 + (char*)derivedObjProp);
 		if (!modular) modular = (dtp::ModularHuman*)(0x8 + (char*)derivedObjProp);
+#endif
 		auto *rmiUnique = realInstanceDrawable->getSelectedRMI();
-		if (auto *m = modular->material8)
-			rmiUnique->SetMaterial(m->GetId(), m);
-		if (auto *m = modular->materialC)
-			rmiUnique->SetMaterial(m->GetId(), m);
-		if (auto *m = modular->material10)
-			rmiUnique->SetMaterial(m->GetId(), m);
+		if (rmiUnique) {
+			if (auto *m = modular->material8)
+				rmiUnique->SetMaterial(m->GetId(), m);
+			if (auto *m = modular->materialC)
+				rmiUnique->SetMaterial(m->GetId(), m);
+			if (auto *m = modular->material10)
+				rmiUnique->SetMaterial(m->GetId(), m);
+		}
 		if (modular->upperBody) {
 			auto *rmiUpper = g_renderDevice->createRenderModelInstance(modular->upperBody);
 			if (auto *m = modular->material18)
@@ -252,8 +272,14 @@ void Instance::DefaultInit( // line 2977
 }
 
 Instance::~Instance() {
-	// TODO
+	if (auto *scriptObject = m_scriptObject.Get()) {
+		scriptObject->Stop();
+		scriptObject->m_instance = nullptr; // it lives until the next collection
+	}
 	delete instanceDrawable;
+	delete animComponentV2;
+	delete[] transformComponent.matrixBuffer;
+	delete userDataComponent;
 }
 
 uint32_t Instance::GetNumModels() {
@@ -306,32 +332,4 @@ void Instance::BuildEditorTransforms(Matrix *matrices) {
 
 	for (uint32_t i=0; i<numSegments; i++)
 		matrices[i] = matrices[modelSegments[i].parent] * overridePose[i];
-}
-
-void INSTANCE_parabola_update_vel_acc(Instance *instance, Vector& position, float time) {
-	Vector& vel = instance->ballisticComponent.m_vel;
-	Vector& accl = instance->ballisticComponent.m_accl;
-	position += (accl * time * time * 0.5f) + (vel * time);
-	vel += accl * time;
-}
-
-void INSTANCE_parabola_update_pos_untransformed(Instance *instance, float time, bool ignoreZ) {
-	Vector delta {0.f, 0.f, 0.f, 0.f};
-	INSTANCE_parabola_update_vel_acc(instance, delta, time);
-	instance->position.x += delta.x;
-	instance->position.y += delta.y;
-	if (!ignoreZ)
-		instance->position.z += delta.z;
-}
-
-// void INSTANCE_parabola_update_pos_transformed(Instance *instance, float time, bool ignoreZ) { ... }
-
-void INSTANCE_parabola_update(Instance *instance, float time) {
-	auto& tc = instance->GetTransformComponent();
-	if (tc.m_matrix == nullptr)
-		return;
-
-	// TODO
-
-	INSTANCE_parabola_update_pos_untransformed(instance, 30.f * time, /*ignoreZ=*/false);
 }

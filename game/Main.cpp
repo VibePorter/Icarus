@@ -26,6 +26,7 @@
 #include "cdcSound/MultiplexStream.h"
 #include "cdcWorld/Object.h"
 #include "cdcWorld/SceneLayer.h"
+#include "cdcWorld/StreamUnit.h"
 #include "cdcWorld/stream.h"
 #include "DX3Player.h"
 #include "Main.h"
@@ -39,7 +40,8 @@ char pathPrefix[36];
 const char *audioPrefix;
 const char *cinematicPrefix;
 
-void *objectiveDatabase;
+std::vector<uint32_t> objectiveDatabase;
+static ResolveObject *objectiveDatabaseResource;
 void *logicActionResourceDatabase;
 void *tutorialDatabase;
 GlobalPlayerInfo *globalPlayerInfo;
@@ -63,9 +65,9 @@ void loadDatabases() {
 	char tutorialPath[256];
 	
 	GameShell::LOAD_ObjectFileName(objectivePath, "objective_database");
-	ResolveObject::create(
+	objectiveDatabaseResource = ResolveObject::create(
 		objectivePath, nullptr, nullptr, nullptr,
-		&objectiveDatabase, nullptr, nullptr, 0, cdc::FileRequest::NORMAL);
+		nullptr, nullptr, nullptr, 0, cdc::FileRequest::NORMAL);
 
 	GameShell::LOAD_ObjectFileName(logicActionResourcePath, "logicactionresource_database");
 	ResolveObject::create(
@@ -78,6 +80,10 @@ void loadDatabases() {
 		&tutorialDatabase, nullptr, nullptr, 0, cdc::FileRequest::NORMAL);
 
 	getDefaultFileSystem()->processAll();
+	if (!objectiveDatabaseResource->readRootIds(objectiveDatabase)) {
+		objectiveDatabase.clear();
+		std::fprintf(stderr, "Invalid objective database\n");
+	}
 
 	uint32_t globalSmartScriptsId = objectIdByName("GlobalSmartScripts");
 	requestObjectNormal(globalSmartScriptsId);
@@ -120,13 +126,11 @@ void unloadDatabases() {
 	// auto *primaryweaponsettings_database_ro = ResolveObject::find("primaryweaponsettings_database");
 	// Resolve::Release(primaryweaponsettings_database_ro);
 
-	char objectivePath[256];
 	char logicActionResourcePath[256];
 	char tutorialPath[256];
 
-	GameShell::LOAD_ObjectFileName(objectivePath, "objective_database");
-	auto *objective_database_ro = ResolveObject::find(objectivePath);
-	Resolve::Release(objective_database_ro);
+	objectiveDatabase.clear();
+	Resolve::Release(objectiveDatabaseResource);
 
 	GameShell::LOAD_ObjectFileName(logicActionResourcePath, "logicactionresource_database");
 	auto *logicactionresource_database_ro = ResolveObject::find(logicActionResourcePath);
@@ -270,14 +274,31 @@ void MAIN_Uninit() { // 2573
 	Resolve::Destroy();
 }
 
-void MainG2() { // 2892
+bool readStartScene(int argc, char **argv, const char *&scene) {
+	for (int i = 1; i < argc; ++i) {
+		if (std::strcmp(argv[i], "--scene") != 0) continue;
+		if (scene || i + 1 == argc || !argv[i + 1][0] ||
+			std::strlen(argv[i + 1]) >= sizeof(StreamUnit::name) ||
+			std::strspn(argv[i + 1], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::strlen(argv[i + 1]) ||
+			argv[i + 1][0] == '-') {
+			std::fprintf(stderr, "Usage: dxhr --scene <unit-name>\n");
+			return false;
+		}
+		scene = argv[++i];
+	}
+	return true;
+}
+
+int MainG2(const char *startScene) { // 2892
 	MAIN_Init();
 
 	// HACK
-	spinnyCube(
+	const int result = spinnyCube(
 		hwnd1,
 		deviceManager->getD3DDevice(),
-		deviceManager->getD3DDeviceContext());
+		deviceManager->getD3DDeviceContext(),
+		startScene);
 
 	MAIN_Uninit();
+	return result;
 }

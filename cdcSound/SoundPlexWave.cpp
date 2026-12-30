@@ -20,6 +20,12 @@ SoundPlexWave::SoundPlexWave(
 		// TODO
 		static_cast<VoiceImpl*>(m_voice)->SetControls(controls, controls3d);
 	}
+	m_state &= ~0x1D;
+	m_state |=  0x02;
+	if (!m_voice) {
+		m_state &= ~0xA;
+		m_state |=  0x5;
+	}
 }
 
 SoundPlexWave::~SoundPlexWave() {
@@ -37,7 +43,11 @@ SoundPlex *SoundPlexWave::Update(float time) {
 		}
 	}
 	if (m_voice) {
-		// TODO
+		m_state &= ~0x10;
+		if ((m_state & 0xF) == 2 && !(m_controls->flags & 1)) { // not paused
+			m_state &= ~0xC;
+			m_state |=  0x3;
+		}
 		return this;
 	} else {
 		delete this;
@@ -51,8 +61,10 @@ void SoundPlexWave::End(SoundPlexWave::EndType end) {
 		case k0:
 		case k2:
 		case k3:
-			if ((m_state & 4) != 2)
+			// a wave that is already playing finishes by itself
+			if ((m_state & 0xF) != 2)
 				return;
+			[[fallthrough]];
 		case k1:
 		case k4:
 		case k5:

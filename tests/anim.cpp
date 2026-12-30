@@ -1,4 +1,5 @@
 #include "render.h"
+#include "heap.h"
 #include "cdcAnim/AnimConvert.h"
 #include "cdcAnim/AnimData.h"
 #include "cdcAnim/AnimFragment.h"
@@ -6,12 +7,15 @@
 #include "cdcKit/Animation/anitracker.h"
 #include "cdcResource/AnimationSection.h"
 #include "cdcResource/GenericSection.h"
+#include "cdcWorld/Instance.h"
+#include "cdcWorld/Object.h"
 #include "cdcWorld/cdcWorldTypes.h"
 #include <cmath>
 #include <functional>
 
-// The node only needs the list of nodes.
+// The decoder fixture owns its node on the stack.
 AnimComponentV2::AnimComponentV2(Instance* instance) : instance(instance) {}
+AnimComponentV2::~AnimComponentV2() = default;
 
 constexpr uint32_t ANIMATION = 2, ID = 0x55;
 constexpr uint32_t BONES = 0x60, MASKS = 0x68, LENGTHS = 0x70, VALUES = 0xA0, BYTES = 0x100;
@@ -295,6 +299,8 @@ static void decode(AnimFragment& fragment, float time, const std::function<void(
     model.oldNumSegments = 2;
     model.oldSegmentList = segments;
     model.boneMap = &bones;
+    const auto blocks = heapBlocks;
+    {
     AnimComponentV2 component(nullptr);
     AnimFragmentNode node(&component, &fragment);
     AnimPose pose;
@@ -306,11 +312,43 @@ static void decode(AnimFragment& fragment, float time, const std::function<void(
     AnimContextData context{nullptr, &model, nullptr, 1, &pose};
     node.PrePhysics(&context);
     check(pose.buffer->segments[1], pose.buffer->segments[0]);
+    }
+    CHECK(heapBlocks == blocks); // the node owns its bone map and decoders
+}
+
+// Switches between a loaded animation and ones that are missing
+static void switching(AnimFragment& fragment) {
+    dtp::AnimEntry animations[3]{};
+    animations[0].animID = ID;
+    animations[1].animID = ID + 1; // not loaded
+    Object object{};
+    object.numAnims = 3;
+    object.animations = animations;
+    alignas(Instance) static char storage[sizeof(Instance)]; // only the object is used
+    auto* instance = reinterpret_cast<Instance*>(storage);
+    instance->object = &object;
+    AnimComponentV2 component(instance);
+    AnimFragmentNode node(&component, &fragment);
+    dtp::Model model{};
+    AnimPose pose;
+    pose.AllocSegs(2, nullptr, 0);
+    for (uint16_t index : {1, 2, 0, 1}) {
+        pose.ClearSegValues(0);
+        node.SetAnimData(index, true);
+        AnimUpdateData update{};
+        update.dt = 5;
+        node.Update(&update);
+        if (index == 0) continue; // decoded elsewhere
+        AnimContextData context{nullptr, &model, nullptr, 1, &pose};
+        node.PrePhysics(&context);
+        CHECK(pose.buffer->segments[0].rot.IsZero3() && pose.buffer->segments[1].trans.IsZero3());
+    }
 }
 
 int main() {
     ANITRACKER_Init();
     graph::checks();
+    run(frames(), true, switching);
     run(pose(), true, [](AnimFragment& f) {
         decode(f, 0, [](AnimSegment& a, AnimSegment& b) {
             CHECK(a.rot.x == .25f && a.rot.y == 0 && a.trans.x == .5f && a.trans.y == 201 && a.trans.z == 202);

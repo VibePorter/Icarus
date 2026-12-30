@@ -1,6 +1,6 @@
 #include <cstring>
 #include <unordered_set>
-#include "cdcResource/DTPDataSection.h"
+#include "cdcResource/DTPTypes.h"
 #include "cdcSave/BinaryReaderWriter.h"
 #include "InventoryPlayer.h"
 
@@ -170,8 +170,8 @@ int32_t InventoryContainer::add(uint32_t dtpId, int32_t amount, InventorySlotSub
 	if (amount <= 0)
 		return amount;
 
-	auto *pickup = (dtp::Pickup*)DTPDataSection::getPointer(dtpId);
-	if (pickup->notAddable)
+	auto *pickup = cdc::getDtp<dtp::Pickup>(dtpId);
+	if (!pickup || pickup->notAddable)
 		return amount;
 
 	int32_t leftToAdd = amount;
@@ -266,7 +266,7 @@ int32_t InventoryContainer::add(uint32_t dtpId, int32_t amount, InventorySlotSub
 }
 
 uint32_t InventoryContainer::removeByType(uint32_t dtpId, uint32_t amount) {
-	auto *pickup = (dtp::Pickup*)DTPDataSection::getPointer(dtpId);
+	auto *pickup = cdc::getDtp<dtp::Pickup>(dtpId);
 
 	InventorySlot *smallest = nullptr;
 	for (auto& candidate : m_slots) {
@@ -279,7 +279,7 @@ uint32_t InventoryContainer::removeByType(uint32_t dtpId, uint32_t amount) {
 	if (!smallest)
 		return 0;
 
-	if (pickup->category == 8) {
+	if (pickup && pickup->category == 8) {
 		// TODO
 	}
 	return removeFromSlot(smallest - &*m_slots.begin(), amount);
@@ -332,8 +332,8 @@ vector<InventorySlot*> InventoryContainer::collectSlotsOfCategory(dtp::Pickup::C
 	unordered_set<uint32_t> seenDtpIds;
 	for (auto& slot : m_slots)
 		if (slot.dtpId != ~0u) {
-			auto *pickup = (dtp::Pickup*)DTPDataSection::getPointer(slot.dtpId);
-			if (cat == ~0u || cat == pickup->category) {
+			auto *pickup = cdc::getDtp<dtp::Pickup>(slot.dtpId);
+			if (pickup && (cat == ~0u || cat == pickup->category)) {
 				if (!noDuplicates || cat == pickup->category && seenDtpIds.insert(slot.dtpId).second)
 					result.push_back(&slot);
 			}
@@ -353,9 +353,9 @@ uint32_t InventoryContainer::countSlotsInCategory(dtp::Pickup::Category cat, boo
 	uint32_t result = 0;
 	unordered_set<uint32_t> seenDtpIds;
 	for (auto& slot : m_slots)
-		if (slot.dtpId == ~0u) {
-			auto *pickup = (dtp::Pickup*)DTPDataSection::getPointer(slot.dtpId);
-			if (cat == ~0u || cat == pickup->category) {
+		if (slot.dtpId != ~0u) {
+			auto *pickup = cdc::getDtp<dtp::Pickup>(slot.dtpId);
+			if (pickup && (cat == ~0u || cat == pickup->category)) {
 				if (!noDuplicates || cat == pickup->category && seenDtpIds.insert(slot.dtpId).second)
 					result++;
 			}

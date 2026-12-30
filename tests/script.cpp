@@ -1,7 +1,9 @@
-#include "render.h"
-#include "cdcResource/ScriptSection.h"
+#include "scripts.h"
+#include "cdc/dtp/script/scriptsound.h"
 #include "cdcScript/ByteCodeEnum.h"
 #include "cdcScript/NativeScriptType.h"
+#include "cdcScript/GarbageCollector.h"
+#include "cdcScript/ScriptObject.h"
 #include "cdcScript/ScriptConvert.h"
 #include "cdcScript/ScriptManager.h"
 #include <functional>
@@ -9,58 +11,10 @@
 
 // Three generations of scripts in one DRM, youngest first. They refer to each other
 // in both directions, so no order of conversion works without looking ahead.
-enum : uint32_t { CHILD = 102, PARENT = 101, BASE = 100, OTHER = 103, SCRIPT = 8 };
-
-struct Builder {
-    Part part;
-    Builder(uint32_t id, uint32_t depth) : part{SCRIPT, id, std::vector<char>(0x50)} {
-        part.put(0x00, 7);
-        part.put(0x08, 0x00220011);
-        for (uint32_t i = 0x1C; i < 0x2C; i += 4) part.put(i, 0x11111111 * (i / 4));
-        part.put(0x4C, depth | 0x33 << 16);
-        part.byId(0x14, SCRIPT, id);
-    }
-    uint32_t add(const std::vector<uint32_t>& words) {
-        const auto at = uint32_t(part.bytes.size());
-        part.bytes.resize(at + words.size() * 4);
-        for (size_t i = 0; i < words.size(); ++i) part.put(at + uint32_t(i) * 4, words[i]);
-        return at;
-    }
-    uint32_t text(const char* s) {
-        const auto at = uint32_t(part.bytes.size());
-        part.bytes.insert(part.bytes.end(), s, s + std::strlen(s) + 1);
-        part.bytes.resize((part.bytes.size() + 3) & ~size_t(3));
-        return at;
-    }
-    // Address of the first element, after the count
-    uint32_t array(uint32_t count, std::vector<uint32_t> words) {
-        words.insert(words.begin(), count);
-        return add(words) + 4;
-    }
-    uint32_t members(const std::vector<std::vector<uint32_t>>& list) { // type word, offset and name, value
-        std::vector<uint32_t> words;
-        for (auto& m : list) words.insert(words.end(), {m[0], 0x00010002, 0, m[1], m[2]});
-        return array(uint32_t(list.size()), words);
-    }
-    uint32_t prototype(uint32_t vtIndex, uint32_t args = 0) {
-        const auto at = add({0, 0x0102 | vtIndex << 16, 0x00040003, 0, DataType::FLOAT, 0, 0});
-        part.byId(at, SCRIPT, part.id);
-        if (args) part.local(at + 0x0C, args);
-        return at;
-    }
-    uint32_t functions(uint32_t count) {
-        const auto at = array(count, std::vector<uint32_t>(count * 7));
-        part.local(0x38, at);
-        for (uint32_t i = 0; i < count; ++i) {
-            part.put(at + i * 0x1C + 8, 0xA0 + i);
-            part.put(at + i * 0x1C + 0x10, 0xB0 + i);
-        }
-        return at;
-    }
-};
+enum : uint32_t { CHILD = 102, PARENT = 101, BASE = 100, OTHER = 103 };
 
 // Offsets needed by the checks and the malformed cases
-static uint32_t baseFunctions, baseProto, baseAbstract, basePackage, baseName, baseVtables, baseVtable1, baseMembers,
+static uint32_t baseFunctions, baseProto, baseAbstract, basePackage, baseName, baseVtables, baseVtable1, baseStates, baseMembers,
     parentMembers, parentCode, parentText, parentInit, parentFunctions, parentImports, parentSub, parentCompound,
     parentAbstract, parentVtable, childMembers;
 
@@ -74,11 +28,12 @@ static Part makeBase() {
     b.part.local(0x2C, baseMembers);
     const auto args = b.members({{DataType::FLOAT, 4, 0}});
     baseProto = b.prototype(0, args);
+    b.part.local(0x34, baseProto);
     const auto proto1 = b.prototype(1);
     baseAbstract = b.prototype(2); // no function uses it
     baseFunctions = b.functions(2);
     b.part.local(baseFunctions, baseProto);
-    b.part.put(baseFunctions + 4, Function::NATIVE);
+    b.part.put(baseFunctions + 4, Function::NATIVE | 12 << 16);
     b.part.local(baseFunctions + 0x1C, proto1);
     const auto code = b.array(3, {uint32_t(SCMD_ISTYPE) << 24, 0, uint32_t(SCMD_RET) << 24});
     b.part.byId(code + 4, SCRIPT, PARENT);
@@ -91,8 +46,10 @@ static Part makeBase() {
     baseVtables = b.add({0, 0});
     b.part.local(baseVtables, vt0);
     b.part.local(baseVtables + 4, baseVtable1);
-    b.part.put(0x3C, 2 | 5 << 16);
-    b.part.put(0x40, 6 | 7 << 16);
+    b.part.put(0x3C, 2 | 2 << 16 | 5 << 24);
+    baseStates = b.add({0, 0});
+    b.part.local(baseStates + 4, baseFunctions + 0x1C); // the first state has no function
+    b.part.local(0x40, baseStates);
     b.part.local(0x44, baseVtables);
     return b.part;
 }
@@ -130,21 +87,22 @@ static Part makeParent(uint32_t baseSection) {
         op(SCMD_PUSHC), 0,                    // 2
         op(SCMD_CALL1), 0,                    // 4  function of the base
         op(SCMD_CALL3), 0,                    // 6  prototype of a base function
-        op(SCMD_CALL2), 0, 0,                 // 8  base, its prototype without a function
+        op(SCMD_CALL2), 0, 0,                 // 8  vtables of the base, its prototype without a function
         op(SCMD_SSEQ5), 0,                    // 11 own prototype without a function
         op(SCMD_NEW), 0,                      // 13
-        op(SCMD_MOVEU), 0x12345678,           // 15
+        op(SCMD_MOVEU), 0,                    // 15 native type
         op(SCMD_JMP, 0xFFFFFD),               // 17
-        op(SCMD_CALLU), 0,                    // 18 null
+        op(SCMD_CALLU), 0x00020501,           // 18 unrelocated binding
         op(SCMD_POP), 0,                      // 20 a pointer where no operand is expected
         op(SCMD_RET)});                       // 22
     b.part.local(parentCode + 3 * 4, parentText);
     b.part.cross(parentCode + 5 * 4, baseSection, baseFunctions + 0x1C);
     b.part.cross(parentCode + 7 * 4, baseSection, baseProto);
-    b.part.byId(parentCode + 9 * 4, SCRIPT, BASE);
+    b.part.cross(parentCode + 9 * 4, baseSection, 0x3C);
     b.part.cross(parentCode + 10 * 4, baseSection, baseAbstract);
     b.part.local(parentCode + 12 * 4, parentAbstract);
     b.part.byId(parentCode + 14 * 4, SCRIPT, PARENT);
+    b.part.byId(parentCode + 16 * 4, SCRIPT, BASE);
     b.part.local(parentCode + 21 * 4, parentText);
     b.part.local(parentFunctions + 0x18, parentCode);
 
@@ -191,7 +149,7 @@ static void verify(const Loaded& s, const Lookup& of) {
     CHECK(base.m_version == 7 && base.m_name.nocaseStr.m_id == 0x11 && base.m_name.caseStr.m_id == 0x22);
     CHECK(is(base.m_nativeScriptPackageName, s.baseBytes, basePackage) && !std::strcmp(base.m_nativeScriptName, "base"));
     CHECK(base.m_scriptType == s.base && !base.m_superScriptType && base.m_depth == 0 && base.m_packageName == 0x33);
-    CHECK(base.padding[0] == 0x77 && base.padding[15] == 0xAA);
+    CHECK(base.m_instanceSize == 0x7777 && base.padding[0] == 0x77 && base.padding[13] == 0xAA);
     CHECK(!parent.m_nativeScriptName && parent.m_scriptType == s.parent && parent.m_superScriptType == s.base && parent.m_depth == 1);
     CHECK(child.m_superScriptType == s.parent && child.m_depth == 2 && !child.m_functions && !child.m_vtables.table);
     auto empty = child.m_members;
@@ -210,13 +168,15 @@ static void verify(const Loaded& s, const Lookup& of) {
 
     auto functions = base.m_functions;
     CHECK(functions.size() == 2 && functions[0].flags == Function::NATIVE && !functions[1].flags);
-    CHECK(functions[1].padding8 == 0xA1 && functions[1].padding10 == 0xB1 && !functions[0].m_scriptFunc && !functions[0].m_locals);
+    CHECK(functions[1].m_localSize == 12 && functions[1].field8 == 0xA1 && functions[1].m_stackSize == 3 && functions[1].padding10 == 0xB1 && !functions[0].m_scriptFunc && !functions[0].m_locals);
     Prototype& proto = *functions[0].prototype;
+    CHECK(base.m_prototypes == &proto);
     CHECK(proto.scriptType == s.base && proto.flags4 == 2 && proto.callType == 1 && proto.vtIndex == 0 && proto.id8 == 3 && proto.idA == 4);
     CHECK(proto.GetNumArgs() == 1 && proto.args[0].m_offset == 4 && proto.returnType.type == DataType::FLOAT);
     CHECK(functions[1].prototype->vtIndex == 1 && functions[1].prototype->GetNumArgs() == 0);
     CHECK(functions[1].m_scriptFunc.size() == 3 && functions[1].m_scriptFunc[1] == value(s.parent));
-    CHECK(base.m_vtables.size == 2 && base.m_vtables.field_2 == 5 && base.m_vtables.field_4 == 6 && base.m_vtables.field_6 == 7);
+    CHECK(base.m_vtables.size == 2 && base.m_vtables.numStateFunctions == 2 && base.m_vtables.field_3 == 5);
+    CHECK(!base.m_vtables.FindStateFunction(0) && base.m_vtables.FindStateFunction(1) == &functions[1] && !base.m_vtables.FindStateFunction(2));
     CHECK(base.m_vtables.table[0]->size == 1 && base.m_vtables.table[0]->funcs[0] == &functions[0]);
     CHECK(base.m_vtables.table[1]->size == 2 && base.m_vtables.table[1]->funcs[0] == &functions[1] && base.m_vtables.table[1]->funcs[1] == &functions[0]);
 
@@ -229,12 +189,13 @@ static void verify(const Loaded& s, const Lookup& of) {
 
     auto code = own[0].m_scriptFunc;
     CHECK(code.size() == 23 && code[1] == 0x3F800000 && is(reinterpret_cast<char*>(code[3]), s.parentBytes, parentText));
-    CHECK(code[4] >> 24 == SCMD_CALL1 && code[5] == value(&functions[1]) && code[7] == value(&proto) && code[9] == value(s.base));
+    CHECK(code[4] >> 24 == SCMD_CALL1 && code[5] == value(&functions[1]) && code[7] == value(&proto) && code[9] == value(&base.m_vtables));
     auto *abstract = reinterpret_cast<Prototype*>(code[10]);
     CHECK(abstract->scriptType == s.base && abstract->vtIndex == 2);
     abstract = reinterpret_cast<Prototype*>(code[12]);
     CHECK(abstract->scriptType == s.parent && abstract->vtIndex == 3);
-    CHECK(code[14] == value(s.parent) && code[16] == 0x12345678 && code[17] == (uint32_t(SCMD_JMP) << 24 | 0xFFFFFD) && !code[19]);
+    CHECK(code[14] == value(s.parent) && code[16] == value(s.base) && code[17] == (uint32_t(SCMD_JMP) << 24 | 0xFFFFFD));
+    CHECK(code[19] == (native ? (0x00020501u << 1) | 1u : 0x00020501u));
     CHECK(is(reinterpret_cast<char*>(code[21]), s.parentBytes, parentText) && code[22] >> 24 == SCMD_RET);
 }
 
@@ -248,21 +209,7 @@ struct BaseType final : NativeScriptType {
         InitFunction(2, callback); // reports the missing function
         return true;
     }
-};
-
-struct Handlers {
-    ScriptSection scripts;
-    ResolveSection* list[16]{};
-    Handlers() { list[SCRIPT] = &scripts; }
-    // Malformed scripts must not reach the unchecked in-place path.
-    bool load(SectionRecord& record, const std::vector<Part>& parts, bool finish = true) {
-        auto bytes = build(parts);
-        drm::Plan plan;
-        CHECK(drm::decode(bytes.data(), bytes.size(), plan));
-        return record.load<storage>(plan, bytes.data(), list, 1, [&](uint32_t, ResolveSection& handler, uint32_t domain) {
-            if (finish) handler.HandleResourceEnd(domain, nullptr);
-        });
-    }
+    ScriptObject* CreateObject(ScriptType* type) override { return new ScriptObject(type); }
 };
 
 static bool converts(const SectionRecord& record, ScriptSection& scripts) {
@@ -299,8 +246,37 @@ static void link(Part& part, uint32_t site, uint32_t offset) { unlink(part, site
 int main() {
     ScriptManager manager;
     ScriptManager::s_instance = &manager;
+    GarbageCollector::Create();
     BaseType type;
     manager.RegisterNativeScriptType(&type);
+
+    for (bool valid : {true, false}) {
+        if (!valid && !native) continue;
+        Builder sound(BASE, 0), user(PARENT, 1);
+        sound.part.local(0x10, sound.text("sound"));
+        const auto members = user.members({{DataType::NATIVE, 0, 0}});
+        user.part.local(0x2C, members);
+        user.part.byId(members + 8, SCRIPT, BASE);
+        const auto wave = user.add({121});
+        const auto reference = user.add({0});
+        const auto init = user.add({dtp::SoundPlex::SoundPlexSelector_Wave, 0, 0x00030002});
+        user.part.local(members + 0x10, reference);
+        user.part.local(reference, init);
+        user.part.local(init + 4, wave);
+        if (!valid) user.part.bytes.pop_back();
+        Handlers handlers;
+        SectionRecord record;
+        CHECK(handlers.load(record, {user.part, sound.part}));
+        const auto *slot = reinterpret_cast<dtp::ScriptSound* const*>(
+            handlers.scripts.FindScript(PARENT)->blob->m_members[0].m_init);
+        const auto *value = slot ? *slot : nullptr;
+        CHECK(!!value == valid);
+        if (value) {
+            CHECK(value->m_endType == 2 && value->m_refCount == 3);
+            CHECK(value->m_plex.m_type == dtp::SoundPlex::SoundPlexSelector_Wave &&
+                static_cast<const dtp::SoundPlex::Wave*>(value->m_plex.m_data)->m_id == 121);
+        }
+    }
 
     {
         Handlers h;
@@ -355,20 +331,57 @@ int main() {
         last.part.byId(0x18, SCRIPT, BASE);
         CHECK(h.load(third, {last.part}) == !native);
         third.clear();
-        if (native) {
-            CHECK(find->FindResource(OTHER + 1) == UINT32_MAX);
-            third.link({&second});
-            CHECK(h.load(third, {last.part}) && find->FindScript(OTHER + 1)->nativeScriptType == &type);
-            third.clear();
+        CHECK(find->FindResource(OTHER + 1) == UINT32_MAX);
+        third.link({&second});
+        CHECK(h.load(third, {last.part}) && find->FindScript(OTHER + 1)->nativeScriptType == &type);
+        third.clear();
 
-            first.clear(); // the base is still in use by the second DRM
-            CHECK(!find->FindScript(CHILD) && !find->FindScript(PARENT) && find->FindScript(BASE) == s.base);
-            CHECK(reinterpret_cast<Prototype*>(calls[3])->vtIndex == 2 && type.type == s.base);
-            second.clear();
-            CHECK(!find->FindScript(BASE) && !find->FindScript(OTHER) && !type.type);
-            CHECK(h.load(first, parts) && type.type == find->FindScript(BASE));
-            first.clear();
+        first.clear(); // the base is still in use by the second DRM
+        CHECK(!find->FindScript(CHILD) && !find->FindScript(PARENT) && find->FindScript(BASE) == s.base);
+        // On x86 this operand lies in the parent, which is gone. On x64 the converted scripts stay together.
+        if (native) CHECK(reinterpret_cast<Prototype*>(calls[3])->vtIndex == 2);
+        CHECK(type.type == s.base);
+        second.clear();
+        CHECK(!find->FindScript(BASE) && !find->FindScript(OTHER) && !type.type);
+        CHECK(h.load(first, parts) && type.type == find->FindScript(BASE));
+        first.clear();
+    }
+
+    // Objects keep their type until they are collected, also after the scripts were unloaded
+    {
+        Handlers h;
+        SectionRecord record;
+        CHECK(h.load(record, fixture()));
+        ScriptType* base = h.scripts.FindScript(BASE);
+        CHECK(base->GetRefCount() == 1);
+        {
+            GCPtr<ScriptObject> object(base->CreateObject());
+            CHECK(base->GetRefCount() == 2);
+            base->CreateObject(); // garbage
+            GarbageCollector::s_instance->Collect();
+            CHECK(base->GetRefCount() == 2 && h.scripts.FindScript(BASE) == base);
+            record.clear();
+            CHECK(!h.scripts.FindScript(BASE) && type.type == base && base->GetRefCount() == 1);
+            // A new copy replaces it while the old object is alive
+            CHECK(h.load(record, fixture()) && h.scripts.FindScript(BASE) != base);
+            CHECK(type.type == h.scripts.FindScript(BASE));
         }
+        GarbageCollector::s_instance->Collect(); // frees the old type, but not the link to the new one
+        CHECK(!GarbageCollector::s_instance->NumObjects() && type.type == h.scripts.FindScript(BASE));
+        record.clear();
+        CHECK(!type.type);
+    }
+
+    // A DRM dropped before linking
+    {
+        Handlers h;
+        SectionRecord record;
+        bool loaded = false;
+        CHECK(h.scripts.StartResource(BASE, 0, 0x50, loaded) == BASE && !loaded);
+        h.scripts.ReleaseResource(BASE);
+        CHECK(!h.scripts.FindScript(BASE));
+        h.scripts.ReleaseResource(BASE); // unknown ids are ignored
+        CHECK(h.load(record, fixture()));
     }
 
     refuse("header too short", [](auto& p) { p[0].bytes.resize(0x4C); p[0].fixups[0].clear(); });
@@ -381,6 +394,9 @@ int main() {
     refuse("prototype past the end", [](auto& p) { link(p[2], baseFunctions, uint32_t(p[2].bytes.size()) - 0x18); });
     refuse("too many vtables", [](auto& p) { p[2].put(0x3C, 0xFFFF); });
     refuse("missing vtables", [](auto& p) { unlink(p[2], 0x44); });
+    refuse("missing state functions", [](auto& p) { unlink(p[2], 0x40); });
+    refuse("too many state functions", [](auto& p) { p[2].put(0x3C, 2 | 255 << 16); });
+    refuse("state function past the end", [](auto& p) { link(p[2], baseStates + 4, uint32_t(p[2].bytes.size()) - 0x18); });
     refuse("vtable past the end", [](auto& p) { p[2].put(baseVtable1, 0xFFFF); });
     refuse("too many imports", [](auto& p) { p[1].put(parentImports - 4, 0x40000000); });
     refuse("unterminated string", [](auto& p) { p[1].bytes.insert(p[1].bytes.end(), 4, 'x'); link(p[1], parentMembers + 0x10, uint32_t(p[1].bytes.size()) - 4); });
@@ -388,8 +404,18 @@ int main() {
     refuse("subtype past the end", [](auto& p) { link(p[1], parentCompound + 4, uint32_t(p[1].bytes.size()) - 8); });
     refuse("code past the end", [](auto& p) { p[1].put(parentCode - 4, 0x40000000); });
     refuse("missing operand", [](auto& p) { p[1].put(parentCode + 22 * 4, uint32_t(SCMD_CALL2) << 24); });
-    refuse("function operand without relocation", [](auto& p) { p[1].put(parentCode + 19 * 4, 0x100); });
+    refuse("function operand without relocation", [](auto& p) {
+        p[1].put(parentCode + 18 * 4, uint32_t(SCMD_CALL1) << 24);
+        p[1].put(parentCode + 19 * 4, 0x100);
+    });
+    refuse("parent of a call is not a vtable", [](auto& p) {
+        auto& f = p[1].fixups[1];
+        for (size_t i = 0; i < f.size(); i += 2)
+            if ((f[i] >> 14 | (f[i + 1] & 63) << 18) == parentCode / 4 + 9) f[i + 1] += 4 << 6;
+    });
     refuse("type operand is a payload address", [](auto& p) { link(p[1], parentCode + 14 * 4, 0); });
+    refuse("copied type is a payload address", [](auto& p) { link(p[1], parentCode + 16 * 4, 0); });
+    refuse("copied type without relocation", [](auto& p) { unlink(p[1], parentCode + 16 * 4); p[1].put(parentCode + 16 * 4, 0x100); });
     refuse("parent is a payload address", [](auto& p) { link(p[0], 0x18, 0); });
     refuse("own ancestor", [](auto& p) { p[2].byId(0x18, SCRIPT, CHILD); });
 

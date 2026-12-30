@@ -4,6 +4,9 @@ class Instance;
 
 namespace cdc {
 
+class Euler;
+class Vector3;
+
 void G2Instance_UpdateAllAnimComponents(float frameTime); // HACK
 void G2Instance_BuildAllTransforms(); // guessed name
 void G2Instance_BuildTransformsForList(Instance *instance);
@@ -12,5 +15,6 @@ void G2Instance_BuildTransforms(Instance *instance);
 void G2Instance_RebuildTransforms(Instance *instance);
 void G2Instance_PostRebuildTransforms(Instance *instance);
 void G2Instance_SetTransformsToIdentity(Instance *instance);
+void G2Instance_Place(Instance *instance, Vector3 const& position, Euler const& rotation); // guessed name
 
 }

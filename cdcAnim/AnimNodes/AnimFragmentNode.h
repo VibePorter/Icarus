@@ -13,6 +13,7 @@ class AnimFragmentNode : public AnimPipelineNode {
 	float elapsedTime = 0.0f; // 68
 	uint32_t animID; // 6C
 	uint32_t boneMapHash; // 70
+	dtp::Model *boneMapModel = nullptr; // instead of these two
 	BoneMap *boneMap = nullptr; // 74
 	AnimDecoder *decoders = nullptr; // 7C
 
@@ -23,6 +24,9 @@ public:
 
 public:
 	AnimFragmentNode(AnimComponentV2 *ac, AnimFragment *fragment);
+	~AnimFragmentNode() override;
+	AnimFragmentNode(AnimFragmentNode const&) = delete;
+	AnimFragmentNode& operator=(AnimFragmentNode const&) = delete;
 	void Activate(Instance*, float) override;
 	void Deactivate(Instance*) override;
 	float GetNextSyncPoint(AnimSyncInfoData*) override;

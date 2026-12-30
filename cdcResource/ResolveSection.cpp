@@ -25,6 +25,7 @@ void ResolveSection::Create() {
 	g_resolveSections[10] = new cdc::MaterialSection();
 	g_resolveSections[11] = new cdc::ObjectSection();
 	g_resolveSections[12] = new cdc::RenderResourceSection();
+	g_resolveSections[13] = new cdc::GenericSection(); // vertices, faces and nodes of collision meshes, see cdcCollide/CollisionMesh.h
 }
 
 void ResolveSection::Destroy() {
@@ -38,6 +39,7 @@ void ResolveSection::Destroy() {
 	delete g_resolveSections[10];
 	delete g_resolveSections[11];
 	delete g_resolveSections[12];
+	delete g_resolveSections[13];
 }
 
 }

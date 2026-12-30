@@ -13,6 +13,7 @@ class NativeScriptType;
 class ScriptObject;
 class ScriptType;
 struct NativeScripts; // ScriptConvert.h
+struct ScriptStorage; // ScriptStorage.h
 
 // The structures up to ScriptTypeStreamData are serialized with 4-byte pointers. The x86
 // engine uses them in place. With 8-byte pointers ScriptConvert.h has to build them.
@@ -47,7 +48,10 @@ public:
 
 	Prototype *prototype;
 	uint8_t  flags; // 4
-	uint32_t padding8;
+	uint8_t  field5;
+	uint16_t m_localSize; // 6, bytes of arguments and locals
+	uint16_t field8;
+	uint16_t m_stackSize; // A, values
 	SArray<DataMember> m_locals;
 	uint32_t padding10;
 	CallbackCallFunction *nativeFunc; // 14
@@ -63,10 +67,23 @@ struct VTable { // 594
 
 struct VTableArray { // 624
 	uint16_t size;
-	uint16_t field_2;
-	uint16_t field_4;
-	uint16_t field_6;
-	VTable **table;
+	uint8_t numStateFunctions; // 2
+	uint8_t field_3;
+	Function **stateFunctions; // 4, by state. Null for a state without one
+	VTable **table; // 8
+
+	// The sequence that runs while an object is in this state
+	Function *FindStateFunction(uint8_t state) const {
+		return state < numStateFunctions ? stateFunctions[state] : nullptr;
+	}
+
+	// Null if there is no such function. States without their own one share the first.
+	Function *Find(int32_t state, int32_t vtIndex) const {
+		if (vtIndex < 0 || vtIndex >= size || !table[vtIndex])
+			return nullptr;
+		const VTable& functions = *table[vtIndex];
+		return functions.funcs[state >= 0 && state < functions.size ? state : 0];
+	}
 };
 
 struct ScriptTypeStreamData { // 692
@@ -78,8 +95,9 @@ struct ScriptTypeStreamData { // 692
 	char       *m_nativeScriptName; // 10
 	ScriptType *m_scriptType; // 14
 	ScriptType *m_superScriptType; // 18
+	uint16_t    m_instanceSize; // 1C, bytes of all members
 	// TODO
-	uint8_t     padding[0x2C-0x1C];
+	uint8_t     padding[0x2C-0x1E];
 	// TODO
 	SArray<DataMember>  m_members; // 2C
 	uint32_t            padding30;
@@ -100,13 +118,16 @@ public:
 #ifdef ICARUS_NATIVE_RESOURCES
 	char *payload; // serialized data, kept for strings and initial values
 	std::shared_ptr<NativeScripts> native; // owns the blob
-	uint32_t loads = 0; // references held by section records
 #endif
+	uint32_t loads = 0; // references held by section records
 	NativeScriptType* nativeScriptType = nullptr;
 
 	uint32_t sectionId = 0; // HACK, set by ScriptSection to obtain derivedName
 	std::string derivedName; // HACK
+private:
+	std::shared_ptr<const ScriptStorage> storage;
 public:
+	const ScriptStorage& GetStorage(); // built for the first object
 	ScriptObject *CreateObject();
 
 #ifdef ICARUS_NATIVE_RESOURCES
@@ -117,20 +138,9 @@ public:
 	}
 #endif
 	Function *GetVFunction(int32_t state, int32_t vtIndex) {
-		VTable *table = blob->m_vtables.table[vtIndex];
-		if (state >= table->size)
-			return table->funcs[0];
-		else
-			return table->funcs[state];
+		return blob->m_vtables.Find(state, vtIndex);
 	}
-#ifdef ICARUS_NATIVE_RESOURCES
 	virtual ~ScriptType();
-#else
-	virtual ~ScriptType() {
-		// TODO
-		delete[] (char*)blob;
-	}
-#endif
 	virtual void finalize() { /*TODO*/ }
 
 	ScriptType *getParentType() { return blob->m_superScriptType; }

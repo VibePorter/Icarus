@@ -34,7 +34,8 @@ class MainMenu : public GFxMovieRoot {
 		const ImGuiViewport* viewport = ImGui::GetMainViewport();
 		ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 
-		if (visible && ImGui::Begin("Menu", &visible, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration)) {
+		if (!visible) return;
+		if (ImGui::Begin("Menu", &visible, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration)) {
 
 			if (canContinue && ImGui::Button("Continue", ImVec2(-1.0f, 0.0f))) {
 				externalInterface->Callback(this, "LoadLatestSavedGame", nullptr, 0);
@@ -69,8 +70,8 @@ class MainMenu : public GFxMovieRoot {
 			if (ImGui::Button("Exit Game", ImVec2(-1.0f, 0.0f)))
 				externalInterface->Callback(this, "ExitGame", nullptr, 0);
 
-			ImGui::End();
 		}
+		ImGui::End();
 	}
 };
 

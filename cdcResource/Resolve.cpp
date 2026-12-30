@@ -6,8 +6,6 @@
 
 namespace cdc {
 
-static_assert(sizeof(void*) == 4, "Full engine handlers still require x86 payloads");
-
 void Resolve::Create() {
 	// TODO
 	ResolveSection::Create();

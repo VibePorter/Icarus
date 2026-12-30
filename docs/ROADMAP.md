@@ -1,8 +1,56 @@
-# Milestones and acceptance
+# Roadmap
 
-1. Preserve the source audit and synthetic baseline. Done for GNU Windows CRC and DX11 probes on two widths and a native x64 Vulkan draw. MSVC Win32 Release linked with Rust off and on and reached the missing archive exit. Require one repeatable scene and clean shutdown with authorized assets.
-2. Synthetic archive lookup, malformed index rejection and ASCII path lengths 0, 1, 255, 256 and 4096 passed. The C++ table is fastest in the current microbenchmark. Check real archive lookups before reconsidering the default. Require identical hashes, no extra allocations for ordinary keys and a reproducible frame or loading improvement. Record median and p95 over five fixed runs. Evaluate Clang, LTO and PGO separately against the same asset sequence with a separate PGO evaluation scene.
-3. Both overlapping triangle orders and half-alpha blending passed with matching interior pixels and zero Vulkan validation errors including teardown. Implement the pass interface in RENDERER.md, measure at one and two frames in flight and compare a captured scene before enabling engine selection.
-4. Relocations 0, 1, 2 and 4 have checked decoding. Type 3 remains unknown. Synthetic shared ownership and native address storage passed on both widths. The Win32 queue cancellation tests and generic handle migration passed. Generic and DTP handlers passed the native queue tests. The explorer and two ID databases use checked accessors. ObjectSection construction passed synthetic tests on both widths. Native references across dependency records passed as well. ObjectBaseData, Model, render meshes, terrain, materials, scripts and animation fragments are converted in the x64 test build, and the DX11 classes load them there. A synthetic mesh with materials draws the same image on x86 and x64. Sounds are converted as well. The engine reaches audio through an interface with an FMOD, a miniaudio and a silent device. miniaudio is compared with FMOD on synthetic sound banks. Banks of the game are unverified. Level is converted with its nested structures, scene cells and sound markers, and stream.cpp loads synthetic units that way on x64. The global databases and post-processing effects are converted as well. Animation state graphs and the intro data of lens flares and deferred rendering objects are converted too. A scratch build without the engine guard links on MSVC x64 and starts up to the missing archive exit. Next migrate the DTP structures that are looked up by id, the data of uber objects and the remaining payload pointers before lifting the engine guard. Require x86 and x64 fixture agreement, rejection of out-of-range and truncated patches, intact sentinels, and unload/reload without leaks. Repeat hardware and CPU measurements.
-5. After separating handles and shader formats, cross-build portable fixtures on ARM64. Validate deko3d output, memory ceilings, sustained frame times and thread budgets on hardware before claiming Switch support.
+Where this is going. [STATUS.md](STATUS.md) says what exists today, and [NEXT_STEPS.md](../NEXT_STEPS.md) has the next few tasks.
 
+The goal is an engine that runs Director's Cut from its own files, faster and on more systems than DXHRDC.exe. There are no dates. Milestones 1 to 4 are in a suggested order, because each needs the one before. The others can go on beside them. A milestone counts as reached when what is under "Done when" was tested, not when the code exists.
+
+## Done
+
+* Reading and converting game data on 32 and 64 bit, with loading, unloading and reloading
+* Walking and collision in two levels
+* Doors, switches, sensors and object states
+* Scripts that start, sleep and wait
+* Sound without FMOD
+* The retail main menu without Scaleform
+
+## 1. Scripts and options that take effect
+
+The native functions that stop most scripts, and menu options that change something and are saved.
+
+Done when the two levels run without scripts stopping at the functions listed in NEXT_STEPS, and an option keeps its effect after a restart.
+
+## 2. Animation
+
+Animation graphs, the body of the player, and characters that move.
+
+Done when a character walks a path in a level on both widths, and the player has a visible, animated body.
+
+## 3. Interface in the game
+
+HUD, pause menu, conversations and computers in our own Flash player.
+
+Done when each of them opens from the game, takes input and closes again.
+
+## 4. Playing the first level
+
+Characters that see and react, weapons and health, objectives with their results, saved games, and going on to the next level.
+
+Done when the first level can be played from start to end, saved and loaded, and compared with retail.
+
+## Alongside: all levels
+
+Load every level of the installed game, and fix what fails. Only two were tried so far. Automatic runs also need to draw static scenery.
+
+Done when each level loads, draws and unloads on both widths, and the exceptions are listed by name.
+
+## Alongside: graphics and speed
+
+* Shadow maps and occlusion culling. Both are missing today.
+* A Vulkan backend beside DX11. It starts with the pass interface in [RENDERER.md](RENDERER.md), and must be measured with one and two frames in flight and compared with a captured scene before it can be selected.
+* Speed: measure first. A replacement, in Rust or C++, needs the same results and a repeatable gain in frame or loading time, given as median and 95th percentile of five equal runs. Clang, LTO and PGO are judged the same way, PGO with a scene it was not trained on.
+
+## Alongside: other systems
+
+1. Build and run Linux again, first as it was, then 64-bit.
+2. Portable tests on ARM64.
+3. Switch, through a separate deko3d backend. Support is claimed only after output, memory, frame times and threads were tested on hardware.

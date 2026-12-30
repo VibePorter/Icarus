@@ -7,6 +7,11 @@ namespace cdc {
 
 class AnimPose {
 public:
+	AnimPose() = default;
+	~AnimPose();
+	AnimPose(const AnimPose&) = delete;
+	AnimPose& operator=(const AnimPose&) = delete;
+
 	// uint32_t dword0;
 	// uint32_t dword4;
 	AnimBuffer *buffer=nullptr; // 8

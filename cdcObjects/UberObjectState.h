@@ -1,0 +1,95 @@
+#pragma once
+#include <cstdint>
+#include <vector>
+#include "cdc/dtp/objecttypes/uberobject.h"
+
+// What the states of an uber object need from the engine. None of this may delete the object.
+class UberObjectHost {
+public:
+	enum class Missing { Trigger, Command, Action };
+
+	virtual ~UberObjectHost() = default;
+	virtual bool HasScript() = 0; // that handles reactions
+	virtual void React(uint32_t reaction, uint32_t objectId, uint32_t user) = 0; // calls it, zero is this object
+	virtual void SendOutput(uint32_t output) = 0; // to linked objects
+	virtual void Broadcast(uint32_t signal) = 0; // to all sections of all objects, including this one
+	virtual bool Act(uint32_t section, const dtp::UberObjectProp::Action& action) = 0; // false if not supported
+	virtual void PlayAnimation(uint32_t section, uint32_t animation) = 0; // once
+	virtual float AnimationLength(uint32_t section, uint32_t animation) = 0; // in seconds
+	virtual int32_t RandomPercent() = 0; // 0 to 99
+	virtual void Report(Missing what, uint32_t kind) = 0; // something that isn't implemented was skipped
+};
+
+// The states of the sections of an uber object, for example a door and its lock.
+//
+// A section is in one of its states, or between two while a transition lasts. Transitions start
+// by themselves, for example after some time, or because of an event. An event of the object is a
+// list of commands for its sections, and scripts and linked objects send them. States run actions
+// when they are entered and left. The behavior is that of the 32-bit DXHRDC.exe (0x4F3E10 enters a
+// state, 0x4F31B0 starts a transition), including what happens if one leads to another.
+//
+// `prop` has to stay valid. Indices in it are checked here, its arrays aren't.
+class UberObjectState {
+public:
+	using Prop = dtp::UberObjectProp;
+
+	UberObjectState(const Prop& prop, UberObjectHost& host);
+
+	void Process(float seconds); // the first one enters the initial states
+	void Event(uint32_t handler);
+	bool Test(uint32_t query) const; // one of those for scripts
+	void Signal(uint32_t signal); // from Broadcast
+	void RemoveSection(uint32_t section);
+
+	// The transition that starts if the player uses the section now, -1 if there is none. It says
+	// which input the player has to press.
+	int32_t FindUse(uint32_t section) const;
+	void Use(uint32_t section, int32_t transition, uint32_t user); // `user` is the id of an instance
+	const Prop::Use *GetUse(uint32_t section) const; // null if it is not for the player
+
+	uint32_t NumQueries() const { return prop.numQueries; }
+	bool HasSection(int32_t section) const { return section >= 0 && section < int32_t(sections.size()) && sections[section].present; }
+	int32_t GetState(uint32_t section) const { return sections[section].state; } // -1 if it's in none
+	int32_t GetTransition(uint32_t section) const { return sections[section].transition; } // -1 if there is none
+	uint32_t GetFlags(uint32_t section) const { return sections[section].flags; }
+
+private:
+	struct Section {
+		int32_t state = -1;
+		int32_t transition = -1;
+		int32_t queuedState = -1;
+		int32_t queuedTransition = -1;
+		uint32_t flags = 0;
+		float time = 0.f; // in this state
+		float animation = 0.f; // the transition waits for the rest of it
+		uint32_t user = ~0u; // the last one
+		uint8_t depth = 0; // of states that lead to others at once
+		bool started = false; // entered the initial state
+		bool ready = true; // otherwise it is changing, and further changes are queued
+		bool present = true;
+		bool itemKnown = true; // see trigger 0x1D
+	};
+
+	const Prop& prop;
+	UberObjectHost& host;
+	std::vector<Section> sections;
+	uint32_t reacted = 0; // bits of reactions that happen only once
+
+	const Prop::State& StateOf(uint32_t s) const { return prop.sectionList[s].states[sections[s].state]; }
+	bool Holds(const Prop::Query *query) const;
+	bool FlagsMatch(uint32_t s, const Prop::Transition& t) const;
+	bool FlagsAllow(uint32_t s, const Prop::Transition& t); // and the chance does
+	bool Fires(uint32_t s, const Prop::Transition& t);
+	void Start(uint32_t s);
+	void EnterState(uint32_t s, int32_t state);
+	void LeaveState(uint32_t s);
+	void StartTransition(uint32_t s, int32_t transition);
+	void ProcessQueue(uint32_t s);
+	void CheckTransitions(uint32_t s);
+	void Trigger(uint32_t s, uint32_t trigger, const uint32_t *signal);
+	void SetFlag(uint32_t s, uint32_t bit, bool value);
+	void Command(const Prop::Command& command);
+	void Act(uint32_t s, const Prop::Action& action);
+	void Act(uint32_t s, const Prop::Action *actions, uint32_t count, const Prop::ConditionalAction *conditional, uint32_t numConditional);
+	void React(uint32_t kind, int32_t section, int32_t subject, uint32_t user, uint32_t bit = 0, bool value = false);
+};

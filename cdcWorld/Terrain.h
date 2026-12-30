@@ -2,7 +2,10 @@
 #include <cstdint>
 #include "cdcMath/Math.h"
 
-namespace cdc { class Mesh; }
+namespace cdc {
+struct CollisionMesh;
+struct CollisionMeshInstance;
+}
 
 struct StreamUnitPortal;
 
@@ -14,10 +17,10 @@ struct Terrain {
 	uint32_t countWaterSurfaces;
 	void **pptrC;
 	void *ptr10;
-	uint32_t numMatricesAndCDLinks;
-	cdc::Matrix *matricesAndCDLinks;
-	uint32_t numCollisionData;
-	cdc::Mesh *collisionData;
+	uint32_t numMeshInstances; // 14, see cdcCollide/CollisionMesh.h
+	cdc::CollisionMeshInstance *meshInstances;
+	uint32_t numMeshes; // 1C
+	cdc::CollisionMesh *meshes;
 };
 
 static_assert(sizeof(void*) != 4 || sizeof(Terrain) == 0x24);

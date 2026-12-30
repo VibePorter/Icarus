@@ -64,7 +64,7 @@ static_assert(sizeof(Base::SoundHandle) == 12 && sizeof(dtp::AnimGraphRootRef) =
 #endif
 
 constexpr uint32_t OBJECT = 7, BASE = 500, MODEL = 42, ARRAYS = 43;
-constexpr uint32_t SEGLIST = 0x74, BONEMAP = 0x7C, BONES = 0x88, SEGMENTS = 0x90, OLDSEGS = 0x110, MODEL_SIZE = 0x150;
+constexpr uint32_t SEGLIST = 0x74, BONEMAP = 0x7C, BONES = 0x88, SEGMENTS = 0x90, OLDSEGS = 0x110, HINFO = 0x150, MARKERS = 0x178, SHAPES = 0x198, MODEL_SIZE = 0x228;
 constexpr uint32_t MODELS = 0x130, ANIMS = 0x138, TUNE = 0x150, BASE_SIZE = 0x160;
 
 // Object, base data (starting at `shift` within its section), one model and
@@ -121,7 +121,15 @@ static std::vector<Part> fixture(uint32_t shift = 0) {
     m.local(SEGLIST + 4, SEGMENTS);
     m.put(BONEMAP, 2);
     m.local(BONEMAP + 8, BONES);
-    m.local(SEGMENTS + 0x3C, 0x30);
+    m.local(SEGMENTS + 0x3C, HINFO);
+    m.put(HINFO + 0x10, 1);
+    m.local(HINFO + 0x14, MARKERS);
+    for (uint32_t at : {0x00, 0x08, 0x18}) m.put(HINFO + at, 1);
+    m.put(HINFO + 0x20, 0);
+    m.put(HINFO + 0x24, 0);
+    m.local(HINFO + 0x04, SHAPES);
+    m.local(HINFO + 0x0C, SHAPES);
+    m.local(HINFO + 0x1C, SHAPES + 0x50);
     m.byId(SEGMENTS + 0x7C, 0, 999);
     m.byId(OLDSEGS + 0x3C, 0, 999);
     return {o, b, m, a};
@@ -243,12 +251,17 @@ static void checkModel(dtp::Model* m) {
     CHECK(m->GetNumSegments() == 2 && m->GetSegmentList() == m->segList->segmentList);
     auto segment = [&](const Segment& s, uint32_t at) {
         CHECK(!std::memcmp(&s.pad0, raw + at, 0x20) && !std::memcmp(&s.pivot, raw + at + 0x20, 16));
-        CHECK(!std::memcmp(&s.pad30, raw + at + 0x30, 8) && !std::memcmp(&s.parent, raw + at + 0x38, 4));
+        CHECK(!std::memcmp(&s.flags, raw + at + 0x30, 8) && !std::memcmp(&s.parent, raw + at + 0x38, 4));
     };
     segment(m->GetSegmentList()[0], SEGMENTS);
     segment(m->GetSegmentList()[1], SEGMENTS + 0x40);
     segment(m->oldSegmentList[0], OLDSEGS);
-    CHECK((const char*)m->GetSegmentList()[0].hInfo == raw + 0x30 && !m->GetSegmentList()[1].hInfo);
+    const HInfo* info = m->GetSegmentList()[0].hInfo;
+    CHECK(info && !m->GetSegmentList()[1].hInfo && !m->oldSegmentList[0].hInfo);
+    CHECK(info->numMarkers == 1 && reinterpret_cast<const char*>(info->markers) == raw + MARKERS);
+    CHECK(info->numSpheres == 1 && info->numBoxes == 1 && info->numCapsules == 1 && !info->numHulls);
+    CHECK(reinterpret_cast<const char*>(info->spheres) == raw + SHAPES && reinterpret_cast<const char*>(info->boxes) == raw + SHAPES);
+    CHECK(reinterpret_cast<const char*>(info->capsules) == raw + SHAPES + 0x50);
     CHECK(m->boneMap->count == 2 && m->boneMap->pad == 0x83828180);
     CHECK(m->boneMap->entries[0].boneID == 0x8988 && m->boneMap->entries[1].boneIndex == 0x8f8e);
 }
@@ -383,14 +396,19 @@ static void checkConstruct() {
     }
 
     // Malformed models. x86 leaves them unchecked, as before.
-    for (int kind = 0; kind < 6; ++kind) {
+    for (int kind = 0; kind < 11; ++kind) {
         s = fixture();
         auto& model = s[2];
-        if (kind == 0) model.put(0x04, 2);
-        if (kind == 1) model.put(SEGLIST, 4);
+        if (kind == 0) model.put(0x04, 100);
+        if (kind == 1) model.put(SEGLIST, 100);
         if (kind == 2) model.put(SEGLIST, 0x80000001);
         if (kind == 3) model.put(BONEMAP, 0x40000001);
         if (kind == 4) model.fixups[4].push_back(0x10 / 4), model.put(0x10, MODEL); // unknown pointer, tolerated
+        if (kind == 6) model.put(HINFO + 0x10, 6); // more markers than there are
+        if (kind == 7) model.put(HINFO, 5); // and shapes
+        if (kind == 8) model.put(HINFO + 0x08, 2);
+        if (kind == 9) model.put(HINFO + 0x18, 2);
+        if (kind == 10) model.put(HINFO + 0x18, 0x04000001);
         if (kind == 5) { // one byte short
             auto& table = s[1].fixups[1];
             table.erase(table.begin(), table.begin() + 2);

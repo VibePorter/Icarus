@@ -1,10 +1,10 @@
 #include "IMFTypes.h"
-#include "cdcResource/DTPDataSection.h"
+#include "cdcResource/DTPTypes.h"
 
 namespace cdc {
 
 dtp::IntermediateMesh *GetIMFPointerFromId(uint32_t id) {
-	return (dtp::IntermediateMesh *)DTPDataSection::getPointer(id);
+	return cdc::getDtp<dtp::IntermediateMesh>(id);
 }
 
 }

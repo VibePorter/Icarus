@@ -24,6 +24,7 @@ public:
 	IAnimGraphNode *firstNode = nullptr; // 54
 
 	AnimComponentV2(Instance *instance);
+	~AnimComponentV2();
 	void Init(dtp::Model *model);
 	void Update(float fFrameTime);
 	AnimPoseNode *CreatePoseNode();

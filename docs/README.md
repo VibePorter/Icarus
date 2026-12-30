@@ -1,0 +1,33 @@
+# Documentation
+
+Start here:
+
+* [STATUS.md](STATUS.md): what works, what does not, and how it was checked
+* [ROADMAP.md](ROADMAP.md): the plans, and when a milestone counts as reached
+* [NEXT_STEPS.md](../NEXT_STEPS.md): open problems and the next tasks
+
+Details by topic, with commands and results:
+
+* [PLAYER.md](PLAYER.md): walking and collision
+* [GAMEPLAY.md](GAMEPLAY.md): timed updates, sensors, trigger volumes, using doors and switches, states of uber objects
+* [SCRIPTS.md](SCRIPTS.md): the script interpreter and native functions
+* [AUDIO.md](AUDIO.md): sound banks, the device interface and miniaudio
+* [NATIVE_DATA.md](NATIVE_DATA.md): converting 32-bit game data, and loading and unloading sections
+* [SCENE_RUNS.md](SCENE_RUNS.md): running installed scenes, comparing both widths, memory across reloads
+* [UI_PROGRESS.md](UI_PROGRESS.md): milestones of the UI movie player
+
+Design:
+
+* [ARCHITECTURE.md](ARCHITECTURE.md): ownership and boundaries
+* [RENDERER.md](RENDERER.md): rendering paths
+* [PORTABILITY.md](PORTABILITY.md): relocations, 64-bit and other platforms
+* [UI_WITHOUT_SCALEFORM.md](UI_WITHOUT_SCALEFORM.md): brief for the UI movie player
+
+History:
+
+* [AUDIT.md](AUDIT.md): source audit before the first change
+* [BASELINE.md](BASELINE.md): toolchain setup, first benchmarks and graphics probes
+
+## Where to write
+
+Add a section at the top of the topic file (at the end of UI_PROGRESS.md): what changed, what comes from retail and what is assumed, commands and results, gaps, and what was not run. Then change the lines in STATUS.md that are no longer true, and replace what is done in NEXT_STEPS.md. Neither is a log. ROADMAP.md changes only when plans do.

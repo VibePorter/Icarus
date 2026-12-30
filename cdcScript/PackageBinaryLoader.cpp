@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdlib>
 #include "NativeScriptType.h"
 #include "PackageBinaryLoader.h"
@@ -43,7 +44,9 @@ void ScriptBinaryLoader::Link() {
 }
 
 void ScriptBinaryLoader::RemoveLink(ScriptType *ty) {
-	/*TODO*/
+	// only present if the DRM was dropped before linking
+	m_links.erase(std::remove_if(m_links.begin(), m_links.end(),
+		[ty](LinkData const& link) { return link.m_script == ty; }), m_links.end());
 }
 
 }

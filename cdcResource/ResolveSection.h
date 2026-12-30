@@ -26,6 +26,8 @@ public:
 		construct(id, nullptr);
 		return true;
 	}
+	virtual void trackResolved(uint32_t, const SectionRecord&, uint32_t) {}
+	virtual void untrackResolved(uint32_t, const SectionRecord&) {}
 	virtual void* GetBasePointer(uint32_t) = 0; // 0x30
 	virtual void* GetResolveBasePointer(uint32_t id) { return GetBasePointer(id); } // 0x34
 	virtual uint32_t FindResource(uint32_t) = 0; // 0x44

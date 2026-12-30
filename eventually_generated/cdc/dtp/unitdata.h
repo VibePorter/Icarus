@@ -111,9 +111,12 @@ struct UnitData {
 	uint32_t dword13C;
 	uint32_t dword140;
 	PostProcessing *postprocessing; // 144
+	uint32_t dword148;
+	uint32_t dword14C;
+	int32_t startIntro; // 150, index of the player object where the level starts, or -1
 };
 
 static_assert(sizeof(UnitData::depthq) == 0x40);
-static_assert(sizeof(void*) != 4 || (sizeof(UnitData) == 0x148 && sizeof(UnitData::PostProcessing) == 0x130));
+static_assert(sizeof(void*) != 4 || (sizeof(UnitData) == 0x154 && sizeof(UnitData::PostProcessing) == 0x130));
 
 }

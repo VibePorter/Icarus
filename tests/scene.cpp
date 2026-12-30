@@ -181,8 +181,21 @@ int main() {
     edit(true, [](Part& p) { p.bytes.resize(TEXT + 16); }); // text ends with the section
     edit(true, [](Part& p) { p.put(INNER + 0x14, 7); half(p, headerAt(0) + 0x44, 0); }); // BSP of a cell without children
 
+    auto pool = [&](Part& p, uint32_t second) {
+        unlink(p, SYMBOLS);
+        unlink(p, SYMBOLS + 4);
+        p.bytes.resize(BYTES + 18);
+        move(p, GROUP + 0x10, BYTES);
+        p.put(BYTES + 4, second);
+        std::memcpy(p.bytes.data() + BYTES + 8, "cell\0last", 10);
+    };
+    edit(true, [&](Part& p) { pool(p, 5); }, [](CellGroupData& g, const char*, const char*) {
+        if (native) CHECK(!std::strcmp(g.symbols[0], "cell") && !std::strcmp(g.symbols[1], "last"));
+    });
+
     int malformed = 0;
     auto bad = [&](const std::function<void(Part&)>& change) { edit(false, change); ++malformed; };
+    bad([&](Part& p) { pool(p, 10); });
     bad([&](Part& p) { unlink(p, GROUP); });                              // no header
     bad([&](Part& p) { move(p, GROUP, BYTES - 0x18); });                  // header
     bad([](Part& p) { p.put(HEADER, 5000); });                            // cells

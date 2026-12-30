@@ -10,6 +10,10 @@ SceneCell::SceneCell(SceneCellGroup *group) : SceneCellContainer(group->m_pScene
 	numSubCells = 1;
 }
 
+SceneCell::~SceneCell() {
+	delete[] subCells;
+}
+
 void SceneCell::AddCellData(CellData *pData) {
 	// TODO
 	m_pCellData = pData;

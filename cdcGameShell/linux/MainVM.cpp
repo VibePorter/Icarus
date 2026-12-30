@@ -36,6 +36,8 @@ bool createWindow() {
 }
 
 int main(int argc, char** argv) {
+	const char *startScene = nullptr;
+	if (!readStartScene(argc, argv, startScene)) return 2;
 	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) == false) {
 		std::cerr << "Failed to init SDL" << std::endl;
 		return 1;
@@ -74,11 +76,11 @@ int main(int argc, char** argv) {
 		Specialisation::BlockingChange(mask);
 	}
 
-	MainG2();
+	const int result = MainG2(startScene);
 
 	cdcRenderLayer::Destroy();
 
 	SDL_Quit();
 
-	return 0;
+	return result;
 }

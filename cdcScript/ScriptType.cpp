@@ -1,6 +1,7 @@
 #include <cstdio>
 #include "ScriptType.h"
 #include "NativeScriptType.h"
+#include "ScriptStorage.h"
 
 namespace cdc {
 
@@ -13,13 +14,21 @@ static const char* nameof(ScriptType *ty) {
 		return "Unknown";
 }
 
-#ifdef ICARUS_NATIVE_RESOURCES
 ScriptType::~ScriptType() {
 	if (nativeScriptType && nativeScriptType->type == this)
 		nativeScriptType->type = nullptr;
+#ifdef ICARUS_NATIVE_RESOURCES
 	delete[] payload;
-}
+#else
+	delete[] (char*)blob;
 #endif
+}
+
+const ScriptStorage& ScriptType::GetStorage() {
+	if (!storage)
+		storage = std::make_shared<ScriptStorage>(this);
+	return *storage;
+}
 
 ScriptObject *ScriptType::CreateObject() {
 	ScriptType *realNativeTy = getClosestNativeAncestor();

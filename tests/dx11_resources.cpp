@@ -123,9 +123,24 @@ static void checkTerrain() {
 }
 
 int main() {
+    RangeAllocator ranges(0, 1024, 1024, 1024, 64, nullptr);
+    auto *first = ranges.Alloc(128, 16);
+    auto *second = ranges.Alloc(128, 16);
+    CHECK(first && second && first->m_start == 0 && second->m_start == 128);
+    ranges.Free(second);
+    auto *reused = ranges.Alloc(896, 16);
+    CHECK(reused && reused->m_start == 128);
+    ranges.Free(first);
+    ranges.Free(reused);
+    CHECK(ranges.Alloc(1024, 16)->m_start == 0);
+
     createDevice();
+    const auto vertices = device->m_pStaticVertexPool->m_liveAllocations;
+    const auto indices = device->m_pStaticIndexPool->m_liveAllocations;
     checkMeshes();
     checkTerrain();
+    CHECK(device->m_pStaticVertexPool->m_liveAllocations == vertices);
+    CHECK(device->m_pStaticIndexPool->m_liveAllocations == indices);
     CHECK(deviceManager->getD3DDevice()->GetDeviceRemovedReason() == S_OK);
     std::printf("%zu-bit DX11 resources passed\n", sizeof(void*) * 8);
 }

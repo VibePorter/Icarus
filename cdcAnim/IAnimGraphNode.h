@@ -22,6 +22,7 @@ struct AnimContextData {
 };
 
 class IAnimGraphNode {
+	friend class AnimComponentV2;
 protected:
 	AnimComponentV2 *animComponent; // 4
 	IAnimGraphNode *nextNode = nullptr; // 8

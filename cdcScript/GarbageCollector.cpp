@@ -17,7 +17,7 @@ GarbageCollector *GarbageCollector::s_instance;
 
 GarbageCollector::~GarbageCollector() = default;
 
-class GarbageCollector::Impl : public GarbageCollector {
+class GarbageCollector::Impl final : public GarbageCollector {
 	GCNode* m_nodes; // 4
 	uint32_t m_numNodes; // 8
 	uint32_t m_free; // 12, next reclaimable index
@@ -34,6 +34,7 @@ public:
 	Impl();
 	void GrowNodePool();
 	GCNode* GetNextUnmarkedRoot();
+	bool OutOfTime(uint32_t ticks) const { return uint32_t(GetSystemTicks()) - ticks > m_maxTicks; } // wraps around
 	int32_t Mark(int32_t maxObjects, uint32_t ticks);
 	int32_t ProcessMarkStack(int32_t, uint32_t);
 	int32_t Finalize(int32_t maxObjects, uint32_t ticks);
@@ -62,7 +63,7 @@ GarbageCollector::Impl::Impl() {
 	s_nodes = m_nodes;
 	memset(m_nodes, 0, sizeof(GCNode[0x1C00]));
 
-	for (uint32_t i=1; i<m_numNodes; i++) {
+	for (uint32_t i=1; i<m_numNodes-1; i++) { // the last one has no next
 		m_nodes[i].m_type.allocated = false;
 		m_nodes[i].m_free.nextFree = i+1;
 	}
@@ -102,13 +103,13 @@ void GarbageCollector::Impl::GrowNodePool() {
 	memcpy(newNodes, m_nodes, sizeof(GCNode) * m_numNodes);
 	memset(newNodes + m_numNodes, 0, sizeof(GCNode) * 1024);
 	for (uint32_t i = m_numNodes; i < numNewNodes-1; i++) {
-		m_nodes[i].m_type.allocated = false;
-		m_nodes[i].m_free.nextFree = i+1;		
+		newNodes[i].m_type.allocated = false;
+		newNodes[i].m_free.nextFree = i+1;
 	}
 
 	// declare the last 1024 entries all free
 	m_free = m_numNodes; // first new node
-	m_nodes[m_free].m_free.nextAlloc = numNewNodes; // beyond last new node
+	newNodes[m_free].m_free.nextAlloc = numNewNodes; // beyond last new node
 
 	// apply new array
 	delete[] m_nodes;
@@ -163,7 +164,7 @@ int32_t GarbageCollector::Impl::Mark(int32_t maxObjects, uint32_t ticks) {
 
 		objectsProcessed++;
 
-		if (GetSystemTicks() - ticks > m_maxTicks)
+		if (OutOfTime(ticks))
 			return maxObjects; // incorrect, but terminates the outer loop
 	}
 
@@ -186,7 +187,7 @@ int32_t GarbageCollector::Impl::ProcessMarkStack(int32_t maxObjects, uint32_t ti
 			if (node->m_alloc.needMark)
 				node->m_alloc.object->MarkChildren();
 
-			if (GetSystemTicks() - ticks > m_maxTicks)
+			if (OutOfTime(ticks))
 				return maxObjects; // incorrect, but terminates the outer loop
 
 			objectsProcessed++;
@@ -225,7 +226,7 @@ int32_t GarbageCollector::Impl::Finalize(int32_t maxObjects, uint32_t ticks) {
 					if (GCObject *object = node->m_alloc.object) {
 						object->Finalize();
 						timeCheckCounter = 0;
-						if (GetSystemTicks() - ticks > m_maxTicks) {
+						if (OutOfTime(ticks)) {
 							objectsProcessed = maxObjects;
 							break;
 						}
@@ -234,7 +235,7 @@ int32_t GarbageCollector::Impl::Finalize(int32_t maxObjects, uint32_t ticks) {
 				objectsProcessed++;
 			}
 			if ((++timeCheckCounter) % 32 == 0) {
-				if (GetSystemTicks() - ticks > m_maxTicks) {
+				if (OutOfTime(ticks)) {
 					objectsProcessed = maxObjects;
 					break;
 				}
@@ -308,7 +309,7 @@ int32_t GarbageCollector::Impl::Sweep(int32_t maxObjects, uint32_t ticks) {
 				node->m_alloc.mark = false;
 				m_nodePos++;
 				if ((++timeCheckCounter) % 32 == 0) {
-					if (GetSystemTicks() - ticks > m_maxTicks) {
+					if (OutOfTime(ticks)) {
 						objectsProcessed = maxObjects;
 						break;
 					}
@@ -328,7 +329,7 @@ int32_t GarbageCollector::Impl::Sweep(int32_t maxObjects, uint32_t ticks) {
 					delete object;
 
 				timeCheckCounter = 0;
-				if (GetSystemTicks() - ticks > m_maxTicks) {
+				if (OutOfTime(ticks)) {
 					objectsProcessed = maxObjects;
 					break;
 				}
@@ -545,9 +546,11 @@ void GarbageCollector::Impl::AllocNode(GCObject *obj, bool markNode) {
 	m_allocatedNodes = true;
 	m_free = node->m_free.nextFree;
 
-	// set up the node
+	// set up the node, its bits still hold nextFree
+	node->m_free.nextFree = 0;
 	node->m_type.allocated = true;
-	node->m_alloc.mark = true;
+	node->m_alloc.needMark = true;
+	node->m_alloc.needFinalize = true;
 	node->m_alloc.object = obj;
 	obj->gcnode = index;
 

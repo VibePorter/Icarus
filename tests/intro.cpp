@@ -110,7 +110,66 @@ int main() {
         for (uint32_t i = 0; i < 2; ++i)
             CHECK(!!convertIntroExtraData(record, reinterpret_cast<uintptr_t>(record.get(i)->base()), families[i]) == valid);
     }
-    run(fixture(), 2, false); // no conversion for this family
+    for (bool valid : {true, false}) {
+        Part trigger{0, 9, std::vector<char>(valid ? 0x2C : 0x28)};
+        trigger.put(0, 0x10), trigger.bytes[0x18] = 1;
+        for (uint32_t at = 0x1C; at < trigger.bytes.size(); at += 4) trigger.put(at, 0x3C010000 | at);
+        GenericSection generic;
+        ResolveSection* handlers[16] = {&generic};
+        auto file = build({trigger});
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        SectionRecord record;
+        CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        auto converted = convertIntroExtraData(record, reinterpret_cast<uintptr_t>(record.get(0)->base()), Extra::TriggerVolume);
+        CHECK(!!converted == valid);
+        if (converted) {
+            const auto& d = *static_cast<TriggerVolumeExtraData*>(converted->data());
+            const char* bytes = trigger.bytes.data();
+            CHECK(d.shape == TriggerVolumeExtraData::BOX);
+            SAME(d, halfSize, 0x1C);
+            SAME(d, radius, 0x28);
+        }
+    }
+    run(fixture(), 3, false); // no conversion for this family
+
+    for (bool valid : {true, false}) {
+        Part uber{0, 7, std::vector<char>(0x14C)};
+        uber.put(0, 0x11);
+        uber.local(0x68, 0x134);
+        uber.bytes[0xD8] = 2;
+        uber.put(0x140, 3), uber.put(0x144, 0xABCD), uber.put(0x148, 4);
+        uber.put(0x44, 1);
+        uber.local(0x48, 0xE4);
+        uber.put(0x5C, 41);
+        uber.local(0x6C, 0xE8);
+        uber.local(0x88, 0xF4);
+        uber.bytes[0xD9] = 1;
+        uber.bytes[0xE0] = 1;
+        uber.put(0xE4, 53);
+        uber.put(0xE8, 2);
+        uber.put(0xEC, valid ? 1 : 3);
+        uber.local(0xF0, 0xFC);
+        uber.put(0xF4, 59);
+        uber.put(0xFC, 61);
+        GenericSection generic;
+        ResolveSection* handlers[16] = {&generic};
+        auto file = build({uber});
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        SectionRecord record;
+        CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        const auto address = reinterpret_cast<uintptr_t>(record.get(0)->base());
+        auto converted = convertIntroExtraData(record, address, Extra::UberObject);
+        CHECK(!!converted == valid);
+        if (converted) {
+            const auto& d = converted->uber;
+            CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41);
+            CHECK(d.numDefaultPrograms == 1 && d.defaultPrograms[0] == 59);
+            CHECK(d.HasLinks() && d.numLinks == 2 && d.links[1].output == 3 && d.links[1].target == 0xABCD && d.links[1].event == 4);
+            CHECK(d.numLoot == 1 && d.loot[0].sectionIndex == 2 && d.loot[0].items[0].pickupDtpIndex == 61);
+        }
+    }
 
     struct { uint32_t family, count, billboards, first; std::vector<uint32_t> objects; } cases[] = {
         {Extra::LensFlare, LENS + 4, LENS + 8, LENSBOARDS, {LENS + 0xE0, LENS + 0xEC, LENS + 0xF0, LENSBOARDS, LENSBOARDS + 0x48}},

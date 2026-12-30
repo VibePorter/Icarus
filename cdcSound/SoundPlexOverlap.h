@@ -16,7 +16,7 @@ public:
 		// TODO
 	}
 
-	SoundPlex *Update(float) override { /*TODO*/ return nullptr; }
+	SoundPlex *Update(float) override { /*TODO*/ delete this; return nullptr; }
 	void End(EndType) override { /*TODO*/ }
 };
 

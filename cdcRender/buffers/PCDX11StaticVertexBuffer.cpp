@@ -27,4 +27,8 @@ void PCDX11StaticVertexBuffer::deferredUpdate(PCDX11RenderDevice *renderDevice) 
 	renderDevice->deviceContext->UpdateSubresource(m_alloc.m_pBuffer, 0, &box, m_pData, 0, 0);
 }
 
+PCDX11StaticVertexBuffer::~PCDX11StaticVertexBuffer() {
+	m_pMemPool->Free(m_alloc);
+}
+
 }

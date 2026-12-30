@@ -28,6 +28,19 @@ dtp::Model *MeshComponent::GetBaseModel() {
 	return models[m_currentBaseModel];
 }
 
+bool MeshComponent::SetRenderModel(uint32_t index) {
+	dtp::Model **models = m_instance->GetModels();
+	if (index >= m_instance->GetNumModels() || !models[index])
+		return false;
+	// TODO: SetModel does not reallocate the matrices either
+	if (models[index]->GetNumSegments() > models[m_currentBaseModel]->GetNumSegments())
+		return false;
+	m_currentRenderModel = index;
+	if (m_instance->instanceDrawable)
+		static_cast<InstanceDrawable*>(m_instance->instanceDrawable)->AddToDirtyList();
+	return true;
+}
+
 void MeshComponent::SetModel(uint32_t index) {
 	dtp::Model **models = m_instance->GetModels();
 	dtp::Model *baseModel = models[m_currentBaseModel];
@@ -213,7 +226,10 @@ bool InstanceDrawable::GetBoundingSphere(Vector *pCenter, float *pRadius) {
 bool InstanceDrawable::GetBoundingBox(Vector *pMin, Vector *pMax) {
 	// HACK
 	MeshComponent& meshComponent = m_instance->GetMeshComponent();
-	cdc::RenderModelInstance *rmi = m_renderModelInstances.at(meshComponent.GetCurrentRenderModelIndex());
+	const uint32_t index = meshComponent.GetCurrentRenderModelIndex();
+	if (index >= m_renderModelInstances.size() || !m_renderModelInstances[index])
+		return false;
+	cdc::RenderModelInstance *rmi = m_renderModelInstances[index];
 	cdc::RenderMesh const *rm = rmi->GetRenderMesh();
 	return rm->getBoundingBox(*(Vector3*)pMin, *(Vector3*)pMax);
 }
@@ -224,6 +240,7 @@ InstanceDrawable::~InstanceDrawable() {
 	for (auto& addRMI : m_additionalModelInstances)
 		if (addRMI.m_hasOwnership)
 			delete addRMI.m_pRMI;
+	delete m_pMatrixState;
 	RemoveFromDirtyList();
 }
 

@@ -1,4 +1,5 @@
 #pragma once
 
 void SetupBuildDir(const char *prefix);
-void MainG2();
+bool readStartScene(int argc, char **argv, const char *&scene);
+int MainG2(const char *startScene = nullptr);

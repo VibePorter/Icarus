@@ -165,4 +165,6 @@ enum {
 	SCMD_NUM_BYTECODE = 0x86
 };
 
+extern const char *const opcodeNames[SCMD_NUM_BYTECODE]; // without the prefix
+
 }

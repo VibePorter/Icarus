@@ -19,5 +19,6 @@ void CheckTrigger(dtp::sfxmarker *marker, dtp::sfxmarker::Trigger *trigger); // 
 void SFXMARKER_Process(dtp::sfxmarker *marker); // line 391
 
 void SFXMARKER_Create(dtp::sfxmarker *marker); // line 418
+void SFXMARKER_Destroy(dtp::sfxmarker *marker);
 
 }

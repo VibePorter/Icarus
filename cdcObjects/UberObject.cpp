@@ -1,10 +1,34 @@
+#include <algorithm>
+#include <cfloat>
+#include <cstdio>
+#include <random>
+#include <set>
+#include <vector>
 #include "cdcAnim/AnimComponentV2.h"
+#include "cdcAnim/AnimFragment.h"
+#include "cdcKit/Animation/anitracker.h"
+#include "cdcNative/game/NsInstance.h"
+#include "cdcObjects/ObjectManager.h"
+#include "cdcScript/NativeValues.h"
+#include "cdcScript/ScriptType.h"
+#include "cdcWorld/CollisionWorld.h"
+#include "cdcWorld/GameTracker.h"
 #include "cdcWorld/Object.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceManager.h"
+#include "cdcWorld/InstanceProcess.h"
 #include "cdcWorld/InstncG2.h"
 #include "cdc/dtp/objectbasedata.h"
+#include "game/DX3Player.h"
 #include "UberObject.h"
+#include "UberObjectUse.h"
+
+static std::vector<UberObjectComposite*> composites;
+
+void UBEROBJECT_Process(Instance *instance, GameTracker *gameTracker) { // 0x710990
+	if (auto *composite = UberObjectComposite::Get(instance))
+		composite->Process(gameTracker->seconds);
+}
 
 Instance *UBEROBJECT_BirthSectionInstance(Instance *parent, uint32_t modelIndex, uint32_t id) {
 	// TODO
@@ -57,8 +81,21 @@ UberObjectComposite::UberObjectComposite(Instance *instance, bool deferSectionIn
 	for (uint32_t i=0; i<numSections; i++)
 		sectionList[i] = 0x7FFFFFFF;
 
+	state = std::make_shared<UberObjectState>(*prop, static_cast<UberObjectHost&>(*this));
+	composites.push_back(this);
+
 	if (!deferSectionInit)
 		CreateSections(instance);
+}
+
+UberObjectComposite::~UberObjectComposite() {
+	composites.erase(std::remove(composites.begin(), composites.end(), this), composites.end());
+	delete[] sectionList;
+}
+
+UberObjectComposite *UberObjectComposite::Get(Instance *instance) {
+	return instance && instance->userDataComponent ?
+		dynamic_cast<UberObjectComposite*>(instance->userDataComponent->userData) : nullptr;
 }
 
 uint32_t CurrentBirthID = 0x1000000; // how is this initialized
@@ -75,8 +112,22 @@ void UberObjectComposite::CreateSections(Instance *instance) {
 		for (uint32_t i=0; i<numSections; i++) {
 			Instance *child = CreateSectionInstance(instance, &prop->sectionList[i], i);
 			sectionList[i] = child ? child->introUniqueID : 0x7FFFFFFF;
+			if (!child)
+				state->RemoveSection(i);
 		}
 	}
+}
+
+// Whether states and transitions choose the animations of the section
+static bool animatedByState(const dtp::UberObjectProp::SectionProp& section) {
+	for (uint32_t i=0; i<section.numTransitions; i++)
+		if (section.transitions[i].flags & 1)
+			return true;
+	for (uint32_t i=0; i<section.numStates; i++)
+		for (uint32_t j=0; j<section.states[i].numEnterActions; j++)
+			if (auto kind = section.states[i].enterActions[j].kind; kind >= 2 && kind <= 4)
+				return true;
+	return false;
 }
 
 Instance *UberObjectComposite::CreateSectionInstance(Instance *instance, dtp::UberObjectProp::SectionProp *info, uint32_t index) {
@@ -84,11 +135,218 @@ Instance *UberObjectComposite::CreateSectionInstance(Instance *instance, dtp::Ub
 	// TODO
 	if (child) {
 		// TODO
+		new UberObjectSection(child, this, info, index); // owned by the child
 		cdc::G2Instance_SetTransformsToIdentity(child);
+		// AnimComponentV2 repeats the first animation, as nothing runs the animation graph yet. A door
+		// would keep opening, so hold its first frame until something plays.
+		if (child->animComponentV2 && animatedByState(*info))
+			child->animComponentV2->mTimeScale = 0.f;
 	}
 	return child;
 }
 
-UberObjectSection::UberObjectSection(Instance *instance, UberObjectComposite *composite, dtp::UberObjectProp::SectionProp *info, uint32_t index) {
+UberObjectSection::UberObjectSection(Instance *instance, UberObjectComposite *composite, dtp::UberObjectProp::SectionProp *info, uint32_t index) :
+	state(composite->GetState()), index(index)
+{
+	UserDataComponent::CreateIfNeeded(instance)->userData = this;
 	// TODO
+}
+
+UberObjectSection::~UberObjectSection() {
+	if (auto s = state.lock())
+		s->RemoveSection(index);
+}
+
+void UberObjectComposite::Process(float seconds) {
+	state->Process(seconds);
+	lastTarget = nullptr;
+	repeatedOutputs = 0;
+	// TODO
+}
+
+bool UBEROBJECT_FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target) {
+	target.distance = FLT_MAX;
+	bool found = false;
+	for (size_t i=0; i<composites.size(); i++)
+		found |= composites[i]->FindTarget(position, direction, target);
+	return found;
+}
+
+void UBEROBJECT_Use(const UberObjectTarget& target) {
+	if (auto *composite = UberObjectComposite::Get(Instance::Find(target.object)))
+		composite->Use(target.section, target.transition);
+}
+
+// Retail also asks whether others are in the way (Transition::flags & 0x20) and whether the player
+// is busy, which can't be known here.
+bool UberObjectComposite::FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target) { // 0x7095A0
+	constexpr float unitsPerMeter = 316.05f; // 0xA9EBF0
+	bool found = false;
+	for (uint32_t i=0; i<numSections; i++) {
+		const int32_t transition = state->FindUse(i);
+		auto *use = state->GetUse(i);
+		Instance *section = transition >= 0 && use ? GetSection(i) : nullptr;
+		if (!section || !section->GetTransformComponent().m_matrix)
+			continue;
+		if (use->numAugmentations) // TODO: ask the player, who has none yet
+			continue;
+		auto *drawable = static_cast<cdc::InstanceDrawable*>(section->instanceDrawable);
+		if (!drawable || drawable->QueryNoDraw())
+			continue;
+		auto& transform = section->GetTransformComponent();
+		const cdc::Matrix& matrix = transform.m_matrix[transform.GetNotAnimated() ? 0 : -1];
+		cdc::Vector min, max;
+		float distance;
+		if (!drawable->GetBoundingBox(&min, &max) || !cdc::RayHitsBox(position, direction, matrix, min, max, distance) ||
+			distance >= target.distance || distance > use->range * unitsPerMeter ||
+			use->needsFacing && !cdc::FacesSide(direction, matrix, use->axis) ||
+			IsHidden(position, direction, distance) || !ScriptAllowsUse())
+			continue;
+		auto& t = static_cast<dtp::UberObjectProp*>(instance->object->data)->sectionList[i].transitions[transition];
+		target = {uint32_t(instance->introUniqueID), i, transition, t.input, distance};
+		found = true;
+	}
+	return found;
+}
+
+// Whether something other than this object is in front of what is at that distance
+bool UberObjectComposite::IsHidden(cdc::VectorArg position, cdc::VectorArg direction, float distance) {
+	constexpr float depth = 0.1f * 316.05f; // things can be sunk into a wall. Not from retail
+	if (distance <= depth)
+		return false;
+	std::vector<uint32_t> own(sectionList, sectionList + numSections);
+	own.push_back(uint32_t(instance->introUniqueID));
+	const CollisionQuery query {CollisionQuery::SIGHT, own.data(), uint32_t(own.size())};
+	CollisionHit hit;
+	return COLLISION_Line(position, position + direction * (distance - depth), query, hit);
+}
+
+bool UberObjectComposite::ScriptAllowsUse() { // 0x841300
+	cdc::GCPtr<NsInstance> script = instance->m_scriptObject;
+	cdc::Function *function = script ? cdc::FindUberObjectCanUse(script->GetType()) : nullptr;
+	if (!function)
+		return true;
+	uint32_t allowed = 0; // stays if the script fails
+	script->CallFunction(script->GetFunction(script->GetState(), function->prototype->vtIndex), 0, nullptr, &allowed);
+	return uint8_t(allowed) != 0;
+}
+
+void UberObjectComposite::Use(uint32_t section, int32_t transition) { // 0x708450
+	const auto keep = state;
+	cdc::GCPtr<NsInstance> script = instance->m_scriptObject;
+	if (cdc::Function *function = script ? cdc::FindUberObjectUsed(script->GetType()) : nullptr)
+		script->CallFunction(script->GetFunction(script->GetState(), function->prototype->vtIndex), 0, nullptr, nullptr);
+	DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+	keep->Use(section, transition, player && player->instance ? uint32_t(player->instance->introUniqueID) : ~0u);
+}
+
+Instance *UberObjectComposite::GetSection(uint32_t index) {
+	return index < numSections ? Instance::Find(sectionList[index]) : nullptr;
+}
+
+bool UberObjectComposite::HasScript() {
+	NsInstance *script = instance->m_scriptObject.Get();
+	return script && cdc::FindUberObjectReaction(script->GetType());
+}
+
+void UberObjectComposite::React(uint32_t reaction, uint32_t objectId, uint32_t user) {
+	cdc::GCPtr<NsInstance> script = instance->m_scriptObject;
+	cdc::Function *function = cdc::FindUberObjectReaction(script->GetType());
+	cdc::UberObjectEventValue event(objectId ? objectId : instance->object->dword14, user, reaction, script->GetType());
+	cdc::DataValue argument {};
+	argument.nativeValue = &event;
+	script->CallFunction(script->GetFunction(script->GetState(), function->prototype->vtIndex), 1, &argument, nullptr);
+}
+
+void UberObjectComposite::SendOutput(uint32_t output) { // 0x711AC0, of the DX3 object
+	auto *extra = static_cast<dtp::IntroDataUberObject*>(instance->introData);
+	if (!extra || !extra->HasLinks())
+		return;
+	for (uint32_t i=0; i<extra->numLinks; i++) {
+		auto& link = extra->links[i];
+		if (link.output != output)
+			continue;
+		Instance *other = Instance::Find(link.target);
+		if (!other) {
+			// TODO: retail sends it when the unit of the target is loaded
+			fprintf(stderr, "Uber object %x: output %u is lost, %x is not loaded\n", instance->introUniqueID, output, link.target);
+			continue;
+		}
+		UberObjectComposite *target = Get(other);
+		if (!target)
+			continue;
+		if (target == lastTarget && repeatedOutputs++ >= 10) // objects can be linked in a circle
+			continue;
+		lastTarget = target;
+		target->state->Event(link.event);
+	}
+}
+
+void UberObjectComposite::Broadcast(uint32_t signal) { // 0x4F4070
+	for (size_t i=0; i<composites.size(); i++)
+		composites[i]->state->Signal(signal);
+}
+
+bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action& action) { // 0x4F51D0
+	Instance *section = GetSection(index);
+	if (!section)
+		return true;
+	switch (action.kind) {
+	case 1:
+		return section->GetMeshComponent().SetRenderModel(uint8_t(action.args[0]));
+	case 2:
+	case 3: // again and again. 4 is another way to play one
+		PlayAnimation(index, action.args[0] >> 16, action.kind == 3);
+		return true;
+	case 5:
+		static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->EnableNoDraw();
+		INSTANCE_PlainDeath(section);
+		return true;
+	case 0x21:
+		if (uint8_t(action.args[0]))
+			static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->DisableNoDraw();
+		else
+			static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->EnableNoDraw();
+		return true;
+	}
+	return false;
+}
+
+static cdc::AnimFragment *findAnimation(cdc::Object *object, uint32_t animation) {
+	if (animation >= object->numAnims || !object->animations[animation].animID)
+		return nullptr;
+	const int handle = cdc::ANITRACKER_FindAnimation(object->animations[animation].animID);
+	return handle != -1 ? cdc::aniTracker[handle].animationData : nullptr;
+}
+
+void UberObjectComposite::PlayAnimation(uint32_t section, uint32_t animation) { PlayAnimation(section, animation, false); }
+
+// TODO: Retail triggers a transition of the animation graph, which then plays this one
+void UberObjectComposite::PlayAnimation(uint32_t index, uint32_t animation, bool loop) { // 0x4EF060
+	Instance *section = GetSection(index);
+	if (section && animation != 0xFFFF && section->animComponentV2 && findAnimation(instance->object, animation)) {
+		section->animComponentV2->TriggerStateTransition(0, animation, loop);
+		section->animComponentV2->mTimeScale = 1.f;
+	}
+}
+
+float UberObjectComposite::AnimationLength(uint32_t section, uint32_t animation) {
+	if (auto *fragment = findAnimation(instance->object, animation))
+		return fragment->mKeyCount * fragment->mTimePerKey / 3000.f;
+	fprintf(stderr, "Uber object %x: animation %u of section %u is not loaded, its transition ends at once\n",
+		instance->introUniqueID, animation, section);
+	return 0.f;
+}
+
+int32_t UberObjectComposite::RandomPercent() {
+	static std::minstd_rand random;
+	return int32_t(random() % 100);
+}
+
+void UberObjectComposite::Report(Missing what, uint32_t kind) {
+	static std::set<std::pair<Missing, uint32_t>> known;
+	const char *names[] = {"trigger", "command", "action"};
+	if (known.insert({what, kind}).second)
+		fprintf(stderr, "Uber object %x: %s %x is not implemented and skipped, also in other objects\n",
+			instance->introUniqueID, names[int(what)], kind);
 }

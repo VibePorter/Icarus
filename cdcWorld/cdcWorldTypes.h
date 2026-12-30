@@ -4,14 +4,78 @@
 
 namespace cdc { class RenderMesh; }
 
-struct HInfo;
+// A place on a segment of a model
+struct HMarker {
+	int32_t segment; // 0, -1 for a place in the world
+	uint16_t number; // 4, stands for this marker where a segment is expected
+	uint16_t id; // 6
+	float position[3]; // 8
+	float rotation[3]; // 14
+};
+static_assert(sizeof(HMarker) == 0x20);
+
+// Common to the collision shapes below
+struct HShape {
+	uint16_t flags;
+	uint8_t rank; // 0 for things, others for parts of characters
+	uint8_t id;
+};
+
+struct HSphere {
+	HShape shape; // 0
+	uint16_t word4;
+	uint16_t radius; // 6
+	int16_t position[3]; // 8
+	uint8_t padE[0x12];
+	uint8_t byte20; // lets beams through
+	uint8_t pad21[3];
+};
+static_assert(sizeof(HSphere) == 0x24);
+
+struct HBox {
+	float size[4]; // 0, from side to side
+	float position[4]; // 10
+	float rotation[4]; // 20, a quaternion
+	HShape shape; // 30
+	uint8_t pad34[0xE];
+	uint8_t byte42; // lets beams through
+	uint8_t pad43[0xD];
+};
+static_assert(sizeof(HBox) == 0x50);
+
+struct HCapsule { // along z
+	float position[4]; // 0
+	float rotation[4]; // 10
+	HShape shape; // 20
+	uint16_t word24;
+	uint16_t radius; // 26
+	uint16_t length; // 28, without the caps
+	uint8_t pad2A[0xC];
+	uint8_t byte36; // lets beams through
+	uint8_t pad37[9];
+};
+static_assert(sizeof(HCapsule) == 0x40);
+
+// What belongs to a segment. Only its arrays are pointers.
+struct HInfo {
+	uint32_t numSpheres; // 0
+	HSphere *spheres;
+	uint32_t numBoxes; // 8
+	HBox *boxes;
+	uint32_t numMarkers; // 10
+	HMarker *markers; // 14
+	uint32_t numCapsules; // 18
+	HCapsule *capsules;
+	uint32_t numHulls; // 20, convex shapes. Three models have one, they are not used
+};
 
 // On x86 these overlay serialized data. Native builds convert them in
 // ObjectSection.cpp. Offsets are the serialized ones.
 struct Segment {
 	uint32_t pad0[8];
 	cdc::Vector pivot; // 20
-	uint32_t pad30[2];
+	uint32_t flags; // 30
+	uint32_t pad34;
 	uint32_t parent; // 38
 	HInfo *hInfo;
 };

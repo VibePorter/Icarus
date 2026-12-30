@@ -41,6 +41,10 @@ ResolveObject *ResolveObject::create(
 
 std::map<uint32_t, ResolveObject *> cachedObjects; // map with stable iterators (cdc::s_resolveHash)
 
+size_t ResolveObject::cachedCount() {
+	return cachedObjects.size();
+}
+
 ResolveObject *ResolveObject::create(
 	uint32_t pathCrc,
 	const char *path,

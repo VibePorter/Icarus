@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <vector>
 #include "cdcMath/Math.h"
 #include "CommonRenderTerrain.h"
@@ -11,6 +12,7 @@ namespace cdc {
 class CommonRenderTerrainInstance;
 class PCDX11DeferredLight;
 class PCDX11StaticIndexBuffer;
+class PCDX11StaticVertexBuffer;
 struct PCDX11LightSet;
 struct PCDX11TerrainState;
 struct RenderTerrainData;
@@ -31,7 +33,7 @@ public:
 	void *m_dword28;
 public:
 	RenderTerrainVertexBuffer *m_pVertexBuffers; // 2C
-	PCDX11StaticIndexBuffer *indexBuffer; // 30
+	PCDX11StaticIndexBuffer *indexBuffer = nullptr; // 30
 private:
 	// uint32_t dword34;
 public:
@@ -74,6 +76,7 @@ public:
 	// void method_24() override;
 
 private:
+	std::vector<std::unique_ptr<PCDX11StaticVertexBuffer>> vertexBuffers;
 #ifdef ICARUS_NATIVE_RESOURCES
 	NativeTerrain native; // groups, vertex buffers and geometry point here
 #endif

@@ -1,0 +1,62 @@
+#include "game/ui/Movie/Startup.h"
+#include "game/ui/Movie/Text.h"
+#include "game/ui/Movie/RasterPreview.h"
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+using namespace icarus::movie;
+static void check(bool valid,int line){if(!valid){std::cerr<<"runtime check line "<<line<<'\n';std::exit(1);}}
+#define CHECK(x) check(bool(x),__LINE__)
+struct Writer{
+    std::vector<uint8_t> bytes;size_t bit=0;
+    void bits(uint32_t value,unsigned n){for(unsigned i=n;i;--i){if(bit%8==0)bytes.push_back(0);bytes.back()|=((value>>(i-1))&1)<<(7-bit%8);++bit;}}
+    void byte(uint8_t v){bit=(bit+7)&~size_t(7);bits(v,8);}void word(uint16_t v){byte(uint8_t(v));byte(uint8_t(v>>8));}
+    void text(const std::string& value){for(char c:value)byte(uint8_t(c));byte(0);}
+    void rect(){bits(9,5);bits(0,9);bits(200,9);bits(0,9);bits(200,9);}
+};
+static void add(MovieFile& m,uint16_t code,const std::vector<uint8_t>& data,unsigned depth=0){m.tags.push_back({code,m.bytes.size(),data.size(),depth});m.bytes.insert(m.bytes.end(),data.begin(),data.end());}
+static void str(std::vector<uint8_t>& b,const std::string& s){b.push_back(0x96);b.push_back(uint8_t(s.size()+2));b.push_back(0);b.push_back(0);b.insert(b.end(),s.begin(),s.end());b.push_back(0);}
+static void integer(std::vector<uint8_t>& b,int32_t n){b.insert(b.end(),{0x96,5,0,7});for(unsigned i=0;i<4;++i)b.push_back(uint8_t(uint32_t(n)>>(i*8)));}
+static void root(std::vector<uint8_t>& b){str(b,"_root");b.push_back(0x1c);}
+static std::vector<uint8_t> glyph(){Writer w;w.bits(1,4);w.bits(0,4);w.bits(0,1);w.bits(3,5);w.bits(8,5);w.bits(0,8);w.bits(uint32_t(-80),8);w.bits(1,1);
+    for(auto p:{Point{100,0},Point{0,80},Point{-100,0},Point{0,-80}}){w.bits(1,1);w.bits(1,1);w.bits(6,4);w.bits(1,1);w.bits(uint32_t(p.x),8);w.bits(uint32_t(p.y),8);}w.bits(0,6);return w.bytes;}
+int main(){
+    std::string error;MovieFile movie;movie.version=8;movie.frameCount=1;movie.bounds={0,200,0,200};
+    Writer text;text.word(7);text.rect();text.byte(0x85);text.byte(0x21);text.word(9);text.word(100);for(unsigned i=0;i<4;++i)text.byte(255);text.byte(0);text.word(0);text.word(0);text.word(0);text.word(0);text.text("");text.text("A");
+    add(movie,37,text.bytes);Writer place;place.byte(0x26);place.word(1);place.word(7);place.byte(0);place.text("label");add(movie,26,place.bytes);
+    Dictionary dictionary;CHECK(buildDictionary(movie,dictionary,error));CHECK(dictionary.texts.at(7).initialText=="A"&&dictionary.texts.at(7).height==100&&dictionary.texts.at(7).font==9);
+    for(size_t n=0;n<text.bytes.size();++n){MovieFile bad;auto bytes=text.bytes;bytes.resize(n);add(bad,37,bytes);CHECK(!buildDictionary(bad,dictionary,error));}
+    CHECK(buildDictionary(movie,dictionary,error));MovieScene scene;CHECK(scene.initialize(movie,dictionary,error));size_t label=scene.child(scene.root(),"label");CHECK(label&&scene.get(label)->text=="A");
+    CHECK(scene.setText(label,"AA",error));CHECK(!scene.setText(scene.root(),"bad",error));CHECK(scene.setNumber(label,"_x",2,error));CHECK(!scene.setNumber(label,"_x",std::numeric_limits<double>::infinity(),error));
+    StaticFrame frame;CHECK(scene.snapshot(dictionary,frame,error)&&frame.commands.size()==1&&frame.commands[0].instance==label&&frame.commands[0].world.x==40);
+    size_t empty=0,replacement=0;CHECK(scene.createEmpty(1,"dynamic",16384,empty,error));CHECK(scene.createEmpty(1,"replacement",16384,replacement,error));CHECK(replacement!=empty&&!scene.get(empty));CHECK(scene.remove(replacement,error));CHECK(!scene.remove(1,error));
+    CHECK(!scene.gotoFirst(1,2,true,error));CHECK(!scene.initialize(movie,dictionary,error,1)&&scene.get(label));
+    // AVM1 modifies real instances and keeps the arena/scene after startup.
+    std::vector<uint8_t> code;root(code);str(code,"label");code.push_back(0x4e);str(code,"text");str(code,"AA");code.push_back(0x4f);
+    integer(code,3);str(code,"created");integer(code,2);root(code);str(code,"createEmptyMovieClip");code.push_back(0x52);code.push_back(0x17);
+    root(code);str(code,"created");code.push_back(0x4e);str(code,"_x");integer(code,12);code.push_back(0x4f);code.push_back(0);
+    add(movie,12,code);MovieRuntime runtime;StartupReport report;CHECK(runtime.load(movie,error)&&runtime.start(report));auto* retained=runtime.scene();CHECK(retained->get(retained->child(1,"label"))->text=="AA");
+    CHECK(retained->get(retained->child(1,"created"))->placement.matrix.x==240);CHECK(!runtime.start(report)&&report.status.find("already attempted")!=std::string::npos);CHECK(runtime.snapshot(frame,error));
+    auto invalid=movie;invalid.tags[0].size=SIZE_MAX;CHECK(!runtime.load(invalid,error)&&runtime.scene()==retained);CHECK(runtime.load(movie,error)&&runtime.start(report));
+    // Unsupported behavior halts but preserves preceding scene mutations.
+    code.clear();root(code);str(code,"_x");integer(code,5);code.push_back(0x4f);code.push_back(0xff);code.push_back(0);code.push_back(0);
+    auto halted=movie;halted.tags.pop_back();add(halted,12,code);CHECK(runtime.load(halted,error)&&!runtime.start(report)&&report.opcode==0xff);CHECK(runtime.scene()->get(1)->placement.matrix.x==100);
+    FontData font;font.flags=0x80;font.em=100;font.ascent=80;font.descent=20;font.glyphs.push_back({'A',100,glyph()});font.kerning[{'A','A'}]=-10;
+    Shape outline;CHECK(decodeGlyph(font.glyphs[0].shape.data(),font.glyphs[0].shape.size(),outline,error)&&outline.edges.size()==4&&outline.bounds[2]==-80);
+    for(size_t n=0;n<glyph().size();++n)CHECK(!decodeGlyph(glyph().data(),n,outline,error));
+    DisplayLimits edges;edges.maxEdges=3;CHECK(!decodeGlyph(glyph().data(),glyph().size(),outline,error,edges));
+    TextLayout layout;auto field=dictionary.texts.at(7);CHECK(layoutText(field,font,"AA",layout,error)&&layout.glyphs.size()==2&&layout.glyphs[0].x==40&&layout.glyphs[1].x==130&&layout.glyphs[0].y==120);
+    field.align=1;CHECK(layoutText(field,font,"A",layout,error)&&layout.glyphs[0].x==60);field.align=2;CHECK(layoutText(field,font,"A",layout,error)&&layout.glyphs[0].x==50);
+    field.align=0;field.flags|=0x2000;CHECK(layoutText(field,font,"A\r\nA",layout,error)&&layout.lines==2&&layout.glyphs[1].y==220);
+    CHECK(!layoutText(field,font,"B",layout,error));CHECK(!layoutText(field,font,"\xc0\x80",layout,error));CHECK(!layoutText(field,font,"\xed\xa0\x80",layout,error));CHECK(!layoutText(field,font,"\xe2",layout,error));CHECK(!layoutText(field,font,"AA",layout,error,1));
+    field.flags|=2;CHECK(!layoutText(field,font,"A",layout,error));CHECK(layoutText(field,font,"",layout,error));
+    // A real outline reaches the CPU renderer, bounded by its text-field mask.
+    CHECK(scene.initialize(movie,dictionary,error)&&scene.snapshot(dictionary,frame,error));CHECK(expandText(dictionary,frame,{{9,&font}},error));CHECK(frame.commands.size()==5);
+    RasterImage image;CHECK(rasterPreview(movie,dictionary,frame,20,20,image,error));CHECK(image.rgba[(5*20+5)*4+3]==255&&image.rgba[(5*20+2)*4+3]==0);
+    auto badFont=font;badFont.glyphs[0].shape={0xff};Dictionary fresh;CHECK(buildDictionary(movie,fresh,error)&&scene.snapshot(fresh,frame,error));size_t original=frame.commands.size();CHECK(!expandText(fresh,frame,{{9,&badFont}},error)&&frame.commands.size()==original&&fresh.shapes.empty());
+    // Frame-one attachment clones instances; later removal invalidates descendants.
+    MovieFile sprites;sprites.version=8;add(sprites,39,{2,0,1,0});add(sprites,26,place.bytes,1);add(sprites,1,{},1);Dictionary clips;CHECK(buildDictionary(sprites,clips,error)&&scene.initialize(sprites,clips,error));
+    size_t attached=0;CHECK(scene.attach(sprites,clips,1,2,"attached",16385,attached,error));size_t descendant=scene.child(attached,"label");CHECK(descendant&&scene.get(descendant)->parent==attached);CHECK(scene.remove(attached,error)&&!scene.get(descendant));
+    std::cout<<"movie runtime/text checks passed\n";
+}

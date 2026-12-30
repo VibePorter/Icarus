@@ -2,6 +2,7 @@
 #include <cstring>
 #include <functional>
 #include <iterator>
+#include <unordered_set>
 #include "config.h"
 #include "SceneLayer.h" // for StreamingCallback
 #include "stream.h"
@@ -12,6 +13,9 @@
 #include "cdcObjects/ObjectManager.h" // for readAndParseObjectList
 #include "cdcResource/Resolve.h"
 #include "cdcResource/ResolveObject.h"
+#include "cdcResource/ScriptSection.h"
+#include "cdcScript/NativeScriptType.h"
+#include "cdcScript/ScriptManager.h"
 #include "cdcSound/sfxmarker.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceManager.h"
@@ -21,6 +25,7 @@
 #include "cdcWorld/LevelConvert.h"
 #endif
 #include "cdc/dtp/objectproperties/sfxmarker.h"
+#include "cdc/dtp/unitdata.h"
 #include "game/dtp/objecttypes/globalplayerinfo.h"
 
 #if ENABLE_IMGUI
@@ -57,17 +62,35 @@ const char *unitNameById(uint32_t id) {
 		return nullptr;
 }
 
-#if ENABLE_IMGUI
-
 static bool isPlayer(uint16_t objectListIndex) {
 	if (objectListIndex == 0x12) // player.drm
 		return true;
+	if (!objectListIndex || !globalPlayerInfo) return false;
 	uint32_t numJensens = globalPlayerInfo->numJensens;
 	for (auto i=0u; i<numJensens; i++)
 		if (globalPlayerInfo->jensens[i] == objectListIndex)
 			return true;
 	return false;
 }
+
+// Levels can have many spawn points. Retail creates the player at the one that the level names,
+// or else at the first (0x630223).
+static dtp::Intro *findPlayerIntro(const Level& level) {
+	auto *admd = level.admdData;
+	if (level.unitData && uint32_t(level.unitData->startIntro) < admd->numObjects)
+		return &admd->objects[level.unitData->startIntro];
+	for (uint32_t i = 0; i < admd->numObjects; ++i)
+		if (isPlayer(admd->objects[i].objectListIndex)) return &admd->objects[i];
+	return nullptr;
+}
+
+const dtp::Intro *STREAM_GetSceneSpawn(const StreamUnit& unit) {
+	const auto *admd = unit.level->admdData;
+	if (const dtp::Intro *intro = findPlayerIntro(*unit.level)) return intro;
+	return admd->numObjects ? admd->objects : nullptr;
+}
+
+#if ENABLE_IMGUI
 
 static void recommendedPostLoadActions(UIActions& uiact, ObjListEntry& entry) {
 	StreamUnit *pUnit = nullptr;
@@ -251,6 +274,7 @@ StreamUnit *STREAM_GetStreamUnitWithName(const char *name) { // line 1256
 }
 
 StreamUnit *STREAM_GetAndInitStreamUnitWithID(const char *name, int32_t id) { // couldn't confirm real name
+	if (std::strlen(name) >= sizeof(StreamUnit::name)) return nullptr;
 	StreamUnit *unit = StreamTracker;
 	while (unit < std::end(StreamTracker) && unit->used)
 		unit++;
@@ -267,6 +291,11 @@ StreamUnit *STREAM_GetAndInitStreamUnitWithID(const char *name, int32_t id) { //
 	// unit->byte9 = 0;
 	// unit->dword9C = 0;
 	unit->coreUnit = nullptr;
+	unit->sceneCellGroup = nullptr;
+	unit->level = nullptr;
+	unit->introShowRange[0] = 0;
+	unit->introShowRange[1] = 99999;
+	unit->imfShowRange[0] = unit->imfShowRange[1] = 0;
 	unit->resolveObject_streamGroup = nullptr;
 	// unit->byte94 = 0;
 
@@ -274,11 +303,33 @@ StreamUnit *STREAM_GetAndInitStreamUnitWithID(const char *name, int32_t id) { //
 	return unit;
 }
 
+static bool isUnitScript(ScriptType *type) {
+	return type && type->blob && type->nativeScriptType && strcmp(type->nativeScriptType->name, "unit") == 0;
+}
+
+static void createUnitScript(StreamUnit *unit) { // 0x61ec60
+	const auto *unitData = unit->level->unitData;
+	auto *scripts = static_cast<ScriptSection*>(g_resolveSections[8]);
+	ScriptType *type = unitData && scripts ? scripts->FindScript(unitData->m_scriptTypeID) : nullptr;
+	if (!isUnitScript(type))
+		type = scripts ? scripts->FindScript(ScriptManager::s_instance->defaultUnitType) : nullptr;
+	if (!isUnitScript(type))
+		return;
+	if (auto *object = static_cast<NsUnit*>(type->CreateObject())) {
+		unit->scriptObject = object;
+		object->m_unit = unit;
+		printf("unit %u has script %x\n", unit->StreamUnitID, type->sectionId);
+		object->Start();
+	}
+}
+
 void STREAM_FinishLoad(StreamUnit *unit) { // line 1658
 	printf("unit->level=%p\n", unit->level);
 	dtp::ADMD *admd = unit->level->admdData;
-	for (uint32_t i=0; i<admd->m_SfxMarkerCount; i++)
-		SFXMARKER_Create(admd->m_ppSfxMarkers[i]);
+	std::unordered_set<dtp::sfxmarker*> markers;
+	for (uint32_t i = 0; i < admd->m_SfxMarkerCount; i++)
+		if (auto *marker = admd->m_ppSfxMarkers[i]; marker && markers.insert(marker).second)
+			SFXMARKER_Create(marker);
 
 	// TODO
 	SceneLayer::PreStreamIn(unit);
@@ -308,9 +359,7 @@ void *STREAM_GetIntroExtraData(dtp::Intro *intro, uint32_t family) {
 			const auto *admd = unit.level->admdData;
 			if (std::less<>()(intro, admd->objects) || !std::less<>()(intro, admd->objects + admd->numObjects))
 				continue;
-			char filename[256];
-			GameShell::LOAD_UnitFileName(filename, reinterpret_cast<const char*>(unit.name));
-			auto *resolveObj = ResolveObject::find(filename);
+			auto *resolveObj = unit.resolveObject;
 			if (!resolveObj || !resolveObj->nativeRoot || !resolveObj->m_pRecord)
 				return nullptr;
 			return static_cast<NativeLevel*>(resolveObj->nativeRoot.get())->convertIntroExtra(
@@ -388,11 +437,10 @@ StreamUnit *STREAM_LoadLevel(const char *baseAreaName, StreamUnitPortal *streamP
 					cdc::FileRequest::NORMAL
 				);
 			}
-#ifdef ICARUS_NATIVE_RESOURCES
+			unit->resolveObject = resolveObject;
 			// The callback is not used if the resource was still loaded.
-			if (resolveObject->m_pRecord)
-				unit->level = nativeLevel(resolveObject);
-#endif
+			if (resolveObject->m_pRecord && setLevel(unit, resolveObject))
+				STREAM_FinishLoad(unit);
 		}
 		return unit;
 	}
@@ -419,7 +467,12 @@ void STREAM_RemoveInstancesWithIDInInstanceList(StreamUnit *streamUnit, bool doS
 }
 
 void STREAM_DumpUnitScript(StreamUnit *unit) { // line 2511
-	// TODO
+	if (auto *object = unit->scriptObject.Get()) {
+		object->Stop();
+		object->m_unit = nullptr; // it lives until the next collection
+	}
+	unit->scriptObject = nullptr;
+	// TODO: call its destructor in the script, like retail
 }
 
 void STREAM_DumpUnit(StreamUnit *unit, bool doSave) { // line 2524
@@ -431,6 +484,11 @@ void STREAM_DumpUnit(StreamUnit *unit, bool doSave) { // line 2524
 	unit->used = 4;
 	// TODO
 	STREAM_DumpUnitScript(unit);
+	if (unit->level) {
+		auto *admd = unit->level->admdData;
+		for (uint32_t i = 0; i < admd->m_SfxMarkerCount; i++)
+			if (auto *marker = admd->m_ppSfxMarkers[i]) SFXMARKER_Destroy(marker);
+	}
 	// TODO
 	if (false) {
 		// TODO
@@ -481,6 +539,7 @@ StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName) { // line 2855
 	if (!streamUnit)
 		return nullptr;
 	if (!streamUnit->level) { // missing or malformed
+		Resolve::Release(streamUnit->resolveObject);
 		streamUnit->used = 0;
 		return nullptr;
 	}
@@ -488,9 +547,9 @@ StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName) { // line 2855
 	// TODO
 
 	// HACK: substitute player.drm for jensen_trenchcoat.drm or such
+	// The other spawn points keep player.drm, which IntroduceInstance refuses.
 	dtp::ADMD *admd = streamUnit->level->admdData;
-	for (uint32_t i = 0; i < admd->numObjects; i++) {
-		auto *intro = &admd->objects[i];
+	if (dtp::Intro *intro = findPlayerIntro(*streamUnit->level)) {
 		if (intro->objectListIndex == 0x12) { // player.drm
 			char *extraData = (char*)intro->extraData1;
 			if (extraData && *(uint32_t*)extraData == 0x40B) {
@@ -498,8 +557,11 @@ StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName) { // line 2855
 				uint32_t total = globalPlayerInfo->numJensens;
 				uint16_t newIndex = jensenIndex < total ? globalPlayerInfo->jensens[jensenIndex] : 0;
 				if (newIndex) {
+					if (intro->field3C & 0x40)
+						releaseObject(intro->objectListIndex);
 					intro->objectListIndex = newIndex; // jensen_trenchcoat.drm, jensen_dlc.drm, etc.
 					requestObjectNormal(newIndex);
+					intro->field3C |= 0x40;
 				}
 			}
 		}
@@ -510,6 +572,7 @@ StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName) { // line 2855
 	for (uint32_t i = 0; i < admd->numObjects; i++) {
 		Instance::IntroduceInstance(&admd->objects[i], streamUnit->StreamUnitID, /*force=*/ false);
 	}
+	createUnitScript(streamUnit); // it can use them. Retail does both in STREAM_FinishLoad
 
 	// TODO
 	return streamUnit;

@@ -566,9 +566,9 @@ PCDX11RenderDevice::~PCDX11RenderDevice() {
 	delete whiteTexture;
 	delete m_pDynamicVertexPool;
 	delete m_pDynamicIndexPool;
+	delete m_pQuadsIndexBuffer;
 	delete m_pStaticVertexPool;
 	delete m_pStaticIndexPool;
-	delete m_pQuadsIndexBuffer;
 	delete[] m_pQuadsIndexData;
 
 	// DestroyDrawVertexDecls
@@ -640,7 +640,7 @@ void PCDX11RenderDevice::resetRenderLists(float timeDelta) {
 	renderList_first = nullptr;
 	// TODO
 	m_frameTimeDelta = timeDelta;
-	m_currentTime += 1000 * timeDelta;
+	m_currentTime += uint32_t(1000 * timeDelta); // adding as float would lose small steps
 	// these pools are used for data passed to DrawIndexedPrimitive
 	m_pDynamicVertexPool->BeginScene();
 	m_pDynamicIndexPool->BeginScene();

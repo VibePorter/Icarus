@@ -1,0 +1,128 @@
+#include "render.h"
+#include "cdcFile/FileHelpers.h"
+#include "cdcResource/DTPTypes.h"
+#include "cdcResource/GenericSection.h"
+#include "cdc/dtp/objectproperties/intermediatemesh.h"
+#include "cdc/dtp/objecttypes/uberobject.h"
+#include "game/LogicInput.h"
+#include "game/dtp/objective.h"
+#include "game/dtp/pickup.h"
+
+char *cdc::FSHelper_ReadFile(const char*) { return nullptr; }
+
+static std::vector<Part> fixture() {
+    Part logic{7, 1, std::vector<char>(0x34)};
+    logic.cross(0, 9, 0);
+    logic.put(4, 2);
+    logic.local(8, 0x10);
+    logic.put(0x10, 1);
+    logic.put(0x14, 1);
+    logic.local(0x18, 0x1C);
+    logic.put(0x1C, 4);
+    logic.local(0x20, 0x28);
+    logic.put(0x28, 710);
+
+    Part pickup{7, 2, std::vector<char>(0x4C)};
+    pickup.cross(4, 9, 0);
+    pickup.put(0x20, 89);
+    pickup.put(0x24, 0x0302);
+    pickup.put(0x28, 4);
+    pickup.put(0x30, 3);
+
+    Part objective{7, 3, std::vector<char>(0x6C)};
+    objective.put(0x08, 4);
+    objective.local(0x24, 0x34);
+    objective.put(0x28, 1);
+    objective.put(0x2C, 1);
+    objective.local(0x30, 0x3C);
+    objective.cross(0x38, 9, 0);
+    objective.put(0x3C + 8, 1);
+    objective.local(0x3C + 0xC, 0x54);
+    objective.put(0x3C + 0x10, 1);
+    objective.local(0x3C + 0x14, 0x58);
+    objective.put(0x54, 942);
+    objective.put(0x58, 671);
+    objective.put(0x5C, 1);
+
+    Part mission{7, 4, std::vector<char>(6)};
+    mission.put(0, 21);
+    mission.bytes[4] = 2;
+    Part mesh{7, 5, std::vector<char>(8)};
+    mesh.put(0, 66);
+    mesh.byId(4, 0, 10);
+    Part keycode{7, 6, std::vector<char>(8)};
+    keycode.put(0, 1);
+    keycode.put(4, 49u << 16);
+    Part email{7, 7, std::vector<char>(20)};
+    email.put(4, 33 | 57u << 16);
+    Part television{7, 8, std::vector<char>(20)};
+    television.put(0, 1);
+    television.put(4, 1);
+    television.local(8, 12);
+    television.put(12, 9);
+    Part show{7, 9, std::vector<char>(0x20)};
+    show.local(0xC, 0x10);
+    show.local(0x10, 0x14);
+    show.local(0x18, 0x1C);
+    show.put(0x1C, 56);
+    Part text{0, 10, {'f','i','x','t','u','r','e','\0'}};
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text};
+}
+
+int main() {
+    GenericSection generic;
+    DTPDataSection dtpHandler;
+    ResolveSection *handlers[16] = {};
+    handlers[0] = &generic;
+    handlers[7] = &dtpHandler;
+    auto load = [&](SectionRecord& record, const std::vector<Part>& parts) {
+        auto file = build(parts);
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+    };
+
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        SectionRecord first, later;
+        auto parts = fixture();
+        load(first, parts);
+        load(later, parts);
+        auto *logic = getDtp<LogicInputBlob>(1);
+        CHECK(logic && !std::strcmp(logic->name, "fixture"));
+        CHECK(logic->mainNode.asGateNode()->nodes[0].asIndirectNode()->dtpIndex == 710);
+        auto *pickup = getDtp<dtp::Pickup>(2);
+        CHECK(pickup && !std::strcmp(pickup->scaleformPath4, logic->name) && !pickup->scaleformPathC);
+        CHECK(pickup->nameStringIndex == 89 && pickup->width == 2 && pickup->height == 3 && pickup->stack == 4);
+        CHECK(pickup->category == dtp::Pickup::kPrimaryWeapon);
+        auto *objective = getDtp<dtp::Objective>(3);
+        CHECK(objective && objective->missionDtpId == 4 && objective->numRestrictedDomains == 1);
+        CHECK(!std::strcmp(objective->restrictedDomains[0].groupName, "fixture") && objective->numLocatorGroups == 1);
+        CHECK(objective->locatorGroups[0].streamUnitIds[0] == 942);
+        CHECK(objective->locatorGroups[0].locators[0].introId == 671 && objective->locatorGroups[0].locators[0].startActive);
+        CHECK(getDtp<dtp::Mission>(4)->flags == 2);
+        auto *mesh = getDtp<dtp::IntermediateMesh>(5);
+        CHECK(mesh && mesh->m_type == 66 && mesh->pRenderModel == first.get(9)->wrapped());
+        CHECK(getDtp<dtp::Keycode>(6)->stridx_code == 49);
+        CHECK(getDtp<dtp::EMail>(7)->stridx_body == 57);
+        CHECK(getDtp<dtp::TvProgram>(8)->entries[0].showDtpId == 9);
+        first.clear();
+        CHECK(getDtp<LogicInputBlob>(1) == logic);
+#ifdef ICARUS_NATIVE_RESOURCES
+        CHECK(getDtp<dtp::IntermediateMesh>(5)->pRenderModel == later.get(9)->wrapped());
+#endif
+        CHECK(getDtp<dtp::TvShow>(9)->ptr->ptr->ptr->soundPlexDtp == 56);
+        later.clear();
+        CHECK(!getDtp<LogicInputBlob>(1) && !getDtp<dtp::TvShow>(9));
+    }
+
+    if (native) {
+        SectionRecord record;
+        auto parts = fixture();
+        parts[0].put(0x1C, 2);
+        parts[0].fixups[0].back() = 0x10; // gate's child points back to the same gate
+        parts[1].bytes.resize(0x48);
+        parts[2].put(0x2C, 500);
+        load(record, parts);
+        CHECK(!getDtp<LogicInputBlob>(1) && !getDtp<dtp::Pickup>(2) && !getDtp<dtp::Objective>(3));
+    }
+}

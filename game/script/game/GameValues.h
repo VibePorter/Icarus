@@ -1,0 +1,35 @@
+#pragma once
+#include "Anchor.h"
+
+class Instance;
+
+namespace cdc {
+class NativeScriptType;
+class ScriptManager;
+}
+
+// Native values with resources of their own or that belong to the game: anchor, modelmarker, sound,
+// cinematic, music and actorsensor.
+void RegisterGameValues(cdc::ScriptManager& manager);
+
+// The methods of `instance` that exist so far
+void InitInstanceMethods(cdc::NativeScriptType& type);
+
+// Lets sounds follow the anchors they play at. Once per frame, after the scripts.
+void UpdateScriptSounds();
+
+// Tell scripts who comes near their actor sensors and what is in their trigger volumes. Once per frame,
+// after the scripts. The position is that of the player's feet, `player` can be null.
+void UpdateScriptSensors(Instance *player, const cdc::Vector3& position);
+void UpdateTriggerVolumes(Instance *player, const cdc::Vector3& position);
+
+// The value of a script with the type anchor. It is empty by default.
+struct AnchorValue {
+	Anchor *anchor;
+
+	void Set(const Anchor *other) {
+		Anchor *copy = other ? new Anchor(*other) : nullptr;
+		delete anchor;
+		anchor = copy;
+	}
+};

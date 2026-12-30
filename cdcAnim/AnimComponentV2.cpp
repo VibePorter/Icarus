@@ -21,6 +21,14 @@ AnimComponentV2::AnimComponentV2(Instance *instance) :
 	// TODO
 }
 
+AnimComponentV2::~AnimComponentV2() {
+	while (firstNode) {
+		auto *node = firstNode;
+		firstNode = node->nextNode;
+		delete node;
+	}
+}
+
 void AnimComponentV2::Init(dtp::Model *model) {
 	// TODO
 	this->model = model;
@@ -87,7 +95,8 @@ void AnimComponentV2::PrePhysics() {
 }
 
 void AnimComponentV2::TriggerStateTransition(uint32_t trigger, uint32_t hackAnimIndex, bool hackLoop) {
-	static_cast<AnimFragmentNode*>(graphOutput)->SetAnimData(hackAnimIndex, hackLoop);
+	if (graphOutput) // absent if the first animation was not loaded
+		static_cast<AnimFragmentNode*>(graphOutput)->SetAnimData(hackAnimIndex, hackLoop);
 }
 
 void AnimComponentV2::BuildSegTransformForRoot(Matrix& a, Matrix& b) {

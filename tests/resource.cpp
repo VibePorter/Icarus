@@ -73,9 +73,17 @@ int main() {
     CHECK(rejects(24, UINT32_MAX) && rejects(28, 2) && rejects(8, UINT32_MAX));
     CHECK(rejects(75, 1) && rejects(36, 16) && rejects(40, 19 << 8));
     CHECK(rejects(80, UINT32_MAX) && rejects(92, 1) && rejects(100, 17));
-    CHECK(rejects(104, 20) && rejects(108, 2) && rejects(112, 4 << 6));
+    CHECK(rejects(104, 21) && rejects(108, 2) && rejects(112, 5 << 6));
     CHECK(rejects(116, 16 << 25) && rejects(120, 5));
     CHECK(plan.fixups.size() == 4 && plan.sections[1].payload == 160);
+
+    auto endTargets = blob;
+    put(endTargets, 104, 20);
+    put(endTargets, 112, 4 << 6);
+    CHECK(decode(endTargets.data(), endTargets.size(), plan));
+    CHECK(resolve(plan.fixups[0], slot, base, lookup, resolved[0]));
+    CHECK(resolve(plan.fixups[1], slot, base, lookup, resolved[1]));
+    CHECK(resolved[0] == base(0) + 20 && resolved[1] == base(1) + 4);
 
     // One raw 16-byte chunk and one deflated chunk.
     mz_ulong packed = mz_compressBound(148);

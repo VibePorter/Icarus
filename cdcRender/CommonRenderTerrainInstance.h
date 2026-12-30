@@ -21,6 +21,7 @@ public:
 
 public:
 	CommonRenderTerrainInstance(CommonRenderTerrain *renderTerrain);
+	~CommonRenderTerrainInstance() override;
 
 	void resFree() override { /*TODO*/ }
 	void resFill(void* src, uint32_t size, uint32_t offset) override { /*TODO*/ }

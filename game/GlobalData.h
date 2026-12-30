@@ -20,6 +20,13 @@ namespace cdc {
 GlobalDatabase *getGlobalDatabase(cdc::ObjectTracker *tracker);
 GlobalPlayerInfo *getGlobalPlayerInfo(cdc::ObjectTracker *tracker);
 
+// Script types from the data of "generalbank", whose other members are not known yet
+struct DefaultScripts {
+	uint32_t instance = 0;
+	uint32_t unit = 0;
+};
+DefaultScripts getDefaultScripts(cdc::ObjectTracker *generalBank); // zeros if it is missing or malformed
+
 struct GlobalLoadingData {
 	GlobalLoading *loading = nullptr;
 	dtp::PPVarPassTexBlobs *effects = nullptr; // a DTP section of the same file

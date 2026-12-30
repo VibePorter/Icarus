@@ -1,11 +1,14 @@
 target_sources(dxhr PRIVATE
 	CalcSkeleton.cpp
 	CellStreamPrediction.cpp
+	CollisionWorld.cpp
 	GameTracker.cpp
 	Instance.cpp
 	InstncG2.cpp
 	InstanceDrawable.cpp
 	InstanceManager.cpp
+	InstanceMarkers.cpp
+	InstanceProcess.cpp
 	Intro.cpp
 	IntroExtraDataConvert.cpp
 	LevelConvert.cpp

@@ -58,6 +58,10 @@ SceneCellGroup::SceneCellGroup(Scene *scene, CellGroupData *pData) :
 	// TODO
 }
 
+SceneCellGroup::~SceneCellGroup() {
+	for (auto *cell : m_cells) delete cell;
+}
+
 void SceneCellGroup::Init() {
 	m_cells.resize(m_pCellGroupData->header->numTotalCells);
 	for (auto& cellPtr : m_cells) {

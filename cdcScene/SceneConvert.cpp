@@ -162,9 +162,27 @@ struct Converter {
 			if (!block.find(record, symbolsAt, header->numSymbols, 4))
 				return false;
 			out.symbols.resize(header->numSymbols);
-			for (uint32_t i = 0; i < header->numSymbols; i++)
-				if (!block.string(record, i * 4, out.symbols[i]))
+			// Some cooked groups store offsets into a string pool immediately
+			// after the offsets. Others relocate this table as pointers.
+			bool hasRelocations = false, hasOffsets = false;
+			for (uint32_t i = 0; i < header->numSymbols; ++i) {
+				hasRelocations |= block.slot(i * 4) != nullptr;
+				hasOffsets |= block.raw(i * 4) != 0;
+			}
+			const bool pooled = !hasRelocations && hasOffsets && block.raw(0) == 0;
+			const auto poolOffset = header->numSymbols * 4;
+			for (uint32_t i = 0; i < header->numSymbols; ++i) {
+				if (pooled) {
+					const auto offset = block.raw(i * 4);
+					const auto available = block.at->remaining - poolOffset;
+					if (offset >= available) return false;
+					const auto *text = block.start + poolOffset + offset;
+					if (!std::memchr(text, 0, available - offset)) return false;
+					out.symbols[i] = text;
+				} else if (!block.string(record, i * 4, out.symbols[i])) {
 					return false;
+				}
+			}
 		}
 
 		if (numCells) {

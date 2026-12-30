@@ -42,6 +42,9 @@ struct SectionRecord {
     ~SectionRecord() { clear(); }
 
     void clear() {
+        if (native)
+            for (auto& entry : entries)
+                if (entry.handler) entry.handler->untrackResolved(entry.domain, *this);
         for (auto& entry : entries) entry.slots.clear();
         for (auto& entry : entries) {
             if (auto* handler = std::exchange(entry.handler, nullptr))
@@ -211,7 +214,10 @@ struct SectionRecord {
                 return reinterpret_cast<uintptr_t>(index == current ? base : entries[index].base());
             };
             uintptr_t value = 0;
-            const bool resolved = drm::resolve(f, base + f.site, address, lookup, value);
+            // Some handlers consume the payload or expose a wrapper rather than
+            // a byte buffer. Read relocation operands from the validated file.
+            const char* slot = data + plan.sections[f.source].payload + f.site;
+            const bool resolved = drm::resolve(f, slot, address, lookup, value);
             if constexpr (storage == Storage::X86Payload)
                 if (resolved) drm::storeSlot(base + f.site, static_cast<uint32_t>(value));
             source.slots.push_back({value, f.site, f.kind, resolved});
@@ -227,6 +233,9 @@ struct SectionRecord {
             if (entries[i].fresh && !entries[i].handler->constructResolved(entries[i].domain, *this, i))
                 accepted = false;
         if (!accepted) clear();
+        else if (native)
+            for (uint32_t i = 0; i < entries.size(); ++i)
+                if (entries[i].handler) entries[i].handler->trackResolved(entries[i].domain, *this, i);
         return accepted;
     }
 

@@ -1,0 +1,85 @@
+#include "Text.h"
+#include <algorithm>
+#include <cmath>
+#include <set>
+#include <stdexcept>
+#include <tuple>
+#include <charconv>
+
+namespace icarus::movie {
+namespace {
+struct Invalid:std::runtime_error{using std::runtime_error::runtime_error;};
+void need(bool valid,const std::string& reason){if(!valid)throw Invalid(reason);}
+std::vector<uint16_t> unicode(const std::string& text,size_t limit){
+    std::vector<uint16_t> out;for(size_t i=0;i<text.size();){uint32_t c=uint8_t(text[i++]);unsigned n=0;uint32_t minimum=0;
+        if(c>=0xc2&&c<=0xdf){c&=31;n=1;minimum=128;}else if(c>=0xe0&&c<=0xef){c&=15;n=2;minimum=2048;}else need(c<128,"text requires supported BMP UTF-8");
+        for(unsigned j=0;j<n;++j){need(i<text.size(),"truncated UTF-8 text");uint8_t b=uint8_t(text[i++]);need((b&0xc0)==0x80,"invalid UTF-8 continuation");c=(c<<6)|(b&63);}
+        need(c>=minimum&&!(c>=0xd800&&c<=0xdfff),"invalid UTF-8 scalar");need(out.size()<limit,"text glyph budget");out.push_back(uint16_t(c));}return out;
+}
+Matrix compose(Matrix p,Matrix c){return {p.a*c.a+p.c*c.b,p.b*c.a+p.d*c.b,p.a*c.c+p.c*c.d,p.b*c.c+p.d*c.d,p.a*c.x+p.c*c.y+p.x,p.b*c.x+p.d*c.y+p.y};}
+Shape rectangle(uint16_t id,std::array<int32_t,4> bounds){Shape s;s.id=id;s.bounds=s.edgeBounds=bounds;s.fills.push_back({});
+    Point p[4]{{bounds[0],bounds[2]},{bounds[1],bounds[2]},{bounds[1],bounds[3]},{bounds[0],bounds[3]}};
+    for(unsigned i=0;i<4;++i)s.edges.push_back({p[i],p[i],p[(i+1)%4],false,0,1,0});return s;
+}
+}
+bool plainHtml(const TextField& definition,const std::string& html,TextField& output,std::string& plain,std::string& error){
+    error.clear();try{need(html.size()<=1000000,"HTML text byte budget");TextField field=definition;field.flags&=~2;std::string text;size_t tags=0;bool hadText=false;
+        auto lower=[](std::string value){for(auto& c:value)if(c>='A'&&c<='Z')c+=32;return value;};auto space=[](char c){return c==' '||c=='\t'||c=='\r'||c=='\n';};
+        for(size_t i=0;i<html.size();){if(html[i]=='<'){need(++tags<=10000,"HTML tag budget");size_t end=html.find('>',i+1);need(end!=std::string::npos,"unterminated HTML tag");std::string tag=html.substr(i+1,end-i-1);size_t pos=0;while(pos<tag.size()&&space(tag[pos]))++pos;bool close=pos<tag.size()&&tag[pos]=='/';if(close)++pos;size_t begin=pos;while(pos<tag.size()&&!space(tag[pos])&&tag[pos]!='/')++pos;auto name=lower(tag.substr(begin,pos-begin));need(name=="p"||name=="font"||name=="br"||name=="textformat","unsupported HTML tag: "+name);
+            if(name=="br"||name=="p"&&close){if(!text.empty()&&text.back()!='\n')text+='\n';}else if(name=="p"&&!close&&!text.empty()&&text.back()!='\n')text+='\n';
+            while(!close&&pos<tag.size()){while(pos<tag.size()&&(space(tag[pos])||tag[pos]=='/'))++pos;if(pos==tag.size())break;begin=pos;while(pos<tag.size()&&!space(tag[pos])&&tag[pos]!='=')++pos;auto attribute=lower(tag.substr(begin,pos-begin));while(pos<tag.size()&&space(tag[pos]))++pos;need(pos<tag.size()&&tag[pos++]=='=',"HTML attribute assignment");while(pos<tag.size()&&space(tag[pos]))++pos;need(pos<tag.size(),"HTML attribute value");char quote=tag[pos]=='\''||tag[pos]=='"'?tag[pos++]:0;begin=pos;if(quote){while(pos<tag.size()&&tag[pos]!=quote)++pos;need(pos<tag.size(),"unterminated HTML attribute");}else while(pos<tag.size()&&!space(tag[pos])&&tag[pos]!='/')++pos;auto value=tag.substr(begin,pos-begin);if(quote)++pos;
+                if(attribute=="align"){need(!hadText,"mixed HTML paragraph alignment pending");auto align=lower(value);need(align=="left"||align=="right"||align=="center","HTML alignment pending");field.align=align=="left"?0:align=="right"?1:2;}
+                else if(attribute=="size"){need(!hadText,"mixed HTML font sizes pending");double n=0;auto result=std::from_chars(value.data(),value.data()+value.size(),n);need(result.ec==std::errc()&&result.ptr==value.data()+value.size()&&n>0&&n<=3276,"HTML font size range");field.height=uint16_t(std::lround(n*20));}
+                else if(attribute=="color"){need(!hadText&&value.size()==7&&value[0]=='#',"HTML color syntax/mixed colors pending");uint32_t color=0;auto result=std::from_chars(value.data()+1,value.data()+value.size(),color,16);need(result.ec==std::errc()&&result.ptr==value.data()+value.size(),"HTML color digits");field.color.r=uint8_t(color>>16);field.color.g=uint8_t(color>>8);field.color.b=uint8_t(color);}
+                else if(attribute=="face")need(value=="$HUDFont"||value==definition.fontClass,"HTML font family change pending");
+                else if(attribute=="letterspacing"){double n=0;auto result=std::from_chars(value.data(),value.data()+value.size(),n);need(result.ec==std::errc()&&n==0,"HTML letter spacing pending");}
+                else if(attribute=="kerning")need(value=="1","disabled HTML kerning pending");else throw Invalid("unsupported HTML attribute: "+attribute);
+            }i=end+1;continue;}
+            if(html[i]=='&'){size_t end=html.find(';',i+1);need(end!=std::string::npos&&end-i<16,"HTML entity syntax");auto entity=html.substr(i+1,end-i-1);if(entity=="amp")text+='&';else if(entity=="lt")text+='<';else if(entity=="gt")text+='>';else if(entity=="quot")text+='"';else if(entity=="apos")text+='\'';else if(entity=="nbsp")text+="\xc2\xa0";else if(!entity.empty()&&entity[0]=='#'){size_t start=entity.size()>1&&(entity[1]=='x'||entity[1]=='X')?2:1;uint32_t code=0;auto result=std::from_chars(entity.data()+start,entity.data()+entity.size(),code,start==2?16:10);need(result.ec==std::errc()&&result.ptr==entity.data()+entity.size()&&code<=65535&&!(code>=0xd800&&code<=0xdfff),"HTML entity scalar");if(code<128)text+=char(code);else if(code<2048){text+=char(0xc0|(code>>6));text+=char(0x80|(code&63));}else{text+=char(0xe0|(code>>12));text+=char(0x80|((code>>6)&63));text+=char(0x80|(code&63));}}else throw Invalid("unsupported HTML entity: "+entity);i=end+1;hadText=true;continue;}text+=html[i++];hadText=true;
+        }while(!text.empty()&&text.back()=='\n')text.pop_back();plain=std::move(text);output=std::move(field);return true;
+    }catch(const Invalid& invalid){error=invalid.what();return false;}
+}
+bool layoutText(const TextField& field,const FontData& font,const std::string& text,TextLayout& output,std::string& error,size_t limit){
+    error.clear();try{TextLayout layout;if(text.empty()){output=std::move(layout);return true;}
+        need(!(field.flags&2),"HTML text requires decoding");need(!(field.flags&0x1000),"password text layout pending");need(field.align<3,"justified text layout pending");
+        need(field.height&&font.em&&(font.flags&0x80),"text font height/layout metrics missing");need(field.fontClass.empty(),"font-class text binding pending");
+        auto codes=unicode(text,limit);need(!field.maxLength||codes.size()<=field.maxLength,"text exceeds field maximum length");
+        std::map<uint16_t,size_t> indices;for(size_t i=0;i<font.glyphs.size();++i)need(indices.emplace(font.glyphs[i].code,i).second,"duplicate font character");
+        double scale=double(field.height)/font.em;double lineHeight=(double(font.ascent)+font.descent+font.leading)*scale+field.leading;
+        need(std::isfinite(lineHeight)&&lineHeight>0,"invalid text line height");
+        const double left=field.bounds[0]+40.+field.leftMargin,right=field.bounds[1]-40.-field.rightMargin;
+        need(right>=left,"text field margins exceed bounds");double y=field.bounds[2]+40.+font.ascent*scale;size_t begin=0;
+        while(begin<=codes.size()){
+            size_t end=begin;while(end<codes.size()&&codes[end]!=10&&codes[end]!=13)++end;
+            bool wrapped=false;size_t nextBegin=0;if(field.flags&0x4000){double width=layout.lines?0:field.indent;size_t lastSpace=SIZE_MAX;uint16_t previous=0;for(size_t i=begin;i<end;++i){auto glyph=indices.find(codes[i]);need(glyph!=indices.end(),"font glyph missing: "+std::to_string(codes[i]));if(i>begin){auto kern=font.kerning.find({previous,codes[i]});if(kern!=font.kerning.end())width+=kern->second*scale;}width+=font.glyphs[glyph->second].advance*scale;if(width>right-left&&i>begin){size_t split=lastSpace!=SIZE_MAX?lastSpace:i;nextBegin=lastSpace!=SIZE_MAX?lastSpace+1:i;end=split;wrapped=true;break;}if(codes[i]==32)lastSpace=i;previous=codes[i];}}
+            need(end==codes.size()||(field.flags&0x2000),"line break in single-line text field");
+            size_t first=layout.glyphs.size();double x=layout.lines?0:field.indent;uint16_t previous=0;bool hasPrevious=false;
+            for(size_t i=begin;i<end;++i){uint16_t c=codes[i];need(c>=32&&!(c>=0x590&&c<=0x8ff)&&!(c>=0x300&&c<=0x36f),"text shaping/control character pending");auto found=indices.find(c);need(found!=indices.end(),"font glyph missing: "+std::to_string(c));
+                if(hasPrevious){auto kern=font.kerning.find({previous,c});if(kern!=font.kerning.end())x+=kern->second*scale;}
+                layout.glyphs.push_back({found->second,x,y,scale});x+=font.glyphs[found->second].advance*scale;previous=c;hasPrevious=true;}
+            double shift=left;if(field.align==1)shift=right-x;else if(field.align==2)shift=left+(right-left-x)/2;
+            for(size_t i=first;i<layout.glyphs.size();++i)layout.glyphs[i].x+=shift;
+            layout.width=std::max(layout.width,x);++layout.lines;layout.height=layout.lines*lineHeight;y+=lineHeight;
+            if(wrapped){begin=nextBegin;continue;}if(end==codes.size())break;begin=end+1;if(codes[end]==13&&begin<codes.size()&&codes[begin]==10)++begin;
+        }output=std::move(layout);return true;
+    }catch(const Invalid& e){error=e.what();return false;}
+}
+bool expandText(Dictionary& dictionary,StaticFrame& frame,const TextFonts& fonts,std::string& error,const std::map<size_t,std::string>& overrides,const std::map<size_t,TextField>& styles){
+    error.clear();try{Dictionary next=dictionary;StaticFrame result;result.diagnostics=frame.diagnostics;std::set<uint16_t> used;
+        for(const auto& item:next.shapes)used.insert(item.first);for(const auto& item:next.other)used.insert(item.first);for(const auto& item:next.sprites)used.insert(item.first);for(const auto& item:next.texts){used.insert(item.first);used.insert(item.second.font);}
+        unsigned candidate=1;auto allocate=[&](){while(candidate<=65535&&used.count(uint16_t(candidate)))++candidate;need(candidate<=65535,"text geometry character budget");uint16_t id=uint16_t(candidate++);used.insert(id);return id;};
+        auto emit=[&](DrawCommand command){need(result.commands.size()<100000,"expanded text command budget");result.commands.push_back(std::move(command));};
+        std::map<std::tuple<uint16_t,size_t,uint32_t>,uint16_t> cache;size_t totalEdges=0;
+        for(const auto& command:frame.commands){auto definition=next.texts.find(command.object.character);if(command.kind!=DrawCommand::Unsupported||definition==next.texts.end()){emit(command);continue;}
+            auto style=styles.find(command.instance);const auto& field=style==styles.end()?definition->second:style->second;auto text=overrides.find(command.instance);const std::string& content=text==overrides.end()?field.initialText:text->second;if(content.empty())continue;
+            auto bound=fonts.find(field.font);if(bound==fonts.end()||!bound->second){result.diagnostics.push_back("unbound text font: "+std::to_string(field.font));continue;}
+            TextLayout layout;std::string reason;if(!layoutText(field,*bound->second,content,layout,reason)){result.diagnostics.push_back("text character "+std::to_string(field.id)+": "+reason);continue;}
+            uint16_t maskId=allocate();next.shapes.emplace(maskId,rectangle(maskId,field.bounds));DrawCommand mask=command;mask.kind=DrawCommand::BeginMask;emit(mask);mask.kind=DrawCommand::ShapeDraw;mask.object.character=maskId;emit(mask);mask.kind=DrawCommand::MaskContent;emit(mask);
+            for(const auto& glyph:layout.glyphs){uint32_t color=uint32_t(field.color.r)|(uint32_t(field.color.g)<<8)|(uint32_t(field.color.b)<<16)|(uint32_t(field.color.a)<<24);auto key=std::make_tuple(field.font,glyph.glyph,color);auto found=cache.find(key);uint16_t id;
+                if(found==cache.end()){const auto& source=bound->second->glyphs.at(glyph.glyph);Shape shape;bool valid=decodeGlyph(source.shape.data(),source.shape.size(),shape,reason);need(valid,"glyph outline: "+reason);need(shape.edges.size()<=1000000-totalEdges,"text edge budget");totalEdges+=shape.edges.size();id=allocate();shape.id=id;shape.fills[0].color=field.color;next.shapes.emplace(id,std::move(shape));cache.emplace(key,id);}else id=found->second;
+                DrawCommand draw=command;draw.kind=DrawCommand::ShapeDraw;draw.object.character=id;draw.world=compose(command.world,{glyph.scale,0,0,glyph.scale,glyph.x,glyph.y});emit(draw);}
+            mask.kind=DrawCommand::EndMask;emit(mask);
+        }dictionary=std::move(next);frame=std::move(result);return true;
+    }catch(const Invalid& e){error=e.what();return false;}
+}
+}

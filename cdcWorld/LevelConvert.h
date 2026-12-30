@@ -8,6 +8,7 @@
 #include "stream.h"
 #include "cdc/dtp/objectproperties/imfref.h"
 #include "cdc/dtp/postprocessing.h"
+#include "cdcCollide/CollisionMesh.h"
 #include "cdc/dtp/unitdata.h"
 #include "cdcScene/SceneConvert.h"
 #include "cdcSound/SfxMarkerConvert.h"
@@ -27,6 +28,8 @@ struct NativeLevel {
 	dtp::UnitData::PostProcessing postprocessing {};
 	dtp::PPActiveSet activeSet {};
 	Terrain terrain {};
+	std::vector<CollisionMesh> meshes; // of the terrain
+	std::vector<CollisionMeshInstance> meshInstances;
 	std::vector<StreamUnitPortal> portals;
 	std::vector<dtp::Intro> intros;
 	std::vector<dtp::IMFRef> imfRefs;

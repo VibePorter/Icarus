@@ -25,6 +25,7 @@ public:
 	const char *m_pName = nullptr; // D0
 public:
 	SceneCell(SceneCellGroup *group);
+	~SceneCell();
 
 	void AddCellData(CellData *pData);
 

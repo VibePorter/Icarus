@@ -1,0 +1,431 @@
+#include <algorithm>
+#include <cmath>
+#include "Collide.h"
+
+namespace cdc {
+namespace {
+
+Vector add(VectorArg a, VectorArg b) { return {a.x + b.x, a.y + b.y, a.z + b.z, 0.f}; }
+Vector sub(VectorArg a, VectorArg b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.f}; }
+Vector mul(VectorArg a, float s) { return {a.x * s, a.y * s, a.z * s, 0.f}; }
+float dot(VectorArg a, VectorArg b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+Vector cross(VectorArg a, VectorArg b) {
+	return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0.f};
+}
+float clamp01(float v) { return v > 0.f ? std::min(v, 1.f) : 0.f; }
+
+constexpr float epsilon = 1.1920929e-5f;
+constexpr uint32_t maxStack = 64; // shipped trees are up to 27 deep
+
+// Calls visit(first, count) for the faces of leaves whose box passes. Damaged trees end early: children
+// come after their parent, everything outside of the arrays is skipped, and no more nodes are visited
+// than there are.
+template<class Test, class Visit>
+void walk(const CollisionMesh& mesh, Test test, Visit visit) {
+	if (!mesh.numNodes || !mesh.nodes || !mesh.faces || !mesh.vertices || mesh.vertexFormat != 1)
+		return;
+	struct Entry { uint32_t node; float order; } stack[maxStack];
+	uint32_t size = 0;
+	float order;
+	if (test(mesh.nodes[0], order))
+		stack[size++] = {0, order};
+	for (uint32_t visits = 0; size && visits < mesh.numNodes; visits++) {
+		const uint32_t at = stack[--size].node;
+		const CollisionNode& node = mesh.nodes[at];
+		if (!test(node, order)) // a closer hit can rule it out by now
+			continue;
+		if (node.numFaces) {
+			if (node.index < mesh.numFaces)
+				visit(node.index, std::min<uint32_t>(node.numFaces, mesh.numFaces - node.index));
+			continue;
+		}
+		Entry children[2];
+		uint32_t count = 0;
+		for (const uint32_t child : {at + 1, at + node.index})
+			if (node.index && child < mesh.numNodes && test(mesh.nodes[child], order))
+				children[count++] = {child, order};
+		if (count == 2 && children[0].order < children[1].order)
+			std::swap(children[0], children[1]); // the closer one first
+		for (uint32_t i = 0; i < count && size < maxStack; i++)
+			stack[size++] = children[i];
+	}
+}
+
+bool vertices(const CollisionMesh& mesh, const CollisionFace& face, Vector (&out)[3]) {
+	for (uint32_t i = 0; i < 3; i++) {
+		if (face.vertices[i] >= mesh.numVertices)
+			return false;
+		const float *v = mesh.vertices[face.vertices[i]];
+		out[i] = {v[0], v[1], v[2], 0.f};
+	}
+	return true;
+}
+
+bool lineEnters(VectorArg from, VectorArg delta, const float *min, const float *max, float end, float& enter) {
+	enter = 0.f;
+	for (uint32_t i = 0; i < 3; i++) {
+		if (std::fabs(delta.vec128[i]) < 1e-12f) {
+			if (from.vec128[i] < min[i] || from.vec128[i] > max[i])
+				return false;
+			continue;
+		}
+		const float a = (min[i] - from.vec128[i]) / delta.vec128[i], b = (max[i] - from.vec128[i]) / delta.vec128[i];
+		enter = std::max(enter, std::min(a, b));
+		end = std::min(end, std::max(a, b));
+	}
+	return enter <= end + 1e-5f; // flat boxes
+}
+
+bool lineHitsTriangle(VectorArg from, VectorArg delta, const Vector (&v)[3], CollideHit& hit) { // 0x48F920
+	const Vector ab = sub(v[1], v[0]), ac = sub(v[2], v[0]), normal = cross(ab, ac);
+	const float d = -dot(delta, normal);
+	if (!(d > epsilon)) // parallel, or from behind
+		return false;
+	const Vector ap = sub(from, v[0]);
+	const float t = dot(ap, normal);
+	if (!(t >= 0.f) || t > hit.fraction * d)
+		return false;
+	const Vector e = cross(ap, delta);
+	const float u = dot(ac, e), w = -dot(ab, e);
+	if (u < -epsilon * d || w < -epsilon * d || u + w > (1.f + epsilon) * d)
+		return false;
+	hit.fraction = t / d;
+	hit.normal = mul(normal, 1.f / std::sqrt(dot(normal, normal)));
+	return true;
+}
+
+Vector closestOnSegment(VectorArg p, VectorArg a, VectorArg b) {
+	const Vector ab = sub(b, a);
+	const float square = dot(ab, ab);
+	return square > 0.f ? add(a, mul(ab, clamp01(dot(sub(p, a), ab) / square))) : a;
+}
+
+// Closest points of two segments
+void closestOfSegments(VectorArg a, VectorArg b, VectorArg c, VectorArg d, Vector& p, Vector& q) {
+	const Vector u = sub(b, a), v = sub(d, c), w = sub(a, c);
+	const float uu = dot(u, u), vv = dot(v, v), uv = dot(u, v), uw = dot(u, w), vw = dot(v, w);
+	const float denominator = uu * vv - uv * uv;
+	const float s = denominator > 1e-6f * uu * vv ? clamp01((uv * vw - vv * uw) / denominator) : 0.f;
+	q = closestOnSegment(add(a, mul(u, s)), c, d);
+	p = closestOnSegment(q, a, b);
+	q = closestOnSegment(p, c, d);
+}
+
+// Whether the point is above or below the inside of the triangle, and by how much
+bool overTriangle(VectorArg p, const Vector (&v)[3], VectorArg normal, float& height) {
+	for (uint32_t i = 0; i < 3; i++)
+		if (dot(cross(sub(v[(i + 1) % 3], v[i]), sub(p, v[i])), normal) < 0.f)
+			return false;
+	height = dot(sub(p, v[0]), normal);
+	return true;
+}
+
+// The shortest way out of the triangle for a capsule around a-b, if it touches it from the front
+bool pushFromTriangle(VectorArg a, VectorArg b, float radius, const CollideTriangle& triangle, Vector& push) {
+	const Vector (&v)[3] = triangle.vertices;
+	Vector normal = cross(sub(v[1], v[0]), sub(v[2], v[0]));
+	const float length = std::sqrt(dot(normal, normal));
+	if (!(length > 0.f))
+		return false;
+	normal = mul(normal, 1.f / length);
+	const float sides[] = {dot(sub(a, v[0]), normal), dot(sub(b, v[0]), normal)};
+	if (std::min(sides[0], sides[1]) >= radius || std::max(sides[0], sides[1]) <= 0.f)
+		return false;
+
+	float best = radius * radius;
+	Vector way {};
+	bool found = false;
+	auto consider = [&](VectorArg p, VectorArg q) {
+		const Vector d = sub(p, q);
+		const float square = dot(d, d);
+		if (square < best) {
+			best = square;
+			way = d;
+			found = true;
+		}
+	};
+	for (const Vector *end : {&a, &b}) {
+		float height;
+		if (overTriangle(*end, v, normal, height))
+			consider(*end, sub(*end, mul(normal, height)));
+	}
+	for (uint32_t i = 0; i < 3; i++) {
+		Vector p, q;
+		closestOfSegments(a, b, v[i], v[(i + 1) % 3], p, q);
+		consider(p, q);
+	}
+	const float side = dot(way, normal);
+	if (!found || !(side > 1e-3f * radius)) // it is behind, beside or right on it
+		return false;
+	const float distance = std::sqrt(best);
+	push = mul(way, (radius - distance) / distance);
+	return true;
+}
+
+bool pushFromCapsule(VectorArg a, VectorArg b, float radius, const CollideShape& shape, Vector& push) {
+	const Vector half = mul(shape.axes[2], shape.half[2]);
+	Vector p, q;
+	closestOfSegments(a, b, sub(shape.center, half), add(shape.center, half), p, q);
+	const Vector way = sub(p, q);
+	const float distance = std::sqrt(dot(way, way)), reach = radius + shape.radius;
+	if (distance >= reach || distance < 1e-3f)
+		return false;
+	push = mul(way, (reach - distance) / distance);
+	return true;
+}
+
+// The way out of the deepest contact, or zero
+Vector pushFromAll(const CollideBody& body, VectorArg position, const std::vector<CollideTriangle>& triangles, const std::vector<CollideShape>& capsules) {
+	const float radius = body.radius;
+	const Vector a = add(position, {0.f, 0.f, radius, 0.f}), b = add(a, {0.f, 0.f, std::max(body.height - 2.f * radius, 0.f), 0.f});
+	Vector push, deepest {};
+	float depth = 0.f;
+	auto consider = [&] {
+		const float square = dot(push, push);
+		if (square > depth) {
+			depth = square;
+			deepest = push;
+		}
+	};
+	for (const CollideTriangle& triangle : triangles)
+		if (pushFromTriangle(a, b, radius, triangle, push))
+			consider();
+	for (const CollideShape& shape : capsules)
+		if (pushFromCapsule(a, b, radius, shape, push))
+			consider();
+	return deepest;
+}
+
+Vector extent(const CollideShape& shape) { // half of the box around it
+	Vector result {};
+	for (uint32_t i = 0; i < 3; i++) {
+		if (shape.radius > 0.f)
+			result.vec128[i] = std::fabs(shape.axes[2].vec128[i]) * shape.half[2] + shape.radius;
+		else
+			for (uint32_t j = 0; j < 3; j++)
+				result.vec128[i] += std::fabs(shape.axes[j].vec128[i]) * shape.half[j];
+	}
+	return result;
+}
+
+}
+
+bool CollideLine(const CollisionMeshInstance& instance, VectorArg origin, VectorArg from, VectorArg to, uint8_t mask, CollideHit& hit) {
+	if (!instance.mesh || (instance.flags & 2)) // TODO: turned ones, there are none in files
+		return false;
+	const CollisionMesh& mesh = *instance.mesh;
+	const Vector start = sub(from, add(origin, instance.position)), delta = sub(to, from);
+	float enter;
+	if (!lineEnters(start, delta, instance.min.vec128, instance.max.vec128, hit.fraction, enter))
+		return false;
+	bool found = false;
+	walk(mesh,
+		[&](const CollisionNode& node, float& order) { return lineEnters(start, delta, node.min, node.max, hit.fraction, order); },
+		[&](uint32_t first, uint32_t count) {
+			for (uint32_t i = first; i < first + count; i++) {
+				const CollisionFace& face = mesh.faces[i];
+				Vector v[3];
+				if ((face.flags & CollisionFace::NO_LINES) || !(face.mask & mask) || !vertices(mesh, face, v))
+					continue;
+				if (lineHitsTriangle(start, delta, v, hit)) {
+					hit.face = &face;
+					found = true;
+				}
+			}
+		});
+	return found;
+}
+
+bool CollideLine(const CollideTriangle& triangle, VectorArg from, VectorArg to, CollideHit& hit) {
+	if (!lineHitsTriangle(from, sub(to, from), triangle.vertices, hit))
+		return false;
+	hit.face = nullptr;
+	return true;
+}
+
+bool CollideLine(const CollideShape& shape, VectorArg from, VectorArg to, CollideHit& hit) {
+	const Vector away = sub(from, shape.center), delta = sub(to, from);
+	Vector start, way; // in the space of the shape
+	for (uint32_t i = 0; i < 3; i++) {
+		start.vec128[i] = dot(away, shape.axes[i]);
+		way.vec128[i] = dot(delta, shape.axes[i]);
+	}
+	float fraction = hit.fraction;
+	Vector normal {};
+	if (shape.radius > 0.f) {
+		const float a = shape.half[2], r = shape.radius;
+		const float nearest = start.z - std::clamp(start.z, -a, a);
+		if (start.x * start.x + start.y * start.y + nearest * nearest <= r * r)
+			return false;
+		bool found = false;
+		// Entry into the round part: |start + way t|^2 = r^2, without z for the side
+		auto enters = [&](float z, bool cap) {
+			const float dz = cap ? way.z : 0.f, sz = cap ? start.z - z : 0.f;
+			const float square = way.x * way.x + way.y * way.y + dz * dz;
+			const float half = start.x * way.x + start.y * way.y + sz * dz;
+			const float rest = start.x * start.x + start.y * start.y + sz * sz - r * r;
+			const float root = half * half - square * rest;
+			if (!(square > 0.f) || !(root >= 0.f))
+				return;
+			const float t = (-half - std::sqrt(root)) / square, at = start.z + way.z * t;
+			if (t < 0.f || t > fraction || (!cap && std::fabs(at) > a))
+				return;
+			fraction = t;
+			normal = {(start.x + way.x * t) / r, (start.y + way.y * t) / r, cap ? (at - z) / r : 0.f, 0.f};
+			found = true;
+		};
+		enters(0.f, false);
+		enters(a, true);
+		enters(-a, true);
+		if (!found)
+			return false;
+	} else {
+		float enter = -1.f, leave = fraction;
+		for (uint32_t i = 0; i < 3; i++) {
+			const float s = start.vec128[i], d = way.vec128[i], h = shape.half[i];
+			if (std::fabs(d) < 1e-12f) {
+				if (std::fabs(s) > h)
+					return false;
+				continue;
+			}
+			const float t = (d > 0.f ? -h - s : h - s) / d;
+			if (t > enter) {
+				enter = t;
+				normal = {};
+				normal.vec128[i] = d > 0.f ? -1.f : 1.f;
+			}
+			leave = std::min(leave, (d > 0.f ? h - s : -h - s) / d);
+		}
+		if (enter < 0.f || enter > leave)
+			return false;
+		fraction = enter;
+	}
+	hit.fraction = fraction;
+	hit.normal = add(add(mul(shape.axes[0], normal.x), mul(shape.axes[1], normal.y)), mul(shape.axes[2], normal.z));
+	hit.face = nullptr;
+	return true;
+}
+
+void CollideGather(const CollisionMeshInstance& instance, VectorArg origin, VectorArg min, VectorArg max, uint8_t mask, std::vector<CollideTriangle>& out) {
+	if (!instance.mesh || (instance.flags & 2))
+		return;
+	const CollisionMesh& mesh = *instance.mesh;
+	const Vector position = add(origin, instance.position), low = sub(min, position), high = sub(max, position);
+	auto overlaps = [&](const float *a, const float *b) {
+		for (uint32_t i = 0; i < 3; i++)
+			if (!(a[i] <= high.vec128[i] && b[i] >= low.vec128[i]))
+				return false;
+		return true;
+	};
+	if (!overlaps(instance.min.vec128, instance.max.vec128))
+		return;
+	walk(mesh,
+		[&](const CollisionNode& node, float& order) { order = 0.f; return overlaps(node.min, node.max); },
+		[&](uint32_t first, uint32_t count) {
+			for (uint32_t i = first; i < first + count; i++) {
+				Vector v[3];
+				if (!(mesh.faces[i].mask & mask) || !vertices(mesh, mesh.faces[i], v))
+					continue;
+				float a[3], b[3];
+				for (uint32_t j = 0; j < 3; j++) {
+					a[j] = std::min({v[0].vec128[j], v[1].vec128[j], v[2].vec128[j]});
+					b[j] = std::max({v[0].vec128[j], v[1].vec128[j], v[2].vec128[j]});
+				}
+				if (overlaps(a, b))
+					out.push_back({{add(v[0], position), add(v[1], position), add(v[2], position)}});
+			}
+		});
+}
+
+bool CollideNear(const CollideShape& shape, VectorArg min, VectorArg max) {
+	const Vector half = extent(shape);
+	for (uint32_t i = 0; i < 3; i++)
+		if (!(shape.center.vec128[i] - half.vec128[i] <= max.vec128[i] && shape.center.vec128[i] + half.vec128[i] >= min.vec128[i]))
+			return false;
+	return true;
+}
+
+void CollideAddBox(const CollideShape& box, std::vector<CollideTriangle>& out) {
+	for (uint32_t i = 0; i < 3; i++) {
+		for (const float sign : {1.f, -1.f}) {
+			const Vector middle = add(box.center, mul(box.axes[i], box.half[i] * sign));
+			// The sign and the handedness of the axes decide which way around the front is
+			Vector u = mul(box.axes[(i + 1) % 3], box.half[(i + 1) % 3]);
+			const Vector v = mul(box.axes[(i + 2) % 3], box.half[(i + 2) % 3]);
+			if (dot(cross(u, v), box.axes[i]) * sign < 0.f)
+				u = mul(u, -1.f);
+			const Vector a = sub(sub(middle, u), v), b = sub(add(middle, u), v);
+			const Vector c = add(add(middle, u), v), d = add(sub(middle, u), v);
+			out.push_back({{a, b, c}});
+			out.push_back({{a, c, d}});
+		}
+	}
+}
+
+Vector CollideMove(const CollideBody& body, VectorArg from, VectorArg delta,
+	const std::vector<CollideTriangle>& triangles, const std::vector<CollideShape>& capsules)
+{
+	const float radius = body.radius;
+	float distance = std::sqrt(dot(delta, delta));
+	Vector way = delta;
+	if (!(distance < radius * collideMaxDistance)) { // more would leave the gathered area
+		if (!std::isfinite(distance) || !(radius > 0.f))
+			return from;
+		way = mul(way, radius * collideMaxDistance / distance);
+		distance = radius * collideMaxDistance;
+	}
+	// The middle line of the body must not get to the other side of a face within a step
+	const uint32_t steps = std::max(1u, uint32_t(std::ceil(distance / (radius * 0.5f))));
+	const Vector step = mul(way, 1.f / float(steps));
+	Vector position = {from.x, from.y, from.z, 0.f};
+	// Gives way to the deepest contact again and again. Otherwise the edges inside of a flat wall would
+	// push sideways. False if the body is squeezed between things.
+	auto settle = [&] {
+		for (uint32_t round = 0; round < 16; round++) {
+			const Vector push = pushFromAll(body, position, triangles, capsules);
+			position = add(position, push);
+			if (dot(push, push) <= radius * radius * 1e-6f)
+				return true;
+		}
+		return false;
+	};
+	// Neither pushing nor moving freely may bring the middle line to the other side of a wall
+	auto passes = [&](VectorArg a, VectorArg b) {
+		for (const float z : {radius, std::max(body.height - radius, radius)}) {
+			const Vector end {0.f, 0.f, z, 0.f};
+			CollideHit hit;
+			for (const CollideTriangle& triangle : triangles)
+				if (CollideLine(triangle, add(a, end), add(b, end), hit))
+					return true;
+		}
+		return false;
+	};
+	if (!settle() || passes(from, position)) {
+		const Vector to = add(from, way);
+		return passes(from, to) ? Vector {from.x, from.y, from.z, 0.f} : to;
+	}
+	if (!(distance > 0.f))
+		return position;
+	for (uint32_t i = 0; i < steps; i++) {
+		const Vector before = position;
+		position = add(position, step);
+		if (!settle() || passes(before, position))
+			return before;
+	}
+	return position;
+}
+
+bool CollideFits(const CollideBody& body, VectorArg at, const std::vector<CollideTriangle>& triangles, const std::vector<CollideShape>& capsules) {
+	const Vector push = pushFromAll(body, at, triangles, capsules);
+	if (dot(push, push) > body.radius * body.radius * 4e-4f)
+		return false;
+	// Something that goes through the middle has no way out, so look for it along the middle
+	const Vector low = add(at, {0.f, 0.f, body.radius, 0.f}), high = add(at, {0.f, 0.f, std::max(body.height - body.radius, body.radius), 0.f});
+	CollideHit hit;
+	for (const CollideTriangle& triangle : triangles)
+		if (CollideLine(triangle, low, high, hit) || CollideLine(triangle, high, low, hit))
+			return false;
+	return true;
+}
+
+}

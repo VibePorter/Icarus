@@ -9,6 +9,7 @@ target_sources(dxhr PRIVATE
 	AnimationSection.cpp
 	CollisionMeshSection.cpp
 	DTPDataSection.cpp
+	DTPTypes.cpp
 	EmptySection.cpp
 	GenericSection.cpp
 	MaterialSection.cpp

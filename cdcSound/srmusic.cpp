@@ -1,3 +1,4 @@
+#include <cstdio>
 #include <cstring>
 #include "srmusic.h"
 #include "cdcFile/FileHelpers.h"
@@ -71,6 +72,30 @@ void SRMUSIC_StopMusic() { // line 677
 	for (auto i=0u; i<kNumMusicSlots; i++) {
 		g_musicSlots[i].StopMusic();
 	}
+}
+
+bool SRMUSIC_PlayMusic(int slotIndex, const char *name, int fadingDownFrames, int fadingUpFrames) {
+	char path[sizeof(SRMUSIC_MusicSlot::m_streamFullPath)];
+	if (slotIndex < 0 || slotIndex >= int(kNumMusicSlots) || 2 * strlen(name) + 64 > sizeof(path)) {
+		fprintf(stderr, "Music '%s' in slot %d can't be played\n", name, slotIndex);
+		return false;
+	}
+	GameShell::LOAD_MusicFileName(path, name);
+	strcat(path, ".mul");
+	auto& slot = g_musicSlots[slotIndex];
+	if (slot.m_soundStream && !strcmp(path, slot.m_streamFullPath))
+		return true;
+	if (!getDefaultFileSystem()->FileExists(path)) {
+		fprintf(stderr, "Music '%s' is missing\n", name);
+		return false;
+	}
+	SRMUSIC_LoadMusic(slotIndex, name, fadingDownFrames, fadingUpFrames);
+	return true;
+}
+
+void SRMUSIC_StopMusic(int slotIndex, int fadingDownFrames) {
+	if (slotIndex >= 0 && slotIndex < int(kNumMusicSlots))
+		g_musicSlots[slotIndex].StopMusic();
 }
 
 #include "config.h"

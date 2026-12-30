@@ -3,18 +3,158 @@
 
 namespace dtp {
 
+// An object of sections. Each section is an instance of its own with a model and a state. Offsets
+// are those of the 32-bit data. Indices can be out of range in shipped objects.
 struct UberObjectProp {
-	struct SectionProp {
-		uint8_t pad[0x28];
-		uint8_t modelIndex; // 28
-		uint8_t pad29[0x2F0-0x29];
+	struct Condition {
+		enum Kind : uint32_t { State = 1, SectionMissing = 2, Flag = 3 };
+		int32_t section; // 0
+		uint32_t kind; // 4
+		uint32_t sub; // 8, State: 1 if it must be a different one, Flag: the bit
+		int32_t value; // C, State: the state, Flag: 0 if it must be set, 1 if not
 	};
+	struct Query {
+		enum Op : uint32_t { All = 0, Any = 1 };
+		uint32_t dword0; // 0
+		uint8_t invert; // 4
+		uint32_t op; // 8
+		uint32_t numConditions; // C
+		Condition *conditions; // 10, holds if null
+	};
+	struct Action {
+		uint32_t kind; // 0
+		uint32_t args[14]; // 4, zero in converted objects if it's a pointer
+	};
+	struct ConditionalAction {
+		uint8_t wanted; // 0
+		uint32_t bit; // 4
+		Action action; // 8
+	};
+	struct FlagCondition {
+		uint32_t bit; // 0
+		uint8_t wanted; // 4
+	};
+	// How the player uses a section. The range is in meters.
+	struct Use {
+		enum Kind : uint32_t { None = 0, UberObject = 4 };
+		uint32_t kind; // 0
+		float range; // 4
+		uint32_t dword8;
+		uint32_t dwordC;
+		uint32_t dword10;
+		uint32_t dword14;
+		uint8_t needsFacing; // 18
+		uint8_t byte19;
+		uint32_t axis; // 1C, the side to face: X, Y, Z, -X, -Y, -Z
+		uint8_t *augmentations; // 20, that the player needs
+		uint32_t numAugmentations; // 24
+	};
+	struct Transition {
+		enum Flags : uint8_t { Animate = 1, WaitForAnimation = 2, Chance = 8, Sound = 0x10 };
+		uint32_t dword0; // 0
+		int32_t target; // 4
+		uint8_t gap8[0x18-0x8];
+		uint32_t trigger; // 18
+		union { // 1C
+			float seconds;
+			uint32_t signal;
+			uint8_t input; // for the player: 8 use, 10 (hex A) containers and drawers, 14 (hex E) weak walls
+			Query *query;
+		};
+		uint8_t byte20; // 20
+		uint8_t gap21[0x2A-0x21];
+		uint16_t animation; // 2A, index into Object::animations or 0xFFFF
+		int32_t chance; // 2C, percent
+		uint32_t sound; // 30
+		uint32_t numFlagConditions; // 34
+		FlagCondition *flagConditions; // 38
+		uint8_t flags; // 3C
+	};
+	struct State {
+		uint32_t gap0[3];
+		uint32_t numTransitions; // C
+		Transition **transitions; // 10
+		uint32_t numEnterActions; // 14
+		Action *enterActions; // 18
+		uint32_t numLeaveActions; // 1C
+		Action *leaveActions; // 20
+		uint32_t numConditionalEnterActions; // 24
+		ConditionalAction *conditionalEnterActions; // 28
+		uint32_t numConditionalLeaveActions; // 2C
+		ConditionalAction *conditionalLeaveActions; // 30
+	};
+	struct SectionProp {
+		uint8_t gap0[0xC];
+		uint32_t numStates; // C
+		State *states; // 10
+		uint32_t numTransitions; // 14
+		Transition *transitions; // 18
+		int32_t initialState; // 1C
+		uint32_t numFlags; // 20
+		uint8_t *flags; // 24, initial values
+		uint8_t modelIndex; // 28
+		uint8_t pad29[0x120-0x29];
+		Use use; // 120, that of the object counts if there is none
+		uint8_t pad148[0x2F0-0x148];
+	};
+	struct Command {
+		enum Kind : uint32_t {
+			EnterState = 1, StartTransition = 2, Signal = 3, LocalSignal = 4, SetFlag = 5,
+			// of the DX3 object
+			RunAction = 6, Output = 7, Trigger = 10
+		};
+		int32_t section; // 0
+		uint32_t kind; // 4
+		union {
+			struct {
+				uint32_t arg; // 8
+				uint8_t value; // C
+			};
+			Action action; // 8
+		};
+	};
+	struct Handler {
+		uint32_t dword0; // 0
+		uint32_t numCommands; // 4
+		Command *commands; // 8
+		uint32_t numQueries; // C
+		Query **queries; // 10
+	};
+	// Something that is reported to the script of the object
+	struct Reaction {
+		enum Kind : uint32_t { Entered = 1, Left = 2, TransitionStarted = 3, TransitionFinished = 4, FlagSet = 5 };
+		uint32_t dword0; // 0
+		uint32_t numQueries; // 4
+		Query **queries; // 8
+		int32_t section; // C, unless it's about a flag
+		uint32_t kind; // 10
+		int32_t subject; // 14, state, transition or (!) the section with the flag
+		uint32_t bit; // 18
+		uint8_t value; // 1C
+		uint8_t gap1D[3];
+		uint8_t once; // 20
+		uint16_t objectId; // 22, zero for the object itself
+	};
+	struct Message { uint32_t id, handler; };
+
 	uint16_t version; // 0
 	uint16_t family; // 2
 	uint16_t id; // 4
 	uint16_t type; // 6
 	uint32_t numSections; // 8
 	SectionProp *sectionList; // C
+	uint32_t numMessages; // 10
+	Message *messages; // 14
+	uint32_t numHandlers; // 18
+	Handler *handlers; // 1C
+	uint32_t numReactions; // 20
+	Reaction *reactions; // 24
+	uint32_t dword28; // 28
+	uint32_t dword2C; // 2C
+	uint32_t numQueries; // 30
+	Query *queries; // 34, for scripts
+	uint8_t pad38[0x84-0x38]; // of the DX3 object from here, others may be shorter
+	Use use; // 84
 };
 
 struct TvShow{
@@ -76,24 +216,43 @@ struct Keycode {
 	};
 };
 
+struct UberObjectLink {
+	uint32_t output; // 0
+	uint32_t target; // 4, unique id of an intro
+	uint32_t event; // 8
+};
+
 struct IntroDataUberObject {
-	uint8_t gap0[0x44];
+	uint32_t type; // 0
+	uint8_t gap4[0x44-0x4];
 	uint32_t numEMail; // 44
 	uint32_t *email; // 48, email_database.drm must be loaded separately to retrieve
 	uint32_t numConditionalEMail; // 4C
 	void *conditionalEMail; // 50
 	uint8_t gap54[0x5C-0x54];
 	uint32_t keycode; // 5C
-	uint8_t gap60[0x6C-0x60];
+	uint8_t gap60[0x68-0x60];
+	UberObjectLink *links; // 68
 	Loot *loot; // 6C
 	uint8_t gap70[0x88-0x70];
 	uint32_t *defaultPrograms; // 88
-	uint8_t gap8C[0xD9-0x8C];
+	uint8_t gap8C[0xD8-0x8C];
+	uint8_t numLinks; // D8
 	uint8_t numLoot; // D9
 	uint8_t gapDA[0xE0-0xDA];
 	uint8_t numDefaultPrograms; // E0
+
+	bool HasLinks() const { return type == 0x11 || type == 0x41B; }
 };
 
-static_assert(sizeof(UberObjectProp::SectionProp) == 0x2F0);
+// Serialized with 4-byte pointers, converted if they are wider
+static_assert(sizeof(void*) != 4 || (sizeof(UberObjectProp::SectionProp) == 0x2F0 &&
+	sizeof(UberObjectProp::State) == 0x34 && sizeof(UberObjectProp::Transition) == 0x40 &&
+	sizeof(UberObjectProp::Query) == 0x14 && sizeof(UberObjectProp::Handler) == 0x14 &&
+	sizeof(UberObjectProp::Use) == 0x28 && sizeof(UberObjectProp) == 0xAC));
+static_assert(sizeof(UberObjectProp::Condition) == 0x10 && sizeof(UberObjectProp::Action) == 0x3C &&
+	sizeof(UberObjectProp::ConditionalAction) == 0x44 && sizeof(UberObjectProp::Command) == 0x44 &&
+	sizeof(UberObjectProp::FlagCondition) == 8 && sizeof(UberObjectLink) == 0xC);
+static_assert(sizeof(void*) != 4 || sizeof(UberObjectProp::Reaction) == 0x24);
 
 }

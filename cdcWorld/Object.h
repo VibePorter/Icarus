@@ -4,6 +4,8 @@
 #include "cdc/dtp/objectbasedata.h"
 #include "cdcWorld/cdcWorldTypes.h"
 
+namespace dtp { struct ModularHuman; }
+
 namespace cdc {
 
 // On x86 this overlays the serialized payload. In native builds ObjectSection
@@ -53,6 +55,9 @@ struct Object {
 	uint32_t dword80;
 	uint32_t dword84;
 	uint32_t dword88;
+#ifdef ICARUS_NATIVE_RESOURCES
+	dtp::ModularHuman *modularHuman;
+#endif
 };
 
 #ifndef ICARUS_NATIVE_RESOURCES

@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <cstring>
+#include "game/Gameloop.h"
 #include "../../ui/Scaleform/ScaleformMovieInstance.h"
 #include "NsMainMenuMovieController.h"
 
@@ -13,7 +14,7 @@ int32_t NsMainMenuMovieController::ProcessMovieFunction(const char *name, GFxVal
 	} else if (strcmp(name, "GetDLCInfo") == 0) {
 		puts("TODO: GetDLCInfo");
 	} else if (strcmp(name, "StartNewGame") == 0) {
-		puts("TODO: StartNewGame");
+		Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::StartNewGame);
 	} else if (strcmp(name, "LoadLatestSavedGame") == 0) {
 		puts("TODO: LoadLatestSavedGame");
 	} else if (strcmp(name, "MapSelector") == 0) {
@@ -26,7 +27,7 @@ int32_t NsMainMenuMovieController::ProcessMovieFunction(const char *name, GFxVal
 	} else if (strcmp(name, "LoadQuickSaveGame") == 0) {
 		puts("TODO: LoadQuickSaveGame");
 	} else if (strcmp(name, "ExitGame") == 0) {
-		puts("TODO: ExitGame");
+		Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::ExitGame);
 	} else if (strcmp(name, "RequestStorageSelection") == 0) {
 		puts("TODO: RequestStorageSelection");
 	} else if (strcmp(name, "CanContinue") == 0) {

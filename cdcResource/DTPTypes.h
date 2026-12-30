@@ -1,0 +1,46 @@
+#pragma once
+#include "DTPDataSection.h"
+#include <type_traits>
+
+struct LogicInputBlob;
+namespace dtp {
+struct Pickup;
+struct Objective;
+struct Mission;
+struct IntermediateMesh;
+struct Keycode;
+struct EMail;
+struct TvProgram;
+struct TvShow;
+}
+
+namespace cdc {
+
+#ifdef ICARUS_NATIVE_RESOURCES
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, LogicInputBlob*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Pickup*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Objective*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Mission*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::IntermediateMesh*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Keycode*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::EMail*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::TvProgram*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::TvShow*);
+#endif
+
+template<class T>
+T *getDtp(uint32_t id) {
+#ifdef ICARUS_NATIVE_RESOURCES
+	// Meshes and pickups can refer to runtime objects supplied by the
+	// particular DRM that established the relocation.
+	constexpr bool borrowsRuntimeObjects = std::is_same_v<T, dtp::IntermediateMesh> || std::is_same_v<T, dtp::Pickup>;
+	return static_cast<T*>(DTPDataSection::getConverted(id,
+		[](const SectionRecord& record, uintptr_t address) {
+			return convertDtp(record, address, static_cast<T*>(nullptr));
+		}, borrowsRuntimeObjects));
+#else
+	return static_cast<T*>(DTPDataSection::getPointer(id));
+#endif
+}
+
+}

@@ -115,6 +115,7 @@ void RangeAllocator::Free(Block *b) {
 		break;
 	case 2:
 		// ::: ___ ___
+		next->m_start = b->m_start;
 		FreeBlock(b);
 		if (m_pageSize)
 			SplitIntoPages(next);
@@ -266,7 +267,7 @@ void RangeAllocator::SplitIntoPages(Block *b) {
 			b->m_next->m_prev = boundary;
 			boundary->m_prev = b;
 			b->m_next = boundary;
-			b->m_nextFree = m_pageBounds;
+			boundary->m_nextFree = m_pageBounds;
 			m_pageBounds = boundary;
 		}
 	}

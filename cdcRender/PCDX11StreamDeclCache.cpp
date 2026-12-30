@@ -193,7 +193,7 @@ PCDX11StreamDecl *PCDX11StreamDeclCache::buildStreamDecl(
 		if (secondaryBufferCount) {
 			auto newData = new Vector4[secondaryBufferCount];
 			streamDecl->secondaryData = newData;
-			memcpy(newData, secondaryData, secondaryBufferCount * 4);
+			memcpy(newData, secondaryData, secondaryBufferCount * sizeof(Vector4));
 			streamDecl->vertexBuffer = new PCDX11SimpleStaticVertexBuffer(
 				16 * secondaryBufferCount, 1, newData);
 		}

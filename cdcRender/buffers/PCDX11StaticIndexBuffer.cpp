@@ -25,4 +25,8 @@ void PCDX11StaticIndexBuffer::deferredUpdate(PCDX11RenderDevice *renderDevice) {
 	renderDevice->deviceContext->UpdateSubresource(m_alloc.m_pBuffer, 0, &box, m_pData, 0, 0);
 }
 
+PCDX11StaticIndexBuffer::~PCDX11StaticIndexBuffer() {
+	m_pMemPool->Free(m_alloc);
+}
+
 }

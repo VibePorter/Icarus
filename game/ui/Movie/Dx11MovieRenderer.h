@@ -1,0 +1,17 @@
+#pragma once
+#include "Player.h"
+#include <d3d11.h>
+#include <memory>
+namespace icarus::movie {
+// Windows DX11 boundary. The interpreter, scene and geometry stay portable.
+class Dx11MovieRenderer {
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+public:
+    Dx11MovieRenderer();~Dx11MovieRenderer();
+    bool initialize(ID3D11DeviceContext*,const MovieFile&,const RasterAssets&,std::string& error);
+    bool render(const Dictionary&,const StaticFrame&,std::string& error);
+    bool readback(RasterImage&,std::string& error);
+    ID3D11ShaderResourceView* image()const;
+};
+}

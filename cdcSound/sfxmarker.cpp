@@ -131,4 +131,13 @@ void SFXMARKER_Create(dtp::sfxmarker *marker) { // line 418
 	marker->soundHandles = new SoundHandle[marker->numSounds];
 }
 
+void SFXMARKER_Destroy(dtp::sfxmarker *marker) {
+	if (!marker->soundHandles) return;
+	for (uint32_t i = 0; i < marker->numSounds; ++i)
+		if (auto& handle = marker->soundHandles[i]; handle.isSet() && *handle)
+			handle->End(SoundTypes::k1); // at once, the unit takes the samples with it
+	delete[] marker->soundHandles;
+	marker->soundHandles = nullptr;
+}
+
 }

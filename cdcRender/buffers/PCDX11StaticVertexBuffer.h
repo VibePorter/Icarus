@@ -20,6 +20,7 @@ class PCDX11StaticVertexBuffer :
 
 public:
 	PCDX11StaticVertexBuffer(PCDX11StaticPool *pool, uint32_t stride, uint32_t count, void *data);
+	~PCDX11StaticVertexBuffer() override;
 
 	uint32_t getBaseVertex() override { return baseVertex; }
 	ID3D11Buffer *getD3DBuffer() override { return m_alloc.m_pBuffer; }

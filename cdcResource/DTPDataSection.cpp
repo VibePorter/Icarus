@@ -2,11 +2,22 @@
 #include <unordered_map>
 #include <cstring>
 #include <string>
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
 #include <cstring> // for memcpy
 #include "DTPDataSection.h"
 #include "cdcFile/FileHelpers.h"
 #ifdef ICARUS_NATIVE_RESOURCES
 #include "cdcSound/SoundConvert.h"
+#include "SectionRecord.h"
+
+struct NativeDTPData {
+	std::vector<const cdc::SectionRecord*> records;
+	const cdc::SectionRecord *borrowedFrom = nullptr;
+	DTPDataSection::Convert converter = nullptr;
+	std::shared_ptr<void> value;
+};
 
 static constexpr uint32_t kSoundPlex = 13; // resource type
 #endif
@@ -40,6 +51,7 @@ uint32_t DTPDataSection::StartResource(uint32_t sectionId, uint32_t sectionSubTy
 		dtp->resourceType = sectionSubType;
 #ifdef ICARUS_NATIVE_RESOURCES
 		dtp->sound = sectionSubType == kSoundPlex ? new cdc::NativeSoundRoot : nullptr;
+		dtp->native = nullptr;
 #endif
 		alreadyLoaded = false;
 		return sectionId;
@@ -53,6 +65,7 @@ void DTPDataSection::ReleaseResource(uint32_t id) {
 		// TODO
 #ifdef ICARUS_NATIVE_RESOURCES
 		delete dtp->sound;
+		delete dtp->native;
 #endif
 		delete[] reinterpret_cast<char*>(dtp);
 		dtp = nullptr;
@@ -84,6 +97,42 @@ void* DTPDataSection::GetBasePointer(uint32_t id) {
 }
 
 #ifdef ICARUS_NATIVE_RESOURCES
+void DTPDataSection::trackResolved(uint32_t id, const cdc::SectionRecord& record, uint32_t) {
+	auto *dtp = dtpData[id];
+	if (dtp->sound) return;
+	if (!dtp->native) dtp->native = new NativeDTPData;
+	dtp->native->records.push_back(&record);
+}
+
+void DTPDataSection::untrackResolved(uint32_t id, const cdc::SectionRecord& record) {
+	if (auto *native = dtpData[id]->native) {
+		if (native->borrowedFrom == &record) {
+			native->borrowedFrom = nullptr;
+			native->converter = nullptr;
+			native->value.reset();
+		}
+		auto& records = native->records;
+		records.erase(std::remove(records.begin(), records.end(), &record), records.end());
+	}
+}
+
+void *DTPDataSection::getConverted(uint32_t id, Convert convert, bool borrowsRuntimeObjects) {
+	if (id >= 0x18000 || !dtpData[id] || dtpData[id]->awaitingConstruction) return nullptr;
+	auto *dtp = dtpData[id];
+	auto *native = dtp->native;
+	if (!native) return nullptr;
+	if (native->converter) return native->converter == convert ? native->value.get() : nullptr;
+	for (const auto *record : native->records) {
+		if (auto value = convert(*record, reinterpret_cast<uintptr_t>(dtp->data))) {
+			native->value = std::move(value);
+			native->converter = convert;
+			if (borrowsRuntimeObjects) native->borrowedFrom = record;
+			return native->value.get();
+		}
+	}
+	return nullptr;
+}
+
 bool DTPDataSection::constructResolved(uint32_t id, const cdc::SectionRecord& record, uint32_t section) {
 	auto *dtp = dtpData[id];
 	if (dtp->sound && !dtp->sound->convert(record, reinterpret_cast<uintptr_t>(dtp->data))) {

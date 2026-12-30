@@ -1,6 +1,8 @@
 #include "objects.h"
 #include "game/DeferredRenderingObject.h"
+#include "game/DX3Player.h"
 #include "game/LensFlareAndCoronaID.h"
+#include "game/objects/UberObject_DX3.h"
 #include "cdcObjects/ObjectManager.h"
 #include "cdcWorld/Instance.h"
 
@@ -46,7 +48,7 @@ void RegisterGameObjects() {
 	om->uninit = &GameAdditionalUninit;
 
 	om->RegisterObjectFamily(3, // 0x03
-		nullptr, // TODO: Init
+		&Player::Init,
 		nullptr, // TODO: Uninit
 		nullptr, // TODO: Process
 		nullptr, // TODO: Collide
@@ -76,9 +78,9 @@ void RegisterGameObjects() {
 		nullptr, // TODO: DebugDraw,
 		nullptr);
 	om->RegisterObjectFamily(2, // 0x02
-		nullptr, // TODO: Init
+		&UBEROBJECT_DX3_Init,
 		nullptr, // TODO: Uninit
-		nullptr, // TODO: Process
+		&UBEROBJECT_Process,
 		nullptr, // TODO: Collide
 		nullptr, // TODO: AdditionalCollide
 		nullptr, // TODO: Query,

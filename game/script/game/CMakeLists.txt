@@ -1,4 +1,7 @@
 target_sources(dxhr PRIVATE
+	Anchor.cpp
+	GameValues.cpp
+	NativeMethods.cpp
 	NsAlarmPanelMovieController.cpp
 	NsAugmentationWheelMovieController.cpp
 	NsBombMovieController.cpp
@@ -69,12 +72,18 @@ target_sources(dxhr PRIVATE
 	NsSubtitlesMovieController.cpp
 	NsTargetLockingMovieController.cpp
 	NsTechTreeMovieController.cpp
+	NsTriggerVolume.cpp
 	NsTutorialMovieController.cpp
 	NsTutorialViewerMovieController.cpp
+	NsUberObjectBase.cpp
 	NsUberObjectMovieController.cpp
 	NsVideoCinematicPauseMenuMovieController.cpp
 	NsVideoMovieController.cpp
 	NsWeaponHeatingMovieController.cpp
 	NsWeaponIndicatorMovieController.cpp
 	NsWeaponInfoMovieController.cpp
-	NsWorldSpaceSelectionBoxMovieController.cpp)
+	NsWorldSpaceSelectionBoxMovieController.cpp
+	NtActorSensor.cpp
+	NtCinematic.cpp
+	NtMusic.cpp
+	NtSound.cpp)

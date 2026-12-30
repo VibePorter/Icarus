@@ -1,11 +1,16 @@
-#include "render.h"
+#include "scripts.h"
+#include "cdcScript/ByteCodeEnum.h"
 #include "cdcFile/FileHelpers.h"
 #include "cdcFile/HackFileSystem.h"
 #include "cdcGameShell/cdcGameShell.h"
+#include "cdcNative/game/NsUnit.h"
 #include "cdcObjects/ObjectManager.h"
 #include "cdcResource/DTPDataSection.h"
 #include "cdcResource/Resolve.h"
 #include "cdcResource/ResolveObject.h"
+#include "cdcScript/GarbageCollector.h"
+#include "cdcScript/NativeScriptType.h"
+#include "cdcScript/ScriptManager.h"
 #include "cdcSound/sfxmarker.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceManager.h"
@@ -34,6 +39,7 @@ static std::vector<std::string> introduced;
 static uint32_t markersCreated;
 Instance* InstanceManager::s_chain = nullptr;
 Instance* Instance::IntroduceInstance(Intro* intro, int16_t unit, bool) {
+    CHECK(!STREAM_GetStreamUnitWithID(unit)->scriptObject.Get()); // starts when all instances are there
     introduced.push_back(std::to_string(intro->uniqueID) + "/" + std::to_string(intro->objectListIndex) + "/" + std::to_string(unit));
     return nullptr;
 }
@@ -46,9 +52,11 @@ void SceneLayer::StreamOut(StreamUnit* unit) { streaming->UnitDumped(unit); }
 
 namespace cdc {
 static HackFileSystem disk;
-static GenericSection generic;
+static GenericSection generic, collisionMeshes;
 static DTPDataSection dtpHandler;
-ResolveSection* g_resolveSections[16] = {&generic, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &dtpHandler};
+static ScriptSection scriptHandler;
+ResolveSection* g_resolveSections[16] = {&generic, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &dtpHandler, &scriptHandler,
+                                         nullptr, nullptr, nullptr, nullptr, &collisionMeshes};
 FileSystem* getDefaultFileSystem() { return &disk; }
 void GameShell::LOAD_UnitFileName(char* name, const char* unit) { std::sprintf(name, "%s%s.drm", pathPrefix, unit); }
 void GameShell::LOAD_ObjectFileName(char* name, const char* object) { std::sprintf(name, "%s%s.drm", pathPrefix, object); }
@@ -57,6 +65,7 @@ int32_t Resolve::Release(ResolveObject*& object) {
     return 0;
 }
 void SFXMARKER_Create(dtp::sfxmarker*) { ++markersCreated; }
+void SFXMARKER_Destroy(dtp::sfxmarker*) {}
 char* FSHelper_ReadFile(const char* path) {
     FILE* f = std::fopen(path, "rb");
     if (!f) return nullptr; // optional name list
@@ -68,9 +77,10 @@ char* FSHelper_ReadFile(const char* path) {
 }
 
 constexpr uint32_t LEVEL = 0, ADMDAT = 0x60, INTROS = 0x110, IMFS = 0x260, OVERRIDES = 0x380, FIXEDAT = 0x390, UNIT = 0x3D0,
-                   POST = 0x518, ACTIVE = 0x648, LINKS = 0x6A0, INDICES = 0x6C0, TERRAINAT = 0x6E0, PORTAL = 0x710, GROUP = 0x810,
-                   GROUPHEADER = 0x830, STREAMS = 0x84C, CELLS = 0x860, CELL = 0x864, CELLHEADER = 0x88C, MARKERS = 0x8F0,
-                   MARKERAT = 0x900, EXTRA = 0x940, TEXT = 0x970, BYTES = 0x990;
+                   POST = 0x528, ACTIVE = 0x658, LINKS = 0x6B0, INDICES = 0x6D0, TERRAINAT = 0x6F0, PORTAL = 0x720, GROUP = 0x820,
+                   GROUPHEADER = 0x840, STREAMS = 0x85C, CELLS = 0x870, CELL = 0x874, CELLHEADER = 0x89C, MARKERS = 0x900,
+                   MARKERAT = 0x910, EXTRA = 0x950, TEXT = 0x980, MESHES = 0x9A0, VERTICES = 0xA30, FACES = 0xA60, NODES = 0xA80,
+                   MESHINSTANCES = 0xAD4, MESHEND = 0xBD0, BYTES = 0xBF0;
 constexpr uint32_t THING = 61, OTHERGROUP = 0x10, THINGBYTES = 0x24;
 constexpr uint32_t introAt(uint32_t i) { return INTROS + i * 0x70; }
 constexpr uint32_t imfAt(uint32_t i) { return IMFS + i * 0x90; }
@@ -146,8 +156,21 @@ static std::vector<Part> fixture() {
     p.local(TERRAINAT + 4, PORTAL);
     p.cross(TERRAINAT + 0xC, 1, 12);
     zero(p, TERRAINAT + 0x10, TERRAINAT + 0x14);
-    p.cross(TERRAINAT + 0x18, 1, 16);
-    p.cross(TERRAINAT + 0x20, 1, 20);
+    p.put(TERRAINAT + 0x14, 2);
+    p.local(TERRAINAT + 0x18, MESHINSTANCES);
+    p.put(TERRAINAT + 0x1C, 2);
+    p.local(TERRAINAT + 0x20, MESHES);
+    for (uint32_t at = MESHES; at < BYTES; at += 4) p.put(at, 0xA0000000 | at);
+    p.local(MESHES + 0x20, VERTICES);
+    p.local(MESHES + 0x24, FACES);
+    p.local(MESHES + 0x28, NODES);
+    p.put(MESHES + 0x2C, 3);
+    p.put(MESHES + 0x30, 2);
+    p.put(MESHES + 0x34, 4);
+    p.put(MESHES + 0x40, 2 << 16 | 1);
+    zero(p, MESHES + 0x44 + 0x20, MESHES + 0x44 + 0x44); // an empty one
+    p.local(MESHINSTANCES + 0x74, MESHES);
+    p.local(MESHINSTANCES + 0x80 + 0x74, MESHES + 0x44);
     zero(p, PORTAL + 0x90, PORTAL + 0x94);
 
     p.local(GROUP, GROUPHEADER);
@@ -185,7 +208,7 @@ static void check(Level& level, const char* bytes, const char* thing, bool conve
     CHECK(level.streamUnitID == 33);
     SAME(level, dword28, 0x28);
     SAME(level, dword34, 0x34);
-    SAME(level, dword4C, 0x4C);
+    SAME(level, origin, 0x40);
 
     ADMD& admd = *level.admdData;
     SAME(admd, numLightTable4, ADMDAT);
@@ -256,6 +279,8 @@ static void check(Level& level, const char* bytes, const char* thing, bool conve
     SAME(unit, dword50, UNIT + 0x50);
     SAME(unit, m_scriptTypeID, UNIT + 0x60);
     SAME(unit, dword140, UNIT + 0x140);
+    SAME(unit, dword148, UNIT + 0x148);
+    SAME(unit, startIntro, UNIT + 0x150);
     PostProcessing& post = *unit.postprocessing;
     SAME(post, gap0, POST);
     SAME(post, ssaoMaterial_A, POST + 0x14);
@@ -279,10 +304,25 @@ static void check(Level& level, const char* bytes, const char* thing, bool conve
 
     ::Terrain& terrain = *level.terrain;
     CHECK(terrain.word0 == 0xCCC && terrain.num_signalConnections == 1 && is(terrain.pptrC, thing + 12) && !terrain.ptr10);
-    CHECK(is(terrain.matricesAndCDLinks, thing + 16) && is(terrain.collisionData, thing + 20));
     SAME(terrain, countWaterSurfaces, TERRAINAT + 8);
-    SAME(terrain, numMatricesAndCDLinks, TERRAINAT + 0x14);
-    SAME(terrain, numCollisionData, TERRAINAT + 0x1C);
+    CHECK(terrain.numMeshInstances == 2 && terrain.numMeshes == 2);
+    CollisionMesh& mesh = terrain.meshes[0];
+    SAME(mesh, min, MESHES);
+    SAME(mesh, max, MESHES + 0x10);
+    SAME(mesh, dword38, MESHES + 0x38);
+    CHECK(is(mesh.vertices, bytes + VERTICES) && is(mesh.faces, bytes + FACES) && is(mesh.nodes, bytes + NODES));
+    CHECK(mesh.numNodes == 3 && mesh.numFaces == 2 && mesh.numVertices == 4 && mesh.vertexFormat == 1 && mesh.depth == 2);
+    CHECK(!terrain.meshes[1].numNodes && !terrain.meshes[1].vertices && !terrain.meshes[1].faces && !terrain.meshes[1].nodes);
+    for (uint32_t i = 0; i < 2; ++i) {
+        CollisionMeshInstance& instance = terrain.meshInstances[i];
+        const uint32_t at = MESHINSTANCES + i * 0x80;
+        SAME(instance, matrix, at);
+        SAME(instance, position, at + 0x40);
+        SAME(instance, min, at + 0x50);
+        SAME(instance, max, at + 0x60);
+        SAME(instance, flags, at + 0x78);
+        CHECK(instance.mesh == &terrain.meshes[i]);
+    }
     StreamUnitPortal& portal = *terrain.signalConnections;
     SAME(portal, name, PORTAL);
     SAME(portal, word84, PORTAL + 0x84);
@@ -328,7 +368,29 @@ static void edit(bool valid, const std::function<void(Part&)>& change, const Che
     run(parts, valid, expect);
 }
 
+// The way levels are shipped: what a mesh points to is in a section of its own
+static void checkCollisionSection() {
+    for (int kind = 0; kind < 5; ++kind) {
+        auto parts = fixture();
+        const uint32_t sites[] = {MESHES + 0x20, MESHES + 0x24, MESHES + 0x28}, offsets[] = {0, 48, 48 + 24};
+        for (int i = 0; i < 3; ++i) unlink(parts[0], sites[i]), parts[0].cross(sites[i], 2, offsets[i] + (kind == 1) * 4);
+        parts.push_back({13, 77, std::vector<char>(48 + 24 + 3 * 28)});
+        if (kind == 2) parts[2].bytes.resize(48 + 24 + 2 * 28); // a node is missing
+        if (kind == 3) parts[2].type = 14; // not loaded
+        if (kind == 4) parts[0].put(MESHES + 0x30, 0x7FFFFFFF);
+        SectionRecord record;
+        CHECK(load(record, parts));
+        const auto level = convertLevel(record, reinterpret_cast<uintptr_t>(record.get(0)->base()));
+        CHECK(!!level == !kind);
+        if (kind) continue;
+        const char* data = static_cast<const char*>(record.get(2)->base());
+        const CollisionMesh& mesh = level->level.terrain->meshes[0];
+        CHECK(is(mesh.vertices, data) && is(mesh.faces, data + offsets[1]) && is(mesh.nodes, data + offsets[2]));
+    }
+}
+
 static void checkLayout() {
+    checkCollisionSection();
     for (int i = 0; i < 2; ++i) { // unload and reload
         run(fixture(), true, [](Level& level, const char* bytes, const char* thing) {
             check(level, bytes, thing, true);
@@ -352,16 +414,22 @@ static void checkLayout() {
     edit(true, [](Part& p) { unlink(p, POST + 0x11C); }, [](Level& level, const char*, const char*) { CHECK(!level.unitData->postprocessing->ppactiveset); });
     edit(true, [](Part& p) { unlink(p, introAt(1) + 0x44); });                      // the engine skips it
     edit(true, [](Part& p) { p.put(EXTRA, 0x40C); move(p, introAt(1) + 0x44, BYTES - 4); p.put(BYTES - 4, 0x40C); });
+    edit(true, [](Part& p) { for (uint32_t site : {0x18, 0x20}) unlink(p, TERRAINAT + site); }, [](Level& level, const char*, const char*) {
+        CHECK(!level.terrain->numMeshes && !level.terrain->numMeshInstances && !level.terrain->meshes && !level.terrain->meshInstances);
+    });
+    edit(true, [](Part& p) { unlink(p, MESHINSTANCES + 0x74); }, [](Level& level, const char*, const char*) { CHECK(!level.terrain->meshInstances[0].mesh); });
+    edit(true, [](Part& p) { p.put(MESHES + 0x40, 0); p.put(MESHES + 0x34, 8); });  // half as large
     edit(true, [](Part& p) { p.put(TERRAINAT, 0); unlink(p, TERRAINAT + 4); }, [](Level& level, const char*, const char*) { CHECK(!level.terrain->signalConnections); });
 
     auto bad = [](const std::function<void(Part&)>& change) { edit(false, change); };
     for (uint32_t site : {LEVEL, LEVEL + 0x2C, LEVEL + 0x30, LEVEL + 0x50, ADMDAT + 0x18, ADMDAT + 0x5C, ADMDAT + 0xA8, MARKERS,
                           introAt(1) + 0x44, introAt(0) + 0x5C, imfAt(0) + 0x40, imfAt(0) + 0x44, imfAt(0) + 0x4C, imfAt(0) + 0x74,
-                          UNIT, UNIT + 0x144, POST + 0x11C, ACTIVE, ACTIVE + 0xC, ACTIVE + 0x14, ACTIVE + 0x4C, TERRAINAT + 4})
+                          UNIT, UNIT + 0x144, POST + 0x11C, ACTIVE, ACTIVE + 0xC, ACTIVE + 0x14, ACTIVE + 0x4C, TERRAINAT + 4,
+                          TERRAINAT + 0x18, TERRAINAT + 0x20, MESHES + 0x20, MESHES + 0x24, MESHES + 0x28, MESHINSTANCES + 0x74})
         bad([=](Part& p) { stray(p, site, TEXT); });                                // offset without a relocation
     for (uint32_t site : {LEVEL, LEVEL + 0x2C, LEVEL + 0x30, LEVEL + 0x50, ADMDAT + 0x18, ADMDAT + 0x5C, ADMDAT + 0xA8, MARKERS,
                           introAt(1) + 0x44, introAt(0) + 0x5C, imfAt(0) + 0x40, imfAt(0) + 0x74, UNIT + 0x144, POST + 0x11C, ACTIVE + 0xC,
-                          ACTIVE + 0x4C, TERRAINAT + 4}) {
+                          ACTIVE + 0x4C, TERRAINAT + 4, TERRAINAT + 0x18, TERRAINAT + 0x20, MESHES + 0x20, MESHES + 0x24, MESHES + 0x28}) {
         bad([=](Part& p) { move(p, site, BYTES - 8); if (site == introAt(1) + 0x44) p.put(BYTES - 8, 0x40B); }); // leaves the section
         if (site != introAt(1) + 0x44) bad([=](Part& p) { move(p, site, BYTES - 0x200 + 2); }); // unaligned
     }
@@ -375,7 +443,15 @@ static void checkLayout() {
     for (uint32_t offset : lists) bad([=](Part& p) { p.put(ACTIVE + offset, 5000); });
     bad([](Part& p) { p.put(TERRAINAT, 9 << 16); });
     bad([](Part& p) { p.put(ADMDAT + 0x14, 0); stray(p, ADMDAT + 0x18, INTROS); }); // even if it is empty
-    bad([](Part& p) { p.bytes.resize(TEXT + 15); });                                // endless text
+    for (uint32_t site : {TERRAINAT + 0x14, TERRAINAT + 0x1C, MESHES + 0x2C, MESHES + 0x30, MESHES + 0x34}) {
+        bad([=](Part& p) { p.put(site, 500); });
+        bad([=](Part& p) { p.put(site, UINT32_MAX); });
+        bad([=](Part& p) { p.put(site, 0x20000001); });
+    }
+    for (uint32_t offset : {TEXT, MESHES + 4, MESHES + 0x88}) bad([=](Part& p) { move(p, MESHINSTANCES + 0x74, offset); }); // no mesh
+    edit(true, [](Part& p) { p.bytes.resize(MESHEND); });                           // without some padding
+    bad([](Part& p) { p.bytes.resize(MESHEND - 4); });
+    bad([](Part& p) { move(p, UNIT, BYTES - 1); p.bytes[BYTES - 1] = 1; });                                // endless text
     bad([](Part& p) { p.put(GROUPHEADER, 2); });                                    // malformed parts
     bad([](Part& p) { p.put(MARKERAT + 0x2C, 1); });
     SectionRecord record;
@@ -389,6 +465,30 @@ static void writeFile(const std::string& name, const std::vector<char>& bytes) {
 }
 
 // The unit of the fixture, whose third intro now belongs to a lens flare
+// The script of the unit
+constexpr uint32_t UNITSCRIPT = 900;
+struct UnitType final : NativeScriptType {
+    UnitType() : NativeScriptType("game", "unit") {}
+    ScriptObject* CreateObject(ScriptType* type) override { return new NsUnit(type); }
+};
+static Part unitScript(const char* name) {
+    Builder script(UNITSCRIPT, 0);
+    script.part.put(0x1C, 8); // size of the members
+    script.part.local(0x0C, script.text("game"));
+    script.part.local(0x10, script.text(name));
+    // Its state sleeps twice
+    const auto prototype = script.prototype(0);
+    script.part.local(0x34, prototype);
+    const auto functions = script.functions(1);
+    script.part.local(functions, prototype);
+    script.part.local(functions + 0x18, script.array(3, {uint32_t(SCMD_SLEEP) << 24, uint32_t(SCMD_SLEEP) << 24, uint32_t(SCMD_RET) << 24}));
+    const auto states = script.add({0});
+    script.part.local(states, functions);
+    script.part.put(0x3C, 1 << 16);
+    script.part.local(0x40, states);
+    return script.part;
+}
+
 static std::vector<Part> flareUnit() {
     auto parts = fixture();
     auto& crosses = parts[0].fixups[1];
@@ -403,12 +503,14 @@ static std::vector<Part> flareUnit() {
     flare.local(8, 0x16C);
     flare.put(0x16C + 0x18, 77);
     parts.push_back(flare);
+    parts[0].put(UNIT + 0x60, UNITSCRIPT);
+    parts.push_back(unitScript("unit"));
     return parts;
 }
 
 static void checkExtraData(Intro* intros) {
     void* raw = intros[2].extraData1;
-    CHECK(raw && STREAM_GetIntroExtraData(&intros[2], 2) == raw && !STREAM_GetIntroExtraData(&intros[0], 0x5B)); // other families, no data
+    CHECK(raw && STREAM_GetIntroExtraData(&intros[2], 1) == raw && !STREAM_GetIntroExtraData(&intros[0], 0x5B)); // other families, no data
     auto* flare = static_cast<LensFlareAndCoronaExtraData*>(STREAM_GetIntroExtraData(&intros[2], 0x5B));
     CHECK(flare && (flare == raw) == !native && flare->numBillboards == 1 && flare->billboards[0].mode == 77);
     auto* deferred = STREAM_GetIntroExtraData(&intros[2], 0x50); // each family has its own layout
@@ -444,6 +546,30 @@ static void checkStream() {
     broken[0].id = 6;
     broken[0].put(ADMDAT + 0x14, 5000);
     if (native) writeFile(path(pathPrefix, "broken.drm"), build(broken));
+    auto other = flareUnit(); // its script is not for units
+    other.back() = unitScript("instance");
+    writeFile(path(pathPrefix, "other.drm"), build(other));
+    auto plain = flareUnit(); // without a type of its own
+    plain[0].put(UNIT + 0x60, 0);
+    writeFile(path(pathPrefix, "plain.drm"), build(plain));
+    for (int start : {1, -1}) { // two spawn points
+        auto spawns = plain;
+        spawns[0].put(introAt(0) + 0x30, 0x12);
+        spawns[0].local(introAt(0) + 0x44, EXTRA);
+        spawns[0].put(UNIT + 0x150, start);
+        writeFile(path(pathPrefix, start == 1 ? "named.drm" : "first.drm"), build(spawns));
+    }
+
+    ScriptManager manager;
+    ScriptManager::s_instance = &manager;
+    GarbageCollector::Create();
+    UnitType unitType;
+    struct InstanceType final : NativeScriptType {
+        InstanceType() : NativeScriptType("game", "instance") {}
+        ScriptObject* CreateObject(ScriptType*) override { CHECK(false); return nullptr; }
+    } instanceType;
+    manager.RegisterNativeScriptType(&unitType);
+    manager.RegisterNativeScriptType(&instanceType);
 
     ensureObjectManager();
     STREAM_Init();
@@ -454,24 +580,37 @@ static void checkStream() {
     CHECK(unit && unit == StreamTracker && unit->StreamUnitID == 33 && STREAM_GetStreamUnitWithID(33) == unit);
     auto* object = ResolveObject::find(path(pathPrefix, "unit.drm").c_str());
     CHECK(object && (is(unit->level, object->getRootWrapped()) == !native));
-    // The player was replaced. The third marker entry is the first again, but created anyway, as before.
-    CHECK((introduced == std::vector<std::string>{"100/1/33", "101/2/33", "102/3/33"}) && markersCreated == 3);
+    NsUnit* script = unit->scriptObject;
+    CHECK(script && script->m_unit == unit && script->GetType() == scriptHandler.FindScript(UNITSCRIPT));
+    CHECK(script->HasSequences());
+    manager.Process(1.0f);
+    CHECK(script->HasSequences());
+    manager.Process(1.0f);
+    CHECK(!script->HasSequences());
+    script->Start(); // waits when the unit goes
+    // The player was replaced, and shared markers are created once.
+    CHECK((introduced == std::vector<std::string>{"100/1/33", "101/2/33", "102/3/33"}) && markersCreated == 1);
     auto* box = getByObjectListIndex(1);
     CHECK(box && box->resolveObject && box->resolveObject->m_ref == 1 && getByObjectListIndex(2) && getByObjectListIndex(3));
     Level* level = unit->level;
     Intro* intros = level->admdData->objects;
     CHECK(intros[0].field3C == 0x40 && intros[1].objectListIndex == 2 && !std::strcmp(level->unitData->name, "units\\box"));
-    CHECK(STREAM_LevelLoadAndInit("unit") == unit && markersCreated == 3); // is there already
+    CHECK(STREAM_LevelLoadAndInit("unit") == unit && markersCreated == 1); // is there already
 
     checkExtraData(intros);
 
     STREAM_DumpAllLevels(0, false);
     CHECK(unit->used == 4 && intros[0].field3C == 0 && !box->resolveObject);
+    CHECK(!unit->scriptObject.Get() && !script->m_unit && !script->HasSequences() && GarbageCollector::s_instance->NumObjects() == 1);
     STREAM_FreeResources();
-    CHECK(!unit->used && !unit->level);
+    CHECK(!unit->used && !unit->level && !scriptHandler.FindScript(UNITSCRIPT));
+    GarbageCollector::s_instance->Collect();
+    CHECK(!GarbageCollector::s_instance->NumObjects());
 
-    // Unloading a unit does not release its resource yet, so the same level comes back.
-    CHECK(STREAM_LevelLoadAndInit("unit") == unit && unit->level == level && level->admdData->objects == intros);
+    CHECK(!ResolveObject::find(path(pathPrefix, "unit.drm").c_str()) && !DTPDataSection::getPointer(5));
+    CHECK(STREAM_LevelLoadAndInit("unit") == unit && unit->StreamUnitID == 33 && markersCreated == 2);
+    CHECK(unit->scriptObject.Get() && unit->scriptObject->m_unit == unit);
+    intros = unit->level->admdData->objects;
     CHECK(intros[1].objectListIndex == 2);
     checkExtraData(intros);
 
@@ -482,12 +621,38 @@ static void checkStream() {
             CHECK(!STREAM_LevelLoadAndInit(name) && !StreamTracker[1].used && introduced.empty() && !STREAM_GetStreamUnitWithName(name));
         }
     }
-    CHECK(object->Release() == 1 && DTPDataSection::getPointer(5)); // the first load still has its reference
-    CHECK(object->Release() == 0 && !DTPDataSection::getPointer(5));
-    unit->used = 0;
-    if (native) CHECK(ResolveObject::find(path(pathPrefix, "broken.drm").c_str())->Release() == 1);
+    STREAM_DumpUnit(unit, false);
+    STREAM_FreeResources();
+    CHECK(!DTPDataSection::getPointer(5));
+    GarbageCollector::s_instance->Collect();
+    unit = STREAM_LevelLoadAndInit("other");
+    CHECK(unit && !unit->scriptObject.Get() && scriptHandler.FindScript(UNITSCRIPT));
+    STREAM_DumpUnit(unit, false);
+    STREAM_FreeResources();
+    for (uint32_t type : {0u, UNITSCRIPT}) { // the default, if there is one
+        manager.defaultUnitType = type;
+        unit = STREAM_LevelLoadAndInit("plain");
+        CHECK(unit && !unit->scriptObject.Get() == !type && (!type || unit->scriptObject->HasSequences()));
+        STREAM_DumpUnit(unit, false);
+        STREAM_FreeResources();
+        GarbageCollector::s_instance->Collect();
+    }
+    // Only one of the spawn points becomes the player. IntroduceInstance ignores the others.
+    for (bool named : {true, false}) {
+        introduced.clear();
+        unit = STREAM_LevelLoadAndInit(named ? "named" : "first");
+        CHECK(unit && STREAM_GetSceneSpawn(*unit) == unit->level->admdData->objects + named);
+        CHECK((introduced == (named ? std::vector<std::string>{"100/18/33", "101/2/33", "102/3/33"} :
+                                      std::vector<std::string>{"100/2/33", "101/18/33", "102/3/33"})));
+        STREAM_DumpUnit(unit, false);
+        STREAM_FreeResources();
+        CHECK(!getByObjectListIndex(2)->resolveObject);
+        GarbageCollector::s_instance->Collect();
+    }
+    CHECK(!GarbageCollector::s_instance->NumObjects());
+    if (native) CHECK(!ResolveObject::find(path(pathPrefix, "broken.drm").c_str()));
 
-    for (auto name : {"objectlist.txt", "objlist.dat", "box.drm", "jensen.drm", "lamp.drm", "player.drm", "unit.drm"})
+    for (auto name : {"objectlist.txt", "objlist.dat", "box.drm", "jensen.drm", "lamp.drm", "player.drm", "unit.drm", "other.drm", "plain.drm", "named.drm", "first.drm"})
         CHECK(DeleteFileA(path(pathPrefix, name).c_str()));
     if (native) CHECK(DeleteFileA(path(pathPrefix, "broken.drm").c_str()));
     CHECK(RemoveDirectoryA(buildType));

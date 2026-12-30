@@ -1,11 +1,21 @@
 #include "cdcNative/game/NsInstance.h"
+#include "cdcNative/game/NsUnit.h"
 #include "cdcScript/cdcScript.h"
+#include "cdcScript/NativeFunctions.h"
 #include "cdcScript/NativeScriptType.h"
+#include "cdcScript/NativeValues.h"
 #include "cdcScript/ScriptManager.h"
 #include "cdcScript/ScriptObject.h"
 #include "cdcScript/ScriptSymbol.h"
+#include "cdcWorld/Instance.h"
+#include "cdcWorld/stream.h"
+#include "cdcWorld/StreamUnit.h"
 #include "game/_NsScaleformMovieController.h"
+#include "game/script/game/GameValues.h"
+#include "game/script/game/NativeMethods.h"
 #include "game/script/game/NsScaleformMovieController.h"
+#include "game/script/game/NsTriggerVolume.h"
+#include "game/script/game/NsUberObjectBase.h"
 
 using namespace cdc;
 
@@ -24,7 +34,7 @@ NsInstance_ScriptType::NsInstance_ScriptType() : // line 17918
 bool NsInstance_ScriptType::InitType(ScriptType *type) { // line 18205
 
 	NativeScriptType::InitType(type);
-	// TODO
+	InitInstanceMethods(*this); // TODO: the others
 
 	return true;
 }
@@ -32,6 +42,62 @@ bool NsInstance_ScriptType::InitType(ScriptType *type) { // line 18205
 ScriptObject *NsInstance_ScriptType::CreateObject(ScriptType *type) { // line 18448
 	// TODO: create NeInstance too
 	return new NsInstance(type);
+}
+
+// Its AI, or what translates the input of the player. There are no controllers here.
+static void NsActor_GetController(void*, int32_t, DataValue*, void *retVal) {
+	GCAssign<GCObject>(*static_cast<GCObject**>(retVal), nullptr);
+}
+
+class NsActor_ScriptType : public NativeScriptType {
+public:
+	NsActor_ScriptType() : NativeScriptType("game/script/game/game", "actor") {}
+
+	bool InitType(ScriptType *type) override {
+		NativeScriptType::InitType(type);
+		InitFunction(9, NsActor_GetController); // TODO: the others
+		return true;
+	}
+
+	ScriptObject *CreateObject(ScriptType *type) override { return new NsInstance(type); }
+};
+
+// Whether the player is in a briefing, a kind of conversation. They are missing here, so none is running.
+static void NsActorPlayer_IsInBriefing(void*, int32_t, DataValue*, void *retVal) { *(uint8_t*)retVal = false; }
+
+class NsActorPlayer_ScriptType : public NativeScriptType {
+public:
+	NsActorPlayer_ScriptType() : NativeScriptType("game/script/game/game", "actorplayer") {}
+
+	bool InitType(ScriptType *type) override {
+		NativeScriptType::InitType(type);
+		InitFunction(44, NsActorPlayer_IsInBriefing); // TODO: the others and the actor's
+		return true;
+	}
+
+	ScriptObject *CreateObject(ScriptType *type) override { return new NsInstance(type); }
+};
+
+class NsUnit_ScriptType : public NativeScriptType {
+public:
+	NsUnit_ScriptType() : NativeScriptType("game/script/game/game", "unit") {}
+	ScriptObject *CreateObject(ScriptType *type) override { return new NsUnit(type); }
+};
+
+// Methods of values that need the game. The others are in cdcScript/NativeValues.cpp.
+
+static uint32_t idOf(const void *reference) { // the first word of a reference
+	return *static_cast<const uint32_t*>(reference);
+}
+
+static void NtInstanceRef_Get(void *value, int32_t, DataValue*, void *retVal) {
+	Instance *instance = Instance::Find(idOf(value));
+	GCAssign<GCObject>(*static_cast<GCObject**>(retVal), instance ? instance->m_scriptObject.Get() : nullptr);
+}
+
+static void NtUnitRef_Get(void *value, int32_t, DataValue*, void *retVal) {
+	StreamUnit *unit = STREAM_GetStreamUnitWithID(idOf(value));
+	GCAssign<GCObject>(*static_cast<GCObject**>(retVal), unit ? unit->scriptObject.Get() : nullptr);
 }
 
 int32_t _NsScaleformMovieController::s_virtual = 0;
@@ -78,7 +144,7 @@ int32_t _NsScaleformMovieController::ProcessMovieFunction( // line 32685
 	ScriptSymbol& methodName,
 	ScriptNativeDynArray<NtScaleformValue> const& args)
 {
-	int32_t retval;
+	int32_t retval = 0; // stays zero if the function cannot run
 	uint8_t state = m_self->GetState();
 	
 	DataValue funArgs[2] = {
@@ -94,6 +160,13 @@ int32_t _NsScaleformMovieController::ProcessMovieFunction( // line 32685
 void Init_NativeScripts() { // line 44434
 	// TODO
 	auto *scriptManager = cdc::ScriptManager::s_instance;
+	// Includes some of the Nt types that are commented out below
+	auto methods = GetPlayerMethods();
+	methods.push_back({"instanceref", 7, NtInstanceRef_Get});
+	methods.push_back({"unitref", 10, NtUnitRef_Get});
+	RegisterNativeValues(*scriptManager, std::move(methods));
+	RegisterGameValues(*scriptManager);
+	RegisterNativeFunctions(*scriptManager);
 	// scriptManager->RegisterNativeScriptType(new NsSmartFunction_Actor_Action_Request_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NsSmartFunction_Actor_Movement_Teleport_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NsSmartBool_Actor_Action_IsPerforming_ScriptType());
@@ -123,9 +196,8 @@ void Init_NativeScripts() { // line 44434
 	// scriptManager->RegisterNativeScriptType(new NtVector_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtAccessCode_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtAction_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsActor_ScriptType());
+	scriptManager->RegisterNativeScriptType(new NsActor_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NsActorNpc_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsActorPlayer_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtActorSensor_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtActorTuneData_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NsAiController_ScriptType());
@@ -346,18 +418,19 @@ void Init_NativeScripts() { // line 44434
 	// scriptManager->RegisterNativeScriptType(new NtTerrainGroup_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtTimeManager_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NsTriggerPlaneBase_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsTriggerVolumeBase_ScriptType());
+	RegisterTriggerVolumes(*scriptManager);
 	// scriptManager->RegisterNativeScriptType(new NtTrophy_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtTutorial_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtTutorialData_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtTvShow_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsUberObjectBase_ScriptType());
+	RegisterUberObjectBase(*scriptManager);
 	// scriptManager->RegisterNativeScriptType(new NtUberObjectCommand_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtUberObjectEvent_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtUberObjectJoint_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtUberObjectQuery_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtUberObjectSectionID_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsUnit_ScriptType());
+	scriptManager->RegisterNativeScriptType(new NsActorPlayer_ScriptType());
+	scriptManager->RegisterNativeScriptType(new NsUnit_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtUnitRef_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtUpgradeDescriptor_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtValue_ScriptType());

@@ -1,7 +1,10 @@
 #pragma once
+#include <memory>
+#include <vector>
 #include "ResolveSection.h"
 
 namespace cdc { class NativeSoundRoot; }
+struct NativeDTPData;
 
 class DTPDataSection : public cdc::ResolveSection {
 	struct DTPData {
@@ -14,6 +17,7 @@ class DTPDataSection : public cdc::ResolveSection {
 		uint32_t payloadSize;
 #ifdef ICARUS_NATIVE_RESOURCES
 		cdc::NativeSoundRoot *sound; // converted, for resources that are a dtp::SoundPlex
+		NativeDTPData *native;
 		alignas(16)
 #endif
 		char data[];
@@ -29,6 +33,10 @@ public:
 	void construct(uint32_t id, void *drmSectionHeaderMaybe) override; // 0x24
 #ifdef ICARUS_NATIVE_RESOURCES
 	bool constructResolved(uint32_t id, const cdc::SectionRecord& record, uint32_t section) override;
+	void trackResolved(uint32_t id, const cdc::SectionRecord& record, uint32_t section) override;
+	void untrackResolved(uint32_t id, const cdc::SectionRecord& record) override;
+	using Convert = std::shared_ptr<void> (*)(const cdc::SectionRecord&, uintptr_t);
+	static void *getConverted(uint32_t id, Convert convert, bool borrowsRuntimeObjects);
 	void* GetResolveBasePointer(uint32_t) override; // 0x34
 #endif
 	void* GetBasePointer(uint32_t) override; // 0x30

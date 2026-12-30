@@ -42,6 +42,7 @@ public:
 	void Render() override;
 	void RenderWithoutCellTracing(RenderViewport& viewport) override;
 	ISceneCellGroup *CreateCellGroup(CellGroupData *data) override;
+	void RemoveCellGroup(ISceneCellGroup *group) override;
 	ISceneCellGroup *GetCellGroup(uint32_t index) override;
 	ISceneEntity *CreateEntity() override;
 };

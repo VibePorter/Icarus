@@ -1,0 +1,113 @@
+# Sensors, doors and uber objects
+
+Timed updates, actor sensors, trigger volumes, using objects, and the states of uber objects. The newest section is first. Test counts are those of the day a section was written.
+
+## Timed updates of objects
+
+Objects act through the process function of their family, and everything that moves uses the measured time. The order follows the 32-bit DXHRDC.exe (0x631190).
+
+* GameTracker::seconds is the time of a frame in the game. Scripts, objects, animations and movement all use it. The window clamps it to 0.25 s, automatic runs set it to 1/180 s, for scripts too now.
+* Order in spinnycube.cpp: scripts, INSTANCE_ProcessAll, sounds, sensors and trigger volumes, animations, INSTANCE_MoveAll, INSTANCE_AdditionalCollideAll, then poses and collision (cdcWorld/InstanceProcess.cpp).
+* ObjectComponent copies the functions of its family from ObjectManager. Init of uber objects and the player is called through them instead of by number. Only uber objects have a process function so far, and no family has an additionalCollide function.
+* INSTANCE_PlainDeath removes an instance after all objects were processed. Process functions have to use it instead of ReallyRemoveInstance. New instances act from the next frame on.
+* Velocity and acceleration (BallisticComponent) moved objects by 1/60 s each frame, whatever its length. Now they use the measured time. A frame longer than 1/15 s counts as 1/15 s for movement, as in retail, so objects slow down below 15 frames per second.
+
+Gaps:
+
+* Retail processes families in a fixed order, suspends objects that are far away, lets user data replace the functions of its family, and scales time (slow motion). None of this exists here.
+* When retail calls the collide function was not found, so it is stored but never called.
+* Moving objects do not collide or fall, and m_maxVel is not used. Only the "Yeet" button of the inspector sets a velocity.
+* Retail updates trigger volumes before scripts. Here they come after the objects.
+
+tests/process.cpp (new, `object_process`) covers the lookup of functions, order, removal and creation during the update, and movement at different frame rates. Verified on 2026-12-30 with MSVC RelWithDebInfo and Rust off:
+
+* `cmake --build <build-dir> --clean-first` and `ctest --test-dir <build-dir> -j 4 --output-on-failure` passed 36/36 x64 and 38/38 Win32. Fourteen memory-related tests, now with object_process, passed under AddressSanitizer (`/EHsc /fsanitize=address /Zi`) on both widths.
+* The hangar and Sarif HQ ran two cycles on both widths, exited with 0 and drew the same frames as before.
+* Temporary code, removed again, threw an object in the hangar and opened door 6a00 on both widths, with frames of about 10 and 64 ms. The object was within 0.01 units of the calculated place each time. The door ended at the same place and stopped after 0.71 and 0.76 s, a difference of less than one slow frame.
+* Not run: the "Yeet" button by hand, Rust, GNU, Linux, and a comparison with retail at run time.
+
+## Actor sensors and trigger volumes
+
+Doors close when the player leaves, and scripts learn who is near. Behavior follows the 32-bit DXHRDC.exe unless noted.
+
+* actorsensor 0 to 8 work (game/script/game/NtActorSensor.cpp). A sensor belongs to the script that has it as a member and calls its gamebase function 60 when an actor comes near its anchor or leaves. Shapes are spheres, cylinders and half cylinders, which nearly all shipped sensors use. Each sensor looks every second frame.
+* triggervolumebase 0 to 9 work (NsTriggerVolume.cpp). The volumes compare the last and the current place of the player, of instances that a script asked for, and on request of all objects made for triggers, and call functions 10 to 15.
+* actor 9 returns null, because there are no controllers.
+* The box or sphere of a volume is TriggerVolumeExtraData in the intro (object family 0x52). x64 converts it with a check of its size, and the inspector uses the same structure.
+* spinnycube.cpp updates both each frame, after the objects were processed. The feet are those of the walking player, or 1.6 m below the flying camera. The object of the player is there too, see PLAYER.md.
+* Turning off a sensor while somebody is near leaves its count too high, as in retail.
+
+Gaps:
+
+* There are no bodies, enemies, cloaking or restricted areas. A sensor that only looks for trespassers therefore senses no player, and one that filters by enemies no NPC. The functions about bodies and rays do nothing.
+* NPCs do not walk, so a sensor with a door width does not notice them.
+* Trigger planes, triggervolumebase 16 to 20 (effects) and the type for teleported actors are missing.
+* Only the original value of a sensor keeps it working. When its script is gone, copies stay valid but sense nobody.
+* stickybool 0 is now the only missing native function that the scene runs report. It also came up once for each object that the temporary code below used.
+
+tests/gamevalues.cpp covers shapes, events, counts, copies, scripts that change a sensor during its event, and volumes; tests/intro.cpp the converted data. Verified on 2026-12-29 with MSVC RelWithDebInfo and Rust off:
+
+* `cmake --build <build-dir> --clean-first` and `ctest --test-dir <build-dir> -j 4 --output-on-failure` passed 33/33 x64 and 35/35 Win32, and again after a last change to spinnycube.cpp. Twelve memory-related tests passed under AddressSanitizer on both widths after clean builds. The x64 engine without the Scaleform SDK builds.
+* The hangar and Sarif HQ ran two cycles on both widths, exited with 0 and drew the same frames as before.
+* Temporary code, removed again, walked up to 14 usable objects in Sarif HQ and 2 in the hangar, used each and left. Both doors in the hangar and the ordinary doors in Sarif HQ opened, got the event that nobody is near and closed. Some objects stay in their new state (sections in state 6 and 7, and three without a sensor), which was not compared with retail. Both widths logged the same.
+* Not run: walking through a door by hand in the window, startup without a scene, the interactive menu, Rust, GNU, Linux, and a comparison with retail at run time.
+
+## Using doors and switches, and more native functions
+
+The player can use uber objects: look at one from close by and press the action key (E). Doors open with their animation. Behavior follows the 32-bit DXHRDC.exe unless noted.
+
+* Trigger 0x13 works. UBEROBJECT_FindTarget (cdcObjects/UberObject.cpp) casts a ray from the camera against the boxes of the sections, checks range, facing side, flags and the script (uberobjectbase 19), and UBEROBJECT_Use runs uberobjectbase 18 and the transition. Reactions now name the user. spinnycube.cpp shows "[E]" in the middle of the screen while there is a target.
+* The data for this is UberObjectProp::Use, one for the object and one for each section, also converted on x64.
+* Sections play the animations of their transitions, and actions 2 (once) and 3 (repeat) work. A section with such animations holds its first frame until then, where it used to repeat it all the time.
+* actorplayer 44 (is a briefing running) and gamebase 41 (is the game being saved or loaded) return false, because neither exists here. Each door asks for both before it can be used.
+* instance 7 to 10 and 17, anchor 0 and 2, modelmarker 0 and 1, playerref 4 and sound 0 to 6, 8 and 10 (game/script/game) work. Sounds follow the anchor they play at.
+* music 0, 2 and 3 (NtMusic.cpp) compare, play and stop. A song that already plays in its slot goes on. A missing song is reported.
+* cinematic values work, but there is no player: each cinematic is reported and skipped, and a script that waits for one goes on after five seconds, as in retail when one does not load.
+
+Gaps:
+
+* Opened doors stayed open at this point. They close since actor sensors work, see above.
+* The box that use looks for stays where the closed door was. Objects could be used through walls at this point, see Collision in PLAYER.md.
+* Not checked: whether somebody is in the way, whether the player is busy, and the two extra visibility checks of Use. Objects that need an augmentation can't be used at all.
+* Transition::input tells apart use (8), drawers and cases (10) and breakable walls (14). All of them use the same key.
+* Action 4 and the animation graph are missing. Retail plays these animations through the graph.
+* Music changes at once instead of fading. music 1 (load for later) is missing, no shipped script that was scanned calls it.
+* soundgroup is missing, because sounds here have no groups that could change their volume. Its functions stop the script.
+* sound 7 and 9 and the messages at the end of a sound are missing. A modelmarker without an instance does nothing, where retail crashes.
+
+tests/uber.cpp covers use, the conversion of its data, rays and sides, and tests/gamevalues.cpp (new, `game_values`) the value types. Verified on 2026-12-29 with MSVC RelWithDebInfo and Rust off:
+
+* `ctest --test-dir <build-dir> -j 4 --output-on-failure` passed 31/31 x64 and 33/33 Win32. Twelve memory-related tests, now with game_values and object_construct, passed under AddressSanitizer on both widths after clean builds. The x64 engine without the Scaleform SDK builds.
+* The hangar and Sarif HQ ran two cycles on both widths and exited with 0. Both widths draw the same frames. The first and second cycle differ slightly in an animated display.
+* Temporary code, removed again, cast rays at each usable section of both levels, used it and logged states and bones over 90 frames on both widths, with the same result in Sarif HQ. Sliding doors open by 436 units, about their width, and stay. Security doors and lids turn. This calls the same functions as the key.
+* The temporary program with 250 shipped uber objects accepts all of them under AddressSanitizer and prints the same as before, except for the trigger that no longer counts as missing.
+* Not run: pressing the key by hand in the window, listening to music from a script, startup without a scene, the interactive menu, Rust, GNU, Linux, and a comparison with retail at run time.
+
+## States of uber objects
+
+Uber objects (doors, switches, lights and similar) now keep the states of their sections, and scripts can ask for them and send events. Behavior follows the 32-bit DXHRDC.exe.
+
+* cdcObjects/UberObjectState.cpp has the logic without engine dependencies: states, timed, conditional and random transitions, signals, flags, events with their commands, queries, and reactions that call the script. UberObjectHost is what it needs from the engine, and cdcObjects/UberObject.cpp implements it.
+* They are processed each frame with the measured time, see Timed updates above.
+* Objects send events to linked objects through IntroDataUberObject, whose links are now converted on x64.
+* cdcObjects/UberObjectConvert.cpp converts all of UberObjectProp on x64 and replaces the partial converter in ObjectSection.cpp. It refuses arrays that leave their section, except empty ones, which shipped objects have at its very end.
+* uberobjectbase 0 (query) and 1 (send an event) are in game/script/game/NsUberObjectBase.cpp.
+* Actions that work: change the render model (1), remove the section (5), send an event (0xC), broadcast a signal (0x10), show or hide (0x21), set a flag (0x22) and send an output (0x37).
+
+Gaps. Skipped triggers, commands and actions are reported once per kind on stderr:
+
+* Triggers about the player and characters, game mode, tilting and items are missing. Use by the player came later, see above.
+* Commands 8 and 9 and all other actions are missing. Most of these are effects, sounds and interface.
+* The message table of the object is not used.
+* Outputs to objects that are not loaded are lost and reported. Retail delivers them later.
+* Limit that retail does not have: 100 nested changes with a transition. For states that lead to each other at once retail has a limit of 10, which is kept.
+
+tests/uber.cpp builds serialized objects and covers the logic and malformed data. tests/intro.cpp covers links, and tests/scriptexec.cpp the script values. Verified on 2026-12-29 with MSVC RelWithDebInfo and Rust off, after clean builds:
+
+* CTest passed 27/27 x64 and 29/29 Win32. The ten memory-related tests passed under AddressSanitizer on both widths.
+* The hangar and Sarif HQ ran two cycles on both widths, exited with 0 and drew the same frames as before. Sections enter their initial states there. Level scripts do not start and nobody uses the objects, so no door has been opened in a level yet.
+* A temporary program, not in the repo, loaded 250 shipped uber objects under AddressSanitizer and sent each of their 2,174 events. Both widths printed the same states, actions and reactions. This first found the empty arrays above, which the x64 converter had refused.
+* The temporary script program, with stand-ins for the two functions, called the same 59,696 shipped functions. 32,567 ran to the end instead of 27,256. All 1,837 queries and 3,871 events had a valid value. Its queries give made-up answers, so this only covers the calls and values.
+* Not run: the functions of NsUberObjectBase.cpp from a script in a level, startup without a scene, the interactive menu, Rust, GNU, Linux, and a comparison with retail at run time.
+
+Units and instances start their scripts since then, see SCRIPTS.md. Missing native functions still cause 10,160 stops in the temporary program, most often actor 9, smartscript 2 and 16, instanceref 3 and briefing 2.

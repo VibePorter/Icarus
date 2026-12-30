@@ -166,6 +166,24 @@ GlobalPlayerInfo *getGlobalPlayerInfo(ObjectTracker *tracker) {
 #endif
 }
 
+DefaultScripts getDefaultScripts(ObjectTracker *tracker) {
+	void *data = objectData(tracker ? tracker->objBlob : nullptr, "generalbank");
+	if (!data)
+		return {};
+#ifdef ICARUS_NATIVE_RESOURCES
+	SectionBlock block;
+	if (!tracker->resolveObject || !tracker->resolveObject->m_pRecord ||
+		!block.find(*tracker->resolveObject->m_pRecord, reinterpret_cast<uintptr_t>(data), 1, 0xC4)) {
+		fprintf(stderr, "Global data: malformed generalbank\n");
+		return {};
+	}
+	return {block.raw(0xBC), block.raw(0xC0)};
+#else
+	auto *words = static_cast<uint32_t*>(data);
+	return {words[0xBC / 4], words[0xC0 / 4]};
+#endif
+}
+
 GlobalLoadingData getGlobalLoading(ResolveObject *resolveObject) {
 	void *data = objectData(resolveObject && resolveObject->m_pRecord ? (Object*)resolveObject->getRootWrapped() : nullptr, "GlobalLoading");
 	void *effects = g_resolveSections[7]->GetResolveBasePointer(kEffectsDtp);
