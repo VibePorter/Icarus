@@ -28,12 +28,23 @@ std::unique_ptr<NativeGlobalDatabase> convertGlobalDatabase(const SectionRecord&
 		return malformed<NativeGlobalDatabase>("GlobalDatabase");
 	COPY_WORDS(GlobalDatabase, pad0, pad4, 0x00, 0x08);
 	out.numGoals = block.raw(0x08);
-	COPY_WORDS(GlobalDatabase, pad10, pad10, 0x10, 0x8C);
+	COPY_WORDS(GlobalDatabase, pad10, pad10, 0x10, 0x20);
+	out.numFacts = block.raw(0x20);
+	COPY_WORDS(GlobalDatabase, pad28, pad28, 0x28, 0x6C);
+	out.numLookAtRules = block.raw(0x6C);
+	COPY_WORDS(GlobalDatabase, pad74, pad74, 0x74, 0x8C);
 	out.numScaleformStrings = block.raw(0x90);
 	COPY_WORDS(GlobalDatabase, pad94, pad94, 0x94, 0x1D0);
 	COPY_WORDS(GlobalDatabase, pad1d4, pad1d8, 0x1D4, 0x1DC);
 	out.numBarksEvents = block.raw(0x1DC);
-	COPY_WORDS(GlobalDatabase, pad1e4, globalParamInit, 0x1E4, 0x5B0);
+	COPY_WORDS(GlobalDatabase, pad1e4, lookAtGains, 0x1E4, 0x274);
+	out.numLookAtTunings = block.raw(0x274);
+	COPY_WORDS(GlobalDatabase, lookAtPlayerNear, globalParamInit, 0x27C, 0x5B0);
+	uintptr_t tunings;
+	SectionBlock array;
+	if (!block.pointer(0x278, tunings) || (out.numLookAtTunings && !array.find(record, tunings, out.numLookAtTunings, sizeof(dtp::LookAtTuning))))
+		return malformed<NativeGlobalDatabase>("table of looks");
+	out.lookAtTunings = reinterpret_cast<dtp::LookAtTuning*>(tunings);
 
 	if (!forEach(record, block, 0x0C, out.numGoals, goalBytes, [&](const SectionBlock& block, uint32_t) {
 		GoalDesc& out = native->goals.emplace_back();
@@ -53,6 +64,25 @@ std::unique_ptr<NativeGlobalDatabase> convertGlobalDatabase(const SectionRecord&
 		return block.string(record, 0x00, native->barkEvents.emplace_back());
 	}))
 		return malformed<NativeGlobalDatabase>("bark event");
+	if (!forEach(record, block, 0x70, out.numLookAtRules, 0x24, [&](const SectionBlock& block, uint32_t) {
+		dtp::LookAtRule& out = native->lookAtRules.emplace_back();
+		COPY_WORDS(dtp::LookAtRule, priority, tuning, 0x04, 0x24);
+		return block.string(record, 0x00, out.name);
+	}))
+		return malformed<NativeGlobalDatabase>("table of looks");
+	if (!forEach(record, block, 0x24, out.numFacts, 0x18, [&](const SectionBlock& block, uint32_t) {
+		BarkFact& out = native->facts.emplace_back();
+		COPY_WORDS(BarkFact, type, numValues, 0x04, 0x14);
+		uintptr_t values;
+		SectionBlock array;
+		if (!block.pointer(0x14, values) || (values && !array.find(record, values, out.numValues, 4)))
+			return false;
+		out.values = reinterpret_cast<const uint32_t*>(values); // numbers
+		return block.string(record, 0x00, out.name);
+	}))
+		return malformed<NativeGlobalDatabase>("fact");
+	out.facts = native->facts.empty() ? nullptr : native->facts.data();
+	out.lookAtRules = native->lookAtRules.empty() ? nullptr : native->lookAtRules.data();
 	out.goals = native->goals.empty() ? nullptr : native->goals.data();
 	out.scaleformStrings = native->scaleformStrings.empty() ? nullptr : native->scaleformStrings.data();
 	out.barkEvents = native->barkEvents.empty() ? nullptr : native->barkEvents.data();
@@ -78,8 +108,13 @@ std::unique_ptr<NativeGlobalPlayerInfo> convertGlobalPlayerInfo(const SectionRec
 	if (!upgrades.find(record, upgradesAt, 1, upgradeInfoBytes) || !upgrades.pointer(0x0C, values))
 		return malformed<NativeGlobalPlayerInfo>("upgrade info");
 	UpgradeInfo& out = native->upgradeInfo;
-	out.dword0 = upgrades.word(0x00);
-	out.dword4 = upgrades.word(0x04);
+	out.numAugmentations = upgrades.raw(0x00);
+	if (!forEach(record, upgrades, 0x04, out.numAugmentations, 4, [&](const SectionBlock& id, uint32_t) {
+		native->augmentations.push_back(id.word(0));
+		return true;
+	}))
+		return malformed<NativeGlobalPlayerInfo>("list of augmentations");
+	out.augmentations = native->augmentations.empty() ? nullptr : native->augmentations.data();
 	out.numInitialValues = upgrades.raw(0x08);
 	if (out.numInitialValues && !array.find(record, values, out.numInitialValues, sizeof(UpgradeInitialValue)))
 		return malformed<NativeGlobalPlayerInfo>("upgrade info");

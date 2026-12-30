@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <span>
 #include "ObjectiveManager.h"
@@ -196,6 +197,8 @@ void Mission::stateTransition(ObjectiveState targetState, bool force) {
 	}
 
 	m_state = targetState;
+	if (const char *trace = std::getenv("ICARUS_MENU_SMOKE"); trace && !std::strcmp(trace, "first-level"))
+		std::fprintf(stderr, "First-level mission id=%x state=%d name=%s\n", m_dtpIndex, int(targetState), getName());
 
 	// assign incrementing mission index
 	if (targetState == kInProgress) {
@@ -376,6 +379,8 @@ void Objective::stateTransition(ObjectiveState targetState, bool force) {
 			m_objectiveManager->leaveInProgress(this);
 
 		m_state = targetState;
+		if (const char *trace = std::getenv("ICARUS_MENU_SMOKE"); trace && !std::strcmp(trace, "first-level"))
+			std::fprintf(stderr, "First-level objective id=%x mission=%x state=%d name=%s\n", m_dtpIndex, m_mission ? m_mission->m_dtpIndex : 0, int(targetState), getName());
 
 		if (m_state != kNotAssigned)
 			m_mission->reinsertInOrder(this);

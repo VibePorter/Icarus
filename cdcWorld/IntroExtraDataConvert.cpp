@@ -119,6 +119,55 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 	return true;
 }
 
+bool playerData(const SectionRecord& record, uintptr_t address, NativeIntroExtraData& native) {
+	Block block;
+	if (!block.find(record, address, 1, 0x44) || block.raw(0) != dtp::IntroDataPlayer::kType) return false;
+	auto& out = native.player;
+	COPY_WORDS(dtp::IntroDataPlayer, type, dwordC, 0, 0x10);
+	out.numItems = block.raw(0x10);
+	COPY_WORDS(dtp::IntroDataPlayer, flags, playerModel, 0x18, 0x30);
+	COPY_WORDS(dtp::IntroDataPlayer, dword34, dword34, 0x34, 0x3C);
+	out.numAugmentations = block.raw(0x3C);
+	if (!forEach(record, block, 0x14, out.numItems, sizeof(dtp::InitialItem), [&](const Block& item, uint32_t) {
+		copyWords(item, 0, sizeof(dtp::InitialItem), reinterpret_cast<char*>(&native.initialItems.emplace_back()));
+		return true;
+	}) || !forEach(record, block, 0x40, out.numAugmentations, 0xC, [&](const Block& entry, uint32_t) {
+		auto& upgrades = native.upgrades.emplace_back();
+		if (!forEach(record, entry, 8, entry.raw(4), 4, [&](const Block& index, uint32_t) {
+			upgrades.push_back(index.word(0));
+			return true;
+		})) return false;
+		native.augmentations.push_back({entry.word(0), uint32_t(upgrades.size()), upgrades.empty() ? nullptr : upgrades.data()});
+		return true;
+	})) return false;
+	out.items = native.initialItems.empty() ? nullptr : native.initialItems.data();
+	out.augmentations = native.augmentations.empty() ? nullptr : native.augmentations.data();
+	return true;
+}
+
+bool npcData(const SectionRecord& record, uintptr_t address, NativeIntroExtraData& native) {
+	Block block, voice;
+	if (!block.find(record, address, 1, 4))
+		return false;
+	auto& out = native.npc;
+	out.type = block.raw(0);
+	out.ownVoice = 0xFFFF;
+	if (out.type != dtp::IntroDataNpc::kType) // of another kind, which may be shorter
+		return true;
+	uintptr_t voiceAt;
+	if (!block.find(record, address, 1, 0x4C) || !block.pointer(0x3C, voiceAt))
+		return false;
+	COPY_WORDS(dtp::IntroDataNpc, unknown4, unknown4, 0x04, 0x3C);
+	COPY_WORDS(dtp::IntroDataNpc, unknown40, unknown4A, 0x40, 0x4C);
+	if (voiceAt) {
+		if (!voice.find(record, voiceAt, 1, 8))
+			return false;
+		native.voice = {voice.word(0), static_cast<uint16_t>(voice.word(4))};
+		out.voice = &native.voice;
+	}
+	return true;
+}
+
 }
 
 std::unique_ptr<NativeIntroExtraData> convertIntroExtraData(const SectionRecord& record, uintptr_t address, uint32_t family) {
@@ -127,6 +176,8 @@ std::unique_ptr<NativeIntroExtraData> convertIntroExtraData(const SectionRecord&
 	auto native = std::make_unique<NativeIntroExtraData>();
 	native->family = family;
 	auto convert = family == NativeIntroExtraData::UberObject ? uberObject :
+		family == NativeIntroExtraData::Player ? playerData :
+		family == NativeIntroExtraData::Npc ? npcData :
 		family == NativeIntroExtraData::LensFlare ? lensFlare :
 		family == NativeIntroExtraData::TriggerVolume ? triggerVolume : deferred;
 	if (!convert(record, address, *native))

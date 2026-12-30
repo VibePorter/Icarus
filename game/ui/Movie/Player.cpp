@@ -26,6 +26,6 @@ bool MoviePlayer::render(unsigned width,unsigned height,RasterImage& image,std::
     Dictionary expanded;StaticFrame commands;if(!frame(expanded,commands,error))return false;return rasterPreview(movie,expanded,commands,width,height,image,error,{},&assets);
 }
 bool MoviePlayer::frame(Dictionary& expanded,StaticFrame& commands,std::string& error){
-    if(!runtime.snapshot(commands,error))return false;expanded=dictionary;std::map<size_t,std::string> overrides;for(const auto& command:commands.commands){const auto* node=runtime.scene()->get(command.instance);if(node&&node->textField)overrides.emplace(node->id,node->text);}return expandText(expanded,commands,fonts,error,overrides,runtime.textStyles())&&expandScalingGrids(expanded,commands,error);
+    if(!runtime.snapshot(commands,error))return false;expanded=dictionary;std::map<size_t,std::string> overrides;for(const auto& command:commands.commands){const auto* node=runtime.scene()->get(command.instance);if(node&&node->textField)overrides.emplace(node->id,node->text);}return expandText(expanded,commands,fonts,error,overrides,runtime.textStyles(),runtime.textRuns())&&expandScalingGrids(expanded,commands,error);
 }
 }

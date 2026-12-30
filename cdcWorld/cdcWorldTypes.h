@@ -56,6 +56,19 @@ struct HCapsule { // along z
 };
 static_assert(sizeof(HCapsule) == 0x40);
 
+struct HHull { // convex
+	float position[4]; // 0
+	float rotation[4]; // 10
+	uint8_t pad20[0x34];
+	HShape shape; // 54
+	uint8_t pad58[0xE];
+	uint8_t byte66; // lets beams through
+	uint8_t pad67;
+	uint32_t geometry; // 68, a serialized pointer. See CollisionData.h
+	uint32_t runtimeGeometry; // 6C
+};
+static_assert(sizeof(HHull) == 0x70);
+
 // What belongs to a segment. Only its arrays are pointers.
 struct HInfo {
 	uint32_t numSpheres; // 0
@@ -66,7 +79,8 @@ struct HInfo {
 	HMarker *markers; // 14
 	uint32_t numCapsules; // 18
 	HCapsule *capsules;
-	uint32_t numHulls; // 20, convex shapes. Three models have one, they are not used
+	uint32_t numHulls; // 20
+	HHull *hulls;
 };
 
 // On x86 these overlay serialized data. Native builds convert them in
@@ -81,7 +95,7 @@ struct Segment {
 };
 
 #ifndef ICARUS_NATIVE_RESOURCES
-static_assert(sizeof(Segment) == 0x40);
+static_assert(sizeof(Segment) == 0x40 && sizeof(HInfo) == 0x28);
 #endif
 
 struct SegmentList { // line 507

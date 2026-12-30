@@ -4,7 +4,6 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
-#include <cstdlib>
 #include <map>
 #include <memory>
 #include <limits>
@@ -73,7 +72,7 @@ struct Property {
     uint8_t flags=0;
 };
 struct Object{
-    enum Native{None,ObjectConstructor,ArrayConstructor,RegisterClass,MovieClipConstructor,CreateEmpty,AttachMovie,RemoveClip,Play,Stop,GetDepth,NextDepth,GotoPlay,GotoStop,AddProperty,SetPropFlags,AddListener,RemoveListener,Broadcast,InitBroadcaster,SetFocus,GetFocus,SuperConstructor,ExternalCallback,ExternalCall,ObjectValueOf,ObjectToString,ArrayJoin,FunctionCall,FunctionApply,FunctionToString,ClipToString,MathFunction,PrimitiveFunction,GetTimer,ArrayMethod,LocalToGlobal,GlobalToLocal,StringMethod,PrimitiveToString,ColorTransformConstructor,TransformConstructor,MatrixConstructor,KeyCode,KeyAscii,KeyIsDown,MouseShow,MouseHide,HitTest,ClipLoaderConstructor,LoadClip,UnloadClip,SwapDepths,SetTimer,ClearTimer} native=None;
+    enum Native{None,ObjectConstructor,ArrayConstructor,RegisterClass,MovieClipConstructor,CreateEmpty,AttachMovie,RemoveClip,Play,Stop,GetDepth,NextDepth,GotoPlay,GotoStop,AddProperty,SetPropFlags,AddListener,RemoveListener,Broadcast,InitBroadcaster,SetFocus,GetFocus,SuperConstructor,ExternalCallback,ExternalCall,HostService,ObjectValueOf,ObjectToString,ArrayJoin,FunctionCall,FunctionApply,FunctionToString,ClipToString,MathFunction,PrimitiveFunction,GetTimer,ArrayMethod,LocalToGlobal,GlobalToLocal,StringMethod,PrimitiveToString,ColorTransformConstructor,TransformConstructor,MatrixConstructor,KeyCode,KeyAscii,KeyIsDown,MouseShow,MouseHide,HitTest,ClipLoaderConstructor,LoadClip,UnloadClip,SwapDepths,SetTimer,ClearTimer} native=None;
     std::map<std::string,Property> props;size_t prototype=0;
     bool array=false;
     std::vector<size_t> interfaces;
@@ -96,7 +95,7 @@ struct Machine {
         need(!activeCalls&&!activeExecutions,"reentrant movie event");propertyWork=0;sliceInstructions=0;std::vector<bool> live(arena.size()+1);std::vector<size_t> work{root,global};
         auto retain=[&](Value v){if(v.type==Value::Object&&v.object)work.push_back(v.object);};for(const auto& item:classConstructors)retain(item.second);for(auto item:callbacks){retain(item.second.first);retain(item.second.second);}retain(focus);for(const auto& load:failedLoads){retain(load.first);retain(load.second);}for(const auto& timer:timers){retain(timer.second.self);retain(timer.second.function);for(const auto& arg:timer.second.args)retain(arg);}
         for(auto i=clipObjects.begin();i!=clipObjects.end();){if(scene&&scene->get(i->first)){work.push_back(i->second);++i;}else i=clipObjects.erase(i);}
-        for(auto i=textFields.begin();i!=textFields.end();)if(!scene||!scene->get(i->first)){htmlSources.erase(i->first);autoSizes.erase(i->first);i=textFields.erase(i);}else ++i;
+        for(auto i=textFields.begin();i!=textFields.end();)if(!scene||!scene->get(i->first)){htmlSources.erase(i->first);textRuns.erase(i->first);autoSizes.erase(i->first);i=textFields.erase(i);}else ++i;
         for(auto i=initializedClips.begin();i!=initializedClips.end();)if(!scene||!scene->get(*i))i=initializedClips.erase(i);else ++i;
         while(!work.empty()){size_t id=work.back();work.pop_back();if(!id||live[id])continue;live[id]=true;const auto& obj=object(Value::obj(id));if(obj.prototype)work.push_back(obj.prototype);if(obj.superThis)work.push_back(obj.superThis);if(obj.superConstructor)work.push_back(obj.superConstructor);for(auto interfaceId:obj.interfaces)work.push_back(interfaceId);for(const auto& item:obj.props){retain(item.second.value);retain(item.second.getter);retain(item.second.setter);}if(obj.function)for(size_t scope:obj.function->scopes)work.push_back(scope);}
         strings=0;properties=0;freeObjects.clear();std::set<const void*> pools;
@@ -112,6 +111,13 @@ struct Machine {
     MovieHost host;
     std::map<uint16_t,FontData> fonts;
     std::map<size_t,TextField> textFields;
+    std::map<size_t,std::vector<TextRun>> textRuns;
+    std::set<size_t> constructedClips;
+    bool drainingLoads=false;
+    struct PendingHostServices{std::string receiverPath,property;std::map<std::string,std::string> services;};
+    struct PendingClipReference{std::string receiverPath,property,clipPath;};
+    std::vector<PendingHostServices> pendingHostServices;
+    std::vector<PendingClipReference> pendingClipReferences;
     std::map<size_t,uint8_t> autoSizes; // fields whose box follows the text; the value is the edge that stays: 0 left, 1 right, 2 center
     void fitText(size_t id){
         auto mode=autoSizes.find(id);if(mode==autoSizes.end())return;auto& field=textFields.at(id);const auto* node=scene->get(id);
@@ -146,7 +152,7 @@ struct Machine {
     unsigned activeCalls=0,activeExecutions=0;
     std::set<size_t> initializedClips;
     std::deque<size_t> loadQueue;
-    void drainLoads(){size_t work=0;while(!loadQueue.empty()){need(++work<=limits.objects,"clip load event budget");size_t id=loadQueue.front();loadQueue.pop_front();if(!scene->get(id))continue;Value receiver=clipValue(id),load=get(receiver,"onLoad");if(callable(load))call(load,receiver,{});}}
+    void drainLoads(){size_t work=0;drainingLoads=true;while(!loadQueue.empty()){need(++work<=limits.objects,"clip load event budget");size_t id=loadQueue.front();loadQueue.pop_front();if(scene->get(id)){Value receiver=clipValue(id),load=get(receiver,"onLoad");if(callable(load))call(load,receiver,{});}applyInitialBindings();}drainingLoads=false;}
     struct Timer{double due=0,period=0;bool repeat=true;Value self,function;std::string method;std::vector<Value> args;};
     std::map<unsigned,Timer> timers;unsigned nextTimer=1;
     // Each timer runs at most once per step, so a long frame cannot pile up calls.
@@ -207,13 +213,14 @@ struct Machine {
     void propertyStep(){need(propertyWork<limits.instructions,"AVM1 property work budget");++propertyWork;}
     Value clipValue(size_t id){
         need(scene&&scene->get(id),"dead MovieClip handle");auto found=clipObjects.find(id);if(found!=clipObjects.end())return Value::obj(found->second);
-        const auto* node=scene->get(id);if(node->textField){TextField field=dictionary->texts.at(node->placement.character);std::string plain=node->text,error;if(field.flags&2){bool valid=plainHtml(field,node->text,field,plain,error);need(valid,error);htmlSources[id]=node->text;}if(host&&!plain.empty()&&plain[0]=='$'){MovieValue result;bool valid=host("getGloballyLocalizedString",{MovieValue(plain)},result,error);need(valid,error);if(result.type==MovieValue::String)plain=result.text;}bool valid=scene->setText(id,plain,error);need(valid,error);if(field.flags&0x40)autoSizes[id]=field.align;textFields[id]=std::move(field);fitText(id);}
+        const auto* node=scene->get(id);if(node->textField){TextField field=dictionary->texts.at(node->placement.character);std::string plain=node->text,error;if(field.flags&2){HtmlText html;bool valid=parseHtml(field,node->text,html,error);need(valid,error);field=html.field;plain=std::move(html.plain);textRuns[id]=std::move(html.runs);htmlSources[id]=node->text;}if(host&&!plain.empty()&&plain[0]=='$'){MovieValue result;bool valid=host("getGloballyLocalizedString",{MovieValue(plain)},result,error);need(valid,error);if(result.type==MovieValue::String){plain=result.text;textRuns.erase(id);}}bool valid=scene->setText(id,plain,error);need(valid,error);if(field.flags&0x40)autoSizes[id]=field.align;textFields[id]=std::move(field);fitText(id);}
         size_t objectId=create();auto& value=object(Value::obj(objectId));value.clip=id;if(scene->get(id)->sprite)value.prototype=clipPrototype;clipObjects.emplace(id,objectId);return Value::obj(objectId);
     }
     void initializeClip(size_t id){
         if(!scene||!scene->get(id)||!initializedClips.insert(id).second)return;
         Value receiver=clipValue(id);uint16_t character=scene->get(id)->placement.character;
         for(const auto& symbol:symbols)if(symbol.second==character){auto found=classConstructors.find(symbol.first);if(found!=classConstructors.end()){Value constructor=found->second;Value prototype=get(constructor,"prototype");need(prototype.type==Value::Object,"registered clip class prototype");object(receiver).prototype=prototype.object;call(constructor,receiver,{});break;}}
+        constructedClips.insert(id);applyInitialBindings();
         const auto* node=scene->get(id);if(!node)return;std::vector<size_t> children;for(auto item:node->children)children.push_back(item.second);
         for(size_t child:children)initializeClip(child);
         node=scene->get(id);if(!node)return;const Timeline* timeline=nullptr;if(id==scene->root())timeline=&dictionary->root;else{auto found=dictionary->sprites.find(character);if(found!=dictionary->sprites.end())timeline=&found->second;}
@@ -322,8 +329,19 @@ struct Machine {
             if((name=="_x"||name=="_y"||name=="_alpha"||name=="_xscale"||name=="_yscale"||name=="_rotation"||name=="_width"||name=="_height")&&!std::isfinite(number(value)))return;
             if(name=="_x"||name=="_y"||name=="_alpha"||name=="_visible"){handled=true;valid=scene->setNumber(obj.clip,name,name=="_visible"?double(truth(value)):number(value),error);}
             else if(name=="_name"){handled=true;valid=scene->setName(obj.clip,text(value),error);}
-            else if(scene->get(obj.clip)->textField&&name=="text"){handled=true;valid=scene->setText(obj.clip,text(value),error);htmlSources.erase(obj.clip);textFields.at(obj.clip).flags&=~2;if(valid)fitText(obj.clip);}
-            else if(scene->get(obj.clip)->textField&&name=="htmlText"){std::string html=text(value),plain;TextField field;valid=plainHtml(textFields.at(obj.clip),html,field,plain,error);if(valid)valid=scene->setText(obj.clip,plain,error);if(valid){htmlSources[obj.clip]=std::move(html);textFields[obj.clip]=std::move(field);fitText(obj.clip);}handled=true;}
+            else if(scene->get(obj.clip)->textField&&name=="text"){handled=true;valid=scene->setText(obj.clip,text(value),error);htmlSources.erase(obj.clip);textRuns.erase(obj.clip);textFields.at(obj.clip).flags&=~2;if(valid)fitText(obj.clip);}
+            else if(scene->get(obj.clip)->textField&&name=="htmlText"){std::string html=text(value);HtmlText decoded;valid=parseHtml(textFields.at(obj.clip),html,decoded,error);if(valid)valid=scene->setText(obj.clip,decoded.plain,error);if(valid){htmlSources[obj.clip]=std::move(html);textFields[obj.clip]=std::move(decoded.field);textRuns[obj.clip]=std::move(decoded.runs);fitText(obj.clip);}handled=true;}
+            else if(scene->get(obj.clip)->textField&&(name=="_width"||name=="_height")){
+                // TextField dimensions resize its layout box; sprite dimensions scale the matrix.
+                handled=true;
+                auto& field=textFields.at(obj.clip);const auto& matrix=scene->get(obj.clip)->placement.matrix;
+                const bool horizontal=name=="_width";const double axis=horizontal?std::hypot(matrix.a,matrix.b):std::hypot(matrix.c,matrix.d);
+                const double twips=axis?number(value)*20/axis:0;
+                if(twips>=0&&twips<=10000000){auto box=field.bounds;const int edge=horizontal?1:3;
+                    const int64_t end=int64_t(box[edge-1])+std::llround(twips);
+                    if(end<=INT32_MAX){box[edge]=int32_t(end);valid=scene->setBox(obj.clip,box,error);if(valid)field.bounds=box;}
+                }
+            }
             else if(name=="_currentframe"||name=="_totalframes"||name=="_parent"||name=="_root")return;
             else if(name=="_xscale"||name=="_yscale"||name=="_rotation"||name=="_width"||name=="_height"){
                 double n=number(value);need(std::isfinite(n),"nonfinite transform property");Matrix m=scene->get(obj.clip)->placement.matrix;double x=std::hypot(m.a,m.b),y=std::hypot(m.c,m.d);
@@ -373,6 +391,12 @@ struct Machine {
     struct Thrown{Value value;};
     struct Frame{size_t locals=0,thisObject=0;bool returned=false;unsigned tryDepth=0;std::optional<size_t> jump; // a branch that leaves a try block
     std::vector<Value> stack;std::vector<Value> registers=std::vector<Value>(256);std::vector<size_t> scopes;std::shared_ptr<std::vector<std::string>> pool=std::make_shared<std::vector<std::string>>();};
+    void applyInitialBindings(){
+        Frame frame;frame.locals=root;frame.thisObject=root;std::vector<PendingClipReference> remainingClips;std::vector<PendingHostServices> remainingServices;
+        for(const auto& binding:pendingClipReferences){Value receiver=variable(frame,binding.receiverPath),clip=variable(frame,binding.clipPath);if(receiver.type!=Value::Object||clip.type!=Value::Object||!object(receiver).clip||!constructedClips.count(object(receiver).clip)||!object(clip).clip){remainingClips.push_back(binding);continue;}set(receiver,binding.property,clip);}
+        for(const auto& binding:pendingHostServices){Value receiver=variable(frame,binding.receiverPath);if(receiver.type!=Value::Object||!object(receiver).clip||(!constructedClips.count(object(receiver).clip)&&!drainingLoads)){remainingServices.push_back(binding);continue;}Value controller=Value::obj(create());for(const auto& item:binding.services){need(!item.first.empty()&&!item.second.empty(),"empty host service binding");Value method=native(Object::HostService);object(method).nativeName=item.second;set(controller,item.first,method);}set(receiver,binding.property,controller);}
+        pendingClipReferences=std::move(remainingClips);pendingHostServices=std::move(remainingServices);
+    }
     Value variable(Frame& f,const std::string& name){
         size_t dot=name.find('.');if(dot!=std::string::npos){Value value=variable(f,name.substr(0,dot));size_t start=dot+1;while(true){size_t end=name.find('.',start);value=get(value,name.substr(start,end==std::string::npos?end:end-start));if(end==std::string::npos)return value;start=end+1;}}
         if(name=="_global")return Value::obj(global);if(name=="_root"||name=="_level0")return Value::obj(root);if(name=="this")return Value::obj(f.thisObject);
@@ -490,6 +514,7 @@ struct Machine {
         }
         if(fn.native==Object::ExternalCallback){need(args.size()==3&&args[0].type==Value::String,"ExternalInterface.addCallback arguments");if(!callable(args[2])||args[1].type!=Value::Object)return Value::boolean(false);charge(args[0].text);need(callbacks.size()<limits.properties,"external callback budget");callbacks[args[0].text]={args[1],args[2]};return Value::boolean(true);}
         if(fn.native==Object::ExternalCall){need(!args.empty()&&args[0].type==Value::String,"ExternalInterface.call arguments");need(bool(host),"missing host call: "+args[0].text);std::vector<MovieValue> values;for(size_t i=1;i<args.size();++i)values.push_back(exportValue(args[i]));MovieValue result;std::string error;bool valid=host(args[0].text,values,result,error);need(valid,error.empty()?"unsupported host call: "+args[0].text:error);return importValue(result);}
+        if(fn.native==Object::HostService){need(bool(host),"missing host service: "+fn.nativeName);std::vector<MovieValue> values;for(const auto& arg:args)values.push_back(exportValue(arg));MovieValue result;std::string error;bool valid=host(fn.nativeName,values,result,error);need(valid,error.empty()?"unsupported host service: "+fn.nativeName:error);return importValue(result);}
         if(fn.native==Object::ObjectValueOf)return self.type==Value::Object&&object(self).boxed?*object(self).boxed:self;
         if(fn.native==Object::ObjectToString&&self.type==Value::Object&&object(self).boxed)return string(text(*object(self).boxed));
         if(fn.native==Object::ObjectToString)return string("[object Object]");
@@ -664,10 +689,10 @@ struct Machine {
 }
 namespace {
 bool startMachine(Machine& m,StartupReport& output){
-    const MovieFile& movie=m.movie;try{need(m.limits.callDepth>0&&m.limits.callDepth<=128,"unsupported AVM1 call depth limit");m.bootstrap();for(const auto& item:m.initialVariables)m.assignPath(item.first,m.importValue(item.second));Machine::Frame frame;frame.locals=m.root;frame.thisObject=m.root;
+    const MovieFile& movie=m.movie;try{need(m.limits.callDepth>0&&m.limits.callDepth<=128,"unsupported AVM1 call depth limit");m.bootstrap();for(const auto& item:m.initialVariables)m.assignPath(item.first,m.importValue(item.second));m.applyInitialBindings();Machine::Frame frame;frame.locals=m.root;frame.thisObject=m.root;
         for(const auto& tag:movie.tags)if(tag.code==56){need(tag.offset<=movie.bytes.size()&&tag.size<=movie.bytes.size()-tag.offset,"ExportAssets bounds");Reader r{movie,tag.offset,tag.offset+tag.size};unsigned n=r.word();for(unsigned i=0;i<n;++i){uint16_t character=r.word();auto name=r.text();m.charge(name);m.exports.insert(name);m.symbols.emplace(name,character);}need(r.pos==r.end,"ExportAssets trailing bytes");}
         for(const auto& tag:movie.tags)if(tag.code==59){need(tag.offset<=movie.bytes.size()&&tag.size<=movie.bytes.size()-tag.offset&&tag.size>=2,"DoInitAction bounds");m.execute({tag.offset+2,tag.offset+tag.size},frame);++m.report.initBlocks;}
-        if(m.scene){m.initializeClip(m.scene->root());m.drainLoads();}
+        if(m.scene){m.initializeClip(m.scene->root());m.applyInitialBindings();m.drainLoads();m.applyInitialBindings();need(m.pendingHostServices.empty()&&m.pendingClipReferences.empty(),"initial host binding target not found");}
         else for(const auto& tag:movie.tags){if(tag.depth)continue;if(tag.code==1)break;if(tag.code==12){need(tag.offset<=movie.bytes.size()&&tag.size<=movie.bytes.size()-tag.offset,"DoAction bounds");m.execute({tag.offset,tag.offset+tag.size},frame);++m.report.rootBlocks;}}
         m.report.complete=true;m.report.status=m.scene?"initializers, first-frame actions and clip load handlers completed":"root startup slice completed";
     }catch(const Halt& e){m.report.status=e.what();}
@@ -686,6 +711,7 @@ bool MovieRuntime::load(const MovieFile& movie,std::string& error,StartupLimits 
 bool MovieRuntime::start(StartupReport& report){if(!impl){report={};report.status="runtime not loaded";return false;}if(impl->attempted){report=impl->machine->report;report.complete=false;report.status="startup already attempted; reload before retry";return false;}impl->attempted=true;return startMachine(*impl->machine,report);}
 MovieScene* MovieRuntime::scene(){return impl?&impl->scene:nullptr;}
 std::map<size_t,TextField> MovieRuntime::textStyles()const{return impl?impl->machine->textFields:std::map<size_t,TextField>{};}
+std::map<size_t,std::vector<TextRun>> MovieRuntime::textRuns()const{return impl?impl->machine->textRuns:std::map<size_t,std::vector<TextRun>>{};}
 bool MovieRuntime::setFonts(const TextFonts& fonts,std::string& error){
     error.clear();if(!impl||impl->attempted){error="bind fonts after load and before startup";return false;}size_t bytes=0;std::map<uint16_t,FontData> copied;for(const auto& item:fonts){if(!item.second){error="null runtime font";return false;}for(const auto& glyph:item.second->glyphs){if(glyph.shape.size()>32000000-bytes){error="runtime font byte budget";return false;}bytes+=glyph.shape.size();}copied.emplace(item.first,*item.second);}impl->machine->fonts=std::move(copied);return true;
 }
@@ -695,6 +721,12 @@ bool MovieRuntime::setVariable(const std::string& path,const MovieValue& value,s
 }
 bool MovieRuntime::setArray(const std::string& path,const std::vector<MovieValue>& values,std::string& error){
     error.clear();if(!impl||!impl->attempted){error="runtime has not started";return false;}auto& m=*impl->machine;try{Machine::Frame frame;frame.locals=m.root;frame.thisObject=m.root;Value target=m.variable(frame,path);need(target.type==Value::Object&&m.object(target).array,"host array path does not identify an array");need(values.size()<=m.limits.properties,"host array budget");m.set(target,"length",Value::num(0));for(size_t i=0;i<values.size();++i)m.set(target,std::to_string(i),m.importValue(values[i]));return true;}catch(const Halt& halt){error=halt.what();return false;}
+}
+bool MovieRuntime::bindHostServices(const std::string& receiverPath,const std::string& property,const std::map<std::string,std::string>& services,std::string& error){
+    error.clear();if(!impl){error="runtime not loaded";return false;}auto& m=*impl->machine;try{need(!property.empty()&&!services.empty(),"empty host service binding");for(const auto& item:services)need(!item.first.empty()&&!item.second.empty(),"empty host service binding");if(!impl->attempted){need(m.pendingHostServices.size()<m.limits.properties,"pending host service budget");m.pendingHostServices.push_back({receiverPath,property,services});return true;}Machine::Frame frame;frame.locals=m.root;frame.thisObject=m.root;Value receiver=m.variable(frame,receiverPath);need(receiver.type==Value::Object,"host service receiver is not an object");Value controller=Value::obj(m.create());for(const auto& item:services){Value method=m.native(Object::HostService);m.object(method).nativeName=item.second;m.set(controller,item.first,method);}m.set(receiver,property,controller);return true;}catch(const Halt& halt){error=halt.what();return false;}
+}
+bool MovieRuntime::bindClipReference(const std::string& receiverPath,const std::string& property,const std::string& clipPath,std::string& error){
+    error.clear();if(!impl){error="runtime not loaded";return false;}auto& m=*impl->machine;try{need(!property.empty(),"empty clip reference property");if(!impl->attempted){need(m.pendingClipReferences.size()<m.limits.properties,"pending clip reference budget");m.pendingClipReferences.push_back({receiverPath,property,clipPath});return true;}Machine::Frame frame;frame.locals=m.root;frame.thisObject=m.root;Value receiver=m.variable(frame,receiverPath),clip=m.variable(frame,clipPath);need(receiver.type==Value::Object&&clip.type==Value::Object&&m.object(clip).clip,"clip reference requires an existing display clip");m.set(receiver,property,clip);return true;}catch(const Halt& halt){error=halt.what();return false;}
 }
 bool MovieRuntime::invoke(const std::string& name,const std::vector<MovieValue>& args,MovieValue& result,StartupReport& report){
     if(!impl||!impl->attempted){report={};report.status="runtime has not started";return false;}auto& m=*impl->machine;bool nested=m.activeCalls||m.activeExecutions;try{if(!nested)m.beginSlice();auto found=m.callbacks.find(name);need(found!=m.callbacks.end(),"movie callback missing: "+name);auto callback=found->second;std::vector<Value> values;for(const auto& value:args)values.push_back(m.importValue(value));Value returned=m.call(callback.second,callback.first,values);if(!nested)m.drainLoads();result=m.exportValue(returned);m.report.objects=m.arena.size()-m.freeObjects.size();report=m.report;return true;}catch(const Halt& halt){m.report.complete=false;m.report.status=halt.what();report=m.report;return false;}

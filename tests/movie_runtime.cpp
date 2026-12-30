@@ -1,6 +1,7 @@
 #include "game/ui/Movie/Startup.h"
 #include "game/ui/Movie/Text.h"
 #include "game/ui/Movie/RasterPreview.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -26,6 +27,8 @@ int main(){
     Writer text;text.word(7);text.rect();text.byte(0x85);text.byte(0x21);text.word(9);text.word(100);for(unsigned i=0;i<4;++i)text.byte(255);text.byte(0);text.word(0);text.word(0);text.word(0);text.word(0);text.text("");text.text("A");
     add(movie,37,text.bytes);Writer place;place.byte(0x26);place.word(1);place.word(7);place.byte(0);place.text("label");add(movie,26,place.bytes);
     Dictionary dictionary;CHECK(buildDictionary(movie,dictionary,error));CHECK(dictionary.texts.at(7).initialText=="A"&&dictionary.texts.at(7).height==100&&dictionary.texts.at(7).font==9);
+    auto negativeIndent=movie;negativeIndent.bytes[negativeIndent.tags[0].size-7]=0xfc;negativeIndent.bytes[negativeIndent.tags[0].size-6]=0xff;
+    Dictionary signedDictionary;CHECK(buildDictionary(negativeIndent,signedDictionary,error)&&signedDictionary.texts.at(7).indent==-4);
     for(size_t n=0;n<text.bytes.size();++n){MovieFile bad;auto bytes=text.bytes;bytes.resize(n);add(bad,37,bytes);CHECK(!buildDictionary(bad,dictionary,error));}
     CHECK(buildDictionary(movie,dictionary,error));MovieScene scene;CHECK(scene.initialize(movie,dictionary,error));size_t label=scene.child(scene.root(),"label");CHECK(label&&scene.get(label)->text=="A");
     CHECK(scene.setText(label,"AA",error));CHECK(!scene.setText(scene.root(),"bad",error));CHECK(scene.setNumber(label,"_x",2,error));CHECK(!scene.setNumber(label,"_x",std::numeric_limits<double>::infinity(),error));
@@ -38,7 +41,19 @@ int main(){
     root(code);str(code,"created");code.push_back(0x4e);str(code,"_x");integer(code,12);code.push_back(0x4f);code.push_back(0);
     add(movie,12,code);MovieRuntime runtime;StartupReport report;CHECK(runtime.load(movie,error)&&runtime.start(report));auto* retained=runtime.scene();CHECK(retained->get(retained->child(1,"label"))->text=="AA");
     CHECK(retained->get(retained->child(1,"created"))->placement.matrix.x==240);CHECK(!runtime.start(report)&&report.status.find("already attempted")!=std::string::npos);CHECK(runtime.snapshot(frame,error));
+    CHECK(runtime.setVariable("_root.label._width",MovieValue(12.),error));CHECK(runtime.setVariable("_root.label._height",MovieValue(15.),error));
+    const auto* sized=runtime.scene()->get(runtime.scene()->child(1,"label"));CHECK(sized->placement.matrix.a==1&&sized->placement.matrix.d==1&&sized->resized&&sized->box[1]-sized->box[0]==240&&sized->box[3]-sized->box[2]==300);
+    CHECK(runtime.setVariable("_root.label._width",MovieValue(-1.),error));CHECK(runtime.scene()->get(runtime.scene()->child(1,"label"))->box[1]-runtime.scene()->get(runtime.scene()->child(1,"label"))->box[0]==240);
     auto invalid=movie;invalid.tags[0].size=SIZE_MAX;CHECK(!runtime.load(invalid,error)&&runtime.scene()==retained);CHECK(runtime.load(movie,error)&&runtime.start(report));
+    runtime.setHost([](const std::string& name,const std::vector<MovieValue>&,MovieValue& result,std::string& error){if(name!="HasMissionsCompleted"){error="unexpected host service";return false;}result=MovieValue(true);return true;});
+    CHECK(runtime.bindHostServices("_root","controller",{{"HasMissionsCompleted","HasMissionsCompleted"}},error));MovieValue hostResult;
+    CHECK(runtime.invokeMethod("_root.controller.HasMissionsCompleted",{},hostResult,report)&&hostResult.type==MovieValue::Boolean&&hostResult.number);
+    CHECK(runtime.bindClipReference("_root","labelAlias","_root.label",error));CHECK(runtime.setVariable("_root.labelAlias._x",MovieValue(31.),error));
+    CHECK(runtime.scene()->get(runtime.scene()->child(1,"label"))->placement.matrix.x==620);
+    MovieRuntime prestart;CHECK(prestart.load(movie,error));prestart.setHost([](const std::string& name,const std::vector<MovieValue>&,MovieValue& result,std::string&){if(name!="HasMissionsCompleted")return false;result=MovieValue(true);return true;});
+    CHECK(prestart.bindClipReference("_root","labelAlias","_root.label",error));CHECK(prestart.bindHostServices("_root","controller",{{"HasMissionsCompleted","HasMissionsCompleted"}},error));CHECK(prestart.start(report));
+    CHECK(prestart.invokeMethod("_root.controller.HasMissionsCompleted",{},hostResult,report)&&hostResult.type==MovieValue::Boolean&&hostResult.number);CHECK(prestart.setVariable("_root.labelAlias._x",MovieValue(31.),error));
+    CHECK(prestart.scene()->get(prestart.scene()->child(1,"label"))->placement.matrix.x==620);
     // Unsupported behavior halts but preserves preceding scene mutations.
     code.clear();root(code);str(code,"_x");integer(code,5);code.push_back(0x4f);code.push_back(0xff);code.push_back(0);code.push_back(0);
     auto halted=movie;halted.tags.pop_back();add(halted,12,code);CHECK(runtime.load(halted,error)&&!runtime.start(report)&&report.opcode==0xff);CHECK(runtime.scene()->get(1)->placement.matrix.x==100);
@@ -47,14 +62,29 @@ int main(){
     for(size_t n=0;n<glyph().size();++n)CHECK(!decodeGlyph(glyph().data(),n,outline,error));
     DisplayLimits edges;edges.maxEdges=3;CHECK(!decodeGlyph(glyph().data(),glyph().size(),outline,error,edges));
     TextLayout layout;auto field=dictionary.texts.at(7);CHECK(layoutText(field,font,"AA",layout,error)&&layout.glyphs.size()==2&&layout.glyphs[0].x==40&&layout.glyphs[1].x==130&&layout.glyphs[0].y==120);
+    CHECK(layoutText(signedDictionary.texts.at(7),font,"A",layout,error)&&layout.glyphs[0].x==36);
     field.align=1;CHECK(layoutText(field,font,"A",layout,error)&&layout.glyphs[0].x==60);field.align=2;CHECK(layoutText(field,font,"A",layout,error)&&layout.glyphs[0].x==50);
     field.align=0;field.flags|=0x2000;CHECK(layoutText(field,font,"A\r\nA",layout,error)&&layout.lines==2&&layout.glyphs[1].y==220);
     CHECK(!layoutText(field,font,"B",layout,error));CHECK(!layoutText(field,font,"\xc0\x80",layout,error));CHECK(!layoutText(field,font,"\xed\xa0\x80",layout,error));CHECK(!layoutText(field,font,"\xe2",layout,error));CHECK(!layoutText(field,font,"AA",layout,error,1));
     field.flags|=2;CHECK(!layoutText(field,font,"A",layout,error));CHECK(layoutText(field,font,"",layout,error));
+    HtmlText decoded;field.flags|=2;field.color={255,255,255,255};
+    CHECK(parseHtml(field,"<font color=\"#CC841B\"><b>A</b></font>A",decoded,error));
+    CHECK(decoded.plain=="AA"&&decoded.runs.size()==2&&decoded.runs[0].text=="A"&&decoded.runs[0].bold);
+    CHECK(decoded.runs[0].color.r==0xcc&&decoded.runs[0].color.g==0x84&&decoded.runs[0].color.b==0x1b);
+    CHECK(decoded.runs[1].text=="A"&&!decoded.runs[1].bold&&decoded.runs[1].color.r==255);
+    for(const auto& malformed:{"<b>A","A</b>","<font color=\"#GGGGGG\">A</font>","<b><font color=\"#CC841B\">A</b></font>"})
+        CHECK(!parseHtml(field,malformed,decoded,error));
+    CHECK(parseHtml(field,"<font color=\"#CC841B\"><b>F1</b></font> null",decoded,error));
+    CHECK(decoded.plain=="F1 null"&&decoded.runs.size()==2&&decoded.runs[0].text=="F1"&&decoded.runs[0].bold&&decoded.runs[1].text==" null");
     // A real outline reaches the CPU renderer, bounded by its text-field mask.
     CHECK(scene.initialize(movie,dictionary,error)&&scene.snapshot(dictionary,frame,error));CHECK(expandText(dictionary,frame,{{9,&font}},error));CHECK(frame.commands.size()==5);
     RasterImage image;CHECK(rasterPreview(movie,dictionary,frame,20,20,image,error));CHECK(image.rgba[(5*20+5)*4+3]==255&&image.rgba[(5*20+2)*4+3]==0);
     auto badFont=font;badFont.glyphs[0].shape={0xff};Dictionary fresh;CHECK(buildDictionary(movie,fresh,error)&&scene.snapshot(fresh,frame,error));size_t original=frame.commands.size();CHECK(!expandText(fresh,frame,{{9,&badFont}},error)&&frame.commands.size()==original&&fresh.shapes.empty());
+    Dictionary rich;StaticFrame richFrame;DrawCommand textCommand{};textCommand.kind=DrawCommand::Unsupported;textCommand.object.character=7;textCommand.instance=42;richFrame.commands.push_back(textCommand);
+    CHECK(parseHtml(field,"<font color=\"#CC841B\"><b>A</b></font>A",decoded,error));rich.texts[7]=decoded.field;
+    CHECK(expandText(rich,richFrame,{{9,&font}},error,{{42,decoded.plain}},{{42,decoded.field}},{{42,decoded.runs}}));CHECK(richFrame.commands.size()==10);
+    CHECK(std::count_if(richFrame.commands.begin(),richFrame.commands.end(),[](const DrawCommand& c){return c.kind==DrawCommand::ShapeDraw;})==7);
+    bool gold=false,white=false;for(const auto& item:rich.shapes){const auto& color=item.second.fills[0].color;gold|=color.r==0xcc&&color.g==0x84&&color.b==0x1b;white|=color.r==255&&color.g==255&&color.b==255;}CHECK(gold&&white);
     // Frame-one attachment clones instances; later removal invalidates descendants.
     MovieFile sprites;sprites.version=8;add(sprites,39,{2,0,1,0});add(sprites,26,place.bytes,1);add(sprites,1,{},1);Dictionary clips;CHECK(buildDictionary(sprites,clips,error)&&scene.initialize(sprites,clips,error));
     size_t attached=0;CHECK(scene.attach(sprites,clips,1,2,"attached",16385,attached,error));size_t descendant=scene.child(attached,"label");CHECK(descendant&&scene.get(descendant)->parent==attached);CHECK(scene.remove(attached,error)&&!scene.get(descendant));

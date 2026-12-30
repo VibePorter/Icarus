@@ -45,6 +45,8 @@
 #include "game/CoronasManager.h"
 #include "game/DeferredRenderingObject.h"
 #include "game/DX3Player.h"
+#include "game/Actor/Barks.h"
+#include "game/Actor/LookAtPlayer.h"
 #include "game/Gameloop.h"
 #include "game/GlobalData.h"
 #include "game/GlobalParamManager.h"
@@ -572,6 +574,7 @@ struct HackCamera : private cdc::ICamera {
 	bool walks = false; // otherwise it flies through everything
 	bool crouches = false;
 	cdc::Walker walker;
+	CollisionWalkSpace walkSpace;
 	cdc::Vector walkerEyes { 0.f, 0.f, 0.f };
 	cdc::Matrix viewMatrix = cdc::identity4x4;
 
@@ -617,11 +620,6 @@ struct HackCamera : private cdc::ICamera {
 
 	// Values from -1 to 1, relative to where the camera looks
 	void walk(float forward, float sideways, bool sprint, bool jump, float seconds) {
-		struct : cdc::WalkSpace {
-			cdc::Vector move(const cdc::CollideBody& body, cdc::VectorArg from, cdc::VectorArg delta) override { return COLLISION_Move(body, from, delta); }
-			bool floor(cdc::VectorArg from, float depth, cdc::CollideHit& hit) override { return COLLISION_Floor(from, depth, hit); }
-			bool fits(const cdc::CollideBody& body, cdc::VectorArg at) override { return COLLISION_Fits(body, at); }
-		} space;
 		// Something else has moved the camera
 		if (cameraPosition.x != walkerEyes.x || cameraPosition.y != walkerEyes.y || cameraPosition.z != walkerEyes.z)
 			walker.place(cameraPosition + cdc::Vector{0.f, 0.f, -cdc::walkStanding.eyes});
@@ -633,7 +631,7 @@ struct HackCamera : private cdc::ICamera {
 		input.sprint = sprint;
 		input.crouch = crouches;
 		input.jump = jump;
-		walker.update(space, input, seconds);
+		walker.update(walkSpace, input, seconds);
 		cameraPosition = walkerEyes = walker.eyes();
 	}
 
@@ -1262,22 +1260,33 @@ int spinnyCube(HWND window,
     auto& settings=settingsStore.values;
 	bool gamePaused = false;
 	const char *menuSmoke = std::getenv("ICARUS_MENU_SMOKE");
+	const bool firstLevelTrace=menuSmoke&&!std::strcmp(menuSmoke,"first-level");
+	float traceTargetX=0,traceTargetY=0;char traceExtra=0;
+	const char* traceWalk=firstLevelTrace?std::getenv("ICARUS_FIRST_LEVEL_WALK_TO"):nullptr;
+	const bool traceWalkEnabled=traceWalk&&std::sscanf(traceWalk,"%f,%f%c",&traceTargetX,&traceTargetY,&traceExtra)==2&&std::isfinite(traceTargetX)&&std::isfinite(traceTargetY);
+	if(traceWalk&&!traceWalkEnabled){std::fprintf(stderr,"ICARUS_FIRST_LEVEL_WALK_TO requires finite x,y\n");return 2;}
+	float traceViaX=0,traceViaY=0;traceExtra=0;
+	const char* traceVia=firstLevelTrace?std::getenv("ICARUS_FIRST_LEVEL_WALK_VIA"):nullptr;
+	const bool traceViaEnabled=traceVia&&std::sscanf(traceVia,"%f,%f%c",&traceViaX,&traceViaY,&traceExtra)==2&&std::isfinite(traceViaX)&&std::isfinite(traceViaY);
+	if(traceVia&&(!traceWalkEnabled||!traceViaEnabled)){std::fprintf(stderr,"ICARUS_FIRST_LEVEL_WALK_VIA requires WALK_TO and finite x,y\n");return 2;}
+	bool traceWalkReached=false,traceViaReached=false;
 	bool promptFound=false,promptLost=false;
     const bool journalSmoke=menuSmoke&&!std::strcmp(menuSmoke,"objectives");
     unsigned journalFrames=0,journalRounds=0;
     bool journalFixtureActivated=false;
     unsigned menuFrames = 0, menuWorldFrames = 0, pauseTestFrames = 0, titleFrames=0, pauseRounds=0, titleReturns=0;
     const bool pauseSmoke=menuSmoke&&(!std::strcmp(menuSmoke,"pause")||!std::strcmp(menuSmoke,"pause-title")||!std::strcmp(menuSmoke,"pause-exit")||!std::strcmp(menuSmoke,"pause-cancel")||!std::strcmp(menuSmoke,"pause-mouse"));
-	if (menuSmoke && (sceneName || (std::strcmp(menuSmoke, "idle") && std::strcmp(menuSmoke, "newgame") && std::strcmp(menuSmoke, "exit") && std::strcmp(menuSmoke, "back") && !pauseSmoke && std::strcmp(menuSmoke,"prompt")&&!journalSmoke))) {
+	if (menuSmoke && (sceneName || (std::strcmp(menuSmoke, "idle") && std::strcmp(menuSmoke, "newgame") && std::strcmp(menuSmoke, "exit") && std::strcmp(menuSmoke, "back") && !pauseSmoke && std::strcmp(menuSmoke,"prompt")&&!journalSmoke&&!firstLevelTrace))) {
 		std::fprintf(stderr, "ICARUS_MENU_SMOKE requires startup without a scene and idle/newgame/exit/back/pause\n");
 		return 2;
 	}
 #if ENABLE_IMGUI
 	auto movieMenu=std::make_unique<icarus::movie::EngineMenu>();
 	std::unique_ptr<icarus::movie::EngineMenu> pauseMovie;
+	std::unique_ptr<icarus::movie::EngineMenu> objectivesMovie;
 	std::unique_ptr<icarus::movie::EngineMenu> hudReticle;
 	bool hudAttempted=false;
-    bool objectivesOpen=false,objectivesPreviousMouseLook=true;
+    bool objectivesOpen=false,objectivesFallback=false,objectivesPreviousMouseLook=true;
     icarus::ui::ObjectivesView objectivesView;
 	if (mainMenuActive) movieMenu->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings);
 #endif
@@ -1293,6 +1302,32 @@ int spinnyCube(HWND window,
 		smokeCycles = static_cast<unsigned>(parsed);
 	}
 	const bool smoke = smokeCycles != 0;
+	unsigned smokeFrameLimit = 5;
+	if (const char *frames = std::getenv("ICARUS_SCENE_FRAMES")) {
+		char *end = nullptr;
+		const auto parsed = std::strtoul(frames, &end, 10);
+		if (!smoke || !parsed || !*frames || *end || frames[0] == '-' || parsed > 10000) {
+			std::fprintf(stderr, "ICARUS_SCENE_FRAMES requires scene smoke and a frame count from 1 to 10000\n");
+			return 2;
+		}
+		smokeFrameLimit = static_cast<unsigned>(parsed);
+	}
+	// Automatic runs leave out static scenery unless ICARUS_SCENE_SCENERY is 1. With "all" they also
+	// draw what is outside of the view. ICARUS_SCENE_VIEW is spawn, to look from where the player
+	// starts, or x,y,z with an optional yaw and pitch in degrees.
+	const char *scenery = std::getenv("ICARUS_SCENE_SCENERY"), *sceneView = std::getenv("ICARUS_SCENE_VIEW");
+	float viewAt[5]{};
+	const bool placedView = sceneView && std::sscanf(sceneView, "%f,%f,%f,%f,%f",
+		&viewAt[0], &viewAt[1], &viewAt[2], &viewAt[3], &viewAt[4]) >= 3;
+	if ((scenery && std::strcmp(scenery, "0") && std::strcmp(scenery, "1") && std::strcmp(scenery, "all")) ||
+		(sceneView && !placedView && std::strcmp(sceneView, "spawn"))) {
+		std::fprintf(stderr, "ICARUS_SCENE_SCENERY has to be 0, 1 or all, and ICARUS_SCENE_VIEW spawn or x,y,z,yaw,pitch\n");
+		return 2;
+	}
+	const bool showScenery = !smoke || (scenery && std::strcmp(scenery, "0"));
+	const bool viewSpawn = !smoke || sceneView;
+	if (smoke && scenery && !std::strcmp(scenery, "all")) useFrustumCulling = false;
+	uint32_t sceneryDrawn = 0;
 	StreamUnit *startupUnit = nullptr;
 	// A level that is loaded directly has no story behind it. The chooser of the developers fills
 	// it, with the first chapter unless ICARUS_CHAPTER says otherwise (0 for none). New Game is left
@@ -1327,7 +1362,7 @@ int spinnyCube(HWND window,
 	while (true)
 	{
 		const auto frameTime = std::chrono::steady_clock::now();
-		const float frameSeconds = std::clamp(
+		const float frameSeconds = firstLevelTrace&&!mainMenuActive ? 1.f/30.f : std::clamp(
 			std::chrono::duration<float>(frameTime - previousFrameTime).count(), 0.0f, 0.25f);
         settingsStore.tick(frameSeconds);
         cdc::SetAudioBusGain(cdc::AudioBus::Effects,float(settings.value("SFXVolume")/128));
@@ -1350,10 +1385,10 @@ int spinnyCube(HWND window,
             startupUnit=nullptr;sceneName=nullptr;mainMenuActive=true;gamePaused=false;camera.walks=false;
             titleFrames=0;menuWorldFrames=0;pauseTestFrames=0;++titleReturns;
             objectiveManager.uninit();ResetStickyValues();
-            if(auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr)player->pickups=PlayerPickups{};
+            if(auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr)player->TakeEquipment();
             mouseLook=false;mouseKeyboard->setCursorGrab(false);
 #if ENABLE_IMGUI
-            pauseMovie.reset();hudReticle.reset();hudAttempted=false;objectivesOpen=false;objectivesView.reset();
+            pauseMovie.reset();objectivesMovie.reset();objectivesFallback=false;hudReticle.reset();hudAttempted=false;objectivesOpen=false;objectivesView.reset();
             uiact.selectedRenderTerrain=nullptr;uiact.selectedModel=nullptr;uiact.selectedBatch=nullptr;uiact.selectedVertexDecl=nullptr;
             uiact.selectedMaterial=nullptr;uiact.selectedSubMaterial=nullptr;uiact.selectedScriptType=nullptr;
             selectedMission=nullptr;
@@ -1390,16 +1425,20 @@ int spinnyCube(HWND window,
 				goto end;
 			}
 			const auto *admd = startupUnit->level->admdData;
-			const auto *intro = !smoke ? STREAM_GetSceneSpawn(*startupUnit) :
+			const auto *intro = viewSpawn ? STREAM_GetSceneSpawn(*startupUnit) :
 				admd->numObjects ? admd->objects : nullptr;
 			if (intro) uiact.camTeleport({intro->position[0], intro->position[1],
-				intro->position[2] + (!smoke ? 580.f : 1.6f)}, intro->rotation[2]);
-			if (!smoke) placePlayer(); // hidden before anything asks for collision
-			cdc::CollideHit floor;
+				intro->position[2] + (viewSpawn ? 580.f : 1.6f)}, intro->rotation[2]);
+			if (smoke && placedView) {
+				uiact.camTeleport({viewAt[0], viewAt[1], viewAt[2]}, viewAt[3] * 0.0174532925f);
+				camera.cameraRotation.x = viewAt[4] * 0.0174532925f;
+			}
+			if (!smoke || (viewSpawn && !placedView)) placePlayer(); // hidden before anything asks for collision
+			CollisionHit floor;
 			camera.walks = !smoke && COLLISION_Floor(camera.cameraPosition, 100.f * cdc::walkMetre, floor);
 			if (!smoke && !camera.walks)
 				std::fprintf(stderr, "No floor below the start of %s, flying instead (N to walk)\n", sceneName);
-			if (!smoke) startupUnit->imfShowRange[1] = static_cast<int>(admd->numIMFRefs);
+			if (showScenery) startupUnit->imfShowRange[1] = static_cast<int>(admd->numIMFRefs);
 			if (smoke)
 				std::fprintf(stderr, "Scene smoke loaded %s, unit %d, intros %u, IMF references %u\n",
 					sceneName, startupUnit->StreamUnitID, admd->numObjects, admd->numIMFRefs);
@@ -1420,6 +1459,7 @@ int spinnyCube(HWND window,
 
 			#if ENABLE_IMGUI
 			if (mainMenuActive && !menuSmoke && movieMenu->active()) movieMenu->message(msg.message, msg.wParam, msg.lParam);
+            if(gamePaused&&objectivesOpen&&!menuSmoke&&objectivesMovie&&objectivesMovie->active())objectivesMovie->message(msg.message,msg.wParam,msg.lParam);
             if(gamePaused&&!objectivesOpen&&!menuSmoke&&pauseMovie)pauseMovie->message(msg.message,msg.wParam,msg.lParam);
 			#endif
 			mouseKeyboard->processWndProc(msg.message, msg.wParam, msg.lParam);
@@ -1453,18 +1493,22 @@ int spinnyCube(HWND window,
 		mouseKeyboard->update();
 #if ENABLE_IMGUI
         if(journalSmoke&&startupUnit&&!mainMenuActive){
-            // In the opt-in second round only, assign an installed objective to exercise a populated journal.
+            // In the opt-in second round, assign installed objectives; two rows can exercise selection.
             if(journalRounds==1&&!journalFixtureActivated){
+                const size_t wanted=std::getenv("ICARUS_MISSION_SMOKE_TWO")?2:1;size_t assigned=0;
                 for(auto* mission:objectiveManager.m_missions)if(mission->m_dtpMission&&!mission->m_primaryObjectives.empty()){
                     mission->m_primaryObjectives.front()->stateTransition(ObjectiveState::kInProgress,true);
-                    journalFixtureActivated=!icarus::ui::listedMissions(objectiveManager,false).empty();if(journalFixtureActivated)break;
+                    objectiveManager.startMission(mission);
+                    if(++assigned==wanted)break;
                 }
+                journalFixtureActivated=icarus::ui::listedMissions(objectiveManager,false).size()>=wanted;
                 if(!journalFixtureActivated){std::fprintf(stderr,"Journal smoke: no installed objective available\n");exitCode=1;goto end;}
             }
             // Inject at the producer boundary so the same bound-input path handles both opens and a close.
             if((!objectivesOpen&&menuWorldFrames==5+journalRounds*10&&journalRounds<2)||(objectivesOpen&&journalFrames==60&&journalRounds==0))mouseKeyboard->state.keys[cdc::Input_Objectives]=127;
             if(objectivesOpen&&journalFrames==60&&journalRounds==1)io.AddKeyEvent(ImGuiKey_Escape,true);
             else io.AddKeyEvent(ImGuiKey_Escape,false);
+            if(objectivesOpen&&journalRounds==1&&journalFrames==5&&objectivesMovie){const LPARAM point=MAKELPARAM(170,145);objectivesMovie->message(WM_MOUSEMOVE,0,point);objectivesMovie->message(WM_LBUTTONDOWN,MK_LBUTTON,point);objectivesMovie->message(WM_LBUTTONUP,0,point);}
         }
 #endif
 		inputSystem.CombineInputs(0);
@@ -1502,11 +1546,16 @@ int spinnyCube(HWND window,
 		}
 
         bool objectivesHandled=false;
-        if(!mainMenuActive&&!io.WantTextInput&&(objectivesOpen||!gamePaused)&&
-            (inputSystem.IsKeyPressed(cdc::Input_Objectives)||(objectivesOpen&&ImGui::IsKeyPressed(ImGuiKey_Escape,false)))){
+        if(!mainMenuActive&&(inputSystem.IsKeyPressed(cdc::Input_Objectives)||(objectivesOpen&&ImGui::IsKeyPressed(ImGuiKey_Escape,false)))&&(!io.WantTextInput||objectivesOpen)){
             objectivesHandled=true;
-            if(!objectivesOpen){objectivesPreviousMouseLook=mouseLook;objectivesOpen=true;gamePaused=true;mouseLook=false;if(journalSmoke){journalFrames=0;std::fprintf(stderr,"Journal smoke: opened round %u, %zu current missions\n",journalRounds,icarus::ui::listedMissions(objectiveManager,false).size());}}
-            else {objectivesOpen=false;gamePaused=false;mouseLook=objectivesPreviousMouseLook;if(journalSmoke){++journalRounds;std::fprintf(stderr,"Journal smoke: closed round %u\n",journalRounds);}}
+            if(!objectivesOpen&&!gamePaused){
+                objectivesPreviousMouseLook=mouseLook;objectivesOpen=true;gamePaused=true;mouseLook=false;objectivesFallback=false;objectivesView.reset();
+                objectivesMovie=std::make_unique<icarus::movie::EngineMenu>();
+                if(!objectivesMovie->initialize(renderDevice->getD3DDeviceContext(),false,87479,&settings,&objectiveManager)){
+                    objectivesFallback=true;std::fprintf(stderr,"Missions screen unavailable; using debug journal: %s\n",objectivesMovie->failureReason().empty()?"initialization failed":objectivesMovie->failureReason().c_str());
+                }
+                if(journalSmoke){journalFrames=0;std::fprintf(stderr,"Missions smoke: opened round %u, %zu current missions, retail screen=%s\n",journalRounds,icarus::ui::listedMissions(objectiveManager,false).size(),objectivesFallback?"failed":"ready");if(objectivesFallback){exitCode=1;goto end;}}
+            }else if(objectivesOpen){objectivesOpen=false;objectivesMovie.reset();objectivesFallback=false;gamePaused=false;mouseLook=objectivesPreviousMouseLook;if(journalSmoke){++journalRounds;std::fprintf(stderr,"Missions smoke: closed round %u\n",journalRounds);}}
             mouseKeyboard->setCursorGrab(mouseLook);
         }
 		if (!io.WantCaptureKeyboard&&!objectivesHandled&&!objectivesOpen) {
@@ -1610,6 +1659,12 @@ int spinnyCube(HWND window,
 			}
 		}
 
+		if(firstLevelTrace&&traceWalkEnabled&&!mainMenuActive&&startupUnit&&!traceWalkReached&&camera.walks){
+			const auto feet=camera.getFeet();const float targetX=traceViaEnabled&&!traceViaReached?traceViaX:traceTargetX,targetY=traceViaEnabled&&!traceViaReached?traceViaY:traceTargetY;
+			const float dx=targetX-feet.x,dy=targetY-feet.y;
+			if(std::hypot(dx,dy)<100.f){if(traceViaEnabled&&!traceViaReached){traceViaReached=true;std::fprintf(stderr,"First-level walk reached via x=%.1f y=%.1f frame=%u\n",feet.x,feet.y,menuWorldFrames);}else{traceWalkReached=true;std::fprintf(stderr,"First-level walk reached x=%.1f y=%.1f frame=%u\n",feet.x,feet.y,menuWorldFrames);}}
+			else{camera.cameraRotation.z=std::atan2(dx,-dy);forward=1;sideways=0;sprint=false;jump=false;}
+		}
 		if(gamePaused){forward=sideways=0;sprint=jump=false;}
 		if (camera.walks) {
 			camera.walk(forward, sideways, sprint, jump, gamePaused?0.f:frameSeconds);
@@ -1736,6 +1791,7 @@ int spinnyCube(HWND window,
 			const cdc::Vector direction {viewMatrix.m[0][2], viewMatrix.m[1][2], viewMatrix.m[2][2], 0.f};
 			UberObjectTarget target;
             const bool found=settings.value("ShowPrompts")&&mouseLook&&!gamePaused&&!mainMenuActive&&UBEROBJECT_FindTarget(camera.cameraPosition,direction,target);
+			if(firstLevelTrace&&startupUnit&&menuWorldFrames%60==0)std::fprintf(stderr,"First-level use-target frame=%u found=%d object=%x section=%u\n",menuWorldFrames,int(found),found?target.object:0,found?target.section:0);
 #if ENABLE_IMGUI
             const bool typing=io.WantCaptureKeyboard;
 #else
@@ -1760,6 +1816,11 @@ int spinnyCube(HWND window,
 #endif
                 if(inputSystem.IsKeyPressed(cdc::Input_Action))UBEROBJECT_Use(target);
             }
+            // Who is addressed answers. Retail has the same key for that
+            if(!found&&!typing&&mouseLook&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_Action)){
+                auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr;
+                BARK_TalkTo(player?player->instance:nullptr,camera.cameraPosition,direction);
+            }
             if(menuSmoke&&!std::strcmp(menuSmoke,"prompt")&&menuWorldFrames==40){promptLost=!found;if(!promptLost){std::fprintf(stderr,"Prompt smoke: stale target after leaving range\n");exitCode=1;goto end;}std::fprintf(stderr,"Prompt smoke: hidden after leaving range\n");}
 
 		}
@@ -1770,6 +1831,8 @@ int spinnyCube(HWND window,
 			auto *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
 			UpdateScriptSensors(player ? player->instance : nullptr, feet);
 			UpdateTriggerVolumes(player ? player->instance : nullptr, feet);
+			BARK_Update(gameTrackerX.seconds);
+			UpdateLookAtPlayer(player ? player->instance : nullptr, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, camera.cameraPosition, gameTrackerX.seconds);
 		}
 
 		cdc::G2Instance_UpdateAllAnimComponents(gameTrackerX.seconds * 30.f);
@@ -1911,6 +1974,7 @@ int spinnyCube(HWND window,
 
 			if (visible)
 				selectedRmiDrawable->draw(&instanceMatrix, 0.0f);
+			return visible;
 		};
 
 		struct ButtonItem {
@@ -2013,6 +2077,7 @@ int spinnyCube(HWND window,
 				}
 			}
 			if (pendingImfs) cdc::archiveFileSystem_default->processAll();
+			if (&unit == startupUnit) sceneryDrawn = 0;
 			for (uint32_t i = firstImf; i < endImf; ++i) {
 				dtp::IMFRef &ref = imfrefs[i];
 				if (showIntroButtonsIMF && ref.m_imfDRMName && strrchr(ref.m_imfDRMName, '\\'))
@@ -2031,7 +2096,8 @@ int spinnyCube(HWND window,
 						//printf("%p ", im);
 						cdc::RenderMesh *model = im->pRenderModel;
 						//printf("%p\n", model);
-						putObject(static_cast<cdc::PCDX11RenderModel*>(model), ref.m_transform, 0, nullptr);
+						const bool drawn = putObject(static_cast<cdc::PCDX11RenderModel*>(model), ref.m_transform, 0, nullptr);
+						if (&unit == startupUnit && model && drawn) ++sceneryDrawn;
 					}
 				}
 			}
@@ -2506,7 +2572,7 @@ int spinnyCube(HWND window,
 #ifdef _WIN32
 				if (menuSmoke) {
 					unsigned key = 0;
-					if ((!std::strcmp(menuSmoke, "newgame") || pauseSmoke || !std::strcmp(menuSmoke,"prompt")||journalSmoke) && (titleFrames == 60 || titleFrames == 90)) key = VK_RETURN;
+					if ((!std::strcmp(menuSmoke, "newgame") || firstLevelTrace || pauseSmoke || !std::strcmp(menuSmoke,"prompt")||journalSmoke) && (titleFrames == 60 || titleFrames == 90)) key = VK_RETURN;
 					if (!std::strcmp(menuSmoke, "exit")) { if (menuFrames == 60) key = VK_UP; if (menuFrames == 90) key = VK_RETURN; }
 					if (!std::strcmp(menuSmoke, "back")) { if (menuFrames == 60 || menuFrames == 150) key = VK_RETURN; if (menuFrames == 90) key = VK_ESCAPE; if (menuFrames == 120) key = VK_UP; }
 					if (key) { movieMenu->message(WM_KEYDOWN, key, 0); movieMenu->message(WM_KEYUP, key, 0); }
@@ -2522,6 +2588,14 @@ int spinnyCube(HWND window,
             }
             // The health movie contains an authored sample value of 100. Keep it hidden until real health exists.
             if(!gamePaused&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
+        }
+		if(gamePaused&&objectivesOpen&&!objectivesFallback&&objectivesMovie){
+            objectivesMovie->draw(menuSmoke?1./30:frameSeconds);
+            if(!objectivesMovie->active()){
+                std::string reason=objectivesMovie->failureReason();objectivesMovie.reset();objectivesFallback=true;
+                std::fprintf(stderr,"Missions screen failed; using debug journal: %s\n",reason.empty()?"render or input failed":reason.c_str());
+                if(journalSmoke){exitCode=1;goto end;}
+            }
         }
 		if (gamePaused && !objectivesOpen && pauseMovie) {
 			pauseMovie->draw(menuSmoke ? 1./30 : frameSeconds);
@@ -2549,7 +2623,7 @@ int spinnyCube(HWND window,
 #endif
 			if (pauseMovie->resumeRequested || !pauseMovie->active()) { gamePaused=false; mouseLook=true; mouseKeyboard->setCursorGrab(true);if(pauseSmoke){++pauseRounds;pauseTestFrames=0;std::fprintf(stderr,"Menu smoke: resumed pause round %u\n",pauseRounds);} }
 		}
-        if(objectivesOpen&&objectivesView.draw(objectiveManager)){
+        if(objectivesOpen&&objectivesFallback&&objectivesView.draw(objectiveManager)){
             objectivesOpen=false;gamePaused=false;mouseLook=objectivesPreviousMouseLook;mouseKeyboard->setCursorGrab(mouseLook);
         }
 		if (showFilesystemWindow) {
@@ -3320,7 +3394,7 @@ int spinnyCube(HWND window,
             if(journalSmoke&&objectivesOpen){
                 ++journalFrames;
                 if(!gamePaused||mouseLook){exitCode=1;goto end;}
-                if(journalFrames==30&&!reportSceneFrame(baseDevice,baseDeviceContext,renderContext->renderTarget2C->getTextureResource(),300+journalRounds)){exitCode=1;goto end;}
+                if(journalFrames==30){if(!reportSceneFrame(baseDevice,baseDeviceContext,renderContext->renderTarget2C->getTextureResource(),300+journalRounds)){exitCode=1;goto end;}if(const char* capture=std::getenv("ICARUS_SCENE_CAPTURE")){const auto path=std::string(capture)+".movie."+std::to_string(journalRounds)+".ppm";std::string captureError;if(!objectivesMovie->capturePreview(path,captureError)){std::fprintf(stderr,"Mission movie capture: %s\n",captureError.c_str());exitCode=1;goto end;}}}
             }
             if(journalSmoke&&journalRounds==2&&!objectivesOpen&&menuWorldFrames>=30){std::fprintf(stderr,"Journal smoke: bound-key and Escape cycles passed\n");goto end;}
             if(pauseSmoke&&gamePaused&&pauseMovie&&pauseMovie->confirmationShowing()&&pauseTestFrames==110)
@@ -3338,12 +3412,21 @@ int spinnyCube(HWND window,
                 std::fprintf(stderr,"Menu smoke: pause opened\n");
             }
 #endif
-            if (!mainMenuActive && startupUnit && !gamePaused && ++menuWorldFrames == 90) {if(!std::strcmp(menuSmoke,"prompt")&&(!promptFound||!promptLost)){exitCode=1;goto end;} std::fprintf(stderr, "Menu smoke: loaded %s and ran 90 world frames\n", sceneName); goto end; }
+            if (!mainMenuActive && startupUnit && !gamePaused){
+                ++menuWorldFrames;
+                if(firstLevelTrace&&(menuWorldFrames==1||menuWorldFrames%60==0)){
+                    size_t missions=0,objectives=0,scenarios=0;
+                    for(auto* mission:objectiveManager.m_missions)if(mission&&mission->m_state!=ObjectiveState::kNotAssigned&&mission->m_state!=ObjectiveState::kDeleted){++missions;for(auto* objective:mission->m_primaryObjectives)if(objective&&!objective->isInState(ObjectiveState::kNotAssigned))++objectives;for(auto* objective:mission->m_secondaryObjectives)if(objective&&!objective->isInState(ObjectiveState::kNotAssigned))++objectives;}
+                    for(auto* scenario:SCENARIO_GetAll())if(scenario&&scenario->active)++scenarios;
+                    const auto feet=camera.getFeet();std::fprintf(stderr,"First-level frame=%u seconds=%.2f map=%s feet=%.1f,%.1f,%.1f assigned_missions=%zu assigned_objectives=%zu active_scenarios=%zu\n",menuWorldFrames,menuWorldFrames/30.f,sceneName,feet.x,feet.y,feet.z,missions,objectives,scenarios);
+                }
+				if(menuWorldFrames==(firstLevelTrace?600u:90u)){if(!firstLevelTrace&&!std::strcmp(menuSmoke,"prompt")&&(!promptFound||!promptLost)){exitCode=1;goto end;}if(firstLevelTrace){if(!reportSceneFrame(baseDevice,baseDeviceContext,renderContext->renderTarget2C->getTextureResource(),600)){exitCode=1;goto end;}if(traceWalkEnabled&&!traceWalkReached){const auto feet=camera.getFeet();std::fprintf(stderr,"First-level walk stopped short x=%.1f y=%.1f target=%.1f,%.1f\n",feet.x,feet.y,traceTargetX,traceTargetY);}}std::fprintf(stderr,"Menu smoke: loaded %s and ran %u world frames\n",sceneName,menuWorldFrames);goto end;}
+            }
 			if (pauseSmoke && titleReturns==2 && mainMenuActive && titleFrames==60) { std::fprintf(stderr,"Menu smoke: two title/restart cycles passed\n");goto end;}
-            if (menuFrames >= (pauseSmoke?900u:360u)) { std::fprintf(stderr, "Menu smoke: action timed out\n"); exitCode = 1; goto end; }
+            if (menuFrames >= (firstLevelTrace?900u:pauseSmoke?900u:360u)) { std::fprintf(stderr, "Menu smoke: action timed out\n"); exitCode = 1; goto end; }
 		}
 
-		if (smoke && ++smokeFrames == 5) {
+		if (smoke && ++smokeFrames == smokeFrameLimit) {
 			if (!reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), smokeLoads + 1))
 				exitCode = 1;
 			const auto *admd = startupUnit->level->admdData;
@@ -3361,6 +3444,8 @@ int spinnyCube(HWND window,
 			}
 			std::fprintf(stderr, "Scene smoke runtime: IMF references with meshes %u/%u, animated instances %u, active marker sounds %u\n",
 				meshRefs, admd->numIMFRefs, animated, markerSounds);
+			if (showScenery)
+				std::fprintf(stderr, "Scene smoke scenery drawn: %u/%u\n", sceneryDrawn, admd->numIMFRefs);
 			reportSceneResources(*renderDevice, "loaded", smokeLoads + 1);
 			recycleRMI.clear();
 			renderTerrainInstances.clear();

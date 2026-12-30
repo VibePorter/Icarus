@@ -95,6 +95,25 @@ template<bool active> static void setLocator(void *value, int32_t, DataValue*, v
 		fprintf(stderr, "Script: locator %u of group %u of objective %x is not loaded\n", words[2], words[1], words[3]);
 }
 
+// Upgrades of the player's augmentations. Retail keeps the id of the augmentation instead of its index.
+
+template<bool (PlayerAugmentations::*test)(uint32_t, uint32_t) const>
+static void testUpgrade(void *value, int32_t, DataValue*, void *result) { // 0x7CBFD0, 0x7CC020
+	uint32_t words[2];
+	for (uint32_t i = 0; i < 2; i++)
+		memcpy(&words[i], static_cast<const uint8_t*>(value) + i * 4 * slotScale, 4);
+	DX3Player *player = currentPlayer();
+	returnBool(result, player && (player->augmentations.*test)(words[0], words[1]));
+}
+
+static void installUpgrade(void *value, int32_t, DataValue*, void*) { // 0x7CC0C0
+	uint32_t words[2];
+	for (uint32_t i = 0; i < 2; i++)
+		memcpy(&words[i], static_cast<const uint8_t*>(value) + i * 4 * slotScale, 4);
+	if (DX3Player *player = currentPlayer())
+		player->augmentations.Install(words[0], words[1]);
+}
+
 // Briefings, a kind of conversation in a movie, cannot be played yet. So none is running.
 static void isNotPlaying(void*, int32_t, DataValue*, void *result) { returnBool(result, false); }
 static void dismissBriefing(void*, int32_t, DataValue*, void*) {} // stops it, if it is running or was to come
@@ -135,6 +154,10 @@ std::vector<NativeMethod> GetPlayerMethods() {
 
 		{"objectivescriptablelocator", 2, setLocator<true>},
 		{"objectivescriptablelocator", 3, setLocator<false>},
+
+		{"augmentationupgrade", 1, testUpgrade<&PlayerAugmentations::IsInstalled>},
+		{"augmentationupgrade", 2, testUpgrade<&PlayerAugmentations::CanInstall>},
+		{"augmentationupgrade", 3, installUpgrade},
 
 		{"briefing", 2, skipped<"a briefing">},
 		{"briefing", 4, isNotPlaying},

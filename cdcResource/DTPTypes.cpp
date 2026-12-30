@@ -1,10 +1,12 @@
 #include "DTPTypes.h"
 #ifdef ICARUS_NATIVE_RESOURCES
 #include "BlockCopy.h"
+#include "cdc/dtp/lookat.h"
 #include "cdc/dtp/objectproperties/intermediatemesh.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
 #include "cdcWorld/Scenario.h"
 #include "game/LogicInput.h"
+#include "game/dtp/augmentation.h"
 #include "game/dtp/objective.h"
 #include "game/dtp/pickup.h"
 #include "input/Input.h"
@@ -203,6 +205,34 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::Mission*) {
 	return scalarDtp<dtp::Mission>(record, address, 2);
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::NpcSettings*) {
+	return convert<dtp::NpcSettings>(record, address, sizeof(dtp::NpcSettings), [](const auto& block, auto& out, Blocks&) {
+		copyWords(block, 0, sizeof(out), reinterpret_cast<char*>(&out));
+		return true;
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::Augmentation*) {
+	return convert<dtp::Augmentation>(record, address, 0x10, [&](const auto& block, auto& out, Blocks& storage) {
+		out.numNodes = block.raw(0);
+		out.numLinks = block.raw(8);
+		return array(record, block, 4, out.numNodes, sizeof(dtp::AugmentationNode), storage, out.nodes,
+			[](const SectionBlock& node, dtp::AugmentationNode& dst) {
+				copyWords(node, 0, sizeof(dst), reinterpret_cast<char*>(&dst));
+				return true;
+			}) &&
+			array(record, block, 0xC, out.numLinks, sizeof(dtp::AugmentationLink), storage, out.links,
+				[](const SectionBlock& link, dtp::AugmentationLink& dst) {
+					dst = {link.word(0), link.word(4)};
+					return true;
+				});
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::AugmentationUpgrade*) {
+	return scalarDtp<dtp::AugmentationUpgrade>(record, address, 4);
 }
 
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::EMail*) {

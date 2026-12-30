@@ -228,26 +228,27 @@ Vector DeferredRenderingObject::Drawable::calcInstanceParamRow(
 	return v;
 }
 
+Vector DeferredRenderingObject::getScale(DeferredRenderingExtraData const& extra) {
+	Vector scale {extra.scale[0], extra.scale[1], extra.scale[2], 0.0f};
+
+	if (extra.scaleModeE1 == 1) {
+		scale.y = scale.x;
+		scale.z = scale.x;
+	} else if (extra.scaleModeE1 == 2) { // a cone, with its length and opening angle
+		float s = sin(extra.angle88 * 3.141592741012573f / 356.f);
+		float x = scale.x;
+		scale.x = scale.y = sqrt( x*x*s*s / (1-s*s) );
+		scale.z = x;
+	}
+	return scale;
+}
+
 void hackCalcInstanceParams(DeferredRenderingExtraData *extra, Matrix *m, Vector4 *instanceParams) {
 	Vector unpacked0 = extra->packedVectors[0].unpack();
 	Vector unpacked1 = extra->packedVectors[1].unpack();
 	Vector unpacked2 = extra->packedVectors[2].unpack();
 	Vector unpacked3 = extra->packedVectors[3].unpack();
-	Vector scale {1.0f, 1.0f, 1.0f, 0.0f};
-
-	scale.x = extra->scale[0];
-	scale.y = extra->scale[1];
-	scale.z = extra->scale[2];
-
-	if (extra->scaleModeE1 == 1) {
-		scale.y = scale.x;
-		scale.z = scale.x;
-	} else if (extra->scaleModeE1 == 2) {
-		float s = sin(extra->angle88 * 3.141592741012573f / 356.f);
-		float x = scale.x;
-		scale.x = scale.y = sqrt( x*x*s*s / (1-s*s) );
-		scale.z = x;
-	}
+	Vector scale = DeferredRenderingObject::getScale(*extra);
 
 	Matrix objToWorld = *m;
 	Matrix worldToObj;
@@ -354,12 +355,11 @@ void DeferredRenderingObject::Drawable::GetBoundingVolume(cdc::BasicCullingVolum
 		InstanceDrawable::GetBoundingVolume(volume);
 		return;
 	}
-	float *scale = extra->scale;
-	bool uniform = extra->scaleModeE1 == 1;
+	Vector scale = getScale(*extra); // as it is drawn, or lights disappear while they are in view
 	Matrix scaleMatrix {
-		scale[0], 0, 0, 0,
-		0, scale[uniform?0:1], 0, 0,
-		0, 0, scale[uniform?0:2], 0,
+		scale.x, 0, 0, 0,
+		0, scale.y, 0, 0,
+		0, 0, scale.z, 0,
 		0, 0, 0, 1
 	};
 

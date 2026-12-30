@@ -94,7 +94,7 @@ if(ICARUS_TESTS)
     endif()
     add_test(NAME section_lifetime COMMAND section_checks)
     add_executable(object_checks object.cpp ../3rdParty/miniz/miniz.c
-        ../cdcObjects/ObjectTracker.cpp ../cdcObjects/UberObjectConvert.cpp ../cdcResource/ObjectSection.cpp ../cdcAnim/AnimConvert.cpp
+        ../cdcObjects/ObjectTracker.cpp ../cdcObjects/UberObjectConvert.cpp ../cdcResource/ObjectSection.cpp ../cdcResource/CharacterData.cpp ../cdcAnim/FaceFx.cpp ../cdcAnim/AnimConvert.cpp
         ../cdcResource/ResolveObject.cpp ../cdcResource/ResolveReceiver.cpp
         ../cdcResource/GenericSection.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DRMIndex.cpp ../cdcSound/SoundConvert.cpp
         ../cdcFile/ArchiveFileSystem.cpp ../cdcFile/FileSystemLayer.cpp
@@ -138,7 +138,7 @@ if(ICARUS_TESTS)
     add_test(NAME material_layout COMMAND material_checks)
     # Objectives and missions of the engine, used by the script methods
     add_executable(native_checks natives.cpp ../3rdParty/miniz/miniz.c ../game/script/game/NativeMethods.cpp
-        ../game/ObjectiveManager.cpp ../game/DX3Player.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp
+        ../game/ObjectiveManager.cpp ../game/DX3Player.cpp ../game/PlayerAugmentations.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp
         ../cdcResource/GenericSection.cpp ../cdcSound/SoundConvert.cpp ../cdcScript/GarbageCollector.cpp
         ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
     set(script_runtime ../cdcScript/ScriptObject.cpp ../cdcScript/ScriptExec.cpp ../cdcScript/ScriptList.cpp ../cdcScript/ScriptStorage.cpp
@@ -158,8 +158,8 @@ if(ICARUS_TESTS)
     # Anchors, markers and sounds of scripts, with sounds on the silent audio device
     add_executable(value_checks gamevalues.cpp ../3rdParty/miniz/miniz.c ../game/script/game/NsUberObjectBase.cpp ../cdcObjects/UberObjectState.cpp ../game/script/game/Anchor.cpp ../game/script/game/GameValues.cpp
         ../game/script/game/NtSound.cpp ../game/script/game/NtCinematic.cpp ../game/script/game/NtMusic.cpp ../cdcWorld/InstanceMarkers.cpp
-        ../game/script/game/NtSmartScript.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/DX3Player.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
-        ../cdcWorld/CollisionWorld.cpp ../cdcCollide/Collide.cpp ../game/script/game/NtActorSensor.cpp ../game/script/game/NsTriggerVolume.cpp
+        ../game/script/game/NtSmartScript.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/DX3Player.cpp ../game/PlayerAugmentations.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
+        ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp ../cdcCollide/Collide.cpp ../game/script/game/NtActorSensor.cpp ../game/script/game/NsTriggerVolume.cpp
         ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexWave.cpp
         ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp
         ../cdcSound/SilentAudioDevice.cpp ../cdcSound/Microphone.cpp ../cdcSound/RingBuffer.cpp ../cdcResource/WaveSection.cpp ../cdcMath/Math.cpp
@@ -176,26 +176,37 @@ if(ICARUS_TESTS)
     add_test(NAME object_process COMMAND process_checks)
     add_executable(collide_checks collide.cpp ../cdcCollide/Collide.cpp ../cdcCollide/Walk.cpp)
     add_test(NAME collision COMMAND collide_checks)
+    # The same with people, corpses, convex hulls and moving instances
+    add_executable(collision_world_checks collisionworld.cpp ../3rdParty/miniz/miniz.c ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp
+        ../cdcCollide/Collide.cpp ../cdcCollide/Walk.cpp ../cdcMath/Math.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp
+        ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
+    add_test(NAME collision_world COMMAND collision_world_checks)
+    set_tests_properties(collision_world PROPERTIES TIMEOUT 60)
     set_tests_properties(collision PROPERTIES TIMEOUT 60)
     add_executable(gc_checks gc.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
     # The engine's animation node decodes what the section handler loads.
     add_executable(anim_checks anim.cpp ../3rdParty/miniz/miniz.c ../cdcResource/AnimationSection.cpp
         ../cdcAnim/AnimConvert.cpp ../cdcAnim/AnimGraph.cpp ../cdcAnim/AnimNodes/AnimAdditiveNode.cpp ../cdcAnim/AnimDecoder.cpp ../cdcAnim/AnimFragment.cpp ../cdcAnim/AnimPipelineNode.cpp
-        ../cdcAnim/AnimPose.cpp ../cdcAnim/AnimNodes/AnimFragmentNode.cpp ../cdcKit/Animation/anitracker.cpp
+        ../cdcAnim/AnimPose.cpp ../cdcAnim/AnimPoseNode.cpp ../cdcAnim/AnimNodes/AnimFragmentNode.cpp ../cdcAnim/AnimNodes/AnimGraphFragmentNode.cpp
+        ../cdcAnim/AnimComponentV2.cpp ../cdcMath/MathUtil.cpp ../cdcAnim/AnimGraphGame.cpp ../cdcAnim/AnimGraphRun.cpp ../cdcAnim/AnimInterpNode.cpp ../cdcAnim/AnimStateGraph.cpp ../game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp ../cdcAnim/FaceFx.cpp ../cdcAnim/AnimNodes/AnimFaceFxNode.cpp ../cdcResource/CharacterData.cpp ../game/Actor/Barks.cpp ../game/Actor/LookAtPlayer.cpp ../cdcKit/Animation/anitracker.cpp
         ../cdcMath/Math.cpp ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
+    # Faces that speak, what they speak, and where both come from
+    add_executable(face_checks faces.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
+        ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
     add_executable(intro_checks intro.cpp ../3rdParty/miniz/miniz.c ../cdcWorld/IntroExtraDataConvert.cpp ../cdcResource/GenericSection.cpp)
     # The engine's cell group searches what the converter builds.
     add_executable(scene_checks scene.cpp ../3rdParty/miniz/miniz.c ../cdcScene/SceneConvert.cpp
         ../cdcScene/CookedBSP.cpp ../cdcScene/SceneCell.cpp ../cdcScene/SceneCellContainer.cpp
         ../cdcScene/SceneCellGroup.cpp ../cdcMath/Math.cpp ../cdcResource/GenericSection.cpp)
     # Sounds and markers are played by the engine on the silent audio device.
-    add_executable(sound_checks sound.cpp ../3rdParty/miniz/miniz.c ../cdcSound/SoundConvert.cpp
+    add_executable(sound_checks sound.cpp ../3rdParty/miniz/miniz.c ../cdcSound/SoundConvert.cpp ../cdcSound/StreamSegments.cpp
         ../cdcSound/SfxMarkerConvert.cpp ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp
         ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexWave.cpp ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp
         ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp ../cdcSound/SilentAudioDevice.cpp ../cdcSound/sfxmarker.cpp
         ../cdcSound/Microphone.cpp ../cdcSound/RingBuffer.cpp ../cdcLocale/localstr.cpp
         ../cdcResource/WaveSection.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/GenericSection.cpp
-        ../cdcMath/Math.cpp ../cdcSys/RCObject.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
+        ../cdcMath/Math.cpp ../cdcSys/RCObject.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp
+        ../cdcFile/HackFileSystem.cpp)
     # stream.cpp loads units from files. The scene and instances are stand-ins.
     add_executable(level_checks level.cpp ../3rdParty/miniz/miniz.c ../cdcWorld/LevelConvert.cpp ../cdcWorld/IntroExtraDataConvert.cpp ../cdcWorld/stream.cpp
         ../cdcWorld/Scenario.cpp ../game/script/game/NsScenario.cpp ../cdcResource/DTPTypes.cpp
@@ -213,7 +224,7 @@ if(ICARUS_TESTS)
         ../game/PackedVector.cpp ../game/Actor/AugmentationSystem.cpp ../game/ui/Scaleform/ScaleformManager.cpp
         ../postprocessing/ActiveSetConvert.cpp ../postprocessing/VarPassTexConvert.cpp
         ../cdcObjects/ObjectManager.cpp ../cdcObjects/ObjectTracker.cpp ../cdcObjects/UberObjectConvert.cpp ../cdcSound/SoundConvert.cpp
-        ../cdcResource/ObjectSection.cpp ../cdcAnim/AnimConvert.cpp ../cdcResource/ResolveObject.cpp ../cdcResource/ResolveReceiver.cpp
+        ../cdcResource/ObjectSection.cpp ../cdcResource/CharacterData.cpp ../cdcAnim/FaceFx.cpp ../cdcAnim/AnimConvert.cpp ../cdcResource/ResolveObject.cpp ../cdcResource/ResolveReceiver.cpp
         ../cdcResource/DRMIndex.cpp ../cdcResource/GenericSection.cpp ../cdcResource/DTPDataSection.cpp
         ../cdcFile/ArchiveFileSystem.cpp ../cdcFile/FileSystemLayer.cpp
         ../cdcFile/FileUserBufferReceiver.cpp ../cdcFile/HackFileSystem.cpp ../cdcMath/Math.cpp ../cdcSys/Assert.cpp)
@@ -235,7 +246,7 @@ if(ICARUS_TESTS)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${fmod}/fmodex.dll" "$<TARGET_FILE_DIR:audio_fmod>")
         list(APPEND audio_targets audio_fmod)
     endif()
-    foreach(target process_checks collide_checks native_checks value_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
+    foreach(target process_checks collide_checks collision_world_checks native_checks value_checks face_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
         target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/backend_config" .. ../3rdParty ../eventually_generated)
         target_compile_features(${target} PRIVATE cxx_std_17)
         if(CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -247,6 +258,7 @@ if(ICARUS_TESTS)
     target_compile_features(native_checks PRIVATE cxx_std_20)
     target_compile_features(value_checks PRIVATE cxx_std_20)
     target_compile_features(process_checks PRIVATE cxx_std_20)
+    target_compile_features(collision_world_checks PRIVATE cxx_std_20)
     target_compile_features(sound_checks PRIVATE cxx_std_20)
     target_compile_features(level_checks PRIVATE cxx_std_20)
     target_compile_features(global_checks PRIVATE cxx_std_20)
@@ -275,6 +287,7 @@ if(ICARUS_TESTS)
     add_test(NAME garbage_collection COMMAND gc_checks)
     set_tests_properties(garbage_collection PROPERTIES TIMEOUT 20)
     add_test(NAME anim_layout COMMAND anim_checks)
+    add_test(NAME faces COMMAND face_checks)
     add_test(NAME intro_layout COMMAND intro_checks)
     add_test(NAME scene_layout COMMAND scene_checks)
     add_test(NAME sound_layout COMMAND sound_checks)
@@ -359,9 +372,11 @@ if(ICARUS_DX11_PROBE)
     add_executable(dx11_resources dx11_resources.cpp ../3rdParty/miniz/miniz.c
         ../cdcResource/RenderResourceSection.cpp ../cdcResource/GenericSection.cpp)
     add_executable(dx11_draw dx11_draw.cpp ../3rdParty/miniz/miniz.c ../cdcResource/MaterialSection.cpp
-        ../cdcResource/ShaderLibSection.cpp ../cdcResource/RenderResourceSection.cpp ../cdcResource/GenericSection.cpp)
+        ../cdcResource/ShaderLibSection.cpp ../cdcResource/RenderResourceSection.cpp ../cdcResource/GenericSection.cpp
+        ../cdcWorld/InstanceDrawable.cpp ../cdcWorld/CalcSkeleton.cpp ../game/DeferredRenderingObject.cpp
+        ../game/DistanceFade.cpp ../game/PackedVector.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp)
     foreach(target dx11_backend dx11_resources dx11_draw)
-        target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/backend_config" .. ../3rdParty)
+        target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/backend_config" .. ../3rdParty ../eventually_generated)
         target_compile_features(${target} PRIVATE cxx_std_20)
         if(CMAKE_SIZEOF_VOID_P EQUAL 8)
             target_compile_definitions(${target} PRIVATE ICARUS_NATIVE_RESOURCES)

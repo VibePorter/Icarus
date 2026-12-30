@@ -180,6 +180,11 @@ void InstanceDrawable::draw(Matrix *matrix, float) { // line 1243
 	if (m_renderModelInstances.empty())
 		return; // HACK
 
+	// Effects, volumes and markers have a box as their model, for the editor. Retail gives them no
+	// scene flags (0x60BCBB), and the scene skips what has none (0x5C46B5).
+	if (m_instance->object->dtpData->dword0 & 0x80000)
+		return;
+
 	// TODO
 	MeshComponent& meshComponent = m_instance->GetMeshComponent();
 	dtp::Model *model = meshComponent.GetModel();

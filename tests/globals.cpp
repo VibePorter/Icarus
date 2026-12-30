@@ -43,8 +43,8 @@ char* FSHelper_ReadFile(const char*) {
 }
 
 constexpr uint32_t DATABASE = 5, PLAYER = 6, LOADING = 7, EFFECTS = 0x5A0, THING = 61, OTHERTHING = 62;
-constexpr uint32_t GOALS = 0x5B0, STRINGS = 0x6A0, BARKS = 0x6B0, DBTEXT = 0x6C0, DBBYTES = 0x6E0;
-constexpr uint32_t UPGRADES = 0xE50, VALUES = 0xE60, MODELS = 0xE70, PLBYTES = 0xE78;
+constexpr uint32_t GOALS = 0x5B0, STRINGS = 0x6A0, BARKS = 0x6B0, DBTEXT = 0x6C0, RULES = 0x6E0, TUNINGS = 0x728, FACTS = 0x778, FACTVALUES = 0x7A8, DBBYTES = 0x7B4;
+constexpr uint32_t UPGRADES = 0xE50, VALUES = 0xE60, MODELS = 0xE70, AUGMENTATIONS = 0xE78, PLBYTES = 0xE80;
 constexpr uint32_t SETS = 0x1D0, LOTEXT = 0x280, LOBYTES = 0x290;
 constexpr uint32_t VARS = 0x20, PASSES = 0x50, PREPASSES = 0x190, TEXTURES = 0x2D0, FXTEXT = 0x308, FXBYTES = 0x320;
 constexpr uint32_t setSites[] = {0x148, 0x154, 0x170, 0x174, 0x17C, 0x184, 0x18C, 0x194, 0x19C, 0x1A0, 0x1C0};
@@ -69,7 +69,21 @@ static std::vector<Part> database() {
     p.put(0x90, 2);
     p.local(0x1D0, DBTEXT);
     p.put(0x1DC, 3);
+    p.put(0x6C, 2);
+    p.local(0x70, RULES);
+    p.put(0x274, 2);
+    p.local(0x278, TUNINGS);
+    p.local(RULES, DBTEXT + 18);
+    p.put(RULES + 0x24, 0); // without a name
     p.local(0x1E0, BARKS);
+    p.put(0x20, 2);
+    p.local(0x24, FACTS);
+    p.local(FACTS, DBTEXT + 18);
+    p.put(FACTS + 0x10, 3);
+    p.local(FACTS + 0x14, FACTVALUES);
+    p.put(FACTS + 0x18, 0); // no name and no values
+    p.put(FACTS + 0x28, 0);
+    p.put(FACTS + 0x2C, 0);
     p.local(GOALS, DBTEXT + 4);
     p.put(GOALS + 0x78, 0); // without a name
     p.local(STRINGS, DBTEXT + 9);
@@ -93,6 +107,8 @@ static std::vector<Part> player() {
     p.local(0x08, VALUES); // unknown, but a pointer
     p.put(0xE48, 3);
     p.local(0xE4C, MODELS + 2); // aligned to two bytes only
+    p.put(UPGRADES, 2);
+    p.local(UPGRADES + 4, AUGMENTATIONS);
     p.put(UPGRADES + 8, 2);
     p.local(UPGRADES + 12, VALUES);
     p.put(VALUES, kWirelessInteractionMaxRange);
@@ -158,7 +174,25 @@ static void check(GlobalDatabase& d, const char*, const char*, bool converted) {
     SAME(d, pad94, 0x94);
     SAME(d, pad1d4, 0x1D4);
     SAME(d, pad1d8, 0x1D8);
+    SAME(d, pad74, 0x74);
     SAME(d, pad1e4, 0x1E4);
+    SAME(d, barkPlayerInteract, 0x1EC);
+    SAME(d, pad1f0, 0x1F0);
+    SAME(d, pad28, 0x28);
+    CHECK(d.numFacts == 2 && same(d.facts[0].name, "bark") && d.facts[0].numValues == 3 && d.facts[0].values[2] == (0xA0000000 | FACTVALUES + 8));
+    SAME(d.facts[0], type, FACTS + 4);
+    CHECK(!d.facts[1].name && !d.facts[1].numValues && !d.facts[1].values);
+    SAME(d, lookAtGains, 0x250);
+    SAME(d, lookAtPlayerNear, 0x27C);
+    SAME(d, lookAtPlayerNearSpecial, 0x280);
+    SAME(d, pad284, 0x284);
+    CHECK(d.numLookAtRules == 2 && same(d.lookAtRules[0].name, "bark") && !d.lookAtRules[1].name && d.numLookAtTunings == 2);
+    for (uint32_t i = 0; i < 2; ++i) {
+        SAME(d.lookAtRules[i], priority, RULES + i * 0x24 + 4);
+        SAME(d.lookAtRules[i], part0, RULES + i * 0x24 + 0x10);
+        SAME(d.lookAtRules[i], tuning, RULES + i * 0x24 + 0x20);
+    }
+    CHECK(!std::memcmp(d.lookAtTunings, source.data() + TUNINGS, 0x50));
     SAME(d, globalParamInit, 0x4C4);
     CHECK(d.numGoals == 2 && same(d.goals[0].name, "goal") && !d.goals[1].name && same(d.newGameMap, "map"));
     SAME(d.goals[0], pad4, GOALS + 4);
@@ -173,8 +207,8 @@ static void check(GlobalPlayerInfo& d, const char* bytes, const char*, bool conv
     if (converted) CHECK(!drm::word(d.pad4 + 4));
     CHECK(d.numJensens == 3 && is(d.jensens, bytes + MODELS + 2));
     CHECK(d.jensens[0] == 11 && d.jensens[1] == 12 && d.jensens[2] == 13);
-    SAME(*d.upgradeInfo, dword0, UPGRADES);
-    SAME(*d.upgradeInfo, dword4, UPGRADES + 4);
+    CHECK(d.upgradeInfo->numAugmentations == 2);
+    for (uint32_t i = 0; i < 2; ++i) CHECK(d.upgradeInfo->augmentations[i] == (0xA0000000 | AUGMENTATIONS + i * 4));
     CHECK(d.upgradeInfo->numInitialValues == 2 && is(d.upgradeInfo->initialValues, bytes + VALUES));
 }
 static void check(GlobalLoading& d, const char* bytes, const char* thing, bool converted) {
@@ -321,18 +355,18 @@ static void checkSize(const Suite<Native, T>& suite, uint32_t size, bool valid) 
 
 static void checkLayouts() {
     Suite<NativeGlobalDatabase, GlobalDatabase> db{database, convertGlobalDatabase, &NativeGlobalDatabase::data};
-    db.common({0x0C, 0x8C, 0x1E0}, {0x1D0, GOALS, STRINGS, BARKS}, {0x08, 0x90, 0x1DC}, DBBYTES);
+    db.common({0x0C, 0x24, 0x70, 0x8C, 0x1E0, 0x278}, {0x1D0, GOALS, STRINGS, BARKS, RULES, FACTS}, {0x08, 0x20, 0x6C, 0x90, 0x1DC, 0x274, FACTS + 0x10}, DBBYTES);
     checkSize(db, 0x5B0, true);
     db.edit(false, [](Part& p) { unlink(p, STRINGS + 8); }); // every string is needed
     db.edit(true, [](Part& p) {
-        for (uint32_t site : {0x0C, 0x8C, 0x1E0, 0x1D0}) unlink(p, site);
-        for (uint32_t site : {0x08, 0x90, 0x1DC}) p.put(site, 0);
-    }, [](GlobalDatabase& d) { CHECK(!d.goals && !d.scaleformStrings && !d.barkEvents && !d.newGameMap); });
+        for (uint32_t site : {0x0C, 0x24, 0x70, 0x8C, 0x1E0, 0x1D0, 0x278}) unlink(p, site);
+        for (uint32_t site : {0x08, 0x20, 0x6C, 0x90, 0x1DC, 0x274}) p.put(site, 0);
+    }, [](GlobalDatabase& d) { CHECK(!d.facts && !d.lookAtRules && !d.lookAtTunings && !d.goals && !d.scaleformStrings && !d.barkEvents && !d.newGameMap); });
 
     Suite<NativeGlobalPlayerInfo, GlobalPlayerInfo> info{player, convertGlobalPlayerInfo, &NativeGlobalPlayerInfo::data};
-    info.common({0x00, 0xE4C, UPGRADES + 12}, {}, {0xE48, UPGRADES + 8}, PLBYTES);
+    info.common({0x00, 0xE4C, UPGRADES + 4, UPGRADES + 12}, {}, {0xE48, UPGRADES, UPGRADES + 8}, PLBYTES);
     checkSize(info, 0xE50, false); // needs upgrades
-    info.edit(true, [](Part& p) { p.put(0xE48, 0); unlink(p, 0xE4C); p.put(UPGRADES + 8, 0); unlink(p, UPGRADES + 12); });
+    info.edit(true, [](Part& p) { p.put(0xE48, 0); unlink(p, 0xE4C); p.put(UPGRADES, 0); unlink(p, UPGRADES + 4); p.put(UPGRADES + 8, 0); unlink(p, UPGRADES + 12); });
 
     Suite<NativeGlobalLoading, GlobalLoading> load{loading, convertGlobalLoading, &NativeGlobalLoading::data};
     checkSize(load, 0x1C4, true);

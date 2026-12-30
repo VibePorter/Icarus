@@ -7,7 +7,7 @@ namespace cdc {
 
 class AnimPipelineNode : public IAnimGraphNode {
 	std::vector<IAnimGraphNode*> inputs; // 10
-	IAnimGraphNode *output; // 1C
+	IAnimGraphNode *output = nullptr; // 1C
 	// uint32_t dword20 = 0;
 public:
 	AnimPipelineNode(AnimComponentV2*, /*uint32_t,*/ uint32_t numInputs, bool addToChain);
@@ -18,6 +18,8 @@ public:
 	void GetSyncInfo(AnimSyncInfoData*, float *elapsedOut, float *durationOut) override;
 	void Update(AnimUpdateData*) override;
 	void PrePhysics(AnimContextData*) override;
+	bool TriggerTransition(Instance*, int16_t trigger) override;
+	bool HasPose() override;
 
 	IAnimGraphNode *GetOutput(uint32_t) override { return output; }
 	uint32_t GetNumOutputs() override { return 1; }

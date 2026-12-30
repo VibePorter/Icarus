@@ -5,6 +5,7 @@
 namespace dtp {
 
 struct AnimEntry;
+struct NpcSettings;
 
 // The animations of an object beside its own, at +0xC4 of its base data. People have all of
 // theirs there, in libraries that their objects share. 0x5A5CA0
@@ -54,9 +55,18 @@ struct NpcMovement {
 	uint8_t unknown488[0xB4];
 	uint32_t numSets; // 53C
 	const MovementSet *sets; // 540
+#ifdef ICARUS_NATIVE_RESOURCES
+	uint32_t settings; // id of the dtp::NpcSettings, 0 without
+#else
+	uint8_t unknown544[0x1AC];
+	const NpcSettings *settings; // 6F0, null if they are not loaded
+#endif
 };
 
 static_assert(sizeof(void*) != 4 || (sizeof(MovementSet) == 0xC0 && offsetof(MovementSet, start) == 0x8C && offsetof(MovementSet, idle) == 0x9C));
 static_assert(sizeof(void*) != 4 || (offsetof(NpcMovement, slots) == 0x484 && offsetof(NpcMovement, sets) == 0x540));
+#ifndef ICARUS_NATIVE_RESOURCES
+static_assert(offsetof(NpcMovement, settings) == 0x6F0);
+#endif
 
 }

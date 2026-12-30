@@ -109,7 +109,7 @@ class Converter {
 	}
 
 	bool section(const Block& block, Prop::SectionProp& out) {
-		COPY_WORDS(Prop::SectionProp, gap0, numStates, 0, 0x10);
+		COPY_WORDS(Prop::SectionProp, dword0, numStates, 0, 0x10);
 		out.numTransitions = block.raw(0x14);
 		COPY_WORDS(Prop::SectionProp, initialState, numFlags, 0x1C, 0x24);
 		COPY_WORDS(Prop::SectionProp, modelIndex, pad29, 0x28, 0x120);

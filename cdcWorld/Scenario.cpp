@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include "Scenario.h"
 #include "stream.h"
 #include "StreamUnit.h"
@@ -58,6 +60,8 @@ bool Scenario::Start() { // 0x5B1670
 			unit.hidden = false;
 	// TODO: retail restores the states of its objects that Stop has saved (0x5AC5C0)
 	active = true;
+	if (const char *trace = std::getenv("ICARUS_MENU_SMOKE"); trace && !std::strcmp(trace, "first-level"))
+		std::fprintf(stderr, "First-level scenario id=%x state=started\n", id);
 	return true;
 }
 
@@ -76,6 +80,8 @@ bool Scenario::Stop(bool save) { // 0x5B17E0
 		reportSkipped<"saving the state of the objects of a scenario">();
 	active = false;
 	preloaded = false;
+	if (const char *trace = std::getenv("ICARUS_MENU_SMOKE"); trace && !std::strcmp(trace, "first-level"))
+		std::fprintf(stderr, "First-level scenario id=%x state=stopped\n", id);
 	return true;
 }
 

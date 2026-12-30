@@ -29,6 +29,8 @@ class CommonRenderDevice
 {
 public:
 	LinearAllocator linear4; // 4
+	// What a frame draws. Most of it is pointers, so x64 needs twice the 3 MiB of the exe.
+	static constexpr uint32_t kFrameBytes = 0x300000 / 4 * sizeof(void*);
 	LinearAllocator *linear30; // 30
 	LinearAllocator *linear34; // 34
 	float m_frameTimeDelta = 0.0f; // 44

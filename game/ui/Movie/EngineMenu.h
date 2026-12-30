@@ -2,9 +2,13 @@
 #include "Player.h"
 #include "PauseSession.h"
 #include <d3d11.h>
+#include <string>
 #include "config.h"
 namespace icarus::movie {
 class Dx11MovieRenderer;
+}
+class ObjectiveManager;
+namespace icarus::movie {
 class EngineMenu {
     MoviePlayer player;
     std::unique_ptr<PauseSession> pauseSession;
@@ -21,11 +25,13 @@ class EngineMenu {
 public:
     EngineMenu();
     ~EngineMenu();
-    bool initialize(ID3D11DeviceContext*,bool pause=false,uint32_t overlayMovie=0,MenuSettings* settings=nullptr);
+    bool initialize(ID3D11DeviceContext*,bool pause=false,uint32_t overlayMovie=0,MenuSettings* settings=nullptr,const ObjectiveManager* objectives=nullptr);
+    const std::string& failureReason()const{return error;}
     bool resumeRequested=false;
     bool active()const{return ready;}
     unsigned soundsStarted=0;
     bool confirmationShowing()const{return pauseSession&&pauseSession->showing();}
+    bool capturePreview(const std::string& path,std::string& error);
     void message(uint32_t,uintptr_t,intptr_t);
     void draw(double seconds);
 private:

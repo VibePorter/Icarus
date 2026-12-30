@@ -94,6 +94,7 @@ class Objective {
 
 public:
 	Objective(ObjectiveManager*, uint32_t dtpIndex);
+	uint32_t getDtpIndex() const { return m_dtpIndex; }
 	void load();
 	void unload();
 	void reload();

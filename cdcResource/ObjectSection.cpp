@@ -7,6 +7,7 @@
 #include "ObjectData.h"
 #include "ObjectSection.h"
 #include "BlockCopy.h"
+#include "CharacterData.h"
 #include "ResolveObject.h"
 #include "cdcAnim/AnimConvert.h"
 #include "cdcObjects/ObjectManager.h"
@@ -78,6 +79,8 @@ bool convertModularHuman(const SectionRecord& record, const SectionBlock& header
 struct ObjectSection::Payload {
 	std::unique_ptr<char[]> bytes; // serialized
 	uint32_t size = 0;
+	BoneSets boneSets;
+	CharacterData character;
 #ifdef ICARUS_NATIVE_RESOURCES
 	Object object {};
 	std::vector<dtp::Model*> models;
@@ -160,6 +163,9 @@ static bool convertBase(
 		return false;
 	out.movement = animGraphs.movement(record, pointer(0xBC));
 	out.animationLibrary = animGraphs.library(record, pointer(0xC4));
+	out.randomSets = animGraphs.randomSets(record, pointer(0xD8), out.dwordD4);
+	out.animDelays = animGraphs.delays(record, pointer(0xBC));
+	out.animIdle = animGraphs.idle(record, pointer(0xBC));
 	out.pAnimGraph = graphs.empty() ? nullptr : graphs.data();
 	out.pHostedAnimGraphs = hostedGraphs.empty() ? nullptr : hostedGraphs.data();
 
@@ -212,9 +218,9 @@ static bool convertSegments(const SectionRecord& record, uintptr_t address, uint
 			return true;
 		};
 		if (!borrow(0x00, result.numSpheres, result.spheres) || !borrow(0x08, result.numBoxes, result.boxes) ||
-			!borrow(0x10, result.numMarkers, result.markers) || !borrow(0x18, result.numCapsules, result.capsules))
+			!borrow(0x10, result.numMarkers, result.markers) || !borrow(0x18, result.numCapsules, result.capsules) ||
+			!borrow(0x20, result.numHulls, result.hulls))
 			return false;
-		result.numHulls = drm::word(reinterpret_cast<const char*>(info) + 0x20);
 		out.hInfo = &infos[info];
 		*out.hInfo = result;
 	}
@@ -370,9 +376,6 @@ bool ObjectSection::constructResolved(uint32_t domainId, const SectionRecord& re
 	o.dwordC = u32(0x0C);
 	o.dword10 = u32(0x10);
 	o.dword14 = u32(0x14);
-	o.dword18 = u32(0x18);
-	if (ptr(0x1C))
-		fprintf(stderr, "Object %u: pointer table at 1C is not converted\n", objects[domainId].objectListIndex);
 	o.word20 = u16(0x20);
 	memcpy(o.f22, raw + 0x22, sizeof(o.f22));
 	o.dword2C = u32(0x2C);
@@ -457,6 +460,24 @@ bool ObjectSection::constructResolved(uint32_t domainId, const SectionRecord& re
 #endif
 
 	object->trackerID = domainId;
+#ifdef ICARUS_NATIVE_RESOURCES
+	const uintptr_t firstModel = values.empty() ? 0 : values[0];
+#else
+	const uintptr_t firstModel = data.numModels && data.models ? drm::word(reinterpret_cast<const char*>(data.models)) : 0;
+#endif
+	if (ready && !convertBoneSets(record, data.base, countBones(record, firstModel), payloads[domainId].boneSets))
+		fprintf(stderr, "Object %u: malformed bone sets\n", objects[domainId].objectListIndex);
+	object->boneSets = payloads[domainId].boneSets.table.empty() ? nullptr : payloads[domainId].boneSets.table.data();
+	object->character = nullptr;
+	if (ready) {
+		CharacterData& character = payloads[domainId].character;
+		if (!readFace(record, data.base, character.face))
+			fprintf(stderr, "Object %u: malformed face\n", objects[domainId].objectListIndex);
+		if (!readBarks(record, data.tuneData, character.barks))
+			fprintf(stderr, "Object %u: malformed barks\n", objects[domainId].objectListIndex);
+		if (!character.face.bones.empty() || !character.barks.barks.empty())
+			object->character = &character;
+	}
 	if (ready) {
 		// TODO
 		object->numModels = data.numModels;

@@ -1,6 +1,7 @@
 #include "render.h"
 #include "heap.h"
 #include "cdcFile/FileHelpers.h"
+#include "cdcFile/HackFileSystem.h"
 #include "cdcLocale/localstr.h"
 #include "cdcResource/DTPDataSection.h"
 #include "cdcResource/Specialisation.h"
@@ -35,7 +36,8 @@ static bool heard(std::vector<std::string> expected) {
 
 char pathPrefix[36]{};
 StreamUnit StreamTracker[80];
-void Specialisation::BlockingChange(uint32_t) {}
+static uint32_t languageMask = 0xBFFF0001; // DX11, English
+void Specialisation::BlockingChange(uint32_t mask) { languageMask = mask; }
 
 namespace cdc {
 static DTPDataSection dtpHandler;
@@ -47,6 +49,14 @@ SoundPlexStream::SoundPlexStream(void* data, Controls* c, Controls3d* c3d, Sound
 }
 SoundPlex* SoundPlexStream::Update(float) { delete this; return nullptr; }
 void SoundPlexStream::End(EndType type) { events.push_back("end " + std::to_string(type)); }
+
+struct Files final : HackFileSystem {
+    uint32_t getLanguageMask() override { return languageMask; }
+};
+FileSystem* getDefaultFileSystem() {
+    static Files files;
+    return &files;
+}
 
 char* FSHelper_ReadFile(const char*) { // locals.bin with four strings, one of them absent
     constexpr char text[] = "zero\0two\0three";
@@ -382,5 +392,13 @@ int main() {
         CHECK(!std::strcmp(localstr_get(2), "two") && !std::strcmp(localstr_get(3), "three") && !*localstr_get(4));
         localstr_reload();
     }
+    // A language keeps the renderer's bits, or sections for DX9 load too.
+    CHECK(languageMask == 0x80000001);
+    localstr_set_language(language_french, language_default);
+    CHECK(languageMask == (0x80000000 | 1u << language_french));
+    languageMask = 0x40000001;
+    localstr_set_language(language_english, language_french);
+    CHECK(languageMask == (0x40000000 | 1u << language_french));
+    localstr_set_language(language_english, language_default);
     std::printf("%zu-bit sound conversion passed, %d malformed cases\n", sizeof(void*) * 8, malformed);
 }

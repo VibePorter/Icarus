@@ -4,12 +4,18 @@
 namespace dtp {
 struct ObjectBaseData;
 struct AnimEntry;
+struct AnimDelays;
+struct AnimIdle;
+struct AnimRandomSet;
 struct AnimLibrary;
 struct NpcMovement;
 struct TransitionCondition;
 }
 
 namespace cdc {
+
+struct BoneSet;
+struct Object;
 
 // Whether a condition holds, before it is negated, or -1 if it is not understood
 using AnimConditionCheck = int (*)(const dtp::TransitionCondition&);
@@ -35,7 +41,15 @@ const dtp::NpcMovement *AnimGraph_Movement(const dtp::ObjectBaseData& data);
 // and to have not moved.
 AnimGraphChoice MovementStanding(const dtp::NpcMovement& movement, uint32_t aiState);
 
+// A bone set of an object, null for all bones: for number 0xFFFF and if the object has no such set. 0x45D980
+const BoneSet *AnimGraph_BoneSet(const Object& object, uint16_t number);
+
 // The library of an object, null without. x86 does not check it.
 const dtp::AnimLibrary *AnimGraph_Library(const dtp::ObjectBaseData& data);
+
+// Null without, or if the object is not of the family that has it
+const dtp::AnimRandomSet *AnimGraph_RandomSet(const dtp::ObjectBaseData& data, uint32_t number);
+const dtp::AnimDelays *AnimGraph_Delays(const dtp::ObjectBaseData& data);
+const dtp::AnimIdle *AnimGraph_Idle(const dtp::ObjectBaseData& data);
 
 }

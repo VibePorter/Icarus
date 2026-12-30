@@ -12,6 +12,11 @@
 #include "cdcRender/surfaces/PCDX11RenderTarget.h"
 #include "cdcResource/MaterialSection.h"
 #include "cdcResource/ShaderLibSection.h"
+#include "cdcWorld/cdcWorldTypes.h"
+#include "cdcWorld/Instance.h"
+#include "cdcWorld/Object.h"
+#include "cdcRender/Culling/BasicPrimitives.h"
+#include "game/DeferredRenderingObject.h"
 #include <d3dcompiler.h>
 #undef FindResource
 
@@ -22,6 +27,12 @@
 
 constexpr uint32_t WIDTH = 64, HEIGHT = 64;
 enum : uint32_t { MESH = 1, OPAQUE_MAT, GLASS_MAT, VERTEXLIB, NORMALLIB, COLORLIB, GLASSLIB, TEXTURE };
+
+// The parts of Instance that InstanceDrawable needs
+uint32_t Instance::GetNumModels() { return object->numModels; }
+dtp::Model **Instance::GetModels() { return object->models; }
+void Instance::InitEditorPose(dtp::Model*) {}
+Instance::~Instance() {} // the fixture owns its drawable and has no engine resources
 
 static const char source[] = R"(
     cbuffer World : register(b0) { float4x4 worldViewProject; };
@@ -133,6 +144,7 @@ static std::vector<Part> scene() {
     mesh.byId(tables + 16, 10, GLASS_MAT);
     word(0x00, 0x6873654D);
     word(0x0C, 12);
+    putFloats(mesh, at + 0x20, {0, 0, 0, 0, 1, 1, 1, 0}); // bounding box
     word(0x54, GROUPS);
     word(0x58, BATCH);
     word(0x60, INDICES);
@@ -221,7 +233,7 @@ static const Matrix identity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0
 
 // The camera looks along z with a field of view of 90 degrees, so x/z and y/z
 // span the image. The opaque quad is at z = 2 and the glass quad at z = 1.
-static Image draw(RenderMesh* mesh, PCDX11RenderTarget* target, PCDX11DepthBuffer* depth, float shift) {
+static Image draw(RenderMesh* mesh, PCDX11RenderTarget* target, PCDX11DepthBuffer* depth, float shift, InstanceDrawable* drawable = nullptr) {
     device->resetRenderLists(1.f / 60);
     device->beginRenderList(nullptr);
     RenderViewport viewport{};
@@ -235,23 +247,28 @@ static Image draw(RenderMesh* mesh, PCDX11RenderTarget* target, PCDX11DepthBuffe
     scene->viewMatrix = identity;
     scene->m_clearColor = 0xFF0000FF; // blue
 
-    auto* instance = static_cast<PCDX11RenderModelInstance*>(device->createRenderModelInstance(mesh));
+    auto* instance = static_cast<PCDX11RenderModelInstance*>(drawable ? drawable->getSelectedRMI() : device->createRenderModelInstance(mesh));
     instance->baseMask = viewport.mask;
     auto* params = instance->accessInstanceData()->instanceParams;
     params[1] = Vector4{0, 1, 0, 0};
     params[2] = Vector4{-0.5f + shift, -0.25f, 0, 0};
-    PCDX11MatrixState pose(device);
-    pose.resize(1);
     Matrix world = identity;
     world.m[3][0] = 0.5f;
     world.m[3][2] = 2;
-    std::memcpy(pose.poseData->getMatrix(0), &world, sizeof(world));
-    instance->recordDrawables(&pose);
+    PCDX11MatrixState pose(device);
+    if (drawable) {
+        drawable->draw(&world, 0);
+    } else {
+        pose.resize(1);
+        std::memcpy(pose.poseData->getMatrix(0), &world, sizeof(world));
+        instance->recordDrawables(&pose);
+    }
 
     device->finishScene();
     device->endRenderList();
     device->drawRenderLists();
-    delete instance;
+    if (!drawable)
+        delete instance;
     return read(target);
 }
 
@@ -282,6 +299,48 @@ static void compare(const Image& image, const Image& wanted) {
     CHECK(!wrong);
 }
 
+// The model of an object is drawn, unless the object says that it is not for the game.
+static void drawObject(RenderMesh* mesh, PCDX11RenderTarget* target, PCDX11DepthBuffer* depth) {
+    dtp::Model model{}, *models = &model;
+    model.renderMesh = mesh;
+    auto data = std::make_unique<dtp::ObjectBaseData>();
+    std::memset(static_cast<void*>(data.get()), 0, sizeof(*data));
+    Object object{};
+    object.dtpData = data.get();
+    object.models = &models;
+    object.numModels = 1;
+    Instance storage{};
+    auto* instance = &storage;
+    instance->object = &object;
+    InstanceDrawable drawable(instance);
+    compare(draw(mesh, target, depth, 0, &drawable), expected(0));
+    data->dword0 = 0x80000;
+    compare(draw(mesh, target, depth, 0.25f, &drawable), expected(0)); // without drawables, passes do not even clear
+    data->dword0 = ~0x80000u;
+    compare(draw(mesh, target, depth, 0.25f, &drawable), expected(4));
+
+    // The culling volume of a light has the size that is drawn: three axes, one for all, or a cone.
+    auto light = std::make_unique<DeferredRenderingExtraData>();
+    std::memset(static_cast<void*>(light.get()), 0, sizeof(*light));
+    light->scale[0] = 100;
+    light->scale[1] = 2;
+    light->scale[2] = 3;
+    light->angle88 = 89; // half of it has a tangent of 1, as the code divides by 356
+    instance->introData = light.get();
+    DeferredRenderingObject::Drawable lightDrawable(instance);
+    BasicCullingVolume plain, volume;
+    drawable.GetBoundingVolume(&plain);
+    const float sizes[3][3] = {{100, 2, 3}, {100, 100, 100}, {100, 100, 100}};
+    for (uint8_t mode = 0; mode < 3; mode++) {
+        light->scaleModeE1 = mode;
+        lightDrawable.GetBoundingVolume(&volume);
+        CHECK(plain.m_type == kVolumeBox && volume.m_type == kVolumeBox && plain.m_data.box.m_exX.x > 0);
+        CHECK(std::abs(volume.m_data.box.m_exX.x - plain.m_data.box.m_exX.x * sizes[mode][0]) < 0.01f);
+        CHECK(std::abs(volume.m_data.box.m_exY.y - plain.m_data.box.m_exY.y * sizes[mode][1]) < 0.01f);
+        CHECK(std::abs(volume.m_data.box.m_exZ.z - plain.m_data.box.m_exZ.z * sizes[mode][2]) < 0.01f);
+    }
+}
+
 int main() {
     createDevice();
     // The game creates this one itself, see spinnyCube.
@@ -294,6 +353,10 @@ int main() {
     auto* depth = new PCDX11DepthBuffer(WIDTH, HEIGHT, 4, DXGI_FORMAT_R24G8_TYPELESS, device);
     CHECK(depth->renderTexture.createDepthStencilView());
 
+    // A frame holds as many pointers on x64 as on x86.
+    CHECK(device->getLinear()->alloc(0x2F0000 / 4 * sizeof(void*)));
+    device->getLinear()->rewind();
+
     Handlers handlers;
     const auto parts = scene();
     Image image;
@@ -301,6 +364,9 @@ int main() {
         SectionRecord first, second;
         CHECK(handlers.load(first, parts));
         CHECK(!handlers.materials.GetResolveBasePointer(OPAQUE_MAT)); // the payload went to the material
+        // A library object is smaller than its section. Its range must not claim the memory behind it.
+        const auto library = uintptr_t(handlers.shaders.GetBasePointer(VERTEXLIB));
+        CHECK(library && !handlers.shaders.GetResolveBasePointer(VERTEXLIB) && !first.locate(library));
         auto* mesh = static_cast<RenderMesh*>(static_cast<RenderResource*>(handlers.meshes.GetBasePointer(MESH)));
         auto* material = static_cast<IMaterial*>(handlers.materials.GetBasePointer(OPAQUE_MAT));
         CHECK(mesh && material && material->GetId() == OPAQUE_MAT);
@@ -309,6 +375,7 @@ int main() {
         draw(mesh, target, depth, 0);
         image = draw(mesh, target, depth, 0);
         compare(image, expected(0));
+        drawObject(mesh, target, depth);
 
         // Only the instance parameter differs. Owned by the second record alone this time.
         CHECK(handlers.load(second, parts));

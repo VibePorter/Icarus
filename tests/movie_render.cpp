@@ -46,6 +46,16 @@ int main(){
     CHECK(rasterPreview(movie,dictionary,frame,20,20,image,error));CHECK(image.rgba[(10*20+10)*4+3]==0&&image.rgba[3]==128);
     dictionary.shapes[1]=square();frame.commands.push_back(draw());
     CHECK(rasterPreview(movie,dictionary,frame,20,20,image,error));CHECK(image.rgba[3]==192);
+    auto translucentBlue=square();translucentBlue.id=2;translucentBlue.fills[0].color={0,0,255,128};dictionary.shapes[2]=translucentBlue;
+    DrawCommand layer{};layer.kind=DrawCommand::BeginLayer;layer.color.multiply[3]=.5;DrawCommand layerEnd=layer;layerEnd.kind=DrawCommand::EndLayer;
+    frame.commands={layer,draw(1),draw(2),layerEnd};CHECK(rasterPreview(movie,dictionary,frame,20,20,image,error));
+    CHECK(image.rgba[3]==96&&image.rgba[0]>=84&&image.rgba[0]<=86&&image.rgba[2]>=169&&image.rgba[2]<=171);
+    dictionary.shapes[1]=square();dictionary.shapes[1].fills[0].color={200,20,10,128};
+    layer.color=ColorTransform{};layer.color.multiply[0]=.5;layer.color.add[0]=10;layer.color.multiply[3]=.5;
+    DrawCommand nested=layer;nested.color.multiply[0]=.5;nested.color.add[0]=20;nested.color.multiply[3]=.5;
+    DrawCommand nestedEnd=nested;nestedEnd.kind=DrawCommand::EndLayer;layerEnd=layer;layerEnd.kind=DrawCommand::EndLayer;
+    frame.commands={layer,nested,draw(1),nestedEnd,layerEnd};CHECK(rasterPreview(movie,dictionary,frame,20,20,image,error));
+    CHECK(image.rgba[3]==32&&image.rgba[0]==70&&image.rgba[1]==20&&image.rgba[2]==10);
     // A bitmap-filled mask still contributes geometry, without requiring texture pixels.
     auto mask=square(50,100);mask.id=2;mask.fills[0].type=0x40;dictionary.shapes[2]=mask;
     DrawCommand begin=draw(2);begin.kind=DrawCommand::BeginMask;DrawCommand activate=begin;activate.kind=DrawCommand::MaskContent;

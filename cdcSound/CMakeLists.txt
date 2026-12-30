@@ -17,6 +17,7 @@ target_sources(dxhr PRIVATE
 	SoundPlexStream.cpp
 	SoundPlexWave.cpp
 	SoundStreamHandler.cpp
+	StreamSegments.cpp
 	srmusic.cpp
 	Voice.cpp
 	sfxmarker.cpp

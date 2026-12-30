@@ -1,5 +1,7 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
+#include "cdc/dtp/lookat.h"
 #include "game/GlobalParamManager.h"
 
 struct GlobalParamInit;
@@ -15,12 +17,27 @@ struct GoalDesc {
 	char pad4[0x74];
 };
 
+// Something that lines of people can depend on. Their conditions name one of the values.
+struct BarkFact {
+	const char *name;
+	uint32_t type; // 4
+	uint32_t unknown8[2];
+	uint32_t numValues; // 10
+	const uint32_t *values; // 14
+};
+
 struct GlobalDatabase {
 	uint32_t pad0;
 	uint32_t pad4;
 	uint32_t numGoals; // 8
 	GoalDesc *goals; // C
-	char pad10[0x7c];
+	char pad10[0x10];
+	uint32_t numFacts; // 20
+	BarkFact *facts; // 24
+	char pad28[0x44];
+	uint32_t numLookAtRules; // 6C
+	dtp::LookAtRule *lookAtRules; // 70
+	char pad74[0x18];
 	ScaleformString *scaleformStrings; // 8C
 	uint32_t numScaleformStrings; // 90
 	char pad94[0x13c];
@@ -29,9 +46,17 @@ struct GlobalDatabase {
 	uint32_t pad1d8;
 	uint32_t numBarksEvents; // 1DC
 	const char **barkEvents; // 1E0
-	char pad1e4[0x2e0];
+	char pad1e4[8];
+	uint32_t barkPlayerInteract; // 1EC, one of the events
+	char pad1f0[0x60];
+	dtp::LookAtGains lookAtGains[3]; // 250, the default
+	uint32_t numLookAtTunings; // 274
+	dtp::LookAtTuning *lookAtTunings; // 278
+	uint32_t lookAtPlayerNear; // 27C, numbers of rules
+	uint32_t lookAtPlayerNearSpecial; // 280
+	char pad284[0x240];
 	GlobalParamInit globalParamInit; // 4C4
 };
 
-static_assert(sizeof(void*) != 4 || sizeof(GoalDesc) == 0x78);
-static_assert(sizeof(void*) != 4 || sizeof(GlobalDatabase) == 0x5B0);
+static_assert(sizeof(void*) != 4 || (sizeof(GoalDesc) == 0x78 && sizeof(BarkFact) == 0x18));
+static_assert(sizeof(void*) != 4 || (sizeof(GlobalDatabase) == 0x5B0 && offsetof(GlobalDatabase, scaleformStrings) == 0x8C && offsetof(GlobalDatabase, globalParamInit) == 0x4C4));

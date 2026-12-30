@@ -120,6 +120,8 @@ bool overTriangle(VectorArg p, const Vector (&v)[3], VectorArg normal, float& he
 	return true;
 }
 
+constexpr float onFace = 1e-3f; // in radii. What is closer to a face than this is neither before nor behind it.
+
 // The shortest way out of the triangle for a capsule around a-b, if it touches it from the front
 bool pushFromTriangle(VectorArg a, VectorArg b, float radius, const CollideTriangle& triangle, Vector& push) {
 	const Vector (&v)[3] = triangle.vertices;
@@ -155,11 +157,34 @@ bool pushFromTriangle(VectorArg a, VectorArg b, float radius, const CollideTrian
 		consider(p, q);
 	}
 	const float side = dot(way, normal);
-	if (!found || !(side > 1e-3f * radius)) // it is behind, beside or right on it
+	if (!found || !(side > onFace * radius)) // it is behind, beside or right on it
 		return false;
 	const float distance = std::sqrt(best);
 	push = mul(way, (radius - distance) / distance);
 	return true;
+}
+
+// Whether the triangle goes along the middle line of the capsule or ends at it. It gives no push then.
+bool liesInMiddle(VectorArg a, VectorArg b, float radius, const CollideTriangle& triangle) {
+	const Vector (&v)[3] = triangle.vertices;
+	const float close = onFace * radius;
+	const Vector normal = cross(sub(v[1], v[0]), sub(v[2], v[0]));
+	const float length = std::sqrt(dot(normal, normal));
+	if (!(length > 0.f))
+		return false;
+	for (const Vector *end : {&a, &b}) {
+		float height;
+		if (overTriangle(*end, v, normal, height) && std::fabs(height) <= close * length)
+			return true;
+	}
+	for (uint32_t i = 0; i < 3; i++) {
+		Vector p, q;
+		closestOfSegments(a, b, v[i], v[(i + 1) % 3], p, q);
+		const Vector d = sub(p, q);
+		if (dot(d, d) <= close * close)
+			return true;
+	}
+	return false;
 }
 
 bool pushFromCapsule(VectorArg a, VectorArg b, float radius, const CollideShape& shape, Vector& push) {
@@ -168,8 +193,14 @@ bool pushFromCapsule(VectorArg a, VectorArg b, float radius, const CollideShape&
 	closestOfSegments(a, b, sub(shape.center, half), add(shape.center, half), p, q);
 	const Vector way = sub(p, q);
 	const float distance = std::sqrt(dot(way, way)), reach = radius + shape.radius;
-	if (distance >= reach || distance < 1e-3f)
+	if (distance >= reach)
 		return false;
+	if (distance < 1e-3f) { // right in the middle, for example two people in one place
+		const Vector side = cross(shape.axes[2], {0.f, 0.f, 1.f, 0.f});
+		const float length = std::sqrt(dot(side, side));
+		push = length > 0.1f ? mul(side, reach / length) : Vector {reach, 0.f, 0.f, 0.f};
+		return true;
+	}
 	push = mul(way, (reach - distance) / distance);
 	return true;
 }
@@ -362,6 +393,111 @@ void CollideAddBox(const CollideShape& box, std::vector<CollideTriangle>& out) {
 	}
 }
 
+bool CollideAddHull(const std::vector<Vector>& points, std::vector<CollideTriangle>& out) {
+	if (points.size() < 4 || points.size() > collideMaxHullPoints)
+		return false;
+	CollideBounds bounds;
+	for (const Vector& p : points) {
+		if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+			return false;
+		bounds.add(p);
+	}
+	const Vector size = sub(bounds.max, bounds.min);
+	const float thick = std::max({size.x, size.y, size.z}) * 1e-4f;
+	if (!(thick > 0.f) || !std::isfinite(dot(size, size)))
+		return false;
+
+	// The first four points, as far apart as possible
+	const uint32_t count = uint32_t(points.size());
+	uint32_t first[4] {};
+	auto farthest = [&](uint32_t to, auto distance) {
+		float most = 0.f;
+		for (uint32_t i = 0; i < count; i++)
+			if (const float d = std::fabs(distance(points[i])); d > most) {
+				most = d;
+				first[to] = i;
+			}
+		return most;
+	};
+	const Vector start = points[0];
+	if (!(farthest(1, [&](VectorArg p) { const Vector d = sub(p, start); return std::sqrt(dot(d, d)); }) > thick))
+		return false;
+	Vector along = sub(points[first[1]], start);
+	along = mul(along, 1.f / std::sqrt(dot(along, along)));
+	if (!(farthest(2, [&](VectorArg p) { const Vector d = cross(sub(p, start), along); return std::sqrt(dot(d, d)); }) > thick))
+		return false;
+	Vector normal = cross(along, sub(points[first[2]], start));
+	normal = mul(normal, 1.f / std::sqrt(dot(normal, normal)));
+	if (!(farthest(3, [&](VectorArg p) { return dot(sub(p, start), normal); }) > thick))
+		return false;
+	if (dot(sub(points[first[3]], start), normal) > 0.f)
+		std::swap(first[1], first[2]);
+
+	// Then each point replaces the faces it can see
+	struct Face { uint32_t v[3]; Vector normal; bool seen; };
+	std::vector<Face> faces;
+	auto addFace = [&](uint32_t a, uint32_t b, uint32_t c) {
+		Vector n = cross(sub(points[b], points[a]), sub(points[c], points[a]));
+		const float length = std::sqrt(dot(n, n));
+		faces.push_back({{a, b, c}, length > 0.f ? mul(n, 1.f / length) : Vector {}, false});
+	};
+	addFace(first[0], first[1], first[2]);
+	addFace(first[0], first[3], first[1]);
+	addFace(first[1], first[3], first[2]);
+	addFace(first[2], first[3], first[0]);
+	std::vector<std::pair<uint32_t, uint32_t>> edges;
+	for (uint32_t i = 0; i < count; i++) {
+		edges.clear();
+		for (Face& face : faces)
+			if ((face.seen = dot(sub(points[i], points[face.v[0]]), face.normal) > thick * 0.1f))
+				for (uint32_t j = 0; j < 3; j++)
+					edges.push_back({face.v[j], face.v[(j + 1) % 3]});
+		if (edges.empty())
+			continue;
+		faces.erase(std::remove_if(faces.begin(), faces.end(), [](const Face& face) { return face.seen; }), faces.end());
+		for (const auto& edge : edges)
+			if (std::find(edges.begin(), edges.end(), std::make_pair(edge.second, edge.first)) == edges.end())
+				addFace(edge.first, edge.second, i);
+	}
+	const size_t before = out.size();
+	for (const Face& face : faces) {
+		if (!(dot(face.normal, face.normal) > 0.f)) // points in a row
+			continue;
+		for (const Vector& p : points)
+			if (dot(sub(p, points[face.v[0]]), face.normal) > thick * 4.f) { // rounding went wrong
+				out.resize(before);
+				return false;
+			}
+		out.push_back({{points[face.v[0]], points[face.v[1]], points[face.v[2]]}});
+	}
+	return true;
+}
+
+void CollideBounds::add(VectorArg point) {
+	for (uint32_t i = 0; i < 3; i++) {
+		min.vec128[i] = std::min(min.vec128[i], point.vec128[i]);
+		max.vec128[i] = std::max(max.vec128[i], point.vec128[i]);
+	}
+}
+
+void CollideBounds::add(const CollideShape& shape) {
+	const Vector half = extent(shape);
+	add(sub(shape.center, half));
+	add(cdc::add(shape.center, half));
+}
+
+bool CollideBounds::touches(VectorArg low, VectorArg high) const {
+	for (uint32_t i = 0; i < 3; i++)
+		if (!(min.vec128[i] <= high.vec128[i] && max.vec128[i] >= low.vec128[i]))
+			return false;
+	return true;
+}
+
+bool CollideBounds::touches(VectorArg from, VectorArg to, float fraction) const {
+	float enter;
+	return min.x <= max.x && lineEnters(from, sub(to, from), min.vec128, max.vec128, fraction, enter);
+}
+
 Vector CollideMove(const CollideBody& body, VectorArg from, VectorArg delta,
 	const std::vector<CollideTriangle>& triangles, const std::vector<CollideShape>& capsules)
 {
@@ -423,7 +559,7 @@ bool CollideFits(const CollideBody& body, VectorArg at, const std::vector<Collid
 	const Vector low = add(at, {0.f, 0.f, body.radius, 0.f}), high = add(at, {0.f, 0.f, std::max(body.height - body.radius, body.radius), 0.f});
 	CollideHit hit;
 	for (const CollideTriangle& triangle : triangles)
-		if (CollideLine(triangle, low, high, hit) || CollideLine(triangle, high, low, hit))
+		if (CollideLine(triangle, low, high, hit) || CollideLine(triangle, high, low, hit) || liesInMiddle(low, high, body.radius, triangle))
 			return false;
 	return true;
 }

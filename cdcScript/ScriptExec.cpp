@@ -459,6 +459,15 @@ void ScriptSequence::EndAll(ScriptObject *object) {
 bool ScriptExec::CallNative(void *self, Function *function, int32_t numArgs, DataValue *args, void *result) {
 	if (!function->nativeFunc || function->prototype->callType) // only a sequence can wait for one
 		return fail(function, "this native function is not implemented yet");
+	static const bool trace = [] { const char *mode = std::getenv("ICARUS_MENU_SMOKE"); return mode && !std::strcmp(mode, "first-level"); }();
+	if (trace) {
+		ScriptType *type=function->prototype->scriptType;
+		const char *name=type&&type->blob?type->blob->m_nativeScriptName:nullptr;
+		if(name&&(!std::strcmp(name,"sequencergraph")||!std::strcmp(name,"briefing"))){
+			int index=-1;for(size_t i=0;i<type->blob->m_functions.size();++i)if(&type->blob->m_functions[i]==function){index=int(i);break;}
+			std::fprintf(stderr,"First-level native type=%s function=%d args=%d\n",name,index,numArgs);
+		}
+	}
 	function->nativeFunc(self, numArgs, args, result);
 	return true;
 }

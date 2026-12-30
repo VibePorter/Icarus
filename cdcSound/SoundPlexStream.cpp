@@ -1,12 +1,69 @@
+#include <algorithm>
 #include <cstdio>
+#include <vector>
 #include "Sample.h"
 #include "SoundStreamHandler.h"
+#include "SoundOwner.h"
 #include "SoundPlexStream.h"
+#include "Speech.h"
+#include "Voice.h"
+#include "cdcMath/Math.h"
 
 // HACK
 extern uint32_t subtitleIndex;
 
 namespace cdc {
+namespace {
+
+// A stream plays on after its plex is gone, until its voices end
+class StreamSpeech : public Speech, SoundTypes {
+	const std::unique_ptr<MultiplexStreamImpl> stream;
+	Controls3d controls3d {{.playbackType=0}};
+
+	template<class Use> void forVoices(Use use) {
+		SoundStreamHandler *handler = stream->GetSoundStreamHandler();
+		for (int i = 0; handler && i < handler->ChannelCount(); i++)
+			if (auto *voice = static_cast<VoiceImpl*>(handler->GetVoice(i)))
+				use(*voice);
+	}
+public:
+	explicit StreamSpeech(MultiplexStream *stream) : stream(static_cast<MultiplexStreamImpl*>(stream)) {
+		face = std::move(this->stream->GetSoundStreamHandler()->face);
+	}
+	~StreamSpeech() override { stream->Stop(); } // the voices use the samples
+
+	void Play() { stream->Play(); }
+	void Stop() override { stream->Stop(); }
+	bool IsPlaying() override {
+		bool plays = false;
+		forVoices([&](VoiceImpl& voice) { plays |= !voice.m_bStoppedFMOD; });
+		return plays;
+	}
+	bool GetTime(float& seconds) override {
+		bool known = false;
+		forVoices([&](VoiceImpl& voice) {
+			uint32_t position, length;
+			if (!known && !voice.m_bStoppedFMOD && voice.m_channel->GetTime(position, length)) {
+				seconds = position / 1000.f;
+				known = true;
+			}
+		});
+		return known;
+	}
+	void SetPosition(const Vector& position) override {
+		controls3d.playbackType = 0x101; // 3D
+		controls3d.position[0] = position.x;
+		controls3d.position[1] = position.y;
+		controls3d.position[2] = position.z;
+		controls3d.position[3] = 1.f;
+		forVoices([&](VoiceImpl& voice) { voice.SetControls(nullptr, &controls3d); });
+	}
+};
+
+// Not destroyed at the end of the game, when the audio is already gone
+auto& playing = *new std::vector<std::shared_ptr<StreamSpeech>>;
+
+}
 
 SoundPlexStream::SoundPlexStream(
 	void *data,
@@ -36,7 +93,11 @@ uint32_t SoundPlexStream::Init() {
 	subtitleIndex = dtpStream->stringIndex12;
 
 	// HACK
-	multiplexStream->Play();
+	playing.erase(std::remove_if(playing.begin(), playing.end(), [](auto& speech) { return !speech->IsPlaying(); }), playing.end());
+	auto& speech = playing.emplace_back(std::make_shared<StreamSpeech>(multiplexStream));
+	speech->Play();
+	if (m_owner && m_owner->speaker)
+		m_owner->speaker->Speaks(speech);
 
 	m_state &= ~0xD;
 	m_state |= 0x12;

@@ -181,6 +181,16 @@ bool AnimGraphStorage::stateGraph(const SectionRecord& record, uintptr_t address
 				return false;
 			out.data = nodes;
 		}
+		if (data && out.type4 == AnimStateGraph::AnimPipeOrStateGraph_Fragment) {
+			dtp::FragmentNode *node;
+			if (!fragment(record, data, node))
+				return false;
+			out.data = node;
+		}
+		SectionBlock trigger;
+		if (data && (out.type4 == AnimStateGraph::AnimPipeOrStateGraph_TransientState || out.type4 == AnimStateGraph::AnimPipeOrStateGraph_Exit) &&
+			!trigger.find(record, data, 1, 2, 2))
+			return false;
 		return true;
 	}))
 		return false;
@@ -190,7 +200,7 @@ bool AnimGraphStorage::stateGraph(const SectionRecord& record, uintptr_t address
 		auto& groups = native.groups.emplace_back();
 		COPY_WORDS(Edge, fromIndex, dword24, 0x00, 0x28);
 		out.NumConditionGroups2C = block.raw(0x2C);
-		COPY_WORDS(Edge, dword30, dword34, 0x30, 0x38);
+		COPY_WORDS(Edge, dword30, id, 0x30, 0x38);
 		if (!forEach(record, block, 0x28, out.NumConditionGroups2C, 8, [&](const SectionBlock& block, uint32_t) {
 			uintptr_t address;
 			if (!block.pointer(0, address))
@@ -240,7 +250,10 @@ bool AnimGraphStorage::pipeline(const SectionRecord& record, uintptr_t address, 
 	graph.numEdges = block.raw(0x04);
 	graph.numInputs = block.word(0x08);
 	graph.numOutputs = block.word(0x0C);
-	graph.dword18 = block.word(0x18);
+	uintptr_t bindings; // used in place, only those without pointers are known
+	SectionBlock table;
+	if (block.pointer(0x18, bindings) && bindings && graph.numInputs && table.find(record, bindings, graph.numInputs, sizeof(AnimGraphNode::Binding)))
+		graph.bindings = reinterpret_cast<const AnimGraphNode::Binding*>(bindings);
 
 	if (!forEach(record, block, 0x10, graph.numNodes, 0x14, [&](const SectionBlock& block, uint32_t) {
 		auto& out = native->nodes.emplace_back();
@@ -298,6 +311,10 @@ bool AnimGraphStorage::condition(const SectionRecord& record, uintptr_t address,
 	result.type = block.raw(0);
 	result.negate = static_cast<uint8_t>(block.start[4]);
 	result.numArgs = block.raw(0xC);
+	if (result.type <= 2) {
+		result.timeComparison = block.raw(8);
+		std::memcpy(&result.time, block.start + 0xC, 4);
+	}
 	if (result.type == 3 || result.type == 4) {
 		result.variable = block.raw(8);
 		std::memcpy(&result.compare, block.start + 0x10, 4);
@@ -371,6 +388,13 @@ const dtp::NpcMovement *AnimGraphStorage::movement(const SectionRecord& record, 
 	auto& native = movements.emplace_back(std::make_unique<dtp::NpcMovement>());
 	native->numSets = count;
 	native->sets = out.get();
+#ifdef ICARUS_NATIVE_RESOURCES
+	SectionBlock all;
+	if (all.find(record, address, 1, 0x6F4)) {
+		const auto *slot = all.slot(0x6F0);
+		native->settings = slot && slot->kind == 4 ? all.raw(0x6F0) : 0;
+	}
+#endif
 	SectionBlock table;
 	uintptr_t slots;
 	const uint32_t numSlots = block.raw(0x480);
@@ -381,6 +405,67 @@ const dtp::NpcMovement *AnimGraphStorage::movement(const SectionRecord& record, 
 	}
 	movementSets.push_back(std::move(out));
 	return native.get();
+}
+
+namespace {
+}
+
+uint32_t countBones(const SectionRecord& record, uintptr_t model) {
+	SharedBlock block, list;
+	uintptr_t segments;
+	if (!block.open(record, model, 1, 0x74) || !block.follow(0x68, segments))
+		return 0;
+	if (!segments)
+		return block.raw(4);
+	return list.open(record, segments, 1, 8) ? list.raw(0) : 0;
+}
+
+bool convertBoneSets(const SectionRecord& record, uintptr_t base, uint32_t numBones, BoneSets& out) { // 0x5A5758
+	static_assert(sizeof(BoneSet) == 8);
+	out = {};
+	SharedBlock data, sets;
+	uintptr_t address;
+	if (!data.open(record, base, 1, 0xA8))
+		return false;
+	const uint32_t count = data.raw(0xA0);
+	if (!count)
+		return true;
+	if (count > BoneSets::count || !numBones || numBones > INT16_MAX || !data.follow(0xA4, address) || !sets.open(record, address, count, 12))
+		return false;
+	std::vector<const BoneSet*> table(BoneSets::count);
+	std::vector<std::vector<BoneSet>> lists;
+	std::vector<float> weights;
+	for (uint32_t i = 0; i < count; ++i) {
+		const uint16_t number = static_cast<uint16_t>(sets.raw(i * 12));
+		const uint32_t numRanges = sets.raw(i * 12 + 4);
+		SharedBlock ranges;
+		uintptr_t list;
+		if (number >= BoneSets::count || numRanges > 0x10000 || !sets.follow(i * 12 + 8, list) ||
+			(numRanges && !ranges.open(record, list, numRanges, 8)))
+			return false;
+		weights.assign(numBones, 0.f);
+		for (uint32_t n = 0; n < numRanges; ++n) {
+			float weight;
+			std::memcpy(&weight, ranges.start + n * 8, 4);
+			uint8_t first = ranges.start[n * 8 + 4], last = ranges.start[n * 8 + 6];
+			if (first > last)
+				std::swap(first, last);
+			for (uint32_t bone = first; bone <= last && bone < numBones; ++bone)
+				weights[bone] = weight;
+		}
+		auto& runs = lists.emplace_back();
+		for (uint32_t bone = 0; bone < numBones; ++bone) {
+			const auto at = static_cast<int16_t>(bone);
+			if (runs.empty() || weights[bone] != runs.back().weight)
+				runs.push_back({weights[bone], at, at});
+			runs.back().lastBone = at;
+		}
+		runs.push_back({0.f, -1, -1});
+		table[number] = runs.data(); // stays there when `lists` grows
+	}
+	out.lists = std::move(lists);
+	out.table = std::move(table);
+	return true;
 }
 
 const dtp::AnimLibrary *AnimGraphStorage::library(const SectionRecord& record, uintptr_t address) {
@@ -398,6 +483,66 @@ const dtp::AnimLibrary *AnimGraphStorage::library(const SectionRecord& record, u
 	return native.get();
 }
 
+const dtp::AnimRandomSet *AnimGraphStorage::randomSets(const SectionRecord& record, uintptr_t address, uint32_t count) {
+	SectionBlock table;
+	if (!address || !count || !table.find(record, address, count, 8))
+		return nullptr;
+	auto out = std::make_unique<dtp::AnimRandomSet[]>(count);
+	std::vector<std::unique_ptr<dtp::AnimRandomEntry[]>> all;
+	for (uint32_t i = 0; i < count; ++i) {
+		SectionBlock set, list;
+		uintptr_t entries;
+		if (!set.find(record, address + i * 8, 1, 8) || !set.pointer(4, entries))
+			return nullptr;
+		const uint32_t size = set.raw(0);
+		if (!size)
+			continue;
+		if (!list.find(record, entries, size, 12))
+			return nullptr;
+		auto native = std::make_unique<dtp::AnimRandomEntry[]>(size);
+		for (uint32_t e = 0; e < size; ++e) {
+			SectionBlock entry, number;
+			if (!entry.find(record, entries + e * 12, 1, 12))
+				return nullptr;
+			native[e].list = static_cast<uint16_t>(entry.raw(0));
+			std::memcpy(&native[e].weight, entry.start + 8, 4);
+			if (number.find(record, entry.address(4), 1, 2, 2))
+				native[e].animation = reinterpret_cast<const uint16_t*>(number.start);
+		}
+		out[i] = {size, native.get()};
+		all.push_back(std::move(native));
+	}
+	for (auto& entries : all)
+		setEntries.push_back(std::move(entries));
+	return sets.emplace_back(std::move(out)).get();
+}
+
+// Tune data begins with the family of the object
+static bool ofFamily(const SectionRecord& record, uintptr_t address, uint32_t family, uint32_t size, SectionBlock& block) {
+	return address && block.find(record, address, 1, size) && (block.raw(4) & 0xFFFF) == 0xB00B && block.raw(0) >> 16 == family;
+}
+
+const dtp::AnimDelays *AnimGraphStorage::delays(const SectionRecord& record, uintptr_t tuneData) {
+	SectionBlock block, table;
+	uintptr_t entries;
+	if (!ofFamily(record, tuneData, 0x5A, 0x10, block) || !block.pointer(0xC, entries))
+		return nullptr;
+	const uint32_t count = block.raw(8);
+	if (!count || !table.find(record, entries, count, sizeof(dtp::AnimDelay)))
+		return nullptr;
+	// Without the sounds they contain no pointers, so they are used in place.
+	return delayTables.emplace_back(std::make_unique<dtp::AnimDelays>(
+		dtp::AnimDelays {count, reinterpret_cast<const dtp::AnimDelay*>(entries)})).get();
+}
+
+const dtp::AnimIdle *AnimGraphStorage::idle(const SectionRecord& record, uintptr_t tuneData) {
+	SectionBlock block, number;
+	if (!ofFamily(record, tuneData, 0x55, 0x70, block) || !number.find(record, block.address(0x6C), 1, 2, 2))
+		return nullptr;
+	return idles.emplace_back(std::make_unique<dtp::AnimIdle>(
+		dtp::AnimIdle {static_cast<uint16_t>(block.raw(0x68)), reinterpret_cast<const uint16_t*>(number.start)})).get();
+}
+
 bool AnimGraphStorage::fragment(const SectionRecord& record, uintptr_t address, dtp::FragmentNode *&result) {
 	auto& native = fragments[address];
 	if (!native) {
@@ -407,15 +552,19 @@ bool AnimGraphStorage::fragment(const SectionRecord& record, uintptr_t address, 
 		if (!block.find(record, address, 1, 0x30))
 			return false;
 		COPY_WORDS(dtp::FragmentNode, extIndex, m_playspeed, 0x00, 0x10);
-		COPY_WORDS(dtp::FragmentNode, m_loopTriggerCount, dword2C, 0x18, 0x30);
+		COPY_WORDS(dtp::FragmentNode, m_loopTriggerCount, dynamicSlot, 0x18, 0x30);
 		// Triggers contain no pointers, so they are used in place.
-		static_assert(sizeof(dtp::EventEnum) == 8);
-		auto inBounds = [](const SectionBlock&, uint32_t) { return true; };
-		if (!forEach(record, block, 0x10, out.m_loopTriggerCount, 8, inBounds) ||
-			!forEach(record, block, 0x14, out.m_endTriggerCount, 8, inBounds))
+		auto triggers = [&](uint32_t offset, uint32_t count, const int16_t *&result) {
+			uintptr_t address;
+			SectionBlock array;
+			if (!block.pointer(offset, address) || (count && !array.find(record, address, count, 2, 2)))
+				return false;
+			result = reinterpret_cast<const int16_t*>(address);
+			return true;
+		};
+		if (!triggers(0x10, out.m_loopTriggerCount, out.m_loopTriggers) ||
+			!triggers(0x14, out.m_endTriggerCount, out.m_endTriggers))
 			return false;
-		out.m_loopTriggers = block.opaque<dtp::EventEnum>(0x10);
-		out.m_endTriggers = block.opaque<dtp::EventEnum>(0x14);
 	}
 	result = native.get();
 	return true;

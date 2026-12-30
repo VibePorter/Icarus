@@ -3,11 +3,14 @@
 #include <new>
 #include "GameValues.h"
 #include "cdcNative/game/NsInstance.h"
+#include "cdcAnim/AnimTransition.h"
 #include "cdcScript/NativeInit.h"
 #include "cdcScript/NativeScriptType.h"
 #include "cdcScript/ScriptManager.h"
 #include "cdcScript/ScriptStorage.h"
+#include "cdcObjects/UberObject.h"
 #include "cdcWorld/Instance.h"
+#include "cdcWorld/InstanceProcess.h"
 #include "NtActorSensor.h"
 #include "NtCinematic.h"
 #include "NtMusic.h"
@@ -137,6 +140,10 @@ public:
 
 // instance
 
+static void instanceTriggerAnimation(void *self, int32_t, DataValue *args, void *result) { // 0x4D58D0
+	*static_cast<uint8_t*>(result) = cdc::ANIM_TriggerTransition(instanceOf(self), args[0].int32Value);
+}
+
 static void setAnchor(void *self, void *result, Anchor::Kind kind, uint32_t number) {
 	if (Instance *instance = instanceOf(self)) {
 		const Anchor anchor {uint32_t(instance->introUniqueID), kind, number};
@@ -173,11 +180,22 @@ static void instanceSetVisible(void *self, int32_t, DataValue *args, void*) { //
 		args[0].int8Value ? drawable->DisableNoDraw() : drawable->EnableNoDraw();
 }
 
+// Takes effect at the end of the frame. Retail ends sounds and effects of the instance here, and leaves the rest
+// to the object if a flag says so. 0x4D5460
+static void instanceRemove(void *self, int32_t, DataValue*, void*) {
+	if (Instance *instance = instanceOf(self)) {
+		UBEROBJECT_RemoveSections(instance);
+		INSTANCE_PlainDeath(instance);
+	}
+}
+
 void InitInstanceMethods(NativeScriptType& type) {
+	type.InitFunction(4, instanceTriggerAnimation);
 	type.InitFunction(7, instanceAnchor);
 	type.InitFunction(8, instanceSegmentAnchor);
 	type.InitFunction(9, instanceMarkerAnchor);
 	type.InitFunction(10, instanceModelMarkerAnchor);
+	type.InitFunction(11, instanceRemove);
 	type.InitFunction(15, instanceSetVisible);
 	type.InitFunction(17, instanceReference);
 }

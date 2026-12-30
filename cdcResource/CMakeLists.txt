@@ -7,6 +7,7 @@ target_sources(dxhr PRIVATE
 	Specialisation.cpp
 
 	AnimationSection.cpp
+	CharacterData.cpp
 	CollisionMeshSection.cpp
 	DTPDataSection.cpp
 	DTPTypes.cpp

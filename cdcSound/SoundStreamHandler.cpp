@@ -7,7 +7,7 @@
 namespace cdc {
 
 // see HackMultiplexStream.h
-std::vector<Sample*> loadAndDemultiplex(STRHEADER*, const char *);
+std::vector<Sample*> loadAndDemultiplex(STRHEADER*, const char *, std::vector<char>& face);
 
 class SoundStreamHandlerImpl : public SoundStreamHandler { // line 142
 public:
@@ -99,7 +99,7 @@ void SoundStreamHandler::hackLoad(STRHEADER *header, const char *path) {
 	auto *impl = static_cast<SoundStreamHandlerImpl*>(this);
 
 	impl->m_streamHeader = header;
-	std::vector<Sample*> samples = loadAndDemultiplex(header, path);
+	std::vector<Sample*> samples = loadAndDemultiplex(header, path, face);
 	impl->m_channelCount = samples.size();
 	for (uint32_t i=0; i<impl->m_channelCount; i++) {
 		impl->m_channel[i].sample = samples[i];

@@ -37,6 +37,10 @@ uint32_t ANITRACKER_GetRefCount(uint32_t handle) {
 	return sAnimRefCounts[handle];
 }
 
+bool ANITRACKER_IsAnimation(uint32_t handle, uint32_t animID) {
+	return handle < 4000 && sAnimRefCounts[handle] > 0 && sAnimIDs[handle] == animID;
+}
+
 void *ANITRACKER_ResolveAnimation(uint32_t id, uint32_t size) {
 	int handle = ANITRACKER_FindAnimation(id);
 	if (handle == -1) {

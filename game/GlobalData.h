@@ -40,10 +40,13 @@ struct NativeGlobalDatabase {
 	std::vector<GoalDesc> goals;
 	std::vector<ScaleformString> scaleformStrings;
 	std::vector<const char*> barkEvents;
+	std::vector<dtp::LookAtRule> lookAtRules;
+	std::vector<BarkFact> facts;
 };
 struct NativeGlobalPlayerInfo {
 	GlobalPlayerInfo data{};
 	UpgradeInfo upgradeInfo{};
+	std::vector<uint32_t> augmentations;
 };
 struct NativeGlobalLoading {
 	GlobalLoading data{};

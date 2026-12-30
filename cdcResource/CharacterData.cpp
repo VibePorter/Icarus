@@ -1,0 +1,162 @@
+#include "CharacterData.h"
+#include "SectionBlock.h"
+
+namespace cdc {
+
+bool readFace(const SectionRecord& record, uintptr_t base, FaceActor& out) { // 0x468480
+	out = {};
+	SharedBlock block, header, archive;
+	uintptr_t at, data;
+	if (!block.open(record, base, 1, 0xBC) || !block.follow(0xB8, at))
+		return false;
+	if (!at)
+		return true;
+	if (!header.open(record, at, 1, 0x10) || !header.follow(4, data))
+		return false;
+	const uint32_t size = header.raw(8);
+	if (!data || !size)
+		return true;
+	if (!archive.open(record, data, size, 1, 1) || !out.Parse(archive.start, size))
+		return false;
+	out.firstSegment = header.raw(0xC) & 0xFFFF;
+	return true;
+}
+
+namespace {
+
+struct BarkReader {
+	const SectionRecord& record;
+	BarkTable& out;
+	std::optional<SectionRecord::Location> last;
+
+	static constexpr uint32_t maxNodes = 0x10000, maxDepth = 16;
+
+	// Most of a table is in one section, so try that first: there are thousands of blocks
+	bool open(SharedBlock& block, uintptr_t address, uint32_t count, uint32_t stride) {
+		if (last) {
+			const auto start = reinterpret_cast<uintptr_t>(last->record->get(last->section)->base());
+			const uint32_t size = last->offset + last->remaining;
+			if (address >= start && address - start < size) {
+				const auto offset = static_cast<uint32_t>(address - start);
+				block.at = SectionRecord::Location {last->record, last->section, offset, size - offset};
+				block.start = reinterpret_cast<const char*>(address);
+				return address % 4 == 0 && count <= block.at->remaining / stride;
+			}
+		}
+		const bool opened = block.open(record, address, count, stride);
+		if (block.at)
+			last = block.at;
+		return opened;
+	}
+	static uint32_t id(const SharedBlock& block, uint32_t offset) {
+		const auto *slot = block.at ? block.slot(offset) : nullptr;
+		return slot && slot->kind == 2 ? slot->resolved && slot->value < UINT32_MAX ? static_cast<uint32_t>(slot->value) : 0 : block.raw(offset);
+	}
+	static float real(const SharedBlock& block, uint32_t offset) {
+		float value;
+		std::memcpy(&value, block.start + offset, 4);
+		return value;
+	}
+
+	bool node(uint32_t index, int8_t type, uintptr_t address, uint32_t depth) {
+		BarkTable::Node node;
+		node.type = type;
+		if (type < BarkTable::Node::Group || type > BarkTable::Node::Single || !address) {
+			node.type = -1;
+			out.nodes[index] = node;
+			return true;
+		}
+		SharedBlock block;
+		uintptr_t list;
+		if (type == BarkTable::Node::Group) {
+			SharedBlock children;
+			if (depth >= maxDepth || !open(block, address, 1, 8) || !block.follow(0, list))
+				return false;
+			std::memcpy(&node.voice, block.start + 4, 2);
+			node.city = block.start[6];
+			node.numChildren = static_cast<uint8_t>(block.start[7]);
+			node.firstChild = static_cast<uint32_t>(out.nodes.size());
+			if (node.numChildren && !open(children, list, node.numChildren, 8))
+				return false;
+			if (out.nodes.size() + node.numChildren > maxNodes)
+				return false;
+			out.nodes.resize(out.nodes.size() + node.numChildren);
+			out.nodes[index] = node;
+			for (uint32_t i = 0; i < node.numChildren; i++) {
+				uintptr_t child;
+				if (!children.follow(i * 8 + 4, child) || !this->node(node.firstChild + i, children.start[i * 8], child, depth + 1))
+					return false;
+			}
+			return true;
+		}
+		const bool isList = type == BarkTable::Node::List;
+		if (!open(block, address, 1, isList ? 0x20 : 0x1C) || !block.follow(0xC, list))
+			return false;
+		node.interval = real(block, 4);
+		node.weight = block.start[0x15];
+		node.numConditions = static_cast<uint8_t>(block.start[0x16]);
+		node.firstCondition = static_cast<uint32_t>(out.conditions.size());
+		SharedBlock conditions, sounds;
+		if (node.numConditions && !open(conditions, list, node.numConditions, 12))
+			return false;
+		for (uint32_t i = 0; i < node.numConditions; i++)
+			out.conditions.push_back({conditions.raw(i * 12), conditions.raw(i * 12 + 4)});
+		node.firstSound = static_cast<uint32_t>(out.sounds.size());
+		node.numSounds = 1;
+		if (isList) {
+			node.numSounds = static_cast<uint8_t>(block.start[0x18]);
+			if (!block.follow(0x1C, list) || (node.numSounds && !open(sounds, list, node.numSounds, 4)))
+				return false;
+		}
+		for (uint32_t i = 0; i < node.numSounds; i++)
+			out.sounds.push_back(isList ? id(sounds, i * 4) : id(block, 0x18));
+		out.nodes[index] = node;
+		return true;
+	}
+
+	bool read(uintptr_t tuneData) {
+		SharedBlock head, table;
+		// Other objects have other data there, which may be shorter
+		if (!open(head, tuneData, 1, 8) || head.raw(0) >> 16 != 0x53 || (head.raw(4) & 0xFFFF) != 0xB00B)
+			return true;
+		uintptr_t shared, list;
+		if (!open(head, tuneData, 1, 0x470) || !head.follow(0x464, shared))
+			return false;
+		uint32_t count = head.raw(0x468);
+		if (shared) {
+			SharedBlock other;
+			if (!open(other, shared, 1, 8) || !other.follow(4, list))
+				return false;
+			count = other.raw(0);
+		} else if (!head.follow(0x46C, list)) {
+			return false;
+		}
+		if (count > 0x1000 || (count && !open(table, list, count, 0x20)))
+			return false;
+		for (uint32_t i = 0; i < count; i++) {
+			const uint32_t at = i * 0x20;
+			uintptr_t root;
+			if (!table.follow(at + 0x1C, root) || out.nodes.size() >= maxNodes)
+				return false;
+			const auto index = static_cast<uint32_t>(out.nodes.size());
+			out.nodes.emplace_back();
+			out.barks.push_back({table.raw(at), real(table, at + 4), real(table, at + 8),
+				static_cast<int8_t>(table.start[at + 0x14]), static_cast<int8_t>(table.start[at + 0x15]), index});
+			if (!node(index, table.start[at + 0x18], root, 0))
+				return false;
+		}
+		return true;
+	}
+};
+
+}
+
+bool readBarks(const SectionRecord& record, uintptr_t tuneData, BarkTable& out) {
+	out = {};
+	if (!tuneData || BarkReader{record, out, {}}.read(tuneData))
+		return true;
+	out = {};
+	return false;
+}
+
+}

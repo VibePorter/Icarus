@@ -8,8 +8,8 @@ struct UpgradeInitialValue {
 };
 
 struct UpgradeInfo {
-	uint32_t dword0;
-	uint32_t dword4;
+	uint32_t numAugmentations; // 0
+	uint32_t *augmentations; // 4, ids of dtp::Augmentation
 	uint32_t numInitialValues;
 	UpgradeInitialValue *initialValues;
 };

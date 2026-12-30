@@ -39,9 +39,7 @@ Done when the first level can be played from start to end, saved and loaded, and
 
 ## Alongside: all levels
 
-Load every level of the installed game, and fix what fails. Only two were tried so far. Automatic runs also need to draw static scenery.
-
-Done when each level loads, draws and unloads on both widths, and the exceptions are listed by name.
+Done: each level loads, draws and unloads on both widths. [SCENE_RUNS](SCENE_RUNS.md) lists the exceptions. What is left is walking through them and comparing them with retail.
 
 ## Alongside: graphics and speed
 

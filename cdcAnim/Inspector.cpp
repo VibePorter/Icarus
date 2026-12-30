@@ -67,12 +67,10 @@ static void buildUI(UIActions& uiact, dtp::AnimGraphNode::Node *node, dtp::AnimG
 				ImGui::Text("ext[%d] = N/A", extIndex);
 			}
 			for (uint32_t i=0; i<data->m_loopTriggerCount; i++) {
-				auto& event = data->m_loopTriggers[i];
-				ImGui::Text("loop trigger %08x %08x", event.dword0, event.dword4);
+				ImGui::Text("loop trigger %d", data->m_loopTriggers[i]);
 			}
 			for (uint32_t i=0; i<data->m_endTriggerCount; i++) {
-				auto& event = data->m_endTriggers[i];
-				ImGui::Text("end trigger %08x %08x", event.dword0, event.dword4);
+				ImGui::Text("end trigger %d", data->m_endTriggers[i]);
 			}
 		}
 		ImGui::Unindent();
@@ -248,9 +246,9 @@ void buildUI(UIActions& uiact, AnimComponentV2 *ac) {
 		char label[10];
 		snprintf(label, 10, "Anim %d", i);
 		if (ImGui::SmallButton(label))
-			ac->TriggerStateTransition(0, i, true);
+			ac->PlayWithoutGraph(i);
 	}
-	if (ac->poseNode) {
+	if (ac->poseNode && ac->poseNode->pose.buffer) {
 		char label[7];
 		cdc::AnimBuffer &buffer = *ac->poseNode->pose.buffer;
 		for (uint32_t i=1; i<buffer.numSegments; i++) {

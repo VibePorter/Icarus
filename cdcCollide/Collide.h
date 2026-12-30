@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <vector>
 #include "CollisionMesh.h"
@@ -41,6 +42,19 @@ bool CollideLine(const CollideTriangle& triangle, VectorArg from, VectorArg to, 
 void CollideGather(const CollisionMeshInstance& instance, VectorArg origin, VectorArg min, VectorArg max, uint8_t mask, std::vector<CollideTriangle>& out);
 bool CollideNear(const CollideShape& shape, VectorArg min, VectorArg max);
 void CollideAddBox(const CollideShape& box, std::vector<CollideTriangle>& out);
+// The faces of the smallest convex shape around the points, in no order. False if there is none, as for
+// points in a plane, or if one of them is no number.
+constexpr uint32_t collideMaxHullPoints = 512;
+bool CollideAddHull(const std::vector<Vector>& points, std::vector<CollideTriangle>& out);
+
+// Boxes in the world around shapes, to skip what a line does not get close to
+struct CollideBounds {
+	Vector min {INFINITY, INFINITY, INFINITY, 0.f}, max {-INFINITY, -INFINITY, -INFINITY, 0.f};
+	void add(VectorArg point);
+	void add(const CollideShape& shape);
+	bool touches(VectorArg low, VectorArg high) const;
+	bool touches(VectorArg from, VectorArg to, float fraction) const; // the line, up to there
+};
 
 // Moves in short steps and pushes the body out of what it touches, so it slides along. Returns the
 // new position. A body that does not fit where it starts moves freely, but its middle does

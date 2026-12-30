@@ -6,6 +6,7 @@
 #include "cdc/dtp/objectproperties/intermediatemesh.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
 #include "game/LogicInput.h"
+#include "game/dtp/augmentation.h"
 #include "game/dtp/objective.h"
 #include "game/dtp/pickup.h"
 
@@ -75,7 +76,18 @@ static std::vector<Part> fixture() {
     scenario.put(0x14, 40 | 33 << 16);
     scenario.put(0x1C, 41 | 65535u << 16);
     Part text{0, 10, {'f','i','x','t','u','r','e','\0'}};
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario};
+    Part augmentation{7, 12, std::vector<char>(0x10 + 2 * 0x5C + 8)};
+    augmentation.put(0, 2);
+    augmentation.local(4, 0x10);
+    augmentation.put(8, 1);
+    augmentation.local(0xC, 0x10 + 2 * 0x5C);
+    augmentation.put(0x10 + 0x18, 500);
+    augmentation.put(0x6C + 8, 1);
+    augmentation.put(0x6C + 0x10, 13);
+    augmentation.put(0x10 + 2 * 0x5C + 4, 1);
+    Part upgrade{7, 13, std::vector<char>(0x20)};
+    upgrade.put(0, 3500);
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade};
 }
 
 int main() {
@@ -118,6 +130,11 @@ int main() {
         CHECK(scenario && scenario->scriptTypeId == 77 && scenario->count == 2 && scenario->keepsState == 1);
         CHECK(!std::strcmp(scenario->units[0].name, "fixture") && scenario->units[0].unitId == 40 && scenario->units[0].parentUnitId == 33);
         CHECK(!scenario->units[1].name && scenario->units[1].unitId == 41 && scenario->units[1].parentUnitId == 65535);
+        auto *augmentation = getDtp<dtp::Augmentation>(12);
+        CHECK(augmentation && augmentation->numNodes == 2 && !augmentation->nodes[0].isUpgrade && augmentation->nodes[0].cost == 500);
+        CHECK(augmentation->nodes[1].isUpgrade && augmentation->nodes[1].upgradeId == 13);
+        CHECK(augmentation->numLinks == 1 && augmentation->links[0].from == 0 && augmentation->links[0].to == 1);
+        CHECK(getDtp<dtp::AugmentationUpgrade>(13)->cost == 3500);
         first.clear();
         CHECK(getDtp<LogicInputBlob>(1) == logic);
 #ifdef ICARUS_NATIVE_RESOURCES

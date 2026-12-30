@@ -10,7 +10,7 @@ struct RasterImage {
     size_t triangles=0,shapeDraws=0;
 };
 struct RasterLimits {
-    size_t maxPixels=4000000,maxWork=200000000,maxTriangles=1000000,maxMaskBytes=32000000;
+    size_t maxPixels=4000000,maxWork=200000000,maxTriangles=1000000,maxMaskBytes=32000000,maxLayerBytes=64000000;
     size_t maxMeshVertices=2000000;
 };
 struct RasterAssets {

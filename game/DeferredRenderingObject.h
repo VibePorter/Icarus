@@ -49,6 +49,7 @@ static_assert(sizeof(void*) != 4 || offsetof(DeferredRenderingExtraData, materia
 static_assert(sizeof(void*) != 4 || offsetof(DeferredRenderingExtraData, billboards) == 0x118);
 
 struct DeferredRenderingObject {
+	static cdc::Vector getScale(DeferredRenderingExtraData const&); // of the model that is drawn
 	class Drawable : public cdc::InstanceDrawable {
 	public:
 		Drawable(Instance*);

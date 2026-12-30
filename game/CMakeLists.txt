@@ -1,6 +1,11 @@
 target_sources(dxhr PRIVATE
 	Actor/AugmentationSystem.cpp
+	Actor/Barks.cpp
+	Actor/BarksUpdate.cpp
 	Actor/InventoryPlayer.cpp
+	Actor/LookAtPlayer.cpp
+	Actor/LookAtPlayerUpdate.cpp
+	Animation/AnimNodes/AnimAdditiveLookAtNode.cpp
 
 	Billboard.cpp
 	DeferredRenderingObject.cpp
@@ -15,6 +20,7 @@ target_sources(dxhr PRIVATE
 	Main.cpp
 	ObjectiveManager.cpp
 	PackedVector.cpp
+	PlayerAugmentations.cpp
 	objects/objects.cpp
 	objects/UberObject_DX3.cpp)
 

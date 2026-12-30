@@ -9,7 +9,7 @@ namespace cdc {
 // them was not read.
 class AnimAdditiveNode : public AnimPipelineNode {
 public:
-	explicit AnimAdditiveNode(AnimComponentV2 *ac) : AnimPipelineNode(ac, 2, true) {}
+	explicit AnimAdditiveNode(AnimComponentV2 *ac, bool addToChain = true) : AnimPipelineNode(ac, 2, addToChain) {}
 	void PrePhysics(AnimContextData*) override;
 };
 

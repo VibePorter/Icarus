@@ -1,5 +1,7 @@
 #include "DX3Player.h"
 #include "ObjectiveManager.h"
+#include "cdcWorld/Instance.h"
+#include "game/dtp/objecttypes/playerintro.h"
 
 bool DX3Player::init() {
 	// TODO
@@ -27,6 +29,21 @@ bool DX3Player::uninit_a() {
 bool DX3Player::uninit_b() {
 	// TODO
 	return true;
+}
+
+// What a new player has. 0x789EB0, the items 0x66F8F0. TODO: the weapon in the hands, and flags and other
+// members of the data
+void DX3Player::GiveEquipment(const dtp::IntroDataPlayer *intro) {
+	hasEquipment = true;
+	augmentations.Start(intro);
+	for (uint32_t i = 0; intro && i < intro->numItems; i++)
+		pickups.Add(intro->items[i].pickup, int32_t(intro->items[i].count));
+}
+
+void DX3Player::TakeEquipment() {
+	pickups = {};
+	augmentations = {};
+	hasEquipment = false;
 }
 
 // -------------------------------------------------------------------------- //
@@ -81,6 +98,10 @@ void Player::Init(Instance *instance, GameTracker*) {
 	cdcPlayer->instance = instance;
 	cdcPlayer->player = player;
 	cdcPlayer->playerAPI = api;
+	if (!cdcPlayer->hasEquipment) {
+		auto *intro = static_cast<const dtp::IntroDataPlayer*>(instance->introData);
+		cdcPlayer->GiveEquipment(intro && intro->type == dtp::IntroDataPlayer::kType ? intro : nullptr);
+	}
 }
 
 Player::~Player() {

@@ -11,13 +11,19 @@
 #include "cdcWorld/stream.h"
 #include "game/DX3Player.h"
 #include "game/ObjectiveManager.h"
+#include "game/dtp/objecttypes/globalplayerinfo.h"
+#include "game/dtp/objecttypes/playerintro.h"
 #include "game/ui/ObjectivesView.h"
+#include "game/ui/MissionsData.h"
 #include "game/script/game/NativeMethods.h"
 #include "game/script/game/NsScenario.h"
+#include <algorithm>
+#include <string>
 
 // Script methods that need the player, run on the engine's objectives and missions. There is no
 // level here, so nothing is found in it.
 std::vector<uint32_t> objectiveDatabase;
+GlobalPlayerInfo* globalPlayerInfo;
 char* cdc::FSHelper_ReadFile(const char*) { return nullptr; }
 const char* localstr_get(uint32_t) { return nullptr; }
 Instance* Instance::Find(uint32_t) { return nullptr; }
@@ -26,11 +32,12 @@ StreamUnit* STREAM_GetStreamUnitWithID(int32_t) { return nullptr; }
 void ScenarioRefGet(void*, int32_t, DataValue*, void*) { std::abort(); } // see level.cpp
 UserDataComponent* UserDataComponent::CreateIfNeeded(Instance*) { std::abort(); }
 
-enum : uint32_t { MAIN = 1, SIDE = 2, FIRST = 3, SECOND = 4, SIDEFIRST = 5, LOCATED = 6, MISSING = 99 };
+enum : uint32_t { MAIN = 1, SIDE = 2, FIRST = 3, SECOND = 4, SIDEFIRST = 5, LOCATED = 6, SIDESECOND = 7, MISSING = 99 };
 
-static Part objective(uint32_t id, uint32_t mission) {
+static Part objective(uint32_t id, uint32_t mission,bool secondary=false) {
     Part part{7, id, std::vector<char>(0x34)};
     part.put(0x08, mission);
+    part.bytes[5]=char(secondary);
     return part;
 }
 
@@ -50,6 +57,26 @@ static Part mission(uint32_t id, uint8_t flags) {
     Part part{7, id, std::vector<char>(8)};
     part.bytes[4] = char(flags);
     return part;
+}
+
+// Augmentations. Each node has the cost of the augmentation or upgrade, its id is the one of the augmentation plus its index
+struct Node { bool upgrade; uint32_t cost; };
+static void augmentation(std::vector<Part>& parts, uint32_t id, const std::vector<Node>& nodes, const std::vector<std::pair<uint32_t, uint32_t>>& links) {
+    const auto at = uint32_t(0x10 + nodes.size() * 0x5C);
+    Part part{7, id, std::vector<char>(at + links.size() * 8)};
+    part.put(0, uint32_t(nodes.size())), part.put(8, uint32_t(links.size()));
+    part.local(4, 0x10), part.local(0xC, at);
+    for (uint32_t i = 0; i < nodes.size(); ++i) {
+        const uint32_t node = 0x10 + i * 0x5C;
+        part.put(node + 8, nodes[i].upgrade);
+        part.put(node + 0x10, nodes[i].upgrade ? id + 1 + i : 3);
+        if (!nodes[i].upgrade) { part.put(node + 0x18, nodes[i].cost); continue; }
+        Part upgrade{7, id + 1 + i, std::vector<char>(8)};
+        upgrade.put(0, nodes[i].cost);
+        parts.push_back(upgrade);
+    }
+    for (uint32_t i = 0; i < links.size(); ++i) part.put(at + i * 8, links[i].first), part.put(at + i * 8 + 4, links[i].second);
+    parts.push_back(part);
 }
 
 int main() {
@@ -123,9 +150,72 @@ int main() {
         CHECK(!wait->IsActive());
         instance = nullptr;
     }
+    { // augmentations and the equipment of a new player
+        enum : uint32_t { FREE = 100, BOUGHT = 200, ROOTLESS = 300, ABSENT = 400 };
+        std::vector<Part> parts;
+        // 1 is free, 2 is not, 3 is free after 2, 4 needs 1 and 2, 5 has no way to it, 6 and 7 need each other
+        augmentation(parts, FREE, {{false, 0}, {true, 0}, {true, 9}, {true, 0}, {true, 9}, {true, 9}, {true, 0}, {true, 0}},
+            {{0, 1}, {1, 2}, {2, 3}, {1, 4}, {2, 4}, {6, 7}, {7, 6}, {0, 50}, {50, 2}});
+        augmentation(parts, BOUGHT, {{false, 500}, {true, 0}, {true, 9}, {true, 9}}, {{0, 1}, {1, 2}, {2, 3}});
+        augmentation(parts, ROOTLESS, {{true, 0}}, {});
+        SectionRecord record;
+        auto file = build(parts);
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+
+        auto is = [&](int32_t method, uint32_t augmentation, uint32_t upgrade) {
+            uint8_t result = 7;
+            run("augmentationupgrade", method, {augmentation, upgrade, 0xFFFFFFFF}, &result);
+            CHECK(result < 2);
+            return result == 1;
+        };
+        auto& player = *PlayerPair::s_pair->getPlayer();
+        player.GiveEquipment(nullptr); // without global data
+        CHECK(player.hasEquipment && !player.augmentations.NumUpgrades() && !is(1, 0, 1) && !is(2, 0, 1));
+
+        uint32_t ids[] = {FREE, BOUGHT, ROOTLESS, ABSENT};
+        UpgradeInfo info{4, ids, 0, nullptr};
+        GlobalPlayerInfo global{};
+        global.upgradeInfo = &info;
+        globalPlayerInfo = &global;
+        player.GiveEquipment(nullptr);
+        CHECK(player.augmentations.NumUpgrades() == 1 && is(1, 0, 1) && !is(1, 0, 2) && !is(1, 1, 1)); // only what is free
+        CHECK(is(2, 0, 2) && !is(2, 0, 1) && !is(2, 0, 3) && !is(2, 0, 4) && !is(2, 0, 5) && !is(2, 0, 6));
+        CHECK(!is(2, 1, 1)); // the augmentation itself is missing
+        for (auto [a, u] : std::vector<std::pair<uint32_t, uint32_t>>{{0, 0}, {0, 8}, {2, 0}, {3, 0}, {4, 0}, {0xFFFFFFFF, 0xFFFFFFFF}, {0, 0xFFFFFFFF}}) {
+            run("augmentationupgrade", 3, {a, u, 0xFFFFFFFF});
+            CHECK((a == 2 && !u) == is(1, a, u) && !is(2, a, u)); // the third has no beginning, but retail installs it
+        }
+        player.TakeEquipment();
+        CHECK(!player.hasEquipment && !is(1, 0, 1));
+        player.GiveEquipment(nullptr);
+        run("augmentationupgrade", 3, {0, 4, 0xFFFFFFFF}); // needs 2
+        CHECK(!is(1, 0, 4));
+        run("augmentationupgrade", 3, {0, 2, 0xFFFFFFFF}); // brings 3
+        CHECK(is(1, 0, 2) && is(1, 0, 3) && !is(1, 0, 4) && is(2, 0, 4));
+
+        // The order of the upgrades does not matter. The one that does not exist is left out
+        uint32_t upgrades[] = {3, 2, 9};
+        dtp::InitialAugmentation start{1, 3, upgrades};
+        dtp::InitialItem items[2]{};
+        items[0].pickup = 0x5FB, items[0].count = 1;
+        items[1].pickup = 0x5FC, items[1].count = 20;
+        dtp::IntroDataPlayer intro{};
+        intro.type = dtp::IntroDataPlayer::kType;
+        intro.numItems = 2, intro.items = items;
+        intro.numAugmentations = 1, intro.augmentations = &start;
+        player.TakeEquipment();
+        player.GiveEquipment(&intro);
+        CHECK(player.augmentations.NumUpgrades() == 4 && is(1, 1, 1) && is(1, 1, 2) && is(1, 1, 3) && is(1, 0, 1));
+        CHECK(player.pickups.Count(0x5FB) == 1 && player.pickups.Count(0x5FC) == 20 && !player.pickups.Count(5));
+        player.TakeEquipment();
+        CHECK(!player.pickups.Count(0x5FC));
+        globalPlayerInfo = nullptr;
+    }
     {
         SectionRecord record;
-        auto file = build({mission(MAIN, 0), mission(SIDE, 1), objective(FIRST, MAIN), objective(SECOND, MAIN), objective(SIDEFIRST, SIDE), located(LOCATED, SIDE)});
+        auto file = build({mission(MAIN, 0), mission(SIDE, 1), objective(FIRST, MAIN), objective(SECOND, MAIN), objective(SIDEFIRST, SIDE), objective(SIDESECOND,SIDE,true), located(LOCATED, SIDE)});
         drm::Plan plan;
         CHECK(drm::decode(file.data(), file.size(), plan));
         CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
@@ -133,9 +223,15 @@ int main() {
         CHECK(state("objective", FIRST) == 0 && state("mission", MAIN) == 0);
         auto& journal=*PlayerPair::s_pair->getPlayer()->objectiveManager;
         CHECK(icarus::ui::listedMissions(journal,false).empty()&&icarus::ui::listedMissions(journal,true).empty());
+        icarus::ui::MissionsData feed;std::string feedError;CHECK(icarus::ui::collectMissionsData(journal,feed,feedError)&&feed.missions.empty()&&!feed.hasCompleted);
         call("objective", 2, FIRST); // starts the mission too
         CHECK(state("objective", FIRST) == 1 && state("mission", MAIN) == 1 && state("objective", SECOND) == 0);
         CHECK(icarus::ui::listedMissions(journal,false).size()==1&&icarus::ui::listedMissions(journal,false)[0]->m_dtpIndex==MAIN);
+        auto* activeMain=journal.getMission(MAIN);CHECK(activeMain);activeMain->m_active=true;activeMain->m_missionIndex=4;activeMain->m_dword18=9;
+        CHECK(icarus::ui::collectMissionsData(journal,feed,feedError)&&feed.missions.size()==1&&!feed.hasCompleted);
+        CHECK(feed.missions[0].id==MAIN&&feed.missions[0].index==4&&feed.missions[0].category==1&&feed.missions[0].contentState==9&&feed.missions[0].state==6);
+        CHECK(feed.missions[0].objectives.size()==1&&feed.missions[0].objectives[0].id==FIRST&&feed.missions[0].objectives[0].category==1&&feed.missions[0].objectives[0].state==1);
+        activeMain->m_active=false;activeMain->m_dword18=1;
         call("objective", 4, FIRST);
         CHECK(state("objective", FIRST) == 3 && state("mission", MAIN) == 1); // the second one is open
         call("objective", 2, FIRST);
@@ -150,7 +246,14 @@ int main() {
 
         call("mission", 8, SIDE);
         call("objective", 2, SIDEFIRST);
+        call("objective", 2, SIDESECOND);
         CHECK(state("mission", SIDE) == 1 && state("objective", SIDEFIRST) == 1);
+        auto* activeSide=journal.getMission(SIDE);CHECK(activeSide);activeSide->m_active=true;
+        CHECK(icarus::ui::collectMissionsData(journal,feed,feedError)&&feed.hasCompleted&&feed.missions.size()==2);
+        auto sideRow=std::find_if(feed.missions.begin(),feed.missions.end(),[](const auto& row){return row.id==SIDE;});
+        CHECK(sideRow!=feed.missions.end()&&sideRow->category==2&&sideRow->state==6&&sideRow->objectives.size()==2);
+        CHECK(sideRow->objectives[0].category==1&&sideRow->objectives[1].category==2&&sideRow->objectives[1].optional==false);
+        activeSide->m_active=false;
         call("mission", 9, SIDE); // forced, also with an open objective
         CHECK(state("mission", SIDE) == 3 && state("objective", SIDEFIRST) == 1);
         call("mission", 10, SIDE);

@@ -2,6 +2,64 @@
 
 What runs of the game's scripts, and what is missing. The newest section is first. Test counts are those of the day a section was written.
 
+## First New Game level trace (2026-12-31)
+
+`ICARUS_MENU_SMOKE=first-level` selects New Game at the title, advances `det_sarifhq_rail_tutorial` for 600 fixed 1/30-second world frames, and records the player's feet, assigned mission and objective counts, active scenario count, trigger crossings, and relevant native calls. It exits after a GPU readback. `ICARUS_FIRST_LEVEL_WALK_TO=x,y` optionally walks toward a point using normal collision; `ICARUS_FIRST_LEVEL_WALK_VIA=x,y` supplies a first waypoint. The diagnostic only runs with this smoke mode. Give `BIGFILE` the installed archive path and `ICARUS_SETTINGS_FILE` a temporary file outside the repository. For example, from a configured build directory in PowerShell:
+
+```powershell
+$env:ICARUS_MENU_SMOKE = 'first-level'
+$env:ICARUS_FIRST_LEVEL_WALK_TO = '3082,20079'
+& .\dxhr.exe 2> first-level.stderr.log
+```
+
+The x64 run with no walking entered trigger volumes `0x5098` (`triggervolume14`) and `0x5777` at spawn. Both had script handlers and returned successfully. The handler for `0x5098` called `sequencergraph` native function 1, which currently reports that a sequencer graph was skipped. Walking toward `(3082,20079)` crossed out of `0x5098` and into `0x57df` (`commentarymegan_office`). Its handler called `briefing` functions 4, 5 and 2; function 2 reported a skipped briefing. No hard script function failure was logged. At each sample through 20 simulated seconds, the level remained loaded and assigned missions, assigned objectives and active scenarios were all zero. The first intended objective therefore remains **unknown** from this trace. The skipped authored calls are concrete missing behavior on the observed path; the trace does not prove which call should start the mission.
+
+A direct walk toward the next nearby volume `0x57e0` (`commentarywalk_and_talk_a`), and a walk via `0x57df`, stopped at level collision before entering it. The capture shows an interior balcony or railing; these straight-line waypoints do not establish that the normal route is blocked. No level exit or usable target was reached. This is a repeatable diagnostic, not a complete playthrough or a comparison with the retail executable.
+
+Verified with MSVC 19.44, RelWithDebInfo, Ninja, Rust disabled, x64 and Win32. Both the stationary and walking trace exited 0 on each width, reached 600 world frames and produced the same trigger/native call sequence. The ordinary `newgame` mode also exited 0 on x64 and ran 90 frames. The x64 engine CTest suite passed 37/37, and the standalone suite passed 35/35. The Win32 engine suite passed 40/40, and the standalone suite passed 38/38. Commands, with separate build directories for each architecture:
+
+```text
+cmake -S . -B <engine-build> -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DICARUS_TESTS=ON -DICARUS_DX11_PROBE=ON -DICARUS_RUST=OFF
+cmake --build <engine-build> -j 4
+ctest --test-dir <engine-build> -j 4 --output-on-failure
+cmake -S tests -B <standalone-build> -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build <standalone-build> -j 4
+ctest --test-dir <standalone-build> -j 4 --output-on-failure
+```
+
+The installed archive and all captures and logs stayed outside the worktree. No manual route traversal, retail runtime comparison, Rust build, other platform build or sanitizer run was done; this change adds opt-in diagnostic logging and no resource ownership changes.
+
+Again after merging it with the faces and the mission details, on 2026-12-31: 39/39 CTests on x64 and 41/41 on Win32, the standalone tests under AddressSanitizer 36/36 and 38/38, and all 94 units of `tools/level_runs.py` with the same pictures on both widths. The trace, with and without walking, exited with 0 and entered the same volumes. Positions differ by less than one unit between runs.
+
+## Animation trigger native
+
+`instance` native 4 now sends its signed argument to the instance's animation graph and returns whether a transition was taken. The graph uses the low 16 bits. With no instance or graph the answer is false. The callback and missing-instance case passed `game_values` on x64 and Win32; `anim_layout` tests the graph runner. The older survey below describes what was missing before this change.
+
+## Equipment, upgrades and removing objects
+
+A new player now has the items and augmentations of the spawn point, and scripts can ask for upgrades and remove instances. Behavior follows the 32-bit DXHRDC.exe unless noted.
+
+* The data of a spawn point (type 0x40B, game/dtp/objecttypes/playerintro.h) lists items and upgrades. In the hangar that is a pistol, 20 rounds and two more items. The spawn point of Sarif HQ has another weapon. None of the spawn points read in these two levels and det_city_sarif lists upgrades, so that part is only tested with synthetic data.
+* 21 augmentations are listed in the player's global data. Those without a cost are there from the start, with every free upgrade whose requirements are met (0x65E010, 0x65DE90). That makes 12 upgrades (game/PlayerAugmentations.cpp).
+* augmentationupgrade 0 compares, 1 tells whether an upgrade is installed, 2 whether the player could buy it now, and 3 installs it.
+* Equipment is given once. It stays when another level is loaded, and New Game after a return to the title starts again.
+* instance 11 removes the instance at the end of the frame (0x4D5460). The sections of an uber object go with it, as in retail (0x4F4490).
+
+Gaps:
+
+* Upgrades change nothing yet: their values are not applied, and uber objects that need an augmentation still can't be used.
+* The state of weapons, like the rounds in them, the weapon in the hands and the other members of the spawn data are not used.
+* instance 11 does not end the sounds and effects of the instance. Retail sends some objects a message instead (flag 4 of their base data), and what they do with it is not known. Here they are removed like the others.
+* controller 3 and 5 are not reached at present, because actor 9 returns no controller.
+
+tests/natives.cpp covers upgrades and equipment, tests/intro.cpp, tests/dtp.cpp and tests/globals.cpp the data on both widths with malformed cases, tests/gamevalues.cpp instance 11. Verified on 2026-12-30, MSVC RelWithDebInfo, Rust off:
+
+* `cmake --build <build-dir>` and `ctest --test-dir <build-dir> -j 5 --output-on-failure` passed 37/37 x64 and 39/39 Win32. The standalone tests (`cmake -S tests`, with `/fsanitize=address`) passed 34/34 x64 and 36/36 Win32.
+* The hangar and Sarif HQ ran two cycles on both widths, exited with 0 and drew the same first picture on both. Temporary output in a copy of the tree showed the equipment above, given once.
+* The menu modes idle, newgame, exit, back, pause-title and objectives returned 0 on both widths.
+* With temporary code, eight uber objects were removed in the middle of each level, x64 under AddressSanitizer. There were no reports, and the levels unloaded to no instances.
+* No script of these two levels called the new functions during the runs. The survey was not repeated, and retail was not compared at run time.
+
 ## What starts scenarios
 
 In normal play the story starts them: triggers, conversations and level scripts, and a scenario stays active from one level to the next. That needs level progression, which does not exist here. So a level that is loaded directly had almost none of its people.
@@ -141,16 +199,16 @@ These work, following the 32-bit DXHRDC.exe:
 
 These give the answer that retail gives when the thing is not there: actor 9 (no controller), 92 and 93 (in no action) and 111 (alive, because nobody has health), briefing 4 and 5 and sequencergraph 4 (not playing), scenarioref 1 and globalsref 0 (no object). Scripts skip calls on a missing object, as in retail.
 
-These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115, actornpc 8, 11 and 21, briefing 2, globaleffect 4 and 5, soundgroup 1 and 3, trophy 0, reverb 1, reverbpreset 1, globalparams 0, deferredobjgroup 2, deferredlight 2, light 1 and sequencergraph 1 to 3. instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
+These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115, actornpc 8, 11 and 21 (30 says a line since 2026-12-31, see [ANIMATION](ANIMATION.md)), briefing 2, globaleffect 4 and 5, soundgroup 1 and 3, trophy 0, reverb 1, reverbpreset 1, globalparams 0, deferredobjgroup 2, deferredlight 2, light 1 and sequencergraph 1 to 3. instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
 
 Fixed in PackageBinaryLoader.cpp: scripts were sorted by depth only if more than two were loaded together. With exactly two, a script could be linked before its parent and miss its native type. In the two scenes this removed 167 "instance not registered" messages.
 
 Gaps:
 
-* The inventory starts empty, because the first equipment is not loaded. It has no grid, stack limits or weapon states. Other actors have none, and asking for one is reported and answered with false. That can differ from retail.
+* The inventory has no grid, stack limits or weapon states. Other actors have none, and asking for one is reported and answered with false. That can differ from retail.
 * game/Actor/InventoryPlayer.cpp is an unused port with errors: removeFromSlot does not free a slot when a whole stack goes and then calls itself forever, and removeFromGrid is not finished.
 * Scripts now go on past skipped functions, so later parts can run although something before them did not happen.
-* Still missing, by how many functions need them: instance 4 (27, animation graphs), instance 11 (19), augmentationupgrade 1 (14) and the methods of containers (13).
+* Still missing, by how many functions need them: instance 4 (27, animation graphs), instance 11 (19), augmentationupgrade 1 (14) and the methods of containers (13). The newest section adds the second and third.
 
 tests/gamevalues.cpp covers shared variables, visibility and pickups, tests/natives.cpp locators and missing things, tests/script.cpp the records and the order of two scripts. That last test fails without the fix. Verified on 2026-12-30 with MSVC RelWithDebInfo and Rust off:
 

@@ -43,4 +43,17 @@ struct SectionBlock {
 	}
 };
 
+// Also of another resource on x86, whose pointers have been patched and whose size is not known
+struct SharedBlock : SectionBlock {
+	bool open(const SectionRecord& record, uintptr_t address, uint32_t count, uint32_t stride, uint32_t alignment = 4) {
+		return address && (find(record, address, count, stride, alignment) || (!at && !record.nativeStorage()));
+	}
+	bool follow(uint32_t offset, uintptr_t& value) const {
+		if (at)
+			return pointer(offset, value);
+		value = raw(offset);
+		return true;
+	}
+};
+
 }

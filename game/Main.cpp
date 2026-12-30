@@ -80,6 +80,13 @@ void loadDatabases() {
 		tutorialPath, nullptr, nullptr, nullptr,
 		&tutorialDatabase, nullptr, nullptr, 0, cdc::FileRequest::NORMAL);
 
+	// Settings that the data of people refers to, so it has to be there before them (0x81E9F2)
+	char behaviorPath[256];
+	GameShell::LOAD_ObjectFileName(behaviorPath, "behaviorarchetype_database");
+	ResolveObject::create(
+		behaviorPath, nullptr, nullptr, nullptr,
+		nullptr, nullptr, nullptr, 0, cdc::FileRequest::NORMAL);
+
 	getDefaultFileSystem()->processAll();
 	if (!objectiveDatabaseResource->readRootIds(objectiveDatabase)) {
 		objectiveDatabase.clear();
@@ -140,6 +147,11 @@ void unloadDatabases() {
 	GameShell::LOAD_ObjectFileName(tutorialPath, "tutorial_database");
 	auto *tutorial_database_ro = ResolveObject::find(tutorialPath);
 	Resolve::Release(tutorial_database_ro);
+
+	char behaviorPath[256];
+	GameShell::LOAD_ObjectFileName(behaviorPath, "behaviorarchetype_database");
+	auto *behaviorarchetype_database_ro = ResolveObject::find(behaviorPath);
+	Resolve::Release(behaviorarchetype_database_ro);
 }
 
 void Init_NativeScripts();

@@ -10,11 +10,11 @@ Icarus rebuilds the engine of Deus Ex: Human Revolution Director's Cut in C++, f
 |---|---|---|
 | Main menu, with New Game and Exit | Options: FOV, mouse, volumes and subtitles apply and persist | Enemies, weapons, health, hacking |
 | Walking, jumping, crouching | HUD: reticle layer and Use prompts; health hidden | Conversations, weapons and radar |
-| Loading, drawing and unloading two levels | Doors, switches, sensors, object states | Animated characters and player body |
+| Loading, drawing and unloading all levels | Doors, switches, sensors, object states | Animated characters and player body |
 | Native 64-bit data | Scripts: many native functions missing | Saved games, travelling between levels |
-| Pause/resume, confirmed quit and return to title | Sound and music; collision; NPCs stand but do not move | Shadows, cinematics, gamepad |
+| Pause/resume, confirmed quit and return to title | Sound and music; collision; NPCs idle and some object animation graphs run | Shadows, cinematics, gamepad |
 
-U shows current and finished missions in a plain debug view; the game's own missions screen comes next. More script functions, animation and shared HUD composition come next. Vulkan, Linux and other systems are longer plans.
+U opens the game's missions movie with live assigned missions and objectives. If it cannot load, a debug journal opens instead. Mouse selection shows each mission's details; keyboard selection still needs work. More script functions, animation and shared HUD composition come next. Vulkan, Linux and other systems are longer plans.
 
 * [Status](docs/STATUS.md): every area in detail
 * [Roadmap](docs/ROADMAP.md): the plans
@@ -105,7 +105,7 @@ From the build directory, pass a unit name to open it directly:
 
     .\dxhr.exe --scene det_sarifhq_rail_tutorial
 
-Without it, the main menu opens. With it, the viewer loads the unit and its static objects, then places the camera at the player spawn where the unit starts, when it has one. Only `det_sarifhq_rail_tutorial` and `dlc_cargo_sas_hangar` were tested.
+Without it, the main menu opens. With it, the viewer loads the unit and its static objects, then places the camera at the player spawn where the unit starts, when it has one. All levels load, but only `det_sarifhq_rail_tutorial` and `dlc_cargo_sas_hangar` were walked through. `python tools/level_runs.py --list` names them.
 
 | Key | Action |
 |---|---|

@@ -2,6 +2,7 @@
 #include <vector>
 #include "localstr.h"
 #include "cdcFile/FileHelpers.h"
+#include "cdcFile/FileSystem.h"
 #include "cdcResource/Specialisation.h"
 
 struct LocalizationTable {
@@ -35,7 +36,10 @@ void localstr_set_language(language_t voLang, language_t textLang) {
 
 	ltable.languageCode = voLang;
 	ltable.textLanguageCode = textLang;
-	Specialisation::BlockingChange(1<<textLang);
+	// Keep the renderer bits. The exe chooses the language first (4A753D) and adds
+	// them last (4A7B1A). Without them the DX9 materials and shaders load as well.
+	const uint32_t renderer = cdc::getDefaultFileSystem()->getLanguageMask() & 0xC0000000;
+	Specialisation::BlockingChange(renderer | 1u<<textLang);
 	if (!ltable.locals_bin)
 		localstr_reload();
 }

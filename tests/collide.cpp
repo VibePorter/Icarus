@@ -308,6 +308,20 @@ static void moves() {
     CHECK(near(room.move({0.6f, 0, 0, 0}, {}), {1, 0, 0, 0}));             // pushed out
     CHECK(near(room.move({5, 0, 0, 0}, {-3, 0, 0, 0}), {2, 0, 0, 0}));
 
+    {   // a body whose middle lies exactly in a face, as at the hinge of a door, does not fit but gets out to the front
+        Room door;
+        CollideAddBox(shape({0, 0, 0, 0}, 0, {4, 0.2f, 50, 0}), door.triangles);
+        const CollideBody body{1, 6};
+        for (const float x : {0.f, -4.f, 4.f}) for (const float y : {0.2f, -0.2f}) {
+            const Vector at{x, y, 0, 0};
+            CHECK(!CollideFits(body, at, door.triangles, {}));
+            const float out = y > 0 ? 1.f : -1.f;
+            for (const float along : {0.f, 9.f, -9.f}) if (along * x >= 0) CHECK(CollideMove(body, at, {along, out * 5, 0, 0}, door.triangles, {}).y * out > 1.19f);
+        }
+        CHECK(CollideFits(body, {0, 1.2f, 0, 0}, door.triangles, {}) && CollideFits(body, {5, 0, 0, 0}, door.triangles, {}));
+        CHECK(!CollideFits(body, {0, 0.2f, 47, 0}, door.triangles, {}) && CollideFits(body, {0, 0.2f, 50, 0}, door.triangles, {}));
+        CHECK(near(CollideMove(body, {0, 1.3f, 0, 0}, {0, -9, 0, 0}, door.triangles, {}), {0, 1.2f, 0, 0})); // still closed
+    }
     {   // a floor, and a step that is low enough for the round end
         Room stairs;
         TestMesh floor;
@@ -428,6 +442,77 @@ struct Ground : WalkSpace {
     }
     Vector at() const { return metres(walker.position.x / walkMetre / walkMetre, walker.position.y / walkMetre / walkMetre, walker.position.z / walkMetre / walkMetre); }
 };
+
+static void hulls() {
+    // Every point is behind all faces, and a line gets to the same place as with the shape itself
+    std::vector<CollideTriangle> faces;
+    auto inside = [&](VectorArg p, float e) {
+        for (const auto& t : faces) {
+            const Vector a = t.vertices[0], b = t.vertices[1], c = t.vertices[2];
+            const Vector u{b.x - a.x, b.y - a.y, b.z - a.z, 0}, v{c.x - a.x, c.y - a.y, c.z - a.z, 0};
+            const Vector n{u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x, 0};
+            if (((p.x - a.x) * n.x + (p.y - a.y) * n.y + (p.z - a.z) * n.z) / std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z) > e) return false;
+        }
+        return true;
+    };
+    for (int i = 0; i < 300; ++i) {
+        const CollideShape s = shape(randomPoint(5), random(-3, 3), {random(0.5f, 4), random(0.5f, 4), random(0.5f, 4), 0});
+        std::vector<Vector> points;
+        for (int k = 0; k < 8 + i % 60; ++k) { // the corners first, last or in between, and points inside or on the sides
+            Vector p = s.center;
+            for (int j = 0; j < 3; ++j) {
+                const float h = k < 8 ? (k >> j & 1 ? 1.f : -1.f) : i % 3 ? random(-1, 1) : float(int(rng() % 3) - 1);
+                for (int x = 0; x < 3; ++x) p.vec128[x] += s.axes[j].vec128[x] * s.half[j] * h;
+            }
+            points.push_back(p);
+        }
+        std::shuffle(points.begin(), points.end(), rng);
+        faces.clear();
+        CHECK(CollideAddHull(points, faces) && faces.size() >= 12);
+        for (const Vector& p : points) CHECK(inside(p, 0.01f));
+        for (int k = 0; k < 20; ++k) {
+            const Vector from = randomPoint(15), to = randomPoint(15);
+            CollideHit a, b;
+            const bool expected = CollideLine(s, from, to, a);
+            for (const auto& t : faces) CollideLine(t, from, to, b);
+            CHECK(near(a.fraction, b.fraction, 0.02f) || (!expected && distanceTo(s, from) < 0.01f));
+        }
+    }
+    // Round ones, and what has no inside
+    std::vector<Vector> ball, bad;
+    for (int i = 0; i < 400; ++i) {
+        Vector p = randomPoint(1);
+        const float length = std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
+        ball.push_back({p.x / length, p.y / length, p.z / length, 0});
+    }
+    faces.clear();
+    CHECK(CollideAddHull(ball, faces) && faces.size() == 2 * 400 - 4 && !inside({1.1f, 0, 0, 0}, 0.01f));
+    const size_t size = faces.size();
+    auto refuses = [&] { return !CollideAddHull(bad, faces) && faces.size() == size; };
+    CHECK(refuses());
+    bad.assign(20, {1, 2, 3, 0});
+    CHECK(refuses());
+    for (int i = 0; i < 20; ++i) bad[i].x = float(i);
+    CHECK(refuses());
+    for (int i = 0; i < 20; ++i) bad[i].y = float(i * i);
+    CHECK(refuses());
+    for (const float v : {NAN, INFINITY, 1e30f}) {
+        bad = ball;
+        bad[7].y = v;
+        CHECK(refuses());
+    }
+    bad.assign(collideMaxHullPoints + 1, {});
+    CHECK(refuses());
+
+    CollideBounds bounds;
+    CHECK(!bounds.touches({}, {1, 1, 1, 0}, 1) && !bounds.touches({-1, -1, -1, 0}, {1, 1, 1, 0}));
+    bounds.add(shape({8, 0, 0, 0}, 0, {1, 2, 3, 0}, 0));
+    bounds.add(Vector {10, 0, 0, 0});
+    CHECK(near(bounds.min, {7, -2, -3, 0}) && near(bounds.max, {10, 2, 3, 0}));
+    CHECK(bounds.touches({0, 0, 0, 0}, {20, 0, 0, 0}, 0.36f) && !bounds.touches({0, 0, 0, 0}, {20, 0, 0, 0}, 0.34f));
+    CHECK(bounds.touches({8, 0, 0, 0}, {8, 0, 0, 0}, 1) && !bounds.touches({0, 2.1f, 0, 0}, {20, 2.1f, 0, 0}, 1));
+    CHECK(bounds.touches({0, 0, 0, 0}, {7, 9, 9, 0}) && !bounds.touches({0, 0, 0, 0}, {6.9f, 9, 9, 0}));
+}
 
 static void walking() {
     const float r = 0.301f;
@@ -590,6 +675,18 @@ static void walking() {
         g.run(0.1f);
         CHECK(near(g.at().x, -0.05f + r, 0.01f) && g.walker.grounded);
     }
+    {   // lands below something, where there is only room for the body in the air
+        Ground g;
+        g.box(-20, 20, -5, 5, -1, 0);
+        g.box(1, 20, -5, 5, 1.75f, 3);
+        g.place(0.5f, 0, 0);
+        g.run(0.5f);
+        g.place(1.8f, 0, -0.25f);
+        g.run(0.5f, 1);
+        CHECK(g.walker.crouched && g.walker.grounded && near(g.at().z, 0) && g.at().x > 2.2f);
+        g.run(3, -1);
+        CHECK(!g.walker.crouched && g.at().x < 0);
+    }
     {   // nobody gets out of a room, whatever they do
         Ground g;
         g.box(-6, 6, -6, 6, -1, 0);
@@ -621,6 +718,7 @@ int main() {
     trees();
     shapes();
     moves();
+    hulls();
     walking();
     std::puts("Collision passed");
 }

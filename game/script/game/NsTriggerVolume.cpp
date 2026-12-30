@@ -1,5 +1,9 @@
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <set>
 #include <vector>
 #include "NsTriggerVolume.h"
 #include "TriggerVolumeData.h"
@@ -8,6 +12,7 @@
 #include "cdcScript/NativeScriptType.h"
 #include "cdcScript/NativeValues.h"
 #include "cdcScript/ScriptManager.h"
+#include "cdcResource/DTPDataSection.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceManager.h"
 #include "cdcWorld/Object.h"
@@ -136,6 +141,8 @@ void RegisterTriggerVolumes(ScriptManager& manager) {
 }
 
 void UpdateTriggerVolumes(Instance *player, const Vector3& playerPosition) { // 0x624D00
+	static const bool trace = [] { const char *mode = std::getenv("ICARUS_MENU_SMOKE"); return mode && !std::strcmp(mode, "first-level"); }();
+	static std::set<uint32_t> listed;
 	static uint32_t lastPlayer = 0;
 	static Vector3 oldPlayerPosition;
 	if (!player || player->isNew || lastPlayer != uint32_t(player->introUniqueID))
@@ -148,6 +155,11 @@ void UpdateTriggerVolumes(Instance *player, const Vector3& playerPosition) { // 
 		if (!at || !at->introData || at->objectFamilyId != TriggerVolumeExtraData::family || !volume->visible)
 			continue;
 		auto& data = *static_cast<const TriggerVolumeExtraData*>(at->introData);
+		if (trace && listed.insert(uint32_t(at->introUniqueID)).second){
+			const uint32_t script=volume->GetType()?volume->GetType()->sectionId:0;
+			const char* path=script?DTPDataSection::GetName(script):nullptr;
+			std::fprintf(stderr,"First-level volume id=%x script=%x path=%s state=%d center=%.1f,%.1f,%.1f distance_m=%.2f shape=%u radius_m=%.2f half_m=%.2f,%.2f,%.2f\n",uint32_t(at->introUniqueID),script,path?path:"",volume->GetState(),at->position.x,at->position.y,at->position.z,std::sqrt(squaredDistance(at->position,playerPosition))/316.056f,unsigned(data.shape),data.radius/316.056f,data.halfSize[0]/316.056f,data.halfSize[1]/316.056f,data.halfSize[2]/316.056f);
+		}
 		auto check = [&](Instance *instance, const Vector3& before, const Vector3& now, uint32_t others) {
 			const bool was = volume->contains(data, before, at->oldPosition, at->oldRotation);
 			const bool is = volume->contains(data, now, at->position, at->rotation);
@@ -191,13 +203,17 @@ void UpdateTriggerVolumes(Instance *player, const Vector3& playerPosition) { // 
 		Instance *instance = Instance::Find(report.id);
 		if (!report.volume->m_instance || !instance)
 			continue;
+		const bool edge = report.event==ENTER || report.event==LEAVE || report.event==ENTER+OTHERS || report.event==LEAVE+OTHERS;
 		Function *function = FindNativeFunction(report.volume->GetType(), "triggervolumebase", report.event, 2);
+		if(trace&&edge)std::fprintf(stderr,"First-level trigger volume=%x subject=%x event=%u binding=%d\n",uint32_t(report.volume->m_instance->introUniqueID),report.id,report.event,function!=nullptr);
 		if (!function)
 			continue;
 		DataValue args[2] {};
 		args[0].object = instance->m_scriptObject.Get();
 		args[1].intValue = report.type;
 		NsInstance *script = report.volume.Get();
-		script->CallFunction(script->GetFunction(script->GetState(), function->prototype->vtIndex), 2, args, nullptr);
+		Function *handler=script->GetFunction(script->GetState(), function->prototype->vtIndex);
+		const bool called=script->CallFunction(handler, 2, args, nullptr);
+		if(trace&&edge)std::fprintf(stderr,"First-level trigger-call volume=%x event=%u state=%d handler=%d ok=%d\n",uint32_t(report.volume->m_instance->introUniqueID),report.event,script->GetState(),handler!=nullptr,called);
 	}
 }

@@ -30,6 +30,14 @@ void UBEROBJECT_Process(Instance *instance, GameTracker *gameTracker) { // 0x710
 		composite->Process(gameTracker->seconds);
 }
 
+void UBEROBJECT_RemoveSections(Instance *instance) {
+	auto *composite = UberObjectComposite::Get(instance);
+	const uint32_t count = composite ? static_cast<dtp::UberObjectProp*>(instance->object->data)->numSections : 0;
+	for (uint32_t i=0; i<count; i++)
+		if (Instance *section = composite->GetSection(i))
+			INSTANCE_PlainDeath(section);
+}
+
 Instance *UBEROBJECT_BirthSectionInstance(Instance *parent, uint32_t modelIndex, uint32_t id) {
 	// TODO
 	Instance *instance = InstanceManager::CreateInstance2();
@@ -137,10 +145,13 @@ Instance *UberObjectComposite::CreateSectionInstance(Instance *instance, dtp::Ub
 		// TODO
 		new UberObjectSection(child, this, info, index); // owned by the child
 		cdc::G2Instance_SetTransformsToIdentity(child);
-		// AnimComponentV2 repeats the first animation, as nothing runs the animation graph yet. A door
-		// would keep opening, so hold its first frame until something plays.
-		if (child->animComponentV2 && animatedByState(*info))
-			child->animComponentV2->mTimeScale = 0.f;
+		if (child->animComponentV2) {
+			child->animComponentV2->SetSectionAnimation(info->animation, info->choosesLoop ? info->loop != 0 : -1); // 0x4F4AA7
+			// Without a graph it repeats the first animation. A door would keep opening, so hold its
+			// first frame until something plays.
+			if (!child->animComponentV2->HasGraph() && animatedByState(*info))
+				child->animComponentV2->mTimeScale = 0.f;
+		}
 	}
 	return child;
 }
@@ -321,11 +332,12 @@ static cdc::AnimFragment *findAnimation(cdc::Object *object, uint32_t animation)
 
 void UberObjectComposite::PlayAnimation(uint32_t section, uint32_t animation) { PlayAnimation(section, animation, false); }
 
-// TODO: Retail triggers a transition of the animation graph, which then plays this one
 void UberObjectComposite::PlayAnimation(uint32_t index, uint32_t animation, bool loop) { // 0x4EF060
 	Instance *section = GetSection(index);
 	if (section && animation != 0xFFFF && section->animComponentV2 && findAnimation(instance->object, animation)) {
-		section->animComponentV2->TriggerStateTransition(0, animation, loop);
+		auto *prop = (dtp::UberObjectProp*) instance->object->data;
+		section->animComponentV2->SetSectionAnimation(animation, loop); // the graph asks for it
+		section->animComponentV2->TriggerStateTransition(prop->sectionList[index].animationTrigger);
 		section->animComponentV2->mTimeScale = 1.f;
 	}
 }

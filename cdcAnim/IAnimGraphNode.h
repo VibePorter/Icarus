@@ -52,7 +52,8 @@ public:
 	virtual IAnimGraphNode *GetInput(uint32_t index) = 0;             // 28
 	virtual uint32_t GetNumInputs() = 0;                              // 2C
 	virtual void SetInput(uint32_t index, IAnimGraphNode *node) = 0;  // 30
-	// virtual void fun34() = 0;                                      // 34
+	// Whether a transition was taken
+	virtual bool TriggerTransition(Instance*, int16_t trigger) { return false; } // 34
 	// virtual void fun38() = 0;                                      // 38
 	// virtual uint8_t fun3C() { return 0; }                          // 3C
 	// virtual uint8_t fun40() { return 0; }                          // 40
@@ -62,6 +63,9 @@ public:
 	// virtual void fun50() { /*empty*/ }                             // 50
 	// virtual void fun54(uint32_t) { /*empty*/ }                     // 54
 	// virtual void fun58(uint32_t) { /*empty*/ }                     // 58
+
+	// Not in retail: whether there is an animation, else PrePhysics gives the pose of the model
+	virtual bool HasPose() { return true; }
 };
 
 }

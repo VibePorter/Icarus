@@ -1,7 +1,9 @@
 #include <cstdio>
 #include <cstring>
 #include "AnimGraph.h"
+#include "AnimConvert.h"
 #include "cdc/dtp/animation.h"
+#include "cdc/dtp/animgamedata.h"
 #include "cdc/dtp/animationpipelinegraph.h"
 #include "cdc/dtp/animationstategraph.h"
 #include "cdc/dtp/animgraphcommon.h"
@@ -9,6 +11,7 @@
 #include "cdc/dtp/npcmovement.h"
 #include "cdc/dtp/objectbasedata.h"
 #include "cdcScript/Skipped.h"
+#include "cdcWorld/Object.h"
 
 namespace cdc {
 namespace {
@@ -211,11 +214,50 @@ const dtp::NpcMovement *AnimGraph_Movement(const dtp::ObjectBaseData& data) {
 #endif
 }
 
+const BoneSet *AnimGraph_BoneSet(const Object& object, uint16_t number) {
+	return object.boneSets && number < BoneSets::count ? object.boneSets[number] : nullptr;
+}
+
 const dtp::AnimLibrary *AnimGraph_Library(const dtp::ObjectBaseData& data) {
 #ifdef ICARUS_NATIVE_RESOURCES
 	return data.animationLibrary;
 #else
 	return reinterpret_cast<const dtp::AnimLibrary*>(data.animationsC4);
+#endif
+}
+
+const dtp::AnimRandomSet *AnimGraph_RandomSet(const dtp::ObjectBaseData& data, uint32_t number) {
+	if (number >= data.dwordD4)
+		return nullptr;
+#ifdef ICARUS_NATIVE_RESOURCES
+	return data.randomSets ? data.randomSets + number : nullptr;
+#else
+	return data.dwordD8 ? reinterpret_cast<const dtp::AnimRandomSet*>(data.dwordD8) + number : nullptr;
+#endif
+}
+
+#ifndef ICARUS_NATIVE_RESOURCES
+static const char *tuneData(const dtp::ObjectBaseData& data, uint16_t family) {
+	auto *tune = static_cast<const uint16_t*>(data.TuneDataPtr);
+	return tune && tune[1] == family && tune[2] == 0xB00B ? reinterpret_cast<const char*>(tune) : nullptr;
+}
+#endif
+
+const dtp::AnimDelays *AnimGraph_Delays(const dtp::ObjectBaseData& data) {
+#ifdef ICARUS_NATIVE_RESOURCES
+	return data.animDelays;
+#else
+	const char *tune = tuneData(data, 0x5A);
+	return tune ? reinterpret_cast<const dtp::AnimDelays*>(tune + 8) : nullptr;
+#endif
+}
+
+const dtp::AnimIdle *AnimGraph_Idle(const dtp::ObjectBaseData& data) {
+#ifdef ICARUS_NATIVE_RESOURCES
+	return data.animIdle;
+#else
+	const char *tune = tuneData(data, 0x55);
+	return tune ? reinterpret_cast<const dtp::AnimIdle*>(tune + 0x68) : nullptr;
 #endif
 }
 

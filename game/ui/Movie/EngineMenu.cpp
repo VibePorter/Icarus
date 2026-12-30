@@ -9,17 +9,21 @@
 #include "cdcResource/DTPDataSection.h"
 #include "cdcSound/SoundPlex.h"
 #include "game/Gameloop.h"
+#include "game/ObjectiveManager.h"
+#include "game/ui/MissionsData.h"
 #include "imgui/imgui.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #ifdef _WIN32
 #include <windowsx.h>
 #endif
 namespace icarus::movie {
 EngineMenu::EngineMenu()=default;
 EngineMenu::~EngineMenu(){if(view)view->Release();if(texture)texture->Release();if(context)context->Release();}
-bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32_t overlayMovie,MenuSettings* settings){
+bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32_t overlayMovie,MenuSettings* settings,const ObjectiveManager* objectives){
     overlay=overlayMovie!=0;modal=pause;
     context=deviceContext;if(!context)return false;context->AddRef();
     auto file=[&](const char* path){auto* fs=cdc::getDefaultFileSystem();uint32_t size=fs->getSize(path);if(!size||size==UINT32_MAX||size>256*1024*1024){error=std::string("UI archive file missing or over budget: ")+path;return std::vector<char>{};}std::unique_ptr<char[]> bytes(cdc::FSHelper_ReadFile(path));if(!bytes){error=std::string("UI archive read failed: ")+path;return std::vector<char>{};}std::vector<char> data(bytes.get(),bytes.get()+size);if(!cdc::drm::unpack(data)){error="UI archive decompression failed";return std::vector<char>{};}return data;};
@@ -27,8 +31,27 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
     if(!error.empty()||!player.load(outer,database,locals,error,overlayMovie?overlayMovie:pause?87518:87220)){std::fprintf(stderr,"Movie menu load: %s\n",error.c_str());return false;}
     player.host.sharedSettings=settings;
     if(pause)pauseSession=std::make_unique<PauseSession>(player.runtime,player.file());
-    player.host.service=[this,pause](const std::string& name,const std::vector<MovieValue>&,MovieValue& result,std::string&){if(pause){if(pauseSession->request(name))return true;if(name=="PauseMenu_ResumeGameloop"){resumeRequested=true;return true;}if(name=="PauseMenu_DisableGameloop"||name=="PauseMenu_ExitMenu")return true;if(name=="PauseMenu_IsLoadAllowed"||name=="PauseMenu_IsSaveAllowed"||name=="PauseMenu_IsOnliveDemo"||name=="PauseMenu_ShouldShowDebugMenu"){result=MovieValue(false);return true;}}if(name=="MainMenu_StartNewGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::StartNewGame);return true;}if(name=="MainMenu_ExitGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::ExitGame);return true;}return false;};
+    player.host.service=[this,pause,objectives](const std::string& name,const std::vector<MovieValue>&,MovieValue& result,std::string&){if(pause){if(pauseSession->request(name))return true;if(name=="PauseMenu_ResumeGameloop"){resumeRequested=true;return true;}if(name=="PauseMenu_DisableGameloop"||name=="PauseMenu_ExitMenu")return true;if(name=="PauseMenu_IsLoadAllowed"||name=="PauseMenu_IsSaveAllowed"||name=="PauseMenu_IsOnliveDemo"||name=="PauseMenu_ShouldShowDebugMenu"){result=MovieValue(false);return true;}}if(name=="HasMissionsCompleted"&&objectives){bool completed=false;for(auto* mission:objectives->m_missions)completed|=mission&&mission->m_state==ObjectiveState::kCompleted;result=MovieValue(completed);return true;}if(name=="showMissionInfo")return true;if(name=="MainMenu_StartNewGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::StartNewGame);return true;}if(name=="MainMenu_ExitGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::ExitGame);return true;}return false;};
+    if(overlayMovie==87479){if(!objectives){error="missions movie requires the live ObjectiveManager";std::fprintf(stderr,"Movie missions: %s\n",error.c_str());return false;}if(!player.runtime.bindClipReference("_root.MainMissionsLog","missionsList_mc","_root.MainMissionsLog.list_mc",error))return false;const std::map<std::string,std::string> controller{{"HasMissionsCompleted","HasMissionsCompleted"},{"showMissionInfo","showMissionInfo"}};if(!player.runtime.bindHostServices("_root.MainMissionsLog","m_controller",controller,error)||!player.runtime.bindHostServices("_root.MainMissionsLog.list_mc","m_controller",controller,error))return false;}
     if(!player.start(error)){std::fprintf(stderr,"Movie menu startup: %s\n",error.c_str());return false;}
+    if(overlayMovie==87479){
+        icarus::ui::MissionsData data;if(!icarus::ui::collectMissionsData(*objectives,data,error))return false;
+        auto invoke=[&](const std::string& path,const std::vector<MovieValue>& args){MovieValue result;if(!player.runtime.invokeMethod(path,args,result,player.report)){error=player.report.status;return false;}return true;};
+        for(const auto& mission:data.missions){
+            const double id=mission.id;
+            if(!invoke("_root.MainMissionsLog.addMission",{MovieValue(id),MovieValue(double(mission.index)),MovieValue(mission.title),MovieValue(mission.description),MovieValue(double(mission.category)),MovieValue(double(mission.contentState)),MovieValue(double(mission.state))}))return false;
+            for(const auto& objective:mission.objectives)if(!invoke("_root.MainMissionsLog.addObjective",{MovieValue(double(objective.missionId)),MovieValue(double(objective.id)),MovieValue(objective.title),MovieValue(objective.description),MovieValue(double(objective.category)),MovieValue(double(objective.state)),MovieValue(objective.optional)}))return false;
+        }
+        if(!invoke("_root.MainMissionsLog.IScaleformInterface_onControllerReady",{}))return false;
+        // The movie populates info0_mc but leaves its parent transparent without the
+        // retail controller's transition. Reveal that authored panel for the first row.
+        if(!data.missions.empty()){
+            auto* scene=player.runtime.scene();const size_t info=scene->find("_root.MainMissionsLog.infobox_mc");const auto* node=scene->get(info);
+            if(!node){error="missions info panel missing";return false;}
+            auto color=node->placement.color;color.multiply[3]=1.f;
+            if(!scene->setColor(info,color,error))return false;
+        }
+    }
 #if defined(_WIN32) && ENABLE_D3DCOMPILER
     gpu=std::make_unique<Dx11MovieRenderer>();if(!gpu->initialize(context,player.file(),player.boundAssets(),error)){std::fprintf(stderr,"Movie menu GPU initialization: %s\n",error.c_str());gpu.reset();return false;}ready=true;return true;
 #endif
@@ -75,6 +98,9 @@ void EngineMenu::draw(double seconds){
     missing("no such service:",player.host.unsupported);missing("no such function:",player.report.missingCallables);missing("movie not loaded:",player.report.missingMovies);
     for(const auto& request:player.host.soundRequests)playSound(request);
     player.host.soundRequests.clear();
+}
+bool EngineMenu::capturePreview(const std::string& path,std::string& captureError){
+    RasterImage image;if(!player.render(1280,720,image,captureError))return false;std::ofstream output(path,std::ios::binary|std::ios::trunc);if(!output){captureError="movie preview capture could not be opened";return false;}output<<"P6\n"<<image.width<<" "<<image.height<<"\n255\n";for(size_t i=0;i<image.rgba.size();i+=4){output.put(char(image.rgba[i]));output.put(char(image.rgba[i+1]));output.put(char(image.rgba[i+2]));}if(!output){captureError="movie preview capture write failed";return false;}return true;
 }
 // The movie names a sound by its position in the list of its descriptor, and a program that
 // DXHRDC.exe ignores as well. The data comes with globaloutershell.drm, which stays loaded.

@@ -2,9 +2,108 @@
 
 Commands, comparisons between Win32 and x64, and memory across reloads. The newest section is first. Test counts are those of the day a section was written.
 
+For animation checks, set `ICARUS_SCENE_FRAMES=200` along with `ICARUS_SCENE_SMOKE` to run a longer scene cycle before capture and unload. The default remains five frames; values 1 through 10000 are accepted. The combined missions and animation worktree's 200-frame Sarif HQ runs are recorded in [ANIMATION](ANIMATION.md).
+
+## All levels
+
+Every level of the installed game loads, draws with its static scenery and unloads on Win32 and x64. Checked on 2026-12-30 with MSVC RelWithDebInfo, Rust off, miniaudio.
+
+### Options
+
+Automatic runs (`ICARUS_SCENE_CYCLES` or `ICARUS_SCENE_SMOKE`) take two more variables. Without them nothing changes, so older results stay comparable.
+
+* `ICARUS_SCENE_SCENERY`: `1` loads and draws static scenery (IMF objects), `all` also draws what is outside of the view. `0` is the default.
+* `ICARUS_SCENE_VIEW`: `spawn` looks from where the player starts, with the player's own body hidden. `x,y,z,yaw,pitch` is a fixed place with angles in degrees, of which yaw and pitch can be left out. The default is the first intro.
+
+`Scene smoke scenery drawn: 12/34` then counts the IMF references drawn in the captured frame.
+
+### Runner
+
+`tools/level_runs.py` runs each level in its own process, by default three at a time with 300 seconds for each. It writes one line per level to `results.tsv`: loaded, drew, unloaded, exit code, seconds, peak memory, scenery and the first error. With names it runs only those and keeps the other lines. The output folder has to be outside of the repository.
+
+```powershell
+$env:BIGFILE = '...'    # the installed BIGFILE.000
+$env:ICARUS_EXE = Join-Path $build 'dxhr.exe'
+python tools/level_runs.py --list
+python tools/level_runs.py --out $out
+python tools/level_runs.py --out $out2 --scenery all --view spawn --cycles 2
+python tools/level_runs.py --out $out sha_tym_lab_admin
+```
+
+"Drew" is `blank` if the picture has a single color. "Error" leaves out the known notices about functions that are not implemented and fields that are not converted. They remain in `NAME.err`.
+
+### Which units are levels
+
+`pc-w\objlist.dat` names all 746 units. The runner sorts them by what their DRM files hold:
+
+| Kind | Units | How decided |
+| --- | --- | --- |
+| Level | 73 | The rest |
+| Background | 11 | Has cells, and `background` in the name or `fake` at its end. Skies and distant buildings |
+| Master | 10 | Has cells, and `masterunit` in the name, which is what the engine looks for. Shared objects of a chapter |
+| Scenario | 632 | No scene cells (offset 50 of the level). All are called `s_...`, and scripts add them to a level |
+| Missing | 20 | Listed, but the archive has no such file |
+
+Missing are `cinefx`, `gym_det01_sq04_stoketheflames`, `gym_sha01_sq07_anarchyoffline`, `sha_city_elevatorupper`, `sha_city_up_limbclinic`, `sha_city_elevator`, `sha_city_belltower`, `sha_tym_elevator_floof_b`, `sha_tym_elevator_lower_b`, `ie_sha_city_lowerworker`, `ie_sin_omega_lab_biomec`, `ie_sin_omega_lab_gen` and eight scenarios. The portals and neighbors of the 94 units with cells name no unit outside of the list.
+
+### Results
+
+Units that loaded, drew a picture and unloaded, of the 94 with cells:
+
+| Run | x64 before | Win32 before | x64 now | Win32 now |
+| --- | --- | --- | --- | --- |
+| Scenery, first intro, 1 cycle | 79 | 81 | 81 | 81 |
+| All scenery, spawn, 2 cycles | 81 | 82 | 81 | 81 |
+
+All 94 load, unload and exit with 0 on both widths. Before, three levels crashed on x64: `pan_starwars_bridge`, `sha_city_lowerlimbclinic` and `sha_tym_lab_admin`. The other units that are not counted have an empty picture, see below. One more is empty now because the player's body, the only thing to see, is hidden.
+
+All pictures of the first run are the same on both widths. In the second, 186 of 188 are. Those of `dlc_cargo_ext` differ in 3 bytes by 1. The second run drew 121,716 scenery references per width. The largest level is Sarif HQ, with a peak of 1,132 MiB on x64 and 836 MiB on Win32. The 632 scenario units, loaded alone with `--kinds scenario`, also load, unload and exit with 0, with the same pictures on both widths. 125 of them show nothing.
+
+The pictures of all 94 units were looked at. They show lit and textured places that look like the game, but were not compared with retail.
+
+### Fixed
+
+* **Wrong pointers on x64.** A shader library reported a buffer as large as its section, but the object is much smaller. Addresses in the memory behind it were then taken for parts of the library, and models came out without segments. This was the cause of two crashes, which came and went. Libraries hold no pointers (5,378 checked), so they no longer report a buffer.
+* **DX9 data loaded too.** Choosing the language dropped the bit that selects the DX11 sections, so each of the 94 units also loaded its DX9 materials and shaders. The language now keeps the bits of the renderer.
+* **Out of frame memory on x64.** The list of what to draw has a fixed size of 3 MiB, and holds mostly pointers. All scenery of `sha_tym_lab_admin` needs 3.6 MiB on x64. x64 now has 6 MiB. Win32 keeps the 3 MiB of the exe, of which 96% were used at most. Nothing handles the case that it is full.
+* **Colored boxes.** Effects, volumes and markers (flag 80000 of the object) have a box as their model, which is only for the editor. Retail gives them no scene flags (0x60BCBB) and skips them (0x5C46B5). They hid much of the picture in at least 12 levels. The effects themselves are not implemented, so nothing is drawn in their place.
+
+* **Missing lights.** Cone lights were culled with the size of a box, so they went out while their light was in view, for example on the wall that `sha_tym_lab_admin` starts with. The culling volume now has the size that is drawn.
+
+Tests: `dx11_draw` for the libraries, frame memory, boxes and lights, `sound_layout` for the language, and `tests/level_runs.py` for the runner with damaged files. The last is part of the tools build (`cmake -S tools`).
+
+### Units with an empty picture
+
+They load, draw and unload without errors. From these views there is nothing to see:
+
+* Eight of the masters: `det_fema_masterunit`, `det_sam__masterunit`, `dlc_masterunit`, `pan__masterunit`, `pic__masterunit`, `sha_city__masterunit`, `sha_tym__masterunit` and `sin_omega__masterunit`. They have objects, but no scenery. From the first intro also `det_city__masterunit`, while `pic__masterunit` shows something.
+* `pic_background` only has a tiny terrain at 0,0,0.
+* `sha_city_port_background`, `sha_city_lowermemorialfake` and `sha_tym_penthouse_background` lie far away. They show up from 545647,770000,250000,180, from -12009,97000,-5000 and from 92844,-100000,10600,180. The viewer draws up to 100,000 units, and parts of the port are farther away. The last one shows a pillar in flat yellow. Why is unknown.
+* `pan_elevator_machinery` from the first intro, and `sha_tym_elevator_floof_a` from the spawn. The latter is only two rails of the shaft, visible from 39111,40000,30000,0.
+
+### Glow at the edge of the view
+
+Coronas are culled by the box of their model, although their billboards reach farther. A glow can go out while its edge is still in view. With and without culling, 16 of 94 pictures from the spawn differ, mostly in a few hundred bytes by less than 20 of 255. Only `det_sam__background` differs clearly. The bounds that retail uses are not known yet.
+
+### Scenery without a mesh
+
+8,340 IMF references have no file name in the game data, 99 of them in Sarif HQ. That is why it reports 7,666 of 7,765. All 120,754 with a name have a mesh.
+
+### The two known levels
+
+With the default settings, two cycles, four runs per width before and after: the pictures of `dlc_cargo_sas_hangar` are the same as before. Those of `det_sarifhq_rail_tutorial` differ from before because two blue boxes are gone, which hid a person and a desk. The numbers of instances, DRMs and geometry ranges did not change. Private memory with the level loaded is 9 to 45 MB lower. The second Sarif HQ picture still comes out differently in some runs, as before.
+
+### Checks
+
+* CTest passed 37 of 37 on x64 and 39 of 39 on Win32. Tools build: 9 of 9 on x64.
+* AddressSanitizer, MSVC 19.44 Release, both widths: configured standalone tests with `/EHsc /fsanitize=address /Zi` for C++, `/fsanitize=address /Zi` for C, and `/DEBUG /INCREMENTAL:NO` for linking. `ctest --test-dir <build-dir> -R '^(sound_layout|dx11_draw)$' --output-on-failure` passed 2/2 on x64 and 2/2 on Win32. The DX11 readback used the local graphics device; it does not establish engine integration.
+* A missing generated-DTP include directory initially kept the new `dx11_draw` fixture from compiling. The test target's include path was fixed, and its mock `Instance` is now constructed before use. The full standalone suites passed 37/37 x64 and 39/39 Win32; the DX11 probe passed again on both widths, including AddressSanitizer. Both engine targets linked. A fresh runner check of `pan_starwars_bridge`, `sha_city_lowerlimbclinic` and `sha_tym_lab_admin` loaded, drew and unloaded all three on both widths, with matching paired captures.
+* Again after merging it with the animation, collision and script work, on 2026-12-31: 38/38 on x64 and 40/40 on Win32, 35/35 and 37/37 of the standalone tests under AddressSanitizer, and 4/4 of the runner's own tests. With scenery from the first intro, one cycle, all 94 units loaded, unloaded and exited with 0 on both widths, with the same pictures on both. 82 drew something, now also `pan_elevator_machinery`. Two cycles of the hangar, Sarif HQ and det_city_sarif and eight menu modes passed as well. The run with all scenery from the spawn was not repeated.
+* Not run: Rust, GNU, Linux, FMOD, and travelling between levels.
+
 ## Scenery in automatic runs
 
-Since 2026-12-29, runs with `ICARUS_SCENE_CYCLES` or `ICARUS_SCENE_SMOKE` leave the range of visible IMFs at 0, so they neither load nor draw static scenery and report 0/7765 meshes for Sarif HQ. The interactive viewer shows all of it. With the range opened by a temporary change on 2026-12-30, one cycle of Sarif HQ loaded 7,666 of 7,765 meshes and drew the same frame on both widths. Equal frames in the usual runs say nothing about scenery.
+Since 2026-12-29, runs with `ICARUS_SCENE_CYCLES` or `ICARUS_SCENE_SMOKE` leave the range of visible IMFs at 0, so they neither load nor draw static scenery and report 0/7765 meshes for Sarif HQ. The interactive viewer shows all of it. With the range opened by a temporary change on 2026-12-30, one cycle of Sarif HQ loaded 7,666 of 7,765 meshes and drew the same frame on both widths. Equal frames in the usual runs say nothing about scenery. `ICARUS_SCENE_SCENERY` above opens it.
 
 ## Memory across scene reloads
 

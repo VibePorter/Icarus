@@ -1,5 +1,8 @@
 #include <algorithm>
 #include <cmath>
+#include <utility>
+#include <vector>
+#include "CollisionData.h"
 #include "CollisionWorld.h"
 #include "cdcWorld/cdcWorldTypes.h"
 #include "cdcWorld/Instance.h"
@@ -15,12 +18,23 @@ namespace {
 
 struct Placed {
 	CollideShape shape;
-	uint32_t instance;
+	uint32_t segment;
 	bool blocks[3]; // by purpose
+	uint32_t firstFace, numFaces; // only of convex hulls, which have no shape
+};
+
+struct Group { // the shapes of an instance
+	uint32_t instance, first, last;
+	bool stops; // whether one of them stops bodies
+	CollideBounds bounds;
 };
 
 std::vector<Placed> placed;
+std::vector<CollideTriangle> placedFaces;
+std::vector<Group> groups;
 bool upToDate = false;
+
+enum Family : uint16_t { PLAYER = 3, NPC = 0x53, CORPSE = 0x55 };
 
 // The place of a shape on a segment, or false if the segment is squashed or was never set
 bool place(const Matrix& segment, const float *position, const float *rotation, CollideShape& out, float (&scale)[3]) {
@@ -46,22 +60,29 @@ bool place(const Matrix& segment, const float *position, const float *rotation, 
 	return true;
 }
 
-void placeInstance(Instance *instance) { // see 0x4C9A40 and 0x4C99A0
-	if (!instance->object || !instance->object->dtpData || !instance->GetNumModels())
-		return;
+// What the rank of a shape means for lines and bodies: 0x4FB550 puts all but the first rank into a group
+// that only lines hit, and 0x4C9A40 leaves these spheres out.
+bool sphereCounts(const HSphere& sphere) { return sphere.radius > 2 && sphere.shape.rank != 2; }
+
+void placeShapes(Instance *instance) { // see 0x4C9A40 and 0x4C99A0
+	const Object& object = *instance->object;
+	const uint16_t family = instance->objectFamilyId;
+	const bool character = family == NPC || family == PLAYER;
 	const Matrix *matrices = instance->GetTransformComponent().m_matrix;
-	const auto *drawable = static_cast<const InstanceDrawable*>(instance->instanceDrawable);
-	const uint32_t flags = instance->object->dtpData->dword0;
-	const bool stops = flags & 8, hides = flags & 0x40; // 0x4C6FD0
-	if (!matrices || !drawable || drawable->QueryNoDraw() || (!stops && !hides))
+	const uint32_t flags = object.dtpData->dword0;
+	bool stops = flags & 8;
+	const bool hides = flags & 0x40; // 0x4C6FD0
+	if (!instance->GetNumModels() || !matrices || (!stops && !hides))
 		return;
 	const dtp::Model *model = instance->GetMeshComponent().GetBaseModel();
 	if (!model || !model->oldSegmentList)
 		return;
+	if (stops) // 0x77BE50
+		stops = family == NPC ? COLLISION_IsRobot(object) : family == CORPSE ? COLLISION_IsSolidCorpse(*instance) : family != PLAYER;
 
-	auto add = [&](const HShape& kind, bool beam, const CollideShape& shape) {
-		if (kind.rank == 0)
-			placed.push_back({shape, uint32_t(instance->introUniqueID), {hides, hides && !beam, stops}});
+	uint32_t segmentIndex = 0;
+	auto add = [&](const HShape& kind, bool beam, const CollideShape& shape, uint32_t firstFace = 0, uint32_t numFaces = 0) {
+		placed.push_back({shape, segmentIndex, {hides, hides && !beam, stops && !kind.rank}, firstFace, numFaces});
 	};
 	constexpr float straight[] = {0, 0, 0, 1};
 	CollideShape shape {};
@@ -71,6 +92,7 @@ void placeInstance(Instance *instance) { // see 0x4C9A40 and 0x4C99A0
 		const Segment& segment = model->oldSegmentList[i];
 		if (!segment.hInfo || (segment.flags & 8)) // 0x48E3C0
 			continue;
+		segmentIndex = i;
 		const HInfo& info = *segment.hInfo;
 		for (uint32_t j = 0; info.boxes && j < info.numBoxes; j++) {
 			const HBox& box = info.boxes[j];
@@ -90,26 +112,89 @@ void placeInstance(Instance *instance) { // see 0x4C9A40 and 0x4C99A0
 			shape.half[2] = capsule.length * 0.5f * scale[2];
 			add(capsule.shape, capsule.byte36, shape);
 		}
-		for (uint32_t j = 0; info.spheres && j < info.numSpheres; j++) {
+		// Lines miss the spheres of characters and most are removed (0x77C030)
+		for (uint32_t j = 0; !character && info.spheres && j < info.numSpheres; j++) {
 			const HSphere& sphere = info.spheres[j];
 			const float position[] = {float(sphere.position[0]), float(sphere.position[1]), float(sphere.position[2])};
-			if (!sphere.radius || !place(matrices[i], position, straight, shape, scale))
+			if (!sphereCounts(sphere) || !place(matrices[i], position, straight, shape, scale))
 				continue;
 			shape.radius = sphere.radius * std::max({scale[0], scale[1], scale[2]});
 			shape.half[2] = 0.f;
 			add(sphere.shape, sphere.byte20, shape);
 		}
+		for (uint32_t j = 0; info.hulls && j < info.numHulls; j++) {
+			const HHull& hull = info.hulls[j];
+			const auto& faces = COLLISION_HullFaces(object, hull);
+			if (faces.empty() || !place(matrices[i], hull.position, hull.rotation, shape, scale))
+				continue;
+			const Vector (&axes)[3] = shape.axes;
+			const bool mirrored = (axes[0].y * axes[1].z - axes[0].z * axes[1].y) * axes[2].x +
+				(axes[0].z * axes[1].x - axes[0].x * axes[1].z) * axes[2].y + (axes[0].x * axes[1].y - axes[0].y * axes[1].x) * axes[2].z < 0.f;
+			const uint32_t first = uint32_t(placedFaces.size());
+			for (CollideTriangle face : faces) {
+				for (Vector& v : face.vertices) {
+					const float at[] = {v.x * scale[0], v.y * scale[1], v.z * scale[2]};
+					v = shape.center;
+					for (uint32_t k = 0; k < 9; k++)
+						v.vec128[k % 3] += axes[k / 3].vec128[k % 3] * at[k / 3];
+				}
+				if (mirrored) // the front stays outside
+					std::swap(face.vertices[1], face.vertices[2]);
+				placedFaces.push_back(face);
+			}
+			add(hull.shape, hull.byte66, shape, first, uint32_t(faces.size()));
+		}
 	}
 }
 
-const std::vector<Placed>& shapes() {
+// People stop others with an upright body that does not follow their pose. Retail makes it like that of the
+// standing player for all of them, even for robots (0x77C030), and lines miss it. It stops nobody anymore
+// once they are dead or, it seems, unconscious (0x77BE50), which they can't be here.
+void placeBody(const Instance& instance) {
+	const CollideBody& body = walkStanding.body;
+	CollideShape shape {};
+	shape.center = {instance.position.x, instance.position.y, instance.position.z + walkStanding.clearance + body.height * 0.5f, 0.f};
+	if (!std::isfinite(shape.center.x + shape.center.y + shape.center.z))
+		return;
+	shape.axes[0].x = shape.axes[1].y = shape.axes[2].z = 1.f;
+	shape.half[2] = body.height * 0.5f - body.radius;
+	shape.radius = body.radius;
+	placed.push_back({shape, CollisionHit::noSegment, {false, false, true}, 0, 0});
+}
+
+void placeInstance(Instance *instance) {
+	const auto *drawable = static_cast<const InstanceDrawable*>(instance->instanceDrawable);
+	if (!instance->object || !instance->object->dtpData || !drawable || drawable->QueryNoDraw())
+		return;
+	const uint32_t first = uint32_t(placed.size());
+	placeShapes(instance);
+	if (instance->objectFamilyId == NPC)
+		placeBody(*instance);
+	if (placed.size() == first)
+		return;
+	Group group {uint32_t(instance->introUniqueID), first, uint32_t(placed.size())};
+	for (uint32_t i = first; i < group.last; i++) {
+		const Placed& p = placed[i];
+		group.stops |= p.blocks[CollisionQuery::MOVEMENT];
+		if (!p.numFaces)
+			group.bounds.add(p.shape);
+		for (uint32_t j = 0; j < p.numFaces; j++)
+			for (const Vector& v : placedFaces[p.firstFace + j].vertices)
+				group.bounds.add(v);
+	}
+	groups.push_back(group);
+}
+
+const std::vector<Group>& shapes() {
 	if (!upToDate) {
 		placed.clear();
+		placedFaces.clear();
+		groups.clear();
 		for (Instance *instance : InstanceManager::s_instances)
 			placeInstance(instance);
 		upToDate = true;
 	}
-	return placed;
+	return groups;
 }
 
 template<class Visit>
@@ -126,18 +211,35 @@ void forEachMesh(Visit visit) {
 // What stops bodies close to a box
 std::vector<CollideTriangle> triangles;
 std::vector<CollideShape> capsules;
+struct Source { uint32_t instance, segment; };
+std::vector<Source> triangleSources, capsuleSources; // one owner per gathered primitive
 
-void gather(VectorArg min, VectorArg max) {
+void gather(VectorArg min, VectorArg max, bool trackOwners = false) {
 	triangles.clear();
 	capsules.clear();
+	triangleSources.clear();
+	capsuleSources.clear();
 	forEachMesh([&](const CollisionMeshInstance& mesh, VectorArg origin) { CollideGather(mesh, origin, min, max, CollisionFace::BLOCKS, triangles); });
-	for (const Placed& p : shapes()) {
-		if (!p.blocks[CollisionQuery::MOVEMENT] || !CollideNear(p.shape, min, max))
+	if (trackOwners)
+		triangleSources.resize(triangles.size(), {0, CollisionHit::noSegment});
+	for (const Group& group : shapes()) {
+		if (!group.stops || !group.bounds.touches(min, max))
 			continue;
-		if (p.shape.radius > 0.f)
-			capsules.push_back(p.shape);
-		else
-			CollideAddBox(p.shape, triangles);
+		for (uint32_t i = group.first; i < group.last; i++) {
+			const Placed& p = placed[i];
+			if (!p.blocks[CollisionQuery::MOVEMENT] || (!p.numFaces && !CollideNear(p.shape, min, max)))
+				continue;
+			if (p.numFaces)
+				triangles.insert(triangles.end(), placedFaces.begin() + p.firstFace, placedFaces.begin() + p.firstFace + p.numFaces);
+			else if (p.shape.radius > 0.f)
+				capsules.push_back(p.shape);
+			else
+				CollideAddBox(p.shape, triangles);
+			if (trackOwners) {
+				triangleSources.resize(triangles.size(), {group.instance, p.segment});
+				capsuleSources.resize(capsules.size(), {group.instance, p.segment});
+			}
+		}
 	}
 }
 
@@ -147,18 +249,30 @@ void COLLISION_InstancesMoved() { upToDate = false; }
 
 bool COLLISION_Line(VectorArg from, VectorArg to, const CollisionQuery& query, CollisionHit& hit) {
 	bool found = false;
+	auto finds = [&](uint32_t instance, uint32_t segment) {
+		hit.instance = instance;
+		hit.segment = segment;
+		found = true;
+	};
 	forEachMesh([&](const CollisionMeshInstance& mesh, VectorArg origin) {
-		if (CollideLine(mesh, origin, from, to, CollisionFace::BLOCKS, hit)) {
-			hit.instance = 0;
-			found = true;
-		}
+		if (CollideLine(mesh, origin, from, to, CollisionFace::BLOCKS, hit))
+			finds(0, CollisionHit::noSegment);
 	});
-	const uint32_t *end = query.ignored + query.numIgnored;
-	for (const Placed& p : shapes())
-		if (p.blocks[query.purpose] && std::find(query.ignored, end, p.instance) == end && CollideLine(p.shape, from, to, hit)) {
-			hit.instance = p.instance;
-			found = true;
+	for (const Group& group : shapes()) {
+		if (!group.bounds.touches(from, to, hit.fraction) ||
+			(query.ignored && std::find(query.ignored, query.ignored + query.numIgnored, group.instance) != query.ignored + query.numIgnored))
+			continue;
+		for (uint32_t i = group.first; i < group.last; i++) {
+			const Placed& p = placed[i];
+			if (!p.blocks[query.purpose])
+				continue;
+			if (!p.numFaces && CollideLine(p.shape, from, to, hit))
+				finds(group.instance, p.segment);
+			for (uint32_t j = 0; j < p.numFaces; j++)
+				if (CollideLine(placedFaces[p.firstFace + j], from, to, hit))
+					finds(group.instance, p.segment);
 		}
+	}
 	return found;
 }
 
@@ -176,14 +290,21 @@ Vector COLLISION_Move(const CollideBody& body, VectorArg from, VectorArg delta) 
 	return CollideMove(body, from, delta, triangles, capsules);
 }
 
-bool COLLISION_Floor(VectorArg from, float depth, CollideHit& hit) {
+bool COLLISION_Floor(VectorArg from, float depth, CollisionHit& hit) {
 	const Vector to {from.x, from.y, from.z - depth, 0.f};
-	gather(to, from);
+	gather(to, from, true);
 	bool found = false;
-	for (const CollideTriangle& triangle : triangles)
-		found |= CollideLine(triangle, from, to, hit);
-	for (const CollideShape& shape : capsules)
-		found |= CollideLine(shape, from, to, hit);
+	auto finds = [&](const Source& source) {
+		found = true;
+		hit.instance = source.instance;
+		hit.segment = source.segment;
+	};
+	for (size_t i = 0; i < triangles.size(); i++)
+		if (CollideLine(triangles[i], from, to, hit))
+			finds(triangleSources[i]);
+	for (size_t i = 0; i < capsules.size(); i++)
+		if (CollideLine(capsules[i], from, to, hit))
+			finds(capsuleSources[i]);
 	return found;
 }
 
@@ -191,4 +312,79 @@ bool COLLISION_Fits(const CollideBody& body, VectorArg at) {
 	const float r = body.radius;
 	gather({at.x - r, at.y - r, at.z, 0.f}, {at.x + r, at.y + r, at.z + body.height, 0.f});
 	return CollideFits(body, at, triangles, capsules);
+}
+
+Vector CollisionWalkSpace::move(const CollideBody& body, VectorArg from, VectorArg delta) { return COLLISION_Move(body, from, delta); }
+
+bool CollisionWalkSpace::floor(VectorArg from, float depth, CollideHit& hit) {
+	CollisionHit found;
+	static_cast<CollideHit&>(found) = hit;
+	const bool result = COLLISION_Floor(from, depth, found);
+	hit = found;
+	return result;
+}
+
+bool CollisionWalkSpace::fits(const CollideBody& body, VectorArg at) { return COLLISION_Fits(body, at); }
+
+namespace {
+
+// Where the segment is, or null if the instance is gone, hidden or has another model by now
+const Matrix *segmentOf(uint32_t id, uint32_t segment) {
+	Instance *instance = id ? Instance::Find(id) : nullptr;
+	if (!instance || !instance->object || !instance->GetNumModels())
+		return nullptr;
+	const auto *drawable = static_cast<const InstanceDrawable*>(instance->instanceDrawable);
+	dtp::Model *model = instance->GetMeshComponent().GetBaseModel();
+	const Matrix *matrices = instance->GetTransformComponent().m_matrix;
+	return drawable && !drawable->QueryNoDraw() && model && matrices && segment < model->GetNumSegments() ? matrices + segment : nullptr;
+}
+
+}
+
+void CollisionWalkSpace::stands(VectorArg feet, float depth) {
+	CollisionHit hit;
+	instance = 0;
+	const Vector from {feet.x, feet.y, feet.z + depth * 0.5f, 0.f};
+	if (!COLLISION_Floor(from, depth, hit))
+		return;
+	if (const Matrix *now = segmentOf(hit.instance, hit.segment)) {
+		instance = hit.instance;
+		segment = hit.segment;
+		matrix = *now;
+	}
+}
+
+Vector CollisionWalkSpace::carried(VectorArg feet, float seconds) {
+	// From GlobalPlayerInfo at 0xEF4 and 0xEF8. Retail does not limit some objects (0x7816E0), which could not
+	// be told apart yet.
+	constexpr float fastest = 1580.278f, fastestUp = 5056.89f;
+	const Matrix *now = segmentOf(std::exchange(instance, 0), segment);
+	if (!now)
+		return {};
+	// Into the space of the segment, which can be scaled
+	const auto& m = matrix.m;
+	const float d[] = {feet.x - m[3][0], feet.y - m[3][1], feet.z - m[3][2]};
+	float to[3] = {now->m[3][0], now->m[3][1], now->m[3][2]};
+	auto minor = [&](uint32_t i, uint32_t j) {
+		const uint32_t a = (i + 1) % 3, b = (i + 2) % 3, c = (j + 1) % 3, e = (j + 2) % 3;
+		return m[a][c] * m[b][e] - m[a][e] * m[b][c];
+	};
+	const float size = m[0][0] * minor(0, 0) + m[0][1] * minor(0, 1) + m[0][2] * minor(0, 2);
+	if (!(std::fabs(size) > 1e-6f))
+		return {};
+	for (uint32_t i = 0; i < 3; i++) {
+		const float local = (d[0] * minor(i, 0) + d[1] * minor(i, 1) + d[2] * minor(i, 2)) / size;
+		for (uint32_t j = 0; j < 3; j++)
+			to[j] += local * now->m[i][j];
+	}
+	Vector way {to[0] - feet.x, to[1] - feet.y, to[2] - feet.z, 0.f};
+	const float length = std::sqrt(way.x * way.x + way.y * way.y);
+	if (!std::isfinite(length + way.z))
+		return {};
+	if (length > fastest * seconds) {
+		way.x *= fastest * seconds / length;
+		way.y *= fastest * seconds / length;
+	}
+	way.z = std::clamp(way.z, -fastestUp * seconds, fastestUp * seconds);
+	return way;
 }

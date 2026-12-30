@@ -17,6 +17,8 @@ Instance *UBEROBJECT_BirthSectionInstance(Instance *parent, uint32_t modelIndex,
 // The process function of the family. Sections have none, their composite takes care of them.
 void UBEROBJECT_Process(Instance*, GameTracker*);
 
+void UBEROBJECT_RemoveSections(Instance*); // at the end of the frame, if it has any
+
 // Something that the player can use now
 struct UberObjectTarget {
 	uint32_t object; // id of the composite's instance

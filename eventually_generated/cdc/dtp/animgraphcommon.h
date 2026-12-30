@@ -25,10 +25,12 @@ struct TransitionCondition {
 	union { // 8
 		const GameValue *value; // of type 0xB
 		uint32_t variable; // of types 3 and 4, a number of the animation component
+		uint32_t timeComparison; // of types 0 to 2, like `comparison`
 	};
 	union { // C
 		uint32_t numArgs; // of type 0xB
 		uint32_t comparison; // of type 3: <, <=, ==, >=, >
+		float time; // of types 0 and 1 in frames of 1/30 s, of type 2 in percent
 	};
 	union { // 10
 		const ConditionArg *args; // of type 0xB

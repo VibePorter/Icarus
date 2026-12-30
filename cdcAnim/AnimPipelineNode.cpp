@@ -50,4 +50,19 @@ void AnimPipelineNode::PrePhysics(AnimContextData *args) {
 			input->PrePhysics(args);
 }
 
+bool AnimPipelineNode::TriggerTransition(Instance *instance, int16_t trigger) { // 0x462190
+	bool taken = false;
+	for (auto input : inputs)
+		if (input && input->TriggerTransition(instance, trigger))
+			taken = true;
+	return taken;
+}
+
+bool AnimPipelineNode::HasPose() {
+	for (auto input : inputs)
+		if (input && input->HasPose())
+			return true;
+	return false;
+}
+
 }

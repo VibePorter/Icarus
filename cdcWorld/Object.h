@@ -8,6 +8,9 @@ namespace dtp { struct ModularHuman; }
 
 namespace cdc {
 
+struct BoneSet;
+struct CharacterData;
+
 // On x86 this overlays the serialized payload. In native builds ObjectSection
 // converts the payload field by field (offsets below are the serialized ones).
 struct Object {
@@ -18,10 +21,8 @@ struct Object {
 	uint32_t dwordC;
 	uint32_t dword10;
 	uint32_t dword14; // own object list id
-	uint32_t dword18;
-#ifndef ICARUS_NATIVE_RESOURCES
-	void **dword1C; // TODO: element count unknown, so the native build can't convert it
-#endif
+	const CharacterData *character; // 18, the same. Null if this is not a person
+	const BoneSet *const *boneSets; // 1C, set by ObjectSection. Null, or a table for AnimGraph_BoneSet
 	uint16_t word20;
 	uint8_t f22[10];
 	uint32_t dword2C;

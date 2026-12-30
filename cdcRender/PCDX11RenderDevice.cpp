@@ -1159,7 +1159,7 @@ struct Capture {
 void *PCDX11RenderDevice::captureRenderLists() {
 	auto *capture = new Capture;
 	capture->linear = linear30; // steal the allocator
-	linear30 = new LinearAllocator(0x300000, false, "RenderDevice"); // replace with a fresh one
+	linear30 = new LinearAllocator(kFrameBytes, false, "RenderDevice"); // replace with a fresh one
 	capture->list = renderList_first;
 	capture->temporarySurfaces = std::vector<IRenderSurface*>(
 		temporarySurfaces,

@@ -1,6 +1,7 @@
 #pragma once
 #include "cdcSound.h"
 #include "cdcSys/RCObject.h"
+#include "Speech.h"
 
 namespace dtp { struct SoundPlex; }
 
@@ -13,6 +14,7 @@ class SoundOwner : public RCObject, protected SoundTypes {
 public:
 	SoundPlex *plex; // 8
 	dtp::SoundPlex *source = nullptr; // what was started
+	std::shared_ptr<Speaker> speaker; // null without, set it right after the start
 	Controls controls = {}; // 14, TODO: defaults. Bit 0 of the flags is paused.
 	Controls3d controls3d = {{.playbackType=0}}; // 50
 

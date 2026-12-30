@@ -1,5 +1,8 @@
 #include "render.h"
 #include "heap.h"
+#include "face_fixture.h"
+#include "cdcAnim/AnimNodes/AnimFaceFxNode.h"
+#include "cdcResource/CharacterData.h"
 #include "cdcAnim/AnimConvert.h"
 #include "cdcAnim/AnimGraph.h"
 #include "cdc/dtp/npcmovement.h"
@@ -11,6 +14,10 @@
 #include "cdcAnim/AnimNodes/AnimFragmentNode.h"
 #include "cdcKit/Animation/anitracker.h"
 #include "cdcResource/AnimationSection.h"
+#include "game/Actor/LookAtPlayer.h"
+#include "game/Animation/AnimNodes/AnimAdditiveLookAtNode.h"
+#include "game/dtp/objecttypes/globaldatabase.h"
+#include "game/script/game/AnimConditions.h"
 #include "cdcResource/GenericSection.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Object.h"
@@ -18,9 +25,8 @@
 #include <cmath>
 #include <functional>
 
-// The decoder fixture owns its node on the stack.
-AnimComponentV2::AnimComponentV2(Instance* instance) : instance(instance) {}
-AnimComponentV2::~AnimComponentV2() = default;
+static int actorAnswer; // to conditions of the game
+int AnimConditionOfActor(const dtp::TransitionCondition&) { return actorAnswer; }
 
 constexpr uint32_t ANIMATION = 2, ID = 0x55;
 constexpr uint32_t BONES = 0x60, MASKS = 0x68, LENGTHS = 0x70, VALUES = 0xA0, BYTES = 0x100;
@@ -95,6 +101,8 @@ struct Handler {
 
 static bool near(float a, float b) { return std::fabs(a - b) < 1e-5f; }
 
+#include "anim_graphs.h"
+
 // Every table touches the next one, and the last one ends the section.
 namespace graph {
 constexpr uint32_t ROOT = 0, STATES = 0x18, EDGES = 0x7C, GROUPS = 0xEC, PIPE = 0xFC, NODES = 0x118, LINKS = 0x17C, PATH = 0x194,
@@ -107,7 +115,7 @@ static Part fixture() {
     Part p{0, 0x771, std::vector<char>(SIZE)};
     for (uint32_t at = 0; at < PATH; at += 4) p.put(at, 0x5A000000 | at);
     p.put(ROOT, 5), p.local(ROOT + 4, STATES), p.put(ROOT + 8, 2), p.local(ROOT + 0xC, EDGES), p.put(ROOT + 0x14, 1);
-    const uint32_t types[] = {0, 1, 4, 5, 0}, data[] = {PIPE, NESTED, OTHER, 0, PIPE};
+    const uint32_t types[] = {0, 1, 4, 5, 0}, data[] = {PIPE, NESTED, NODE, 0, PIPE};
     for (uint32_t i = 0; i < 5; ++i) {
         p.put(state(i) + 4, types[i]), p.put(state(i) + 8, 0);
         if (data[i]) p.local(state(i) + 8, data[i]);
@@ -121,6 +129,7 @@ static Part fixture() {
     p.put(VALUE + 0x1C, 0x02000000), p.local(VALUE + 0x20, CALL), p.put(CALL, 0xADD3);
     p.put(ARGS, 0x77), p.local(ARGS + 4, SYMBOL), p.put(SYMBOL + 0x10, 9);
 
+    p.put(PIPE + 8, 1), p.local(PIPE + 0x18, EVENTS); // one binding
     p.put(PIPE, 5), p.put(PIPE + 4, 1), p.local(PIPE + 0x10, NODES), p.local(PIPE + 0x14, LINKS);
     const uint32_t kinds[] = {0, 3, 0, 1, 4}, names[] = {PATH, DYNAMIC, OTHER, PIPE, 0}, named[] = {NODE, NODE, OTHER, 0, 0};
     for (uint32_t i = 0; i < 5; ++i) {
@@ -147,13 +156,14 @@ static void check(const dtp::AnimStateGraph& g, const char* bytes) {
     CHECK(g.numStates == 5 && g.numEdges == 2 && g.primaryOutputIndex == mark(0x10) && g.doInstantiateSubgraphs);
     for (uint32_t i = 0; i < 5; ++i)
         CHECK(g.states[i].dword0 == mark(state(i)) && g.states[i].dwordC == mark(state(i) + 0xC) && g.states[i].dword10 == mark(state(i) + 0x10));
-    CHECK(is(g.states[2].data, OTHER) && g.states[2].type4 == dtp::AnimStateGraph::AnimPipeOrStateGraph_Fragment && !g.states[3].data);
+    CHECK(g.states[2].type4 == dtp::AnimStateGraph::AnimPipeOrStateGraph_Fragment && !g.states[3].data);
     const auto& edge = g.edges[1];
     const uint32_t at = EDGES + 0x38;
-    CHECK(!g.edges[0].conditionGroups28 && g.edges[0].dword34 == mark(EDGES + 0x34));
+    CHECK(!g.edges[0].conditionGroups28 && g.edges[0].id == mark(EDGES + 0x34));
     CHECK(edge.fromIndex == mark(at) && edge.toIndex == mark(at + 4) && edge.enabled_maybe8 == uint8_t(at + 8) && edge.dwordC == mark(at + 0xC));
-    CHECK(edge.trigger_maybe10 == uint16_t(mark(at + 0x10)) && edge.dword14 == mark(at + 0x14) && edge.dword24 == mark(at + 0x24));
-    CHECK(edge.NumConditionGroups2C == 2 && edge.dword30 == mark(at + 0x30) && edge.dword34 == mark(at + 0x34));
+    CHECK(edge.trigger_maybe10 == uint16_t(mark(at + 0x10)) && edge.useCurve == uint8_t(mark(at + 0x10) >> 16) && edge.freezeOld == uint8_t(at + 0x14) && edge.freezeNew == uint8_t((at + 0x14) >> 8) &&
+          edge.curve == mark(at + 0x18) && edge.dword24 == mark(at + 0x24));
+    CHECK(edge.NumConditionGroups2C == 2 && edge.dword30 == mark(at + 0x30) && edge.id == mark(at + 0x34));
     CHECK(edge.conditionGroups28[0].count4 == 2 && !edge.conditionGroups28[1].cond && !edge.conditionGroups28[1].count4);
     const auto *conditions = edge.conditionGroups28[0].cond;
     CHECK(conditions[0].type == 0xB && conditions[0].negate == 1 && conditions[0].numArgs == 1);
@@ -163,16 +173,16 @@ static void check(const dtp::AnimStateGraph& g, const char* bytes) {
 
     const auto& pipe = *static_cast<const dtp::AnimGraphNode*>(g.states[0].data);
     CHECK(g.states[4].data == &pipe); // still shared
-    CHECK(pipe.numNodes == 5 && pipe.numEdges == 1 && pipe.numInputs == mark(PIPE + 8) && pipe.numOutputs == mark(PIPE + 12) && pipe.dword18 == mark(PIPE + 0x18));
+    CHECK(pipe.numNodes == 5 && pipe.numEdges == 1 && pipe.numInputs == 1 && pipe.numOutputs == mark(PIPE + 12) && is(pipe.bindings, EVENTS));
     CHECK(pipe.edges[0].srcNodeIndex == mark(LINKS) && pipe.edges[0].dstNodeInputIndex == mark(LINKS + 12) && pipe.edges[0].dword14 == mark(LINKS + 20));
     CHECK(pipe.nodes[1].dword0 == mark(node(1)) && pipe.nodes[1].dword10 == mark(node(1) + 0x10));
     CHECK(is(pipe.nodes[0].data, PATH) && is(pipe.nodes[2].data, OTHER) && is(pipe.nodes[2].namedNodeData, OTHER));
     CHECK(pipe.nodes[3].data == &pipe && pipe.nodes[4].type4 == dtp::AnimGraphNode::NodeTypeEnum_Comment);
     const auto& fragment = *static_cast<const dtp::FragmentNode*>(pipe.nodes[0].namedNodeData);
-    CHECK(pipe.nodes[1].namedNodeData == &fragment);
+    CHECK(pipe.nodes[1].namedNodeData == &fragment && g.states[2].data == &fragment);
     float speed;
     std::memcpy(&speed, bytes + NODE + 0xC, 4);
-    CHECK(fragment.extIndex == (0x6B000000 | NODE) && fragment.m_playspeed == speed && fragment.dword2C == (0x6B000000 | (NODE + 0x2C)));
+    CHECK(fragment.extIndex == (0x6B000000 | NODE) && fragment.m_playspeed == speed && fragment.dynamicSlot == (0x6B000000 | (NODE + 0x2C)));
     CHECK(is(fragment.m_loopTriggers, EVENTS) && is(fragment.m_endTriggers, EVENTS + 8) && fragment.m_loopTriggerCount == 1 && fragment.m_endTriggerCount == 2);
 
     const auto& nested = *static_cast<const dtp::AnimStateGraph*>(g.states[1].data);
@@ -225,6 +235,11 @@ static void checks() {
     for (uint32_t site : {ARGS + 4, CONDITIONS + 0x10})
         edit(true, [=](Part& p) { unlink(p, site); });
     edit(true, [](Part& p) { p.put(CONDITIONS + 0xC, 200); });
+    // Bindings that are not all there are left out
+    for (uint32_t count : {100u, 0x20000001u, UINT32_MAX})
+        edit(true, [=](Part& p) { p.put(PIPE + 8, count); }, [](dtp::AnimStateGraph& g, const char*) {
+            CHECK(!native || !static_cast<const dtp::AnimGraphNode*>(g.states[0].data)->bindings);
+        });
     // The setting of an AutoHosted node is there
     for (bool valid : {true, false})
         edit(valid, [=](Part& p) {
@@ -245,12 +260,20 @@ static void checks() {
     });
     for (uint32_t type : {1u, 2u}) edit(false, [=](Part& p) { p.put(node(3) + 4, type), unlink(p, node(3) + 8), p.local(node(3) + 8, SIZE - 8); });
 
-    const uint32_t tables[] = {ROOT + 4, ROOT + 0xC, EDGES + 0x38 + 0x28, PIPE + 0x10, PIPE + 0x14, NODE + 0x10, NODE + 0x14, GROUPS};
+    const uint32_t tables[] = {ROOT + 4, ROOT + 0xC, EDGES + 0x38 + 0x28, PIPE + 0x10, PIPE + 0x14, GROUPS};
     for (uint32_t site : tables) {
         edit(false, [=](Part& p) { unlink(p, site); });
         edit(false, [=](Part& p) { unlink(p, site), p.local(site, SIZE - 4); });   // leaves the section
         edit(false, [=](Part& p) { unlink(p, site), p.local(site, EDGES + 2); });  // unaligned
     }
+    for (uint32_t site : {NODE + 0x10, NODE + 0x14}) { // triggers have two bytes each
+        edit(false, [=](Part& p) { unlink(p, site); });
+        for (uint32_t count : {2u, 3u}) edit(count == 2, [=](Part& p) { p.put(site + 8, count), unlink(p, site), p.local(site, SIZE - 4); });
+        edit(false, [=](Part& p) { unlink(p, site), p.local(site, EVENTS + 1); });
+    }
+    for (uint32_t type : {2u, 3u}) // transient and exit states have one, or no data
+        for (uint32_t at : {SIZE - 2, SIZE - 1, 0u})
+            edit(at != SIZE - 1, [=](Part& p) { p.put(state(2) + 4, type), unlink(p, state(2) + 8); if (at) p.local(state(2) + 8, at); });
     for (uint32_t site : {ROOT + 4, ROOT + 0xC, state(0) + 8, state(1) + 8, state(2) + 8, EDGES + 0x38 + 0x28, GROUPS, PIPE + 0x10, PIPE + 0x14,
                           node(0) + 8, node(0) + 0xC, node(2) + 0xC, node(3) + 8, NODE + 0x10, NODE + 0x14, NESTED + 4, NESTEDSTATES + 8})
         edit(false, [=](Part& p) { unlink(p, site), p.put(site, OTHER); });         // offset without a relocation
@@ -266,7 +289,7 @@ static void checks() {
     edit(false, [](Part& p) { p.bytes.resize(0x14); p.fixups[0].clear(); });
 
     // Blocks of zeros behind the others, once complete and once a word short
-    const uint32_t sizes[][2] = {{state(1) + 8, 0x18}, {state(0) + 8, 0x1C}, {node(0) + 0xC, 0x30}, {PIPE + 0x14, 0x18}};
+    const uint32_t sizes[][2] = {{state(1) + 8, 0x18}, {state(0) + 8, 0x1C}, {node(0) + 0xC, 0x30}, {state(2) + 8, 0x30}, {PIPE + 0x14, 0x18}};
     for (const auto& entry : sizes)
         for (bool valid : {true, false})
             edit(valid, [&](Part& p) {
@@ -570,6 +593,21 @@ static void checks() {
     edit([](Part& p) { p.put(IDLES, 15 | 0xFFFFu << 16), p.put(ANIMS, 4 | 0xFFFFu << 16); }, -1); // neither
     edit([](Part& p) { unlink(p, SETS + SET + 0xA0), unlink(p, SETS + SET + 0x90); }, -1);
 
+    // The settings are in another file, which may be missing
+    for (bool there : {true, false})
+        check([=] {
+            Part p = fixture();
+            p.bytes.resize(there ? 0x6F4 : 0x6F0);
+            if (there) p.byId(0x6F0, 0, 0x999);
+            return p;
+        }(), [=](const dtp::NpcMovement* m) {
+            CHECK(m);
+#ifdef ICARUS_NATIVE_RESOURCES
+            CHECK(m->settings == (there ? 0x999 : 0));
+#else
+            if (there) CHECK(!m->settings);
+#endif
+        });
     // What does not look like it is left alone
     if (!native) return;
     for (auto change : std::initializer_list<std::function<void(Part&)>>{
@@ -628,6 +666,155 @@ static void checks() {
 }
 }
 
+// Data beside the graphs: random sets, and the tune data of two kinds of objects
+namespace objects {
+static void unlink(Part& p, uint32_t site) {
+    auto& f = p.fixups[0];
+    for (size_t i = 0; i < f.size(); i += 2) if (f[i] == site) { f.erase(f.begin() + i, f.begin() + i + 2); p.put(site, 0); return; }
+    CHECK(false);
+}
+
+static void with(const Part& p, const std::function<void(const SectionRecord&, AnimGraphStorage&, uintptr_t)>& use) {
+    GenericSection generic;
+    ResolveSection* handlers[16] = {&generic};
+    auto bytes = build({p});
+    drm::Plan plan;
+    CHECK(drm::decode(bytes.data(), bytes.size(), plan));
+    SectionRecord record;
+    CHECK(record.load<storage>(plan, bytes.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+    AnimGraphStorage graphs;
+    use(record, graphs, reinterpret_cast<uintptr_t>(record.get(0)->base()));
+}
+
+static void sets() {
+    auto fixture = [] {
+        Part p{0, 0x776, std::vector<char>(16 + 2 * 12 + 4)};
+        p.put(0, 2), p.local(4, 16); // the second set is empty
+        for (uint32_t i = 0; i < 2; ++i) p.put(16 + i * 12, i | 0xABCD0000), p.local(20 + i * 12, 40 + i * 2), real(p, 24 + i * 12, i + .5f);
+        p.put(40, 7 | 9 << 16);
+        return p;
+    };
+    auto check = [](const dtp::AnimRandomSet* s) {
+        CHECK(s && s[0].count == 2 && !s[1].count && !s[0].entries[0].list && s[0].entries[1].list == 1);
+        CHECK(*s[0].entries[0].animation == 7 && *s[0].entries[1].animation == 9 && s[0].entries[1].weight == 1.5f);
+    };
+    with(fixture(), [=](const SectionRecord& record, AnimGraphStorage& graphs, uintptr_t at) {
+        check(graphs.randomSets(record, at, 2));
+        if (!native) check(reinterpret_cast<const dtp::AnimRandomSet*>(at));
+        CHECK(!graphs.randomSets(record, 0, 2) && !graphs.randomSets(record, at, 0) && !graphs.randomSets(record, at, 6) && !graphs.randomSets(record, at, UINT32_MAX));
+        CHECK(!graphs.randomSets(record, at + 2, 1));
+    });
+    for (auto change : std::initializer_list<std::function<void(Part&)>>{
+             [](Part& p) { p.put(0, 3); }, [](Part& p) { p.put(0, 0x20000000); }, [](Part& p) { p.put(8, 1); },
+             [](Part& p) { unlink(p, 4); }, [](Part& p) { p.fixups[0].clear(); }}) {
+        Part p = fixture();
+        change(p);
+        with(p, [](const SectionRecord& record, AnimGraphStorage& graphs, uintptr_t at) { CHECK(!graphs.randomSets(record, at, 2)); });
+    }
+    Part p = fixture(); // an entry without a number is left out
+    unlink(p, 20);
+    with(p, [](const SectionRecord& record, AnimGraphStorage& graphs, uintptr_t at) {
+        const auto* s = graphs.randomSets(record, at, 2);
+        CHECK(s && !s[0].entries[0].animation && *s[0].entries[1].animation == 9);
+    });
+}
+
+static void tuneData() {
+    auto header = [](Part& p, uint32_t family) { p.put(0, family << 16), p.put(4, 0x3B00B); };
+    auto delays = [=](uint32_t size = 0x28) {
+        Part p{0, 0x777, std::vector<char>(size)};
+        header(p, 0x5A);
+        p.put(8, 1), p.local(0xC, 0x10), p.put(0x10, 0x30), p.put(0x14, 1), real(p, 0x18, 2), real(p, 0x1C, 4);
+        return p;
+    };
+    auto idle = [=](uint32_t size = 0x72) {
+        Part p{0, 0x778, std::vector<char>(size)};
+        header(p, 0x55);
+        p.put(0x68, 0xCD0001), p.local(0x6C, size - 2), half(p, size - 2, 21);
+        return p;
+    };
+    auto read = [](const Part& p, bool hasDelays, bool hasIdle) {
+        with(p, [=](const SectionRecord& record, AnimGraphStorage& graphs, uintptr_t at) {
+            dtp::ObjectBaseData data {};
+            data.TuneDataPtr = reinterpret_cast<void*>(at);
+            if (native || !hasDelays) CHECK(!graphs.delays(record, at) == !hasDelays);
+            if (native || !hasIdle) CHECK(!graphs.idle(record, at) == !hasIdle);
+#ifdef ICARUS_NATIVE_RESOURCES
+            data.animDelays = graphs.delays(record, at), data.animIdle = graphs.idle(record, at);
+#endif
+            if (const auto* d = hasDelays ? AnimGraph_Delays(data) : nullptr)
+                CHECK(d->count == 1 && d->entries[0].transition == 0x30 && d->entries[0].enabled && d->entries[0].min == 2 && d->entries[0].max == 4);
+            else CHECK(!hasDelays);
+            if (const auto* i = hasIdle ? AnimGraph_Idle(data) : nullptr) CHECK(i->list == 1 && *i->animation == 21);
+            else CHECK(!hasIdle);
+            CHECK(!graphs.delays(record, 0) && !graphs.idle(record, 0));
+        });
+    };
+    read(delays(), true, false);
+    read(idle(), false, true);
+    Part p = delays();
+    p.put(4, 0x1234), read(p, false, false); // not tune data
+    p = delays(), p.put(8, 2), read(p, false, false);
+    p = delays(), p.put(8, 0), read(p, false, false);
+    p = delays(), unlink(p, 0xC), p.put(0xC, 0x10), read(p, false, false);
+    p = idle(), unlink(p, 0x6C), read(p, false, false);
+    p = idle(), unlink(p, 0x6C), p.bytes.resize(0x6C), read(p, false, false);
+}
+
+// Sets of bones in the base data of an object
+static void bones() {
+    constexpr uint32_t SETS = 0xA8, RANGES = 0xCC, SIZE = 0xEC;
+    auto fixture = [] {
+        Part p{0, 0x775, std::vector<char>(SIZE)};
+        p.put(0xA0, 3), p.local(0xA4, SETS);
+        p.put(SETS, 0x5A5A0002), p.put(SETS + 4, 4), p.local(SETS + 8, RANGES);
+        p.put(SETS + 12, 0), p.put(SETS + 16, 0); // without a range
+        p.put(SETS + 24, 255), p.put(SETS + 28, 1), p.local(SETS + 32, RANGES);
+        real(p, RANGES, .5f), p.put(RANGES + 4, 2 | 5 << 16);
+        real(p, RANGES + 8, 1), p.put(RANGES + 12, 7 | 4 << 16); // the other way round, and over the first one
+        real(p, RANGES + 16, .25f), p.put(RANGES + 20, 9 | 200 << 16); // more than there are
+        real(p, RANGES + 24, 1), p.put(RANGES + 28, 8 | 8 << 16);
+        return p;
+    };
+    using Edit = std::function<void(Part&)>;
+    auto check = [&](bool valid, const Edit& edit, const std::function<void(const BoneSets&)>& expect = {}, uint32_t numBones = 12) {
+        Part p = fixture();
+        edit(p);
+        with(p, [&](const SectionRecord& record, AnimGraphStorage&, uintptr_t address) {
+            BoneSets out;
+            CHECK(convertBoneSets(record, address, numBones, out) == valid && (valid || out.table.empty()));
+            if (expect) expect(out);
+        });
+    };
+    check(true, [](Part&) {}, [](const BoneSets& s) {
+        CHECK(s.table.size() == BoneSets::count && s.table[0] && !s.table[1] && s.table[2] && s.table[255]);
+        const float expected[13] {0, 0, .5f, .5f, 1, 1, 1, 1, 1, .25f, .25f, .25f, 0};
+        for (int32_t bone = 0; bone < 13; ++bone) {
+            CHECK(BoneSet_GetWeight(s.table[2], bone) == expected[bone] && !BoneSet_GetWeight(s.table[0], bone));
+            CHECK(BoneSet_GetWeight(s.table[255], bone) == (bone >= 2 && bone <= 5 ? .5f : 0) && BoneSet_GetWeight(nullptr, bone) == 1);
+        }
+        CHECK(s.table[2][1].firstBone == 2 && s.table[2][1].lastBone == 3 && s.table[2][3].lastBone == 11 && s.table[2][4].lastBone == -1);
+        Object object {};
+        CHECK(!AnimGraph_BoneSet(object, 2));
+        object.boneSets = s.table.data();
+        CHECK(AnimGraph_BoneSet(object, 2) == s.table[2] && !AnimGraph_BoneSet(object, 1));
+        CHECK(!AnimGraph_BoneSet(object, 256) && !AnimGraph_BoneSet(object, 0xFFFF));
+    });
+    check(true, [](Part& p) { p.put(0xA0, 0); }, [](const BoneSets& s) { CHECK(s.table.empty()); });
+    check(false, [](Part&) {}, {}, 0);
+    for (uint32_t count : {UINT32_MAX, 0x20000001u, 7u}) {
+        check(false, [=](Part& p) { p.put(0xA0, count); });
+        check(false, [=](Part& p) { p.put(SETS + 4, count); });
+    }
+    check(false, [](Part& p) { p.put(SETS, 256); });
+    check(false, [](Part& p) { p.fixups[0].clear(); });
+    check(false, [](Part& p) { p.fixups[0].clear(), p.put(0xA4, SETS), p.put(SETS + 8, RANGES); });
+    check(false, [](Part& p) { p.bytes.resize(0xA4), p.fixups[0].clear(); });
+}
+
+static void checks() { sets(); tuneData(); bones(); }
+}
+
 using Check = std::function<void(AnimFragment&)>;
 static void run(const Part& part, bool valid, const Check& check = {}) {
     Handler h;
@@ -675,7 +862,7 @@ static void decode(AnimFragment& fragment, float time, const std::function<void(
     const auto blocks = heapBlocks;
     {
     AnimComponentV2 component(nullptr);
-    AnimFragmentNode node(&component, &fragment);
+    AnimFragmentNode node(&component, &fragment, false);
     AnimPose pose;
     pose.AllocSegs(2, nullptr, 0);
     pose.ClearSegValues(0);
@@ -703,8 +890,8 @@ static void additive(AnimFragment& pose, AnimFragment& movement) {
     const auto blocks = heapBlocks;
     {
     AnimComponentV2 component(nullptr);
-    AnimFragmentNode base(&component, &pose), delta(&component, &movement);
-    AnimAdditiveNode sum(&component);
+    AnimFragmentNode base(&component, &pose, false), delta(&component, &movement, false);
+    AnimAdditiveNode sum(&component, false);
     sum.SetInput(0, &base);
     sum.SetInput(1, &delta);
     AnimPose alone, both;
@@ -733,7 +920,7 @@ static void switching(AnimFragment& fragment) {
     auto* instance = reinterpret_cast<Instance*>(storage);
     instance->object = &object;
     AnimComponentV2 component(instance);
-    AnimFragmentNode node(&component, &fragment);
+    AnimFragmentNode node(&component, &fragment, false);
     dtp::Model model{};
     AnimPose pose;
     pose.AllocSegs(2, nullptr, 0);
@@ -756,6 +943,8 @@ int main() {
     select::checks();
     movement::checks();
     library::checks();
+    objects::checks();
+    running::checks();
     run(frames(), true, switching);
     run(pose(), true, [](AnimFragment& f) { additive(f, f); });
     run(pose(), true, [](AnimFragment& f) {

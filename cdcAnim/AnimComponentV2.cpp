@@ -2,15 +2,20 @@
 #include "cdcAnim/AnimData.h"
 #include "cdcAnim/AnimFragment.h"
 #include "cdcAnim/AnimGraph.h"
+#include "cdcAnim/AnimGraphGame.h"
 #include "cdc/dtp/animation.h"
 #include "cdc/dtp/npcmovement.h"
 #include "cdcAnim/AnimNodes/AnimAdditiveNode.h"
 #include "cdcAnim/AnimNodes/AnimFragmentNode.h"
 #include "cdcAnim/AnimPoseNode.h"
+#include "cdcAnim/AnimStateGraph.h"
+#include "cdcAnim/AnimTransition.h"
+#include "cdcAnim/FaceFx.h"
 #include "cdcAnim/IAnimGraphNode.h" // for cdc::AnimContextData
 #include "cdcKit/Animation/anitracker.h"
 #include "cdcMath/MathUtil.h"
 #include "cdcMath/VectorInlines.h"
+#include "cdcResource/CharacterData.h"
 #include "cdcWorld/cdcWorldTypes.h" // for dtp::Model*
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Object.h"
@@ -27,6 +32,7 @@ AnimComponentV2::AnimComponentV2(Instance *instance) :
 }
 
 AnimComponentV2::~AnimComponentV2() {
+	delete game;
 	while (firstNode) {
 		auto *node = firstNode;
 		firstNode = node->nextNode;
@@ -41,14 +47,22 @@ void AnimComponentV2::Init(dtp::Model *model) {
 	if (true) { // HACK
 		Object *object = instance->object;
 		AnimFragment *fragment = nullptr;
-		// Characters play what their graph starts with. The other objects repeat their first
-		// animation, as nothing sends their graphs the triggers that move them.
+		// What to play where the graph gives nothing. For characters it is what their graph starts
+		// with, as far as that is known. Other objects repeat their first animation.
 		const dtp::AnimEntry *entry = object->numAnims > 0 ? object->animations : nullptr;
 		const dtp::AnimEntry *pose = nullptr; // that `entry` moves, if it only holds movement
+		// TODO: the graph of the player (family 3) needs its movement and weapons
+		if (object->dtpData && object->dtpData->hasAnimGraph && instance->objectFamilyId != 3) {
+			game = new AnimGraphGame(*this, *object->dtpData, instance->objectFamilyId);
+			if (!game->run.root)
+				delete game, game = nullptr;
+		}
 		if (instance->objectFamilyId == 0x53 && object->dtpData) {
 			const dtp::NpcMovement *movement = AnimGraph_Movement(*object->dtpData);
-			const AnimGraphChoice choice = AnimGraph_Choose(*object->dtpData, &AnimConditionOfActor,
-				movement ? MovementStanding(*movement, actorAiState) : AnimGraphChoice {});
+			const AnimGraphChoice standing = movement ? MovementStanding(*movement, actorAiState) : AnimGraphChoice {};
+			if (game)
+				game->standing = standing;
+			const AnimGraphChoice choice = AnimGraph_Choose(*object->dtpData, &AnimConditionOfActor, standing);
 			const dtp::AnimLibrary *library = AnimGraph_Library(*object->dtpData);
 			auto find = [&](int32_t number, uint32_t list) -> const dtp::AnimEntry* {
 				const uint32_t count = list ? library ? library->count : 0 : object->numAnims;
@@ -58,7 +72,7 @@ void AnimComponentV2::Init(dtp::Model *model) {
 			};
 			if (const dtp::AnimEntry *chosen = find(choice.animation, choice.list)) {
 				entry = chosen;
-				mTimeScale = choice.speed;
+				fixedSpeed = choice.speed;
 				pose = find(choice.pose, choice.poseList);
 			}
 		}
@@ -74,27 +88,33 @@ void AnimComponentV2::Init(dtp::Model *model) {
 			fragment = under, under = nullptr;
 
 		if (fragment) {
-			graphOutput = new AnimFragmentNode(this, fragment);
+			fixed = fixedFragment = new AnimFragmentNode(this, fragment);
 			if (under) {
 				auto *sum = new AnimAdditiveNode(this);
 				sum->SetInput(0, new AnimFragmentNode(this, under));
-				sum->SetInput(1, graphOutput);
-				graphOutput = sum;
+				sum->SetInput(1, fixed);
+				fixed = sum;
+				fixedFragment = nullptr;
 			}
-			poseNode = CreatePoseNode();
-			poseNode->SetInput(0, graphOutput);
 		}
+		poseNode = CreatePoseNode();
+		graphOutput = fixed;
+		poseNode->SetInput(0, graphOutput);
 	}
 }
 
 void AnimComponentV2::Update(float fFrameTime) {
-	// HACK
-	if (graphOutput) {
-		if (fFrameTime < 0.0f)
-			fFrameTime = 1/30.f  * 30; // TODO
+	if (fFrameTime < 0.0f)
+		fFrameTime = 1/30.f  * 30; // TODO
+	if (face && fFrameTime > 0.f)
+		face->Update(fFrameTime / 30.f);
+	if (game)
+		game->run.Update(fFrameTime, mTimeScale);
+	Select();
+	if (graphOutput && graphOutput == fixed) {
 		AnimUpdateData data {
 			.instance = instance,
-			.dt = mTimeScale * (100.0f * fFrameTime),
+			.dt = mTimeScale * fixedSpeed * (100.0f * fFrameTime),
 			.ptr8 = nullptr,
 			.floatC = 0.0f,
 			.weight = 1.0f,
@@ -104,6 +124,15 @@ void AnimComponentV2::Update(float fFrameTime) {
 	}
 }
 
+void AnimComponentV2::Select() {
+	graphOutput = fixed;
+	if (game && game->run.HasPose())
+		graphOutput = game->run.root;
+	else if (game && instance->objectFamilyId == 2) // a section without an animation, 0x4EEE40
+		graphOutput = nullptr; // it keeps the pose of its model
+	poseNode->SetInput(0, graphOutput);
+}
+
 AnimPoseNode *AnimComponentV2::CreatePoseNode() {
 	return new AnimPoseNode(this, true);
 }
@@ -111,12 +140,17 @@ AnimPoseNode *AnimComponentV2::CreatePoseNode() {
 void AnimComponentV2::BuildTransforms() {
 	if (!poseNode)
 		return;
+	if (game)
+		game->run.Start();
+	Select();
+	if (!graphOutput) // no animation is loaded
+		return;
 
 	poseNode->pose.AllocSegs(model->oldNumSegments, instance, 1);
 	poseNode->pose.ClearSegValues(1.0);
 	PrePhysics();
 	if (instance->objectFamilyId == 0x53)
-		KeepBindOffsets();
+		poseNode->pose.KeepBindOffsets(model->GetSegmentList(), model->oldNumSegments); // objects are not checked
 	// TODO
 	BuildSegTransforms();
 }
@@ -132,23 +166,81 @@ void AnimComponentV2::PrePhysics() {
 	}
 }
 
-void AnimComponentV2::TriggerStateTransition(uint32_t trigger, uint32_t hackAnimIndex, bool hackLoop) {
-	// Absent if the first animation was not loaded. Characters can have more than one animation.
-	if (auto *fragment = dynamic_cast<AnimFragmentNode*>(graphOutput))
-		fragment->SetAnimData(hackAnimIndex, hackLoop);
+bool AnimComponentV2::TriggerStateTransition(int16_t trigger) {
+	return game && game->run.Trigger(trigger);
 }
 
-// A bone that the animation does not mention stays where the model has it. It would end up at its
-// parent, which tears faces apart. Only for characters, objects are not checked.
-void AnimComponentV2::KeepBindOffsets() {
-	AnimBuffer *buffer = poseNode->pose.buffer;
-	AnimSegment *segments = buffer ? buffer->segments : nullptr;
-	if (!segments)
+AnimLook AnimLook::Make(const dtp::LookAtRule& rule, VectorArg target, const dtp::LookAtGains (&gains)[3],
+	const dtp::LookAtTuning *tunings, uint32_t numTunings)
+{
+	AnimLook look;
+	look.parts[0] = rule.part0 == dtp::LookAtRule::Use;
+	look.parts[1] = rule.part1 == dtp::LookAtRule::Use;
+	look.parts[2] = rule.part2 == dtp::LookAtRule::Use;
+	look.target = target;
+	for (uint32_t i = 0; i < 3; i++)
+		look.gains[i] = gains[i];
+	for (uint32_t i = 0; i < numTunings; i++) {
+		if (tunings[i].id != rule.tuning)
+			continue;
+		// Which part has which gains is mixed up in retail as well
+		if (look.parts[0])
+			look.gains[1] = tunings[i].gains[1];
+		if (look.parts[1])
+			look.gains[2] = tunings[i].gains[2];
+		break;
+	}
+	return look;
+}
+
+void AnimComponentV2::SetLook(const AnimLook& look) {
+	if (!game)
 		return;
-	const Segment *bind = model->GetSegmentList();
-	for (uint32_t i = 1; i < model->oldNumSegments; i++)
-		if (segments[i].trans.IsZero3() && segments[i].rot.IsZero3())
-			segments[i].trans = {bind[i].pivot};
+	AnimGraphRun& run = game->run;
+	run.SetVariable(0x25, look.parts[0]);
+	run.SetVariable(0x26, look.parts[1]);
+	run.SetVariable(0x24, look.parts[2]);
+	if (!look.parts[0] && !look.parts[1] && !look.parts[2])
+		return;
+	for (uint32_t variable : {0x27, 0x28, 0x29})
+		run.SetVector(variable, look.target);
+	constexpr uint32_t first[3] {0x2C, 0x2E, 0x2A}; // for yaw, and the next one for pitch
+	for (uint32_t i = 0; i < 3; i++) {
+		const Vector gains {look.gains[i].p, look.gains[i].i, look.gains[i].d, 0.f};
+		run.SetVector(first[i], gains);
+		run.SetVector(first[i] + 1, gains);
+	}
+}
+
+bool AnimComponentV2::Speak(std::shared_ptr<const FaceAnimation> animation, std::shared_ptr<FaceClock> clock) {
+	const Object *object = instance ? instance->object : nullptr;
+	if (!object || !object->character || object->character->face.bones.empty())
+		return false;
+	if (!face)
+		face = std::make_unique<FacePlayer>(object->character->face);
+	return face->Start(std::move(animation), std::move(clock));
+}
+
+void AnimComponentV2::StopSpeaking() {
+	if (face)
+		face->Stop();
+}
+
+void AnimComponentV2::SetSectionAnimation(uint16_t animation, int8_t loop) {
+	if (game)
+		game->section = {animation == 0xFFFF ? -1 : int32_t(animation), 0, loop};
+	else if (fixedFragment && animation < instance->object->numAnims)
+		fixedFragment->SetAnimData(animation, loop != 0);
+}
+
+void AnimComponentV2::PlayWithoutGraph(uint16_t animation) {
+	delete game;
+	game = nullptr;
+	SetSectionAnimation(animation, 1);
+}
+
+bool ANIM_TriggerTransition(Instance *instance, int32_t trigger) {
+	return instance && instance->animComponentV2 && instance->animComponentV2->TriggerStateTransition(int16_t(trigger));
 }
 
 void AnimComponentV2::BuildSegTransformForRoot(Matrix& a, Matrix& b) {

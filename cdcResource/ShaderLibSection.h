@@ -20,7 +20,8 @@ public:
 	void HandleResourceData(uint32_t id, void* src, uint32_t size, uint32_t offset) override;
 	void HandleResourceEnd(uint32_t id, void *drmSectionHeader) override;
 	void* GetBasePointer(uint32_t) override;
-	// inherit GetResolveBasePointer
+	// The library copies the payload into its own table. No buffer is left to search or patch.
+	void* GetResolveBasePointer(uint32_t) override { return nullptr; }
 	uint32_t FindResource(uint32_t) override;
 	~ShaderLibSection() = default;
 };

@@ -22,21 +22,76 @@ Shape rectangle(uint16_t id,std::array<int32_t,4> bounds){Shape s;s.id=id;s.boun
     for(unsigned i=0;i<4;++i)s.edges.push_back({p[i],p[i],p[(i+1)%4],false,0,1,0});return s;
 }
 }
-bool plainHtml(const TextField& definition,const std::string& html,TextField& output,std::string& plain,std::string& error){
-    error.clear();try{need(html.size()<=1000000,"HTML text byte budget");TextField field=definition;field.flags&=~2;std::string text;size_t tags=0;bool hadText=false;
-        auto lower=[](std::string value){for(auto& c:value)if(c>='A'&&c<='Z')c+=32;return value;};auto space=[](char c){return c==' '||c=='\t'||c=='\r'||c=='\n';};
-        for(size_t i=0;i<html.size();){if(html[i]=='<'){need(++tags<=10000,"HTML tag budget");size_t end=html.find('>',i+1);need(end!=std::string::npos,"unterminated HTML tag");std::string tag=html.substr(i+1,end-i-1);size_t pos=0;while(pos<tag.size()&&space(tag[pos]))++pos;bool close=pos<tag.size()&&tag[pos]=='/';if(close)++pos;size_t begin=pos;while(pos<tag.size()&&!space(tag[pos])&&tag[pos]!='/')++pos;auto name=lower(tag.substr(begin,pos-begin));need(name=="p"||name=="font"||name=="br"||name=="textformat","unsupported HTML tag: "+name);
-            if(name=="br"||name=="p"&&close){if(!text.empty()&&text.back()!='\n')text+='\n';}else if(name=="p"&&!close&&!text.empty()&&text.back()!='\n')text+='\n';
-            while(!close&&pos<tag.size()){while(pos<tag.size()&&(space(tag[pos])||tag[pos]=='/'))++pos;if(pos==tag.size())break;begin=pos;while(pos<tag.size()&&!space(tag[pos])&&tag[pos]!='=')++pos;auto attribute=lower(tag.substr(begin,pos-begin));while(pos<tag.size()&&space(tag[pos]))++pos;need(pos<tag.size()&&tag[pos++]=='=',"HTML attribute assignment");while(pos<tag.size()&&space(tag[pos]))++pos;need(pos<tag.size(),"HTML attribute value");char quote=tag[pos]=='\''||tag[pos]=='"'?tag[pos++]:0;begin=pos;if(quote){while(pos<tag.size()&&tag[pos]!=quote)++pos;need(pos<tag.size(),"unterminated HTML attribute");}else while(pos<tag.size()&&!space(tag[pos])&&tag[pos]!='/')++pos;auto value=tag.substr(begin,pos-begin);if(quote)++pos;
-                if(attribute=="align"){need(!hadText,"mixed HTML paragraph alignment pending");auto align=lower(value);need(align=="left"||align=="right"||align=="center","HTML alignment pending");field.align=align=="left"?0:align=="right"?1:2;}
-                else if(attribute=="size"){need(!hadText,"mixed HTML font sizes pending");double n=0;auto result=std::from_chars(value.data(),value.data()+value.size(),n);need(result.ec==std::errc()&&result.ptr==value.data()+value.size()&&n>0&&n<=3276,"HTML font size range");field.height=uint16_t(std::lround(n*20));}
-                else if(attribute=="color"){need(!hadText&&value.size()==7&&value[0]=='#',"HTML color syntax/mixed colors pending");uint32_t color=0;auto result=std::from_chars(value.data()+1,value.data()+value.size(),color,16);need(result.ec==std::errc()&&result.ptr==value.data()+value.size(),"HTML color digits");field.color.r=uint8_t(color>>16);field.color.g=uint8_t(color>>8);field.color.b=uint8_t(color);}
-                else if(attribute=="face")need(value=="$HUDFont"||value==definition.fontClass,"HTML font family change pending");
-                else if(attribute=="letterspacing"){double n=0;auto result=std::from_chars(value.data(),value.data()+value.size(),n);need(result.ec==std::errc()&&n==0,"HTML letter spacing pending");}
-                else if(attribute=="kerning")need(value=="1","disabled HTML kerning pending");else throw Invalid("unsupported HTML attribute: "+attribute);
-            }i=end+1;continue;}
-            if(html[i]=='&'){size_t end=html.find(';',i+1);need(end!=std::string::npos&&end-i<16,"HTML entity syntax");auto entity=html.substr(i+1,end-i-1);if(entity=="amp")text+='&';else if(entity=="lt")text+='<';else if(entity=="gt")text+='>';else if(entity=="quot")text+='"';else if(entity=="apos")text+='\'';else if(entity=="nbsp")text+="\xc2\xa0";else if(!entity.empty()&&entity[0]=='#'){size_t start=entity.size()>1&&(entity[1]=='x'||entity[1]=='X')?2:1;uint32_t code=0;auto result=std::from_chars(entity.data()+start,entity.data()+entity.size(),code,start==2?16:10);need(result.ec==std::errc()&&result.ptr==entity.data()+entity.size()&&code<=65535&&!(code>=0xd800&&code<=0xdfff),"HTML entity scalar");if(code<128)text+=char(code);else if(code<2048){text+=char(0xc0|(code>>6));text+=char(0x80|(code&63));}else{text+=char(0xe0|(code>>12));text+=char(0x80|((code>>6)&63));text+=char(0x80|(code&63));}}else throw Invalid("unsupported HTML entity: "+entity);i=end+1;hadText=true;continue;}text+=html[i++];hadText=true;
-        }while(!text.empty()&&text.back()=='\n')text.pop_back();plain=std::move(text);output=std::move(field);return true;
+bool parseHtml(const TextField& definition,const std::string& html,HtmlText& output,std::string& error){
+    error.clear();try{
+        need(html.size()<=1000000,"HTML text byte budget");
+        struct Style { std::string tag;TextField field;bool bold=false; };
+        HtmlText parsed;parsed.field=definition;parsed.field.flags&=~2;
+        TextField field=parsed.field;bool bold=false,hadText=false;std::vector<Style> stack;size_t tags=0;
+        auto lower=[](std::string value){for(auto& c:value)if(c>='A'&&c<='Z')c+=32;return value;};
+        auto space=[](char c){return c==' '||c=='\t'||c=='\r'||c=='\n';};
+        auto append=[&](const std::string& value){
+            parsed.plain+=value;
+            if(!value.empty()){
+                if(parsed.runs.empty()||parsed.runs.back().color.r!=field.color.r||parsed.runs.back().color.g!=field.color.g||parsed.runs.back().color.b!=field.color.b||parsed.runs.back().color.a!=field.color.a||parsed.runs.back().bold!=bold)
+                    parsed.runs.push_back({{},field.color,bold});
+                parsed.runs.back().text+=value;
+            }
+            hadText|=!value.empty();
+        };
+        auto addNewline=[&](){if(parsed.plain.empty()||parsed.plain.back()!='\n')append("\n");};
+        for(size_t i=0;i<html.size();){
+            if(html[i]=='<'){
+                need(++tags<=10000,"HTML tag budget");size_t end=html.find('>',i+1);need(end!=std::string::npos,"unterminated HTML tag");
+                std::string tag=html.substr(i+1,end-i-1);size_t pos=0;while(pos<tag.size()&&space(tag[pos]))++pos;
+                bool close=pos<tag.size()&&tag[pos]=='/';if(close)++pos;size_t begin=pos;while(pos<tag.size()&&!space(tag[pos])&&tag[pos]!='/'&&tag[pos]!='>')++pos;
+                std::string name=lower(tag.substr(begin,pos-begin));need(name=="p"||name=="font"||name=="br"||name=="textformat"||name=="b","unsupported HTML tag: "+name);
+                bool selfClosing=false;size_t tail=tag.size();while(tail&&space(tag[tail-1]))--tail;if(tail&&tag[tail-1]=='/'){selfClosing=true;--tail;}
+                if(name=="br"){
+                    need(!close,"closing br tag");while(pos<tail)need(space(tag[pos++]),"br tag attributes unsupported");addNewline();i=end+1;continue;
+                }
+                if(close){
+                    while(pos<tail)need(space(tag[pos++]),"closing HTML tag attributes");
+                    need(!stack.empty()&&stack.back().tag==name,"mismatched or unclosed HTML tag: "+name);
+                    stack.pop_back();field=stack.empty()?parsed.field:stack.back().field;bold=!stack.empty()&&stack.back().bold;
+                    if(name=="p")addNewline();i=end+1;continue;
+                }
+                need(!selfClosing,"self-closing style tag: "+name);
+                if(name=="p"&&!parsed.plain.empty())addNewline();
+                stack.push_back({name,field,bold});
+                while(pos<tail){
+                    while(pos<tail&&space(tag[pos]))++pos;if(pos==tail)break;begin=pos;while(pos<tail&&!space(tag[pos])&&tag[pos]!='=')++pos;std::string attribute=lower(tag.substr(begin,pos-begin));
+                    while(pos<tail&&space(tag[pos]))++pos;need(pos<tail&&tag[pos++]=='=',"HTML attribute assignment");while(pos<tail&&space(tag[pos]))++pos;need(pos<tail,"HTML attribute value");
+                    char quote=tag[pos]=='\''||tag[pos]=='"'?tag[pos++]:0;begin=pos;if(quote){while(pos<tail&&tag[pos]!=quote)++pos;need(pos<tail,"unterminated HTML attribute");}else while(pos<tail&&!space(tag[pos]))++pos;
+                    std::string value=tag.substr(begin,pos-begin);if(quote)++pos;
+                    if(name=="p"&&attribute=="align"){
+                        need(!hadText,"mixed HTML paragraph alignment pending");auto align=lower(value);need(align=="left"||align=="right"||align=="center","HTML paragraph alignment");field.align=align=="left"?0:align=="right"?1:2;parsed.field.align=field.align;
+                    }else if(name=="font"&&attribute=="size"){
+                        need(!hadText,"mixed HTML font sizes pending");double n=0;auto result=std::from_chars(value.data(),value.data()+value.size(),n);need(result.ec==std::errc()&&result.ptr==value.data()+value.size()&&n>0&&n<=3276,"HTML font size range");field.height=uint16_t(std::lround(n*20));parsed.field.height=field.height;
+                    }else if(name=="font"&&attribute=="color"){
+                        need(value.size()==7&&value[0]=='#',"HTML color syntax");uint32_t color=0;auto result=std::from_chars(value.data()+1,value.data()+value.size(),color,16);need(result.ec==std::errc()&&result.ptr==value.data()+value.size(),"HTML color digits");field.color={uint8_t(color>>16),uint8_t(color>>8),uint8_t(color),field.color.a};
+                    }else if(name=="font"&&attribute=="face")need(value=="$HUDFont"||value==definition.fontClass,"HTML font family change pending");
+                    else if(name=="font"&&attribute=="letterspacing"){double n=0;auto result=std::from_chars(value.data(),value.data()+value.size(),n);need(result.ec==std::errc()&&n==0,"HTML letter spacing pending");}
+                    else if(name=="font"&&attribute=="kerning")need(value=="1","disabled HTML kerning pending");
+                    else throw Invalid("unsupported HTML attribute: "+attribute);
+                }
+                if(name=="b")bold=true;
+                i=end+1;continue;
+            }
+            if(html[i]=='&'){
+                size_t end=html.find(';',i+1);need(end!=std::string::npos&&end-i<16,"HTML entity syntax");auto entity=html.substr(i+1,end-i-1);std::string value;
+                if(entity=="amp")value="&";else if(entity=="lt")value="<";else if(entity=="gt")value=">";else if(entity=="quot")value="\"";else if(entity=="apos")value="'";else if(entity=="nbsp")value="\xc2\xa0";
+                else if(!entity.empty()&&entity[0]=='#'){size_t start=entity.size()>1&&(entity[1]=='x'||entity[1]=='X')?2:1;uint32_t code=0;auto result=std::from_chars(entity.data()+start,entity.data()+entity.size(),code,start==2?16:10);need(result.ec==std::errc()&&result.ptr==entity.data()+entity.size()&&code<=65535&&!(code>=0xd800&&code<=0xdfff),"HTML entity scalar");if(code<128)value+=char(code);else if(code<2048){value+=char(0xc0|(code>>6));value+=char(0x80|(code&63));}else{value+=char(0xe0|(code>>12));value+=char(0x80|((code>>6)&63));value+=char(0x80|(code&63));}}
+                else throw Invalid("unsupported HTML entity: "+entity);
+                append(value);i=end+1;continue;
+            }
+            append(std::string(1,html[i++]));
+        }
+        if(!stack.empty())throw Invalid("unclosed HTML tag: "+stack.back().tag);
+        while(!parsed.plain.empty()&&parsed.plain.back()=='\n'){
+            parsed.plain.pop_back();if(!parsed.runs.empty()){parsed.runs.back().text.pop_back();if(parsed.runs.back().text.empty())parsed.runs.pop_back();}
+        }
+        output=std::move(parsed);return true;
     }catch(const Invalid& invalid){error=invalid.what();return false;}
 }
 bool layoutText(const TextField& field,const FontData& font,const std::string& text,TextLayout& output,std::string& error,size_t limit){
@@ -56,7 +111,7 @@ bool layoutText(const TextField& field,const FontData& font,const std::string& t
             size_t first=layout.glyphs.size();double x=layout.lines?0:field.indent;uint16_t previous=0;bool hasPrevious=false;
             for(size_t i=begin;i<end;++i){uint16_t c=codes[i];need(c>=32&&!(c>=0x590&&c<=0x8ff)&&!(c>=0x300&&c<=0x36f),"text shaping/control character pending");auto found=indices.find(c);need(found!=indices.end(),"font glyph missing: "+std::to_string(c));
                 if(hasPrevious){auto kern=font.kerning.find({previous,c});if(kern!=font.kerning.end())x+=kern->second*scale;}
-                layout.glyphs.push_back({found->second,x,y,scale});x+=font.glyphs[found->second].advance*scale;previous=c;hasPrevious=true;}
+                layout.glyphs.push_back({found->second,x,y,scale,field.color,false});x+=font.glyphs[found->second].advance*scale;previous=c;hasPrevious=true;}
             double shift=left;if(field.align==1)shift=right-x;else if(field.align==2)shift=left+(right-left-x)/2;
             for(size_t i=first;i<layout.glyphs.size();++i)layout.glyphs[i].x+=shift;
             layout.width=std::max(layout.width,x);++layout.lines;layout.height=layout.lines*lineHeight;y+=lineHeight;
@@ -64,7 +119,7 @@ bool layoutText(const TextField& field,const FontData& font,const std::string& t
         }output=std::move(layout);return true;
     }catch(const Invalid& e){error=e.what();return false;}
 }
-bool expandText(Dictionary& dictionary,StaticFrame& frame,const TextFonts& fonts,std::string& error,const std::map<size_t,std::string>& overrides,const std::map<size_t,TextField>& styles){
+bool expandText(Dictionary& dictionary,StaticFrame& frame,const TextFonts& fonts,std::string& error,const std::map<size_t,std::string>& overrides,const std::map<size_t,TextField>& styles,const std::map<size_t,std::vector<TextRun>>& runs){
     error.clear();try{Dictionary next=dictionary;StaticFrame result;result.diagnostics=frame.diagnostics;std::set<uint16_t> used;
         for(const auto& item:next.shapes)used.insert(item.first);for(const auto& item:next.other)used.insert(item.first);for(const auto& item:next.sprites)used.insert(item.first);for(const auto& item:next.texts){used.insert(item.first);used.insert(item.second.font);}
         unsigned candidate=1;auto allocate=[&](){while(candidate<=65535&&used.count(uint16_t(candidate)))++candidate;need(candidate<=65535,"text geometry character budget");uint16_t id=uint16_t(candidate++);used.insert(id);return id;};
@@ -74,10 +129,17 @@ bool expandText(Dictionary& dictionary,StaticFrame& frame,const TextFonts& fonts
             auto style=styles.find(command.instance);const auto& field=style==styles.end()?definition->second:style->second;auto text=overrides.find(command.instance);const std::string& content=text==overrides.end()?field.initialText:text->second;if(content.empty())continue;
             auto bound=fonts.find(field.font);if(bound==fonts.end()||!bound->second){result.diagnostics.push_back("unbound text font: "+std::to_string(field.font));continue;}
             TextLayout layout;std::string reason;if(!layoutText(field,*bound->second,content,layout,reason)){result.diagnostics.push_back("text character "+std::to_string(field.id)+": "+reason);continue;}
+            auto styled=runs.find(command.instance);if(styled!=runs.end()){
+                size_t glyph=0;std::string joined;for(const auto& run:styled->second){joined+=run.text;auto codes=unicode(run.text,10000);for(uint16_t code:codes)if(code!=10&&code!=13){need(glyph<layout.glyphs.size(),"HTML run/glyph mismatch");layout.glyphs[glyph].color=run.color;layout.glyphs[glyph].bold=run.bold;++glyph;}}
+                need(joined==content,"HTML run/text mismatch");
+                need(glyph==layout.glyphs.size(),"HTML run/glyph mismatch");
+            }
             uint16_t maskId=allocate();next.shapes.emplace(maskId,rectangle(maskId,field.bounds));DrawCommand mask=command;mask.kind=DrawCommand::BeginMask;emit(mask);mask.kind=DrawCommand::ShapeDraw;mask.object.character=maskId;emit(mask);mask.kind=DrawCommand::MaskContent;emit(mask);
-            for(const auto& glyph:layout.glyphs){uint32_t color=uint32_t(field.color.r)|(uint32_t(field.color.g)<<8)|(uint32_t(field.color.b)<<16)|(uint32_t(field.color.a)<<24);auto key=std::make_tuple(field.font,glyph.glyph,color);auto found=cache.find(key);uint16_t id;
-                if(found==cache.end()){const auto& source=bound->second->glyphs.at(glyph.glyph);Shape shape;bool valid=decodeGlyph(source.shape.data(),source.shape.size(),shape,reason);need(valid,"glyph outline: "+reason);need(shape.edges.size()<=1000000-totalEdges,"text edge budget");totalEdges+=shape.edges.size();id=allocate();shape.id=id;shape.fills[0].color=field.color;next.shapes.emplace(id,std::move(shape));cache.emplace(key,id);}else id=found->second;
-                DrawCommand draw=command;draw.kind=DrawCommand::ShapeDraw;draw.object.character=id;draw.world=compose(command.world,{glyph.scale,0,0,glyph.scale,glyph.x,glyph.y});emit(draw);}
+            for(const auto& glyph:layout.glyphs){uint32_t color=uint32_t(glyph.color.r)|(uint32_t(glyph.color.g)<<8)|(uint32_t(glyph.color.b)<<16)|(uint32_t(glyph.color.a)<<24);auto key=std::make_tuple(field.font,glyph.glyph,color);auto found=cache.find(key);uint16_t id;
+                if(found==cache.end()){const auto& source=bound->second->glyphs.at(glyph.glyph);Shape shape;bool valid=decodeGlyph(source.shape.data(),source.shape.size(),shape,reason);need(valid,"glyph outline: "+reason);need(shape.edges.size()<=1000000-totalEdges,"text edge budget");totalEdges+=shape.edges.size();id=allocate();shape.id=id;shape.fills[0].color=glyph.color;next.shapes.emplace(id,std::move(shape));cache.emplace(key,id);}else id=found->second;
+                DrawCommand draw=command;draw.kind=DrawCommand::ShapeDraw;draw.object.character=id;
+                auto emitAt=[&](double dx,double dy){draw.world=compose(command.world,{glyph.scale,0,0,glyph.scale,glyph.x+dx,glyph.y+dy});emit(draw);};
+                emitAt(0,0);if(glyph.bold){constexpr double weight=2.5;emitAt(-weight,0);emitAt(weight,0);emitAt(0,-weight);emitAt(0,weight);}}
             mask.kind=DrawCommand::EndMask;emit(mask);
         }dictionary=std::move(next);frame=std::move(result);return true;
     }catch(const Invalid& e){error=e.what();return false;}

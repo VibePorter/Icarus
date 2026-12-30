@@ -13,8 +13,8 @@
 
 namespace cdc {
 
-AnimFragmentNode::AnimFragmentNode(AnimComponentV2 *ac, AnimFragment *fragment) :
-	AnimPipelineNode(ac, /*numInputs=*/ 0, /*addToChain=*/ true),
+AnimFragmentNode::AnimFragmentNode(AnimComponentV2 *ac, AnimFragment *fragment, bool addToChain) :
+	AnimPipelineNode(ac, /*numInputs=*/ 0, addToChain),
 	fragment(fragment)
 {
 	// TODO

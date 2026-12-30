@@ -1,8 +1,8 @@
 # Status
 
-What works, what does not, and how sure we are. State of 2026-12-30, on Windows. Plans are in [ROADMAP.md](ROADMAP.md), the next tasks in [NEXT_STEPS.md](../NEXT_STEPS.md).
+What works, what does not, and how sure we are. State of 2026-12-31, on Windows. Plans are in [ROADMAP.md](ROADMAP.md), the next tasks in [NEXT_STEPS.md](../NEXT_STEPS.md).
 
-In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. There are no enemies, weapons, conversations, missions that progress or saved games.
+In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; authored sequencer graph and briefing calls were skipped. There are no enemies, weapons, conversations, missions that progress or saved games.
 
 * **Works**: does what is described and was checked, with tests or in an installed level.
 * **Partly**: useful, but with known gaps.
@@ -14,8 +14,8 @@ In short: this is an engine you can start, choose New Game in and walk through a
 
 | Platform | State | Notes |
 |---|---|---|
-| Windows 64-bit | Works | Native data structures and miniaudio. All 37 tests pass |
-| Windows 32-bit | Works | The reference. Uses game data in place, FMOD or miniaudio. All 39 tests pass |
+| Windows 64-bit | Works | Native data structures and miniaudio. All 39 tests pass |
+| Windows 32-bit | Works | The reference. Uses game data in place, FMOD or miniaudio. All 41 tests pass |
 | Linux 32-bit (DXVK) | Unknown | From the original project. Not built since the changes here |
 | Linux 64-bit, ARM64 | Missing | Some audio code and tests were compiled, never run |
 | Nintendo Switch | Missing | Only considered in the design, see [PORTABILITY](PORTABILITY.md) |
@@ -25,7 +25,7 @@ In short: this is an engine you can start, choose New Game in and walk through a
 | Area | State | Notes |
 |---|---|---|
 | Archives and DRM files | Works | Checked reading, dependencies, reload and unload |
-| Levels | Partly | Cargo SAS Hangar and Sarif HQ load, draw the same on both widths and unload. Other levels were not tried |
+| Levels | Works | All 73 load, draw the same on both widths and unload, see [SCENE_RUNS](SCENE_RUNS.md). Only two were walked through |
 | Game data on 64-bit | Works | Converted from the 32-bit files. Some layouts are still unknown, see [NATIVE_DATA](NATIVE_DATA.md) |
 | Moving from one level to the next | Missing | Units can be loaded by hand. Reload is tested, travelling as in the game is not |
 | Saved games | Missing | |
@@ -47,14 +47,14 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Area | State | Notes |
 |---|---|---|
 | Walking, sprinting, jumping, crouching | Works | Tried by hand. Some speeds and heights are assumed |
-| Collision with levels and objects | Partly | No shapes for characters. Moving objects do not collide or fall |
+| Collision with levels and objects | Partly | NPC bodies, robot parts, corpses and convex hulls have synthetic checks; moving platforms can carry the player. Dynamic objects do not fall or collide with each other |
 | Doors and switches | Partly | Most of those tried open. Objects 5076 to 5078 do not, and may not in retail either |
 | Sensors and trigger volumes | Partly | See the player and objects, not enemies or bodies |
-| Object states and timed updates | Partly | Many effects and actions of objects are skipped and reported |
+| Object states and timed updates | Partly | Some object animation graphs run; many effects and actions are skipped and reported |
 | Body of the player | Missing | Hidden, no animation |
-| Characters | Missing | They are placed, stand and breathe, as their data says for a calm character. They do not walk, look around, see, talk or fight |
-| Weapons, health, augmentations, hacking | Missing | Inventory and augmentations have debug windows only |
-| Objectives | Partly | Scripts can change them; U opens a plain journal of current and finished missions, meant for debugging; the game's own missions screen is not connected yet. No rewards, notifications or saved progression |
+| Characters | Partly | Calm animation graphs run so people stand and breathe, and they look at a player who comes near. Those who have lines answer when addressed with Use, with moving faces. They do not walk, fight or hold conversations |
+| Weapons, health, augmentations, hacking | Missing | The player starts with items and upgrades, but they have no effect. Inventory and augmentations have debug windows only |
+| Objectives | Partly | Scripts can change them; U opens the authored missions movie with live assigned data and falls back to a debug journal on failure. Mouse selection switched details in a two-mission smoke check; keyboard selection is unfinished. No rewards, notifications or saved progression |
 
 ## Scripts
 
@@ -96,6 +96,5 @@ Rust is optional and off by default. It has a checksum for archive paths, which 
 ## How this is checked
 
 * Tests with made-up data need no game files. They also run under AddressSanitizer where memory is involved.
-* Runs with an installed game load the two levels, compare frames between 32 and 64 bit, and start and quit from the menu.
-* Those runs do not draw static scenery, so they would miss errors there.
+* Runs with an installed game load all levels with their static scenery, compare frames between 32 and 64 bit, and start and quit from the menu.
 * Not run lately: Rust, GNU compilers and Linux.

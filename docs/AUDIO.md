@@ -101,6 +101,6 @@ Known limits:
 * Sounds inside scripts (ScriptSound) are not converted. Only the decompiler uses them.
 * Whether real sounds satisfy the strict checks is unknown. x86 does not apply them.
 
-Existing behavior found on the way, left unchanged: SFXMARKER_Create never frees its handles, and starting a sound that cannot be played leaks its SoundOwner.
+Existing behavior found on the way, left unchanged: SFXMARKER_Create never frees its handles, and starting a sound that cannot be played leaks its SoundOwner. Streams also leaked; since 2026-12-31 they are freed when their voices end.
 
 Next independent step: Level with ADMD, Intro, IMFRef, UnitData and Terrain, which connects the scene cell and marker conversions. Billboards and the animation state graph remain after that. Validating x86 and the converters with locally owned game assets is the other open item.

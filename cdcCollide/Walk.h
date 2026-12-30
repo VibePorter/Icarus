@@ -16,6 +16,9 @@ struct WalkSpace {
 	virtual Vector move(const CollideBody& body, VectorArg from, VectorArg delta) = 0;
 	virtual bool floor(VectorArg from, float depth, CollideHit& hit) = 0; // straight down
 	virtual bool fits(const CollideBody& body, VectorArg at) = 0;
+	// How far the ground has carried the feet since they were there, and that they stand here now
+	virtual Vector carried(VectorArg feet, float seconds) { return {}; }
+	virtual void stands(VectorArg feet, float depth) {}
 };
 
 struct WalkStance {
@@ -60,7 +63,9 @@ public:
 	Vector eyes() const; // smooth on steps
 
 private:
+	void carry(WalkSpace& space, float seconds);
 	void step(WalkSpace& space, const WalkInput& input, float seconds);
+	bool escape(WalkSpace& space);
 	bool stand(WalkSpace& space);
 	void walk(WalkSpace& space, float seconds);
 	void fall(WalkSpace& space, float seconds);

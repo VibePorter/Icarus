@@ -149,7 +149,7 @@ TextField textField(Reader r){
     need((t.flags&0x180)!=0x180,"conflicting text font flags");
     if(t.flags&0x100)t.font=r.word();if(t.flags&0x80)t.fontClass=r.text();if(t.flags&0x180)t.height=r.word();
     if(t.flags&0x400)t.color=color(r,true);if(t.flags&0x200)t.maxLength=r.word();
-    if(t.flags&0x20){t.align=r.byte();need(t.align<=3,"invalid text alignment");t.leftMargin=r.word();t.rightMargin=r.word();t.indent=r.word();t.leading=int16_t(r.word());}
+    if(t.flags&0x20){t.align=r.byte();need(t.align<=3,"invalid text alignment");t.leftMargin=r.word();t.rightMargin=r.word();t.indent=int16_t(r.word());t.leading=int16_t(r.word());}
     t.variable=r.text();if(t.flags&0x8000)t.initialText=r.text();need(r.done(),"trailing text field bytes");return t;
 }
 ColorTransform compose(ColorTransform p,ColorTransform c) {
@@ -226,9 +226,16 @@ struct Flatten {
             if(p.clipDepth) {need(p.clipDepth>depth,"invalid mask depth");need(masks.empty()||p.clipDepth<=masks.back().clipDepth,"crossing mask ranges");emit(DrawCommand::BeginMask,p,m,c,nesting);}
             if(p.filters)out.diagnostics.push_back("filter rendering required for character "+std::to_string(p.character));
             if(p.eventScripts)out.diagnostics.push_back("clip event scripts not executed for character "+std::to_string(p.character));
-            if(p.blend!=1 && p.blend!=0)out.diagnostics.push_back("blend mode required: "+std::to_string(p.blend));
             auto sprite=dictionary.sprites.find(p.character);
-            if(sprite!=dictionary.sprites.end()) {
+            const bool drawable=sprite!=dictionary.sprites.end()||dictionary.shapes.count(p.character);
+            if(p.blend==2&&drawable){
+                emit(DrawCommand::BeginLayer,p,m,c,nesting);
+                if(sprite!=dictionary.sprites.end()){
+                    need(active.insert(p.character).second,"recursive sprite placement");walk(sprite->second,m,ColorTransform{},nesting+1);active.erase(p.character);
+                }else{Placement content=p;content.blend=1;emit(DrawCommand::ShapeDraw,content,m,ColorTransform{},nesting);}
+                emit(DrawCommand::EndLayer,p,m,c,nesting);
+            }else if(p.blend!=1&&p.blend!=0)out.diagnostics.push_back("blend mode required: "+std::to_string(p.blend));
+            else if(sprite!=dictionary.sprites.end()) {
                 need(active.insert(p.character).second,"recursive sprite placement");walk(sprite->second,m,c,nesting+1);active.erase(p.character);
             } else if(dictionary.shapes.count(p.character))emit(DrawCommand::ShapeDraw,p,m,c,nesting);
             else {emit(DrawCommand::Unsupported,p,m,c,nesting);out.diagnostics.push_back("unrendered character "+std::to_string(p.character));}

@@ -29,16 +29,25 @@ struct AnimGraphNode {
 		uint32_t dword14;
 	};
 
+	// Where the value of an input comes from if nothing is wired to it
+	struct Binding {
+		enum Type : uint32_t { None = 0, Number = 1, Vector = 2, Bones = 4, Bool = 7 };
+		uint32_t type;
+		uint32_t value; // the number of a variable, 0 for a constant
+		uint32_t constant[4]; // for a bone set its number in the object
+	};
+
 	uint32_t numNodes;
 	uint32_t numEdges;
 	uint32_t numInputs;
 	uint32_t numOutputs;
 	Node *nodes;
 	Edge *edges;
-	uint32_t dword18;
+	const Binding *bindings; // 18, one for each input, or null
 };
 
 static_assert(sizeof(void*) != 4 || sizeof(AnimGraphNode) == 0x1C);
 static_assert(sizeof(void*) != 4 || sizeof(AnimGraphNode::Node) == 0x14);
+static_assert(sizeof(AnimGraphNode::Binding) == 0x18);
 
 }

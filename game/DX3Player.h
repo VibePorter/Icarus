@@ -3,14 +3,15 @@
 #include <map>
 #include "cdcWorld/Player.h"
 #include "cdcWorld/UserDataComponent.h"
+#include "game/PlayerAugmentations.h"
 
 class ObjectiveManager;
 struct GameTracker;
 struct Player;
 
-// How many of each pickup the player has, by the id of their data, also money. It starts empty: the
-// first equipment is not loaded. Retail keeps items in slots of a grid (Actor/InventoryPlayer.h), so
-// they can fail to fit and weapons have a state. There is no such limit here.
+// How many of each pickup the player has, by the id of their data, also money. Retail keeps items in
+// slots of a grid (Actor/InventoryPlayer.h), so they can fail to fit and weapons have a state, like
+// the rounds in them. Neither is here.
 class PlayerPickups {
 	std::map<uint32_t, int32_t> counts;
 public:
@@ -36,11 +37,16 @@ public:
 	// ContextualActionManager *contextualActionManager = nullptr; // 24
 	ObjectiveManager *objectiveManager = nullptr; // 30
 	PlayerPickups pickups;
+	PlayerAugmentations augmentations;
+	bool hasEquipment = false; // of the first spawn point. It stays when the player goes to another level
 
 	bool init();
 	bool method_4();
 	bool uninit_a();
 	bool uninit_b();
+
+	void GiveEquipment(const dtp::IntroDataPlayer *intro); // null if the spawn point has no such data
+	void TakeEquipment(); // for a new game
 };
 
 void setupDX3PlayerDelegate();

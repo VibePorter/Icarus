@@ -57,6 +57,10 @@ public:
     void setHost(MovieHost);
     bool setVariable(const std::string&,const MovieValue&,std::string& error);
     bool setArray(const std::string&,const std::vector<MovieValue>&,std::string& error);
+    // Install a host-owned object of callable services on a movie object.
+    bool bindHostServices(const std::string& receiverPath,const std::string& property,const std::map<std::string,std::string>& services,std::string& error);
+    // Give a script property a reference to an existing display clip.
+    bool bindClipReference(const std::string& receiverPath,const std::string& property,const std::string& clipPath,std::string& error);
     bool invoke(const std::string&,const std::vector<MovieValue>&,MovieValue&,StartupReport&);
     bool advance(double seconds,StartupReport&);
     bool setFonts(const TextFonts&,std::string& error);
@@ -65,6 +69,7 @@ public:
     bool setPointerRoot(size_t,std::string& error);
     bool invokeMethod(const std::string&,const std::vector<MovieValue>&,MovieValue&,StartupReport&);
     std::map<size_t,TextField> textStyles()const;
+    std::map<size_t,std::vector<TextRun>> textRuns()const;
     MovieScene* scene();
     bool snapshot(StaticFrame&,std::string& error) const;
 };

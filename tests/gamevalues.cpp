@@ -2,6 +2,7 @@
 #include "cdc/dtp/script/scriptsound.h"
 #include "cdcNative/game/NsInstance.h"
 #include "cdcNative/game/NsUnit.h"
+#include "cdcObjects/ObjectManager.h"
 #include "cdcObjects/UberObject.h"
 #include "cdcResource/DTPDataSection.h"
 #include "cdcResource/Specialisation.h"
@@ -24,7 +25,9 @@
 #include "cdcWorld/StreamUnit.h"
 #include "cdcWorld/stream.h"
 #include "cdcWorld/Intro.h"
+#include "cdcWorld/InstanceProcess.h"
 #include "game/DX3Player.h"
+#include "game/dtp/objecttypes/globalplayerinfo.h"
 #include "game/script/game/GameValues.h"
 #include "game/script/game/NsActor.h"
 #include "game/script/game/NsTriggerVolume.h"
@@ -41,6 +44,14 @@
 // methods of instance that make anchors. Their records are loaded with a script. The instances are stand-ins without a level.
 
 static std::map<uint32_t, Instance*> instances;
+static Instance* animationTarget;
+static int32_t animationTrigger;
+static Instance* barkSpeaker;
+static uint32_t barkEvent;
+bool BARK_Say(Instance* person, uint32_t event) { barkSpeaker=person;barkEvent=event;return true; }
+namespace cdc { bool ANIM_TriggerTransition(Instance* instance, int32_t trigger) {
+    animationTarget=instance;animationTrigger=trigger;return instance&&uint16_t(trigger)==0x1234;
+} }
 std::vector<Instance*> InstanceManager::s_instances;
 static dtp::Model* models[3];
 Instance* Instance::Find(uint32_t id) { const auto it = instances.find(id); return it == instances.end() ? nullptr : it->second; }
@@ -69,6 +80,10 @@ static uint64_t composite;
 UberObjectComposite* UberObjectComposite::Get(Instance* i) {
     return i && i == withSections ? reinterpret_cast<UberObjectComposite*>(&composite) : nullptr;
 }
+static std::string removed; // u for sections of the object
+GlobalPlayerInfo* globalPlayerInfo;
+void UBEROBJECT_RemoveSections(Instance* i) { removed += 'u' + std::to_string(i->introUniqueID) + ' '; }
+void INSTANCE_PlainDeath(Instance* i) { removed += std::to_string(i->introUniqueID) + ' '; }
 Instance* UberObjectComposite::GetSection(uint32_t index) { return index == 4 ? Instance::Find(77) : nullptr; }
 char pathPrefix[36]{};
 void Specialisation::BlockingChange(uint32_t) {}
@@ -80,6 +95,7 @@ bool SRMUSIC_PlayMusic(int slot, const char* name, int down, int up) {
 void SRMUSIC_StopMusic(int slot, int down) { songs += "stop " + std::to_string(slot) + ' ' + std::to_string(down) + ';'; }
 
 namespace cdc {
+ObjectTracker objects[604]; // without files
 char* FSHelper_ReadFile(const char*) { return nullptr; }
 dtp::Model* MeshComponent::GetBaseModel() { return models[m_currentBaseModel]; }
 static DTPDataSection dtpHandler;
@@ -101,7 +117,7 @@ struct InstanceType final : NativeScriptType {
 };
 
 enum : uint32_t { USER = 1, INSTANCE, ANCHOR, MODELMARKER, SOUND, CINEMATIC, MUSIC, UBEROBJECT, ACTORSENSOR, GAMEBASE, ACTOR, VOLUME, PLANE, SMART,
-    STICKYBOOL, STICKYINT, STICKYFLOAT };
+    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC };
 enum : uint32_t { SOUND1, SOUND2, HOSTED, UNKNOWN, ADDED, MOVED, NOTHING, CINEMATIC1, CINEMATIC2, SONG1, SONG2, SILENCE, SENSOR,
     SHARED1, SHARED2, NUMBER, FIXED, OWN, EXPRESSION, NOSMART,
     DONE, STEPS, OTHERSTEPS, HEIGHT, NUM_MEMBERS };
@@ -113,6 +129,16 @@ struct ActorType final : NativeScriptType {
         InitActorMethods(*this);
         return true;
     }
+};
+
+struct ActorNpcType final : NativeScriptType {
+    ActorNpcType() : NativeScriptType("game/script/game/game", "actornpc") {}
+    bool InitType(ScriptType* type) override {
+        NativeScriptType::InitType(type);
+        InitActorNpcMethods(*this);
+        return true;
+    }
+    ScriptObject* CreateObject(ScriptType* type) override { return new NsInstance(type); }
 };
 
 static Part nativeType(uint32_t id, const char* name, uint32_t count = 30, uint32_t numArgs = 0, uint32_t parent = 0) {
@@ -199,7 +225,7 @@ static std::vector<Part> scripts() {
     return {b.part, nativeType(SMART, "smartscript"), nativeType(STICKYBOOL, "stickybool"),
         nativeType(STICKYINT, "stickyint"), nativeType(STICKYFLOAT, "stickyfloat"), nativeType(INSTANCE, "instance"), nativeType(ANCHOR, "anchor"), nativeType(MODELMARKER, "modelmarker"), nativeType(SOUND, "sound"),
         nativeType(CINEMATIC, "cinematic"), nativeType(MUSIC, "music"), nativeType(UBEROBJECT, "uberobjectbase"),
-        nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor", 120, 3, INSTANCE),
+        nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor", 120, 3, INSTANCE), nativeType(ACTORNPC, "actornpc", 31, 1, ACTOR),
         nativeType(VOLUME, "triggervolumebase", 21, 2), nativeType(PLANE, "triggerplanebase", 10, 1, VOLUME)};
 }
 
@@ -273,6 +299,8 @@ int main() {
     RegisterUberObjectBase(manager);
     ActorType actorType;
     manager.RegisterNativeScriptType(&actorType);
+    ActorNpcType actorNpcType;
+    manager.RegisterNativeScriptType(&actorNpcType);
     RegisterGameValues(manager);
     RegisterTriggerVolumes(manager);
     SOUND_Init();
@@ -304,12 +332,39 @@ int main() {
     ScriptObject *self = object, *empty = nobody.Get();
     object->m_instance = instance;
 
+    { // instance 4 keeps the script result and passes the instance and trigger to the graph.
+        uint8_t accepted=9;
+        DataValue trigger{};trigger.int32Value=0x10000+0x1234;
+        game.call(INSTANCE,4,self,&accepted,trigger);
+        CHECK(accepted==1&&animationTarget==instance&&animationTrigger==trigger.int32Value);
+        game.call(INSTANCE,4,empty,&accepted,trigger);
+        CHECK(accepted==0&&animationTarget==nullptr);
+    }
+
+    { // an actornpc says a line
+        auto* person = static_cast<NsInstance*>(game.type(ACTORNPC)->CreateObject());
+        GCPtr<ScriptObject> keepsPerson(person);
+        person->m_instance = instance;
+        uint32_t event[] = {277, 0};
+        game.call(ACTORNPC, 30, static_cast<ScriptObject*>(person), nullptr, DataValue{.nativeValue = event});
+        CHECK(barkSpeaker == instance && barkEvent == 277);
+        barkSpeaker = nullptr;
+        game.call(ACTORNPC, 30, static_cast<ScriptObject*>(person)); // without an event
+        CHECK(!barkSpeaker);
+        person->m_instance = nullptr;
+    }
+
     { // instance 17 and anchors
         uint8_t reference[8 * slotScale]{};
         game.call(INSTANCE, 17, empty, reference);
         CHECK(!reference[0]);
         game.call(INSTANCE, 17, self, reference);
         CHECK(reference[0] == 77);
+
+        game.call(INSTANCE, 11, empty, nullptr);
+        CHECK(removed.empty());
+        game.call(INSTANCE, 11, self, nullptr);
+        CHECK(removed == "u77 77 ");
 
         Value at(game.native(ANCHOR)), segment(game.native(ANCHOR)), marker(game.native(ANCHOR)), copy(game.native(ANCHOR));
         CHECK((position(game, at) == Vec{0, 0, 0}));
@@ -791,7 +846,7 @@ int main() {
                 noDraw = false, segments[1].flags = 8;
                 CHECK(!look());
                 segments[1].flags = 0, box.shape.rank = 8;
-                CHECK(!look());
+                CHECK(is(look(), 3 * meter - 10) && !look({CollisionQuery::MOVEMENT})); // only stops lines
                 box.shape.rank = 0, data.dword0 = 0x40;
                 CHECK(look() && look({CollisionQuery::BEAM}) && !look({CollisionQuery::MOVEMENT}));
                 data.dword0 = 8;

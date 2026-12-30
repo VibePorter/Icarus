@@ -55,12 +55,14 @@ std::array<double,4> paint(const Fill& f,Vertex p){
     }
     return ca;
 }
-struct Layer{std::vector<uint8_t> pixels;bool building=true;};
+struct MaskLayer{std::vector<uint8_t> pixels;bool building=true;};
+struct IsolatedLayer{std::vector<uint8_t> pixels;ColorTransform color;};
 struct Renderer {
     const MovieFile& movie;const Dictionary& dictionary;unsigned width,height;RasterLimits limits;const RasterAssets* assets;
-    RasterImage result;std::set<std::string> pending;std::vector<Layer> masks;
+    RasterImage result;std::set<std::string> pending;std::vector<MaskLayer> masks;std::vector<IsolatedLayer> layers;
     std::map<uint16_t,ShapeMesh> meshes;std::map<uint16_t,double> scales;size_t work=0,cachedVertices=0;
     void tick(){need(work<limits.maxWork,"raster work budget");++work;}
+    std::vector<uint8_t>& currentPixels(){return layers.empty()?result.rgba:layers.back().pixels;}
     Vertex screen(Vertex p){return {(p.x-movie.bounds[0])*width/(double(movie.bounds[1])-movie.bounds[0]),(p.y-movie.bounds[2])*height/(double(movie.bounds[3])-movie.bounds[2])};}
     std::array<int,4> coverage(const FillMesh& fill,Matrix world,std::vector<uint8_t>& covered){
         std::array<int,4> bounds{int(width),int(height),0,0};
@@ -126,10 +128,27 @@ struct Renderer {
                 double py=(double(pixel/width)+.5)*(double(movie.bounds[3])-movie.bounds[2])/height+movie.bounds[2];
                 auto color=texture?bitmap(fill,*texture,apply(invWorld,{px,py}),logicalWidth,logicalHeight):paint(fill,apply(invWorld,{px,py}));
                 for(unsigned channel=0;channel<4;++channel)color[channel]=std::clamp(color[channel]*command.color.multiply[channel]+command.color.add[channel],0.,255.);
-                double alpha=color[3]/255.,dest=result.rgba[pixel*4+3]/255.,out=alpha+dest*(1-alpha);
-                if(out>0)for(unsigned channel=0;channel<3;++channel)result.rgba[pixel*4+channel]=uint8_t(std::lround((color[channel]*alpha+result.rgba[pixel*4+channel]*dest*(1-alpha))/out));
-                result.rgba[pixel*4+3]=uint8_t(std::lround(out*255));
+                auto& pixels=currentPixels();double alpha=color[3]/255.,dest=pixels[pixel*4+3]/255.,out=alpha+dest*(1-alpha);
+                if(out>0)for(unsigned channel=0;channel<3;++channel)pixels[pixel*4+channel]=uint8_t(std::lround((color[channel]*alpha+pixels[pixel*4+channel]*dest*(1-alpha))/out));
+                pixels[pixel*4+3]=uint8_t(std::lround(out*255));
             }
+        }
+    }
+    void beginLayer(const DrawCommand& command){
+        const size_t bytes=size_t(width)*height*4;need(layers.size()<16&&bytes<=limits.maxLayerBytes/(layers.size()+1),"layer memory budget");
+        layers.push_back({std::vector<uint8_t>(bytes),command.color});
+    }
+    void endLayer(){
+        need(!layers.empty(),"invalid layer pop");IsolatedLayer source=std::move(layers.back());layers.pop_back();auto& destination=currentPixels();
+        int maskTarget=-1;for(size_t i=0;i<masks.size();++i)if(masks[i].building)maskTarget=int(i);
+        for(size_t pixel=0;pixel<size_t(width)*height;++pixel){
+            tick();size_t at=pixel*4;double channels[4];for(unsigned c=0;c<4;++c)channels[c]=std::clamp(source.pixels[at+c]*source.color.multiply[c]+source.color.add[c],0.,255.);
+            if(channels[3]<=0)continue;
+            if(maskTarget>=0){masks[size_t(maskTarget)].pixels[pixel]=1;continue;}
+            bool visible=true;for(const auto& mask:masks)if(!mask.building&&!mask.pixels[pixel]){visible=false;break;}if(!visible)continue;
+            double alpha=channels[3]/255.,dest=destination[at+3]/255.,out=alpha+dest*(1-alpha);
+            if(out>0)for(unsigned c=0;c<3;++c)destination[at+c]=uint8_t(std::lround((channels[c]*alpha+destination[at+c]*dest*(1-alpha))/out));
+            destination[at+3]=uint8_t(std::lround(out*255));
         }
     }
 };
@@ -151,11 +170,13 @@ bool rasterPreview(const MovieFile& movie,const Dictionary& dictionary,const Sta
             case DrawCommand::BeginMask:need(r.masks.size()<32&&size_t(width)*height<=limits.maxMaskBytes/(r.masks.size()+1),"mask memory budget");r.masks.push_back({std::vector<uint8_t>(size_t(width)*height),true});break;
             case DrawCommand::MaskContent:need(!r.masks.empty()&&r.masks.back().building,"invalid mask activation");r.masks.back().building=false;break;
             case DrawCommand::EndMask:need(!r.masks.empty()&&!r.masks.back().building,"invalid mask pop");r.masks.pop_back();break;
+            case DrawCommand::BeginLayer:r.beginLayer(cmd);break;
+            case DrawCommand::EndLayer:r.endLayer();break;
             case DrawCommand::ShapeDraw:r.draw(cmd);break;
             case DrawCommand::Unsupported:r.pending.insert("text/image/unsupported character omitted");break;
             }
         }
-        need(r.masks.empty(),"unclosed mask stack");r.result.diagnostics.assign(r.pending.begin(),r.pending.end());output=std::move(r.result);return true;
+        need(r.masks.empty(),"unclosed mask stack");need(r.layers.empty(),"unclosed isolated layer");r.result.diagnostics.assign(r.pending.begin(),r.pending.end());output=std::move(r.result);return true;
     }catch(const Invalid& e){error=e.what();return false;}
 }
 }

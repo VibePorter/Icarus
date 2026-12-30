@@ -1,4 +1,7 @@
 #include "builder.h"
+#include "face_fixture.h"
+#include "cdcResource/CharacterData.h"
+#include "cdcAnim/AnimFragment.h"
 #include "cdcFile/HackFileSystem.h"
 #include "cdcObjects/ObjectManager.h"
 #include "cdcResource/DRMIndex.h"
@@ -65,7 +68,9 @@ static_assert(sizeof(Base::SoundHandle) == 12 && sizeof(dtp::AnimGraphRootRef) =
 
 constexpr uint32_t OBJECT = 7, BASE = 500, MODEL = 42, ARRAYS = 43;
 constexpr uint32_t SEGLIST = 0x74, BONEMAP = 0x7C, BONES = 0x88, SEGMENTS = 0x90, OLDSEGS = 0x110, HINFO = 0x150, MARKERS = 0x178, SHAPES = 0x198, MODEL_SIZE = 0x228;
-constexpr uint32_t MODELS = 0x130, ANIMS = 0x138, TUNE = 0x150, BASE_SIZE = 0x160;
+constexpr uint32_t MODELS = 0x130, ANIMS = 0x138, TUNE = 0x150, SETS = 0x160, RANGES = 0x16C, FACE = 0x174, ARCHIVE = 0x184;
+static const std::vector<char> face = FaceBytes::actor();
+static const uint32_t BASE_SIZE = ARCHIVE + uint32_t(face.size() + 3 & ~3);
 
 // Object, base data (starting at `shift` within its section), one model and
 // the sound and animation graph arrays.
@@ -88,6 +93,18 @@ static std::vector<Part> fixture(uint32_t shift = 0) {
     b.put(shift + ANIMS, 0x00020001);
     b.put(shift + ANIMS + 12, 0x00040003);
     std::memcpy(&b.bytes[shift + TUNE], "TUNE", 4);
+    b.local(shift + 0xB8, shift + FACE);
+    b.local(shift + FACE + 4, shift + ARCHIVE);
+    b.put(shift + FACE + 8, uint32_t(face.size()));
+    b.put(shift + FACE + 12, 14);
+    std::memcpy(&b.bytes[shift + ARCHIVE], face.data(), face.size());
+    b.put(shift + 0xA0, 1); // number 3 has the second bone
+    b.local(shift + 0xA4, shift + SETS);
+    b.put(shift + SETS, 3);
+    b.put(shift + SETS + 4, 1);
+    b.local(shift + SETS + 8, shift + RANGES);
+    b.put(shift + RANGES, 0x3F800000);
+    b.put(shift + RANGES + 4, 1 | 1 << 16);
     b.put(shift + 0x48, 1);
     b.cross(shift + 0x4C, 3, 0x18);
     b.put(shift + 0x50, 2);
@@ -125,8 +142,8 @@ static std::vector<Part> fixture(uint32_t shift = 0) {
     m.put(HINFO + 0x10, 1);
     m.local(HINFO + 0x14, MARKERS);
     for (uint32_t at : {0x00, 0x08, 0x18}) m.put(HINFO + at, 1);
-    m.put(HINFO + 0x20, 0);
-    m.put(HINFO + 0x24, 0);
+    m.put(HINFO + 0x20, 1);
+    m.local(HINFO + 0x24, SHAPES);
     m.local(HINFO + 0x04, SHAPES);
     m.local(HINFO + 0x0C, SHAPES);
     m.local(HINFO + 0x1C, SHAPES + 0x50);
@@ -200,10 +217,10 @@ static void checkReader() {
     s[1].put(0x38, 0x10000);
     read(s, expect(Status::Invalid));
     s = fixture();
-    s[1].put(0x38, 4); // 0x138 + 4*12 exceeds 0x160
+    s[1].put(0x38, BASE_SIZE / 12); // leaves the section
     read(s, expect(Status::Invalid));
     s = fixture();
-    s[1].put(0xFC, 13);
+    s[1].put(0xFC, BASE_SIZE);
     read(s, expect(Status::Invalid));
 }
 
@@ -259,9 +276,9 @@ static void checkModel(dtp::Model* m) {
     const HInfo* info = m->GetSegmentList()[0].hInfo;
     CHECK(info && !m->GetSegmentList()[1].hInfo && !m->oldSegmentList[0].hInfo);
     CHECK(info->numMarkers == 1 && reinterpret_cast<const char*>(info->markers) == raw + MARKERS);
-    CHECK(info->numSpheres == 1 && info->numBoxes == 1 && info->numCapsules == 1 && !info->numHulls);
+    CHECK(info->numSpheres == 1 && info->numBoxes == 1 && info->numCapsules == 1 && info->numHulls == 1);
     CHECK(reinterpret_cast<const char*>(info->spheres) == raw + SHAPES && reinterpret_cast<const char*>(info->boxes) == raw + SHAPES);
-    CHECK(reinterpret_cast<const char*>(info->capsules) == raw + SHAPES + 0x50);
+    CHECK(reinterpret_cast<const char*>(info->capsules) == raw + SHAPES + 0x50 && reinterpret_cast<const char*>(info->hulls) == raw + SHAPES);
     CHECK(m->boneMap->count == 2 && m->boneMap->pad == 0x83828180);
     CHECK(m->boneMap->entries[0].boneID == 0x8988 && m->boneMap->entries[1].boneIndex == 0x8f8e);
 }
@@ -288,7 +305,7 @@ static void checkBase(const dtp::ObjectBaseData* d, const Object* o, char* raw) 
     // First and last scalar of every run between pointers.
     CHECK(d->dword0 == 0x03020100 && d->byte18_lod1_rmi_selector_maybe == 0x18 && d->word30 == 0x3130);
     CHECK(d->word40 == 0x4140 && d->dword44 == 0x47464544 && d->dword58 == 0x5b5a5958 && d->dword80 == 0x83828180);
-    CHECK(d->dword8C == 0x8f8e8d8c && d->dwordB8 == 0xbbbab9b8 && d->m_scriptTypeID == 0xc3c2c1c0);
+    CHECK(d->dword8C == 0x8f8e8d8c && d->m_scriptTypeID == 0xc3c2c1c0);
     CHECK(d->dwordC8 == 0xcbcac9c8 && d->dwordF8 == 0xfbfaf9f8 && d->dword104 == 0x07060504);
     CHECK(d->baseObject_objectListIndex == 0x1918 && d->hasDeferredLightMaybe == 0x2f2e2d2c);
 }
@@ -297,6 +314,9 @@ static void checkObject(const Object* o, uint32_t shift) {
     auto* base = static_cast<char*>(baseHandler.GetBasePointer(BASE)) + shift;
     CHECK(o && o == objects[slot()].objBlob && o->trackerID == slot());
     CHECK(o->dtpDataCopy == o->dtpData);
+    CHECK(o->boneSets && !o->boneSets[2] && o->boneSets[3] && !o->boneSets[3][0].weight && !o->boneSets[3][0].lastBone);
+    CHECK(o->boneSets[3][1].weight == 1 && o->boneSets[3][1].lastBone == 1 && o->boneSets[3][2].lastBone == -1);
+    CHECK(o->character && o->character->face.bones.size() == 2 && o->character->face.firstSegment == 14 && o->character->barks.barks.empty());
     checkBase(o->dtpData, o, base);
     CHECK(o->numModels == 2 && o->models && !o->models[1]);
     checkModel(o->models[0]);
@@ -307,7 +327,7 @@ static void checkObject(const Object* o, uint32_t shift) {
     CHECK(reinterpret_cast<const char*>(o->punsigned4) == raw + 0x20);
     CHECK((raw == reinterpret_cast<const char*>(o)) == !native);
     // Scalars on both sides of every widened pointer.
-    CHECK(o->dword8 == 0x0b0a0908 && o->dword18 == 0x1b1a1918 && o->word20 == 0x2120);
+    CHECK(o->dword8 == 0x0b0a0908 && o->word20 == 0x2120);
     CHECK(o->f22[0] == 0x22 && o->f22[9] == 0x2b && o->dword2C == 0x2f2e2d2c && o->dword30 == 0x33323130);
     CHECK(o->word34 == 0x3534 && o->numPatterns == 0x3b3a && o->word3C == 0x3d3c && o->f3E[1] == 0x3f);
     CHECK(o->patterns == 0x4b4a4948 && o->dword50 == 0x53525150 && o->dword60 == 0x63626160);
@@ -352,7 +372,7 @@ static void checkConstruct() {
 
     // Malformed base data rejects the resource and releases every section.
     s = fixture();
-    s[1].put(0xFC, 13);
+    s[1].put(0xFC, BASE_SIZE);
     write("a", build(s));
     r = load("a");
     CHECK(r->failed && !isLoaded(r) && !ResolveObject::find(path("a").c_str()));
@@ -396,7 +416,7 @@ static void checkConstruct() {
     }
 
     // Malformed models. x86 leaves them unchecked, as before.
-    for (int kind = 0; kind < 11; ++kind) {
+    for (int kind = 0; kind < 12; ++kind) {
         s = fixture();
         auto& model = s[2];
         if (kind == 0) model.put(0x04, 100);
@@ -409,6 +429,7 @@ static void checkConstruct() {
         if (kind == 8) model.put(HINFO + 0x08, 2);
         if (kind == 9) model.put(HINFO + 0x18, 2);
         if (kind == 10) model.put(HINFO + 0x18, 0x04000001);
+        if (kind == 11) model.put(HINFO + 0x20, 2);
         if (kind == 5) { // one byte short
             auto& table = s[1].fixups[1];
             table.erase(table.begin(), table.begin() + 2);
@@ -477,7 +498,7 @@ static void checkConstruct() {
 
     // Dependency blocks are bounds checked on both widths.
     auto bad = dependency;
-    bad[1].put(0xFC, 13);
+    bad[1].put(0xFC, BASE_SIZE);
     write("a", build(s, "dep"));
     write("dep", build(bad));
     r = load("a");

@@ -2,6 +2,30 @@
 
 How the player walks and what stops bodies, lines and sensors. The newest section is first. Test counts are those of the day a section was written.
 
+## Character, hull and moving object collision (2026-12-30)
+
+Instance collision now places the upright body of NPCs separately from their visible model shapes. Robot parts can stop movement, and corpses stop it only when their intro says so. Convex hulls are built from the geometry of the currently loaded object file. Lines and floor hits report the instance and model segment they hit. The walker remembers its supporting segment and follows its translation and rotation; it can crouch when a moving object leaves insufficient headroom. The geometry solver remains our own approximation of retail's contact solver.
+
+The hull decoder accepts the box, disc and wrap nodes observed in the available data. Discs use 24 synthetic corners; this is an approximation, not retail geometry. Bad, missing and unloaded geometry yields no hull. Hull faces are read from the current file when instance shapes are placed, so a reused hull address does not retain geometry from an unloaded file. Floor hits keep an owner per gathered triangle or capsule. Collision remains single-threaded and its gathered buffers are shared. Object bodies are updated when `COLLISION_InstancesMoved()` is called.
+
+`tests/collisionworld.cpp` uses synthetic files and moving instances to check people, robots, corpses, malformed hulls, unload/reload, changed geometry, hit ownership, lifts, rotating platforms, doors and presses. `tests/collide.cpp` also checks convex hull construction, overlap and walking. The x64 native converter and Win32 serialized layout were exercised by `object_construct`.
+
+Verified with MSVC 19.44.35229, RelWithDebInfo, Ninja, Rust disabled:
+
+* `cmake -S tests -B build-collision -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo`; `cmake --build build-collision`; `ctest --test-dir build-collision -j 4 --output-on-failure`: 35/35 x64.
+* From the x86 developer prompt, with `$buildX86` set to a short directory outside this long worktree: `cmake -S tests -B $buildX86 -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo`; `cmake --build $buildX86`; `ctest --test-dir $buildX86 -j 4 --output-on-failure`: 37/37 Win32. The first x86 build directory inside the worktree failed because an MSVC object path exceeded its limit; the shorter directory worked.
+* For each architecture, with `$engineBuild` set to a short build directory: `cmake -S . -B $engineBuild -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DICARUS_TESTS=OFF -DICARUS_RUST=OFF`; `cmake --build $engineBuild --target dxhr`: both linked.
+* In both widths, `ICARUS_AUDIO=miniaudio ICARUS_SCENE_CYCLES=1 dxhr.exe --scene <unit>` exited with 0 for `dlc_cargo_sas_hangar` and `det_sarifhq_rail_tutorial`. The paired frame checksums were `8eecee4fd9d9009d` and `59f98446b3e6ba06`. After each unload, the scene had zero instances. Automatic scene runs do not walk and do not draw Sarif HQ's static scenery.
+* With `/EHsc /fsanitize=address /Zi` for C++, `/fsanitize=address /Zi` for C and `/DEBUG /INCREMENTAL:NO` for linking, `ctest -R '^(collision|collision_world|object_construct)$' --output-on-failure` passed 3/3 on x64 and 3/3 on Win32.
+
+After merging it with the newer animation and script work, on the same day (MSVC, RelWithDebInfo, Rust off):
+
+* The complete tree: 38/38 on x64 and 40/40 on Win32, 35/35 and 37/37 under AddressSanitizer.
+* Two cycles of the hangar, Sarif HQ and det_city_sarif and eight menu modes ended with exit code 0 on both widths, without instances left and with the same pictures as before.
+* Temporary code let a walker go straight at each of the 67 people in Sarif HQ from four sides. The level was in the way 138 times. All other 130 ways ended in front of the person, and without the body all of them led through. Both widths gave the same numbers. The other two levels have no people in automatic runs, and none of the three has a convex hull.
+
+Not verified: playing by hand against these changes in the installed levels, convex hulls and moving platforms in a real level, retail comparison at run time, non-MSVC builds and Switch. Dynamic objects still have no general physics or process functions. Collision of objects without a drawn model and per-mesh level settings are still missing.
+
 ## The object of the player
 
 The object of the player is where the player walks, so scripts that ask for its place get the right one, and there is only one of it per level.

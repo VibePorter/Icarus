@@ -8,6 +8,7 @@ class AnimComponentV2;
 class AnimDecoder;
 
 class AnimFragmentNode : public AnimPipelineNode {
+protected:
 	AnimFragment *fragment; // 60
 
 	float elapsedTime = 0.0f; // 68
@@ -23,7 +24,7 @@ public:
 	void SetAnimData(uint16_t, bool);
 
 public:
-	AnimFragmentNode(AnimComponentV2 *ac, AnimFragment *fragment);
+	AnimFragmentNode(AnimComponentV2 *ac, AnimFragment *fragment, bool addToChain = true);
 	~AnimFragmentNode() override;
 	AnimFragmentNode(AnimFragmentNode const&) = delete;
 	AnimFragmentNode& operator=(AnimFragmentNode const&) = delete;
@@ -33,6 +34,7 @@ public:
 	void GetSyncInfo(AnimSyncInfoData*, float *elapsedOut, float *durationOut) override;
 	void Update(AnimUpdateData*) override;
 	void PrePhysics(AnimContextData*) override;
+	bool HasPose() override { return fragment != nullptr; }
 
 	// void fun54(...) override;
 	// void fun58(...) override;

@@ -4,6 +4,7 @@
 #include "cdcScript/NativeScriptType.h"
 #include "cdcScript/ScriptStorage.h"
 #include "cdcScript/Skipped.h"
+#include "game/Actor/Barks.h"
 #include "game/DX3Player.h"
 #include "NsActor.h"
 
@@ -92,8 +93,14 @@ void InitActorPlayerMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(42, isIgnoredByAi);
 }
 
+static void bark(void *self, int32_t, DataValue *args, void*) { // 0x835860
+	if (args[0].nativeValue)
+		BARK_Say(static_cast<NsInstance*>(static_cast<ScriptObject*>(self))->m_instance, wordOf(args[0].nativeValue, 0));
+}
+
 void InitActorNpcMethods(NativeScriptType& type) { // TODO: the others, which are mostly up to the AI
 	type.InitFunction(8, skipped<"a waypoint for an NPC">);
 	type.InitFunction(11, skipped<"a waypoint for an NPC">);
 	type.InitFunction(21, skipped<"an interaction of an NPC">);
+	type.InitFunction(30, bark);
 }

@@ -131,7 +131,7 @@ int main() {
             SAME(d, radius, 0x28);
         }
     }
-    run(fixture(), 3, false); // no conversion for this family
+    run(fixture(), 4, false); // no conversion for this family
 
     for (bool valid : {true, false}) {
         Part uber{0, 7, std::vector<char>(0x14C)};
@@ -172,6 +172,49 @@ int main() {
         }
     }
 
+    { // what a new player has
+        auto convert = [&](bool valid, const std::function<void(Part&)>& change = {}, const std::function<void(const dtp::IntroDataPlayer&)>& expect = {}) {
+            constexpr uint32_t ITEMS = 0x44, AUGMENTATIONS = ITEMS + 2 * 0x2C, INDICES = AUGMENTATIONS + 2 * 0xC;
+            Part p{0, 8, std::vector<char>(INDICES + 2 * 4)};
+            p.put(0, 0x40B), p.put(4, 1), p.put(8, 0xFFFFFFFF), p.put(0x10, 2), p.put(0x18, 9), p.put(0x2C, 3), p.put(0x3C, 2);
+            p.local(0x14, ITEMS), p.local(0x40, AUGMENTATIONS);
+            p.put(ITEMS, 0x5FB), p.put(ITEMS + 0xC, 1), p.bytes[ITEMS + 0x10] = 1, p.put(ITEMS + 0x28, 10);
+            p.put(ITEMS + 0x2C, 0x5FC), p.put(ITEMS + 0x2C + 0xC, 20);
+            p.put(AUGMENTATIONS, 4), p.put(AUGMENTATIONS + 4, 2), p.local(AUGMENTATIONS + 8, INDICES);
+            p.put(AUGMENTATIONS + 0xC, 6); // without upgrades
+            p.put(INDICES, 2), p.put(INDICES + 4, 1);
+            if (change) change(p);
+            GenericSection generic;
+            ResolveSection* handlers[16] = {&generic};
+            auto file = build({p});
+            drm::Plan plan;
+            CHECK(drm::decode(file.data(), file.size(), plan));
+            SectionRecord record;
+            CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+            const auto address = reinterpret_cast<uintptr_t>(record.get(0)->base());
+            auto converted = convertIntroExtraData(record, address, Extra::Player);
+            CHECK(!!converted == valid);
+            if (converted && expect) expect(*static_cast<dtp::IntroDataPlayer*>(converted->data()));
+#ifndef ICARUS_NATIVE_RESOURCES
+            if (converted && expect) expect(*reinterpret_cast<dtp::IntroDataPlayer*>(address)); // used in place
+#endif
+        };
+        convert(true, {}, [](const dtp::IntroDataPlayer& d) {
+            CHECK(d.primaryWeapon == 1 && d.secondaryWeapon == 0xFFFFFFFF && d.flags == 9 && d.playerModel == 3);
+            CHECK(d.numItems == 2 && d.items[0].pickup == 0x5FB && d.items[0].count == 1 && d.items[0].isCustom && d.items[0].loaded == 10);
+            CHECK(d.items[1].pickup == 0x5FC && d.items[1].count == 20 && !d.items[1].isCustom);
+            CHECK(d.numAugmentations == 2 && d.augmentations[0].index == 4 && d.augmentations[0].numUpgrades == 2);
+            CHECK(d.augmentations[0].upgrades[0] == 2 && d.augmentations[0].upgrades[1] == 1);
+            CHECK(d.augmentations[1].index == 6 && !d.augmentations[1].numUpgrades);
+        });
+        convert(true, [](Part& p) { p.put(0x10, 0), p.put(0x3C, 0); }, [](const dtp::IntroDataPlayer& d) { CHECK(!d.numItems && !d.numAugmentations); });
+        convert(false, [](Part& p) { p.put(0, 0x40C); }); // another kind of data
+        for (uint32_t site : {0x10u, 0x3Cu, 0x44u + 2 * 0x2C + 4}) for (uint32_t count : {50u, 0x40000000u, UINT32_MAX})
+            convert(false, [&](Part& p) { p.put(site, count); });
+        convert(false, [](Part& p) { p.put(0x44 + 2 * 0x2C + 0xC + 4, 1); }); // upgrades that are not there
+        convert(false, [](Part& p) { p.bytes.resize(0x40), p.fixups[0].clear(); });
+    }
+
     struct { uint32_t family, count, billboards, first; std::vector<uint32_t> objects; } cases[] = {
         {Extra::LensFlare, LENS + 4, LENS + 8, LENSBOARDS, {LENS + 0xE0, LENS + 0xEC, LENS + 0xF0, LENSBOARDS, LENSBOARDS + 0x48}},
         {Extra::Deferred, DEFERRED + 0x114, DEFERRED + 0x118, DEFERREDBOARDS, {DEFERRED + 0x64, DEFERRED + 0x70, DEFERRED + 0xDC, DEFERREDBOARDS}}};
@@ -205,6 +248,29 @@ int main() {
                 for (size_t i = 0; i < f.size(); ++i) if ((f[i] & 0x1FFFFFF) == site / 4) { f.erase(f.begin() + i); p.put(site, 5); return; }
                 CHECK(false);
             });
+    }
+    for (int kind = 0; kind < 6; ++kind) { // the voice of a person
+        Part npc{0, 7, std::vector<char>(0x54)};
+        npc.put(0, kind == 4 ? 0x400 : 0x409), npc.put(0x48, 0xFFFF0007), npc.put(0x4C, 1), npc.put(0x50, 76);
+        if (kind == 4) npc.bytes.resize(8); // data of another kind
+        else if (kind == 5) npc.bytes.resize(0x48); // too short
+        else if (kind == 1) npc.local(0x3C, 0x4C);
+        else if (kind == 2) npc.local(0x3C, 0x50);
+        else if (kind == 3) npc.local(0x3C, 0x4E);
+        const bool valid = kind != 2 && kind != 3 && kind != 5;
+        GenericSection generic;
+        ResolveSection* handlers[16] = {&generic};
+        auto file = build({npc});
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        SectionRecord record;
+        CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        auto converted = convertIntroExtraData(record, reinterpret_cast<uintptr_t>(record.get(0)->base()), Extra::Npc);
+        CHECK(!!converted == valid);
+        malformed += !valid;
+        if (!converted) continue;
+        CHECK(converted->data() == &converted->npc && converted->npc.type == (kind == 4 ? 0x400 : 0x409) && converted->npc.ownVoice == (kind == 4 ? 0xFFFF : 7));
+        CHECK(kind == 1 ? converted->npc.voice->kind == 1 && converted->npc.voice->number == 76 : !converted->npc.voice);
     }
     std::printf("%zu-bit intro data conversion passed, %d malformed\n", sizeof(void*) * 8, malformed);
 }

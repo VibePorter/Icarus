@@ -1,0 +1,197 @@
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <set>
+#include "Barks.h"
+#include "cdc/dtp/soundplex.h"
+#include "cdc/dtp/unitdata.h"
+#include "cdcAnim/AnimComponentV2.h"
+#include "cdcAnim/AnimGraphRun.h"
+#include "cdcAnim/FaceFx.h"
+#include "cdcMath/VectorInlines.h"
+#include "cdcResource/CharacterData.h"
+#include "cdcResource/DTPDataSection.h"
+#include "cdcResource/ResolveSection.h"
+#include "cdcSound/SoundPlex.h"
+#include "cdcWorld/CollisionWorld.h"
+#include "cdcWorld/Instance.h"
+#include "cdcWorld/InstanceManager.h"
+#include "cdcWorld/Object.h"
+#include "cdcWorld/stream.h"
+#include "cdcWorld/StreamUnit.h"
+#include "game/dtp/objecttypes/globaldatabase.h"
+#include "game/dtp/objecttypes/npcintro.h"
+
+// People speak through a sound with them as its speaker, whose stream has the movement of the face.
+//
+// Not from retail: how close the player has to be and look, where it depends on contextual actions, and
+// that this is the event PlayerInteract for the reason of its name. Retail asks its systems for many
+// facts. Here nobody draws a weapon, hides from view or faints, and lines that depend on others stay out.
+
+using namespace cdc;
+
+extern GlobalDatabase *globalDatabase;
+
+namespace {
+
+constexpr uint32_t familyNpc = 0x53;
+constexpr float talkDistance = 250.f;
+
+Instance *findPerson(int32_t id) {
+	for (Instance *instance : InstanceManager::s_instances)
+		if (instance->introUniqueID == id && instance->objectFamilyId == familyNpc)
+			return instance;
+	return nullptr;
+}
+
+class SpeechClock : public FaceClock {
+	const std::weak_ptr<Speech> speech;
+public:
+	explicit SpeechClock(std::weak_ptr<Speech> speech) : speech(std::move(speech)) {}
+	bool GetTime(float& seconds) override {
+		const auto playing = speech.lock();
+		return playing && playing->GetTime(seconds);
+	}
+};
+
+Vector headOf(const Instance& person) {
+	const AnimComponentV2 *anim = person.animComponentV2;
+	Vector head = person.position;
+	head.z += 165.f;
+	if (anim && anim->matrices && anim->model && person.object->character && !person.object->character->face.bones.empty()) {
+		const uint32_t segment = person.object->character->face.firstSegment;
+		if (segment < uint32_t(anim->model->oldNumSegments)) {
+			const Matrix& bone = anim->matrices[segment];
+			head = {bone.m[3][0], bone.m[3][1], bone.m[3][2], 0.f};
+		}
+	}
+	return head;
+}
+
+struct Person : Speaker { // referred to by the sounds that it starts
+	int32_t id;
+	BarkChooser chooser;
+	const BarkTable::Bark *bark = nullptr; // valid while the person exists
+	SoundHandle sound; // until its stream starts
+	std::weak_ptr<Speech> speech;
+
+	bool IsSpeaking() const {
+		if (sound.isSet() && *sound)
+			return true;
+		const auto playing = speech.lock();
+		return playing && playing->IsPlaying();
+	}
+
+	void Speaks(std::shared_ptr<Speech> next) override {
+		speech = next;
+		Instance *person = findPerson(id);
+		if (!person)
+			return next->Stop();
+		next->SetPosition(headOf(*person));
+		auto face = std::make_shared<FaceAnimation>();
+		if (next->face.empty() || !person->animComponentV2)
+			return;
+		if (!face->Parse(next->face.data(), next->face.size())) {
+			fprintf(stderr, "Bark: malformed movement of a face\n");
+			return;
+		}
+		person->animComponentV2->Speak(std::move(face), std::make_shared<SpeechClock>(next));
+	}
+};
+
+std::unordered_map<int32_t, std::shared_ptr<Person>> people; // those who said something
+BarkHistory history;
+float now = 0.f;
+
+bool fits(const BarkTable::Condition& condition) {
+	const GlobalDatabase& data = *globalDatabase;
+	const char *name = data.facts && condition.fact < data.numFacts ? data.facts[condition.fact].name : nullptr;
+	if (!name)
+		return false;
+	const BarkFact& fact = data.facts[condition.fact];
+	for (const char *isFalse : {"PlayerWeaponDrawn", "IsCloaked", "IsUnconscious"})
+		if (!std::strcmp(name, isFalse))
+			return fact.values && condition.value < fact.numValues && !fact.values[condition.value];
+	static std::set<uint32_t> known;
+	if (known.insert(condition.fact).second)
+		fprintf(stderr, "Bark: the fact %s is not implemented, lines that depend on it are left out\n", name);
+	return false;
+}
+
+uint32_t random(uint32_t count) {
+	return std::min(uint32_t(AnimGraphRun::Random() * count), count - 1);
+}
+
+int32_t voiceOf(const Instance& person) { // 0x7864D7
+	const auto *intro = static_cast<const dtp::IntroDataNpc*>(person.introData);
+	if (!intro || intro->type != dtp::IntroDataNpc::kType)
+		return -1;
+	const uint16_t voice = intro->voice && !intro->voice->kind ? intro->voice->number : intro->ownVoice;
+	return voice == 0xFFFF ? -1 : voice;
+}
+
+int32_t cityOf(const Instance& person) {
+	const StreamUnit *unit = STREAM_GetStreamUnitWithID(person.m_streamComponent__m_birthStreamUnitID);
+	return unit && unit->level && unit->level->unitData ? int8_t(unit->level->unitData->dword11C) : -1;
+}
+
+}
+
+bool BARK_Say(Instance *person, uint32_t event) {
+	if (!person || !globalDatabase || person->objectFamilyId != familyNpc || !person->object || !person->object->character)
+		return false;
+	const int32_t id = person->introUniqueID;
+	auto& state = people[id];
+	if (!state) {
+		state = std::make_shared<Person>();
+		state->id = id;
+	}
+	BarkChooser::Speaker speaker {voiceOf(*person), cityOf(*person), state->IsSpeaking() ? state->bark : nullptr,
+		event == globalDatabase->barkPlayerInteract};
+	const BarkTable::Bark *bark = nullptr;
+	const uint32_t soundId = state->chooser.Choose(person->object->character->barks, event, speaker, history, now, fits, random, bark);
+	auto *plex = soundId ? static_cast<dtp::SoundPlex*>(g_resolveSections[7]->GetBasePointer(soundId)) : nullptr;
+	if (!plex)
+		return false;
+	if (const auto speech = state->speech.lock()) // it was less important
+		speech->Stop();
+	if (person->animComponentV2)
+		person->animComponentV2->StopSpeaking();
+	SoundHandle sound = SOUND_StartPaused(plex, 0.f); // TODO: it starts at once
+	if (!sound.isSet() || !*sound)
+		return false;
+	sound->speaker = state;
+	state->sound = sound;
+	state->bark = bark;
+	return true;
+}
+
+bool BARK_TalkTo(const Instance *player, VectorArg eyes, VectorArg direction) {
+	if (!globalDatabase)
+		return false;
+	const uint32_t ignored[] {player ? uint32_t(player->introUniqueID) : 0};
+	CollisionHit hit;
+	if (!COLLISION_Line(eyes, eyes + direction * talkDistance, {CollisionQuery::SIGHT, ignored, player ? 1u : 0u}, hit) || !hit.instance)
+		return false;
+	return BARK_Say(findPerson(int32_t(hit.instance)), globalDatabase->barkPlayerInteract);
+}
+
+void BARK_Update(float seconds) {
+	now += seconds;
+	for (auto it = people.begin(); it != people.end();) {
+		Person& state = *it->second;
+		const Instance *person = findPerson(state.id);
+		const auto speech = state.speech.lock();
+		if (!person) {
+			if (speech)
+				speech->Stop();
+			it = people.erase(it);
+			continue;
+		}
+		if (speech && speech->IsPlaying())
+			speech->SetPosition(headOf(*person));
+		++it;
+	}
+}

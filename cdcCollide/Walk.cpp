@@ -42,12 +42,27 @@ void Walker::update(WalkSpace& space, const WalkInput& input, float seconds) {
 	if (!(seconds > 0.f) || !std::isfinite(seconds))
 		return;
 	seconds = std::min(seconds, 0.25f);
+	if (grounded)
+		carry(space, seconds);
 	const int steps = std::max(1, int(std::ceil(seconds / longestStep - 1e-3f)));
 	WalkInput now = input;
 	for (int i = 0; i < steps; i++) {
 		step(space, now, seconds / float(steps));
 		now.jump = false;
 	}
+	if (grounded)
+		space.stands(position, stance().clearance);
+}
+
+// With what it stands on, before it walks (0x782F40). Retail moves the player there and lets its solver
+// push it out of walls.
+void Walker::carry(WalkSpace& space, float seconds) {
+	const Vector way = space.carried(position, seconds);
+	if (!(way.x || way.y || way.z) || !std::isfinite(way.x + way.y + way.z))
+		return;
+	const WalkStance& s = stance();
+	const Vector from = up(position, s.clearance), to {from.x + way.x, from.y + way.y, from.z + way.z, 0.f};
+	position = up(space.fits(s.body, to) ? to : space.move(s.body, from, way), -s.clearance);
 }
 
 bool Walker::stand(WalkSpace& space) {
@@ -56,6 +71,17 @@ bool Walker::stand(WalkSpace& space) {
 		eyeOffset += walkCrouched.eyes - walkStanding.eyes;
 	}
 	return !crouched;
+}
+
+// A body that is stuck because something came down on it, or because it landed below something, crouches.
+// Our own way out, as retail's bodies are pushed out by its solver.
+bool Walker::escape(WalkSpace& space) {
+	if (crouched || space.fits(walkStanding.body, up(position, walkStanding.clearance)) ||
+		!space.fits(walkCrouched.body, up(position, walkCrouched.clearance)))
+		return false;
+	crouched = true;
+	eyeOffset += walkStanding.eyes - walkCrouched.eyes;
+	return true;
 }
 
 void Walker::step(WalkSpace& space, const WalkInput& input, float seconds) {
@@ -134,6 +160,7 @@ void Walker::walk(WalkSpace& space, float seconds) {
 		}
 	}
 	if (!free) {
+		escape(space);
 		velocity = {};
 		return;
 	}
@@ -168,6 +195,8 @@ void Walker::fall(WalkSpace& space, float seconds) {
 			position.z = height;
 			velocity.z = 0.f;
 			grounded = true;
+			if (height > to.z - s.clearance) // up to that, the body has gone down freely
+				escape(space);
 			return;
 		}
 		// Too steep, so it slides down

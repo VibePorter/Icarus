@@ -3,12 +3,19 @@ target_sources(dxhr PRIVATE
 	AnimConvert.cpp
 	AnimDecoder.cpp
 	AnimGraph.cpp
+	AnimGraphGame.cpp
+	AnimGraphRun.cpp
+	AnimInterpNode.cpp
+	AnimStateGraph.cpp
 	AnimFragment.cpp
 	AnimPipelineNode.cpp
+	FaceFx.cpp
 	AnimPose.cpp
 	AnimPoseNode.cpp
 	AnimNodes/AnimAdditiveNode.cpp
-	AnimNodes/AnimFragmentNode.cpp)
+	AnimNodes/AnimFaceFxNode.cpp
+	AnimNodes/AnimFragmentNode.cpp
+	AnimNodes/AnimGraphFragmentNode.cpp)
 
 if (ENABLE_IMGUI)
 	target_sources(dxhr PRIVATE

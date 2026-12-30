@@ -3,6 +3,8 @@
 #include <vector>
 #include "game/DeferredRenderingObject.h"
 #include "game/LensFlareAndCoronaID.h"
+#include "game/dtp/objecttypes/npcintro.h"
+#include "game/dtp/objecttypes/playerintro.h"
 #include "game/script/game/TriggerVolumeData.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
 
@@ -12,9 +14,9 @@ struct SectionRecord;
 
 // Extra data of an intro with native pointers. Its layout depends on the object family.
 struct NativeIntroExtraData {
-	static constexpr uint32_t UberObject = 2, Deferred = 0x50, LensFlare = 0x5B, TriggerVolume = TriggerVolumeExtraData::family;
+	static constexpr uint32_t UberObject = 2, Player = 3, Npc = 0x53, Deferred = 0x50, LensFlare = 0x5B, TriggerVolume = TriggerVolumeExtraData::family;
 	static bool handles(uint32_t family) {
-		return family == UberObject || family == Deferred || family == LensFlare || family == TriggerVolume;
+		return family == UberObject || family == Player || family == Npc || family == Deferred || family == LensFlare || family == TriggerVolume;
 	}
 
 	uint32_t family = 0;
@@ -27,9 +29,17 @@ struct NativeIntroExtraData {
 	std::vector<dtp::UberObjectLink> links;
 	std::vector<dtp::Loot> loot;
 	std::vector<std::vector<dtp::LootItem>> items;
+	dtp::IntroDataPlayer player {};
+	dtp::IntroDataNpc npc {};
+	dtp::NpcVoice voice {};
+	std::vector<dtp::InitialItem> initialItems;
+	std::vector<dtp::InitialAugmentation> augmentations;
+	std::vector<std::vector<uint32_t>> upgrades;
 
 	void *data() {
 		if (family == UberObject) return &uber;
+		if (family == Player) return &player;
+		if (family == Npc) return &npc;
 		if (family == LensFlare) return &lensFlare;
 		if (family == TriggerVolume) return &trigger;
 		return &deferred;

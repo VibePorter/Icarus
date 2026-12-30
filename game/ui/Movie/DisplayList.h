@@ -54,7 +54,8 @@ struct TextField {
     std::array<int32_t,4> bounds{};
     Color color;
     uint8_t align=0;
-    uint16_t leftMargin=0,rightMargin=0,indent=0;
+    uint16_t leftMargin=0,rightMargin=0;
+    int16_t indent=0;
     int16_t leading=0;
     std::string fontClass,variable,initialText;
 };
@@ -73,7 +74,7 @@ struct DisplayLimits {
     size_t maxShapeRecords=2000000;
 };
 struct DrawCommand {
-    enum Kind { ShapeDraw, Unsupported, BeginMask, MaskContent, EndMask } kind;
+    enum Kind { ShapeDraw, Unsupported, BeginMask, MaskContent, EndMask, BeginLayer, EndLayer } kind;
     Placement object;
     Matrix world;
     ColorTransform color;

@@ -13,6 +13,9 @@ struct AnimGraphRootRef;
 struct AnimStateGraph;
 struct NpcMovement;
 struct AnimLibrary;
+struct AnimRandomSet;
+struct AnimDelays;
+struct AnimIdle;
 struct Model;
 struct SoundPlex;
 
@@ -29,6 +32,7 @@ struct ObjectBaseData {
 	uint32_t dword0;
 		// 00001000 invisible (triggers, etc.), see Instance::IntroduceInstance
 		// 00002000 no_dump, see cdc::ObjectManager::ReleaseObject
+		// 00080000 has no visible model (effects, volumes, etc.), see InstanceDrawable::draw
 		// 20000000 see MeshComponent::SetModel
 	uint32_t dword4;
 		// 00000100 is sky
@@ -117,6 +121,9 @@ struct ObjectBaseData {
 #ifdef ICARUS_NATIVE_RESOURCES
 	const dtp::NpcMovement *movement; // converted from TuneDataPtr, null if that is none
 	const dtp::AnimLibrary *animationLibrary; // at +0xC4, null without
+	const dtp::AnimRandomSet *randomSets; // at +0xD8, dwordD4 of them. Null without
+	const dtp::AnimDelays *animDelays; // converted from TuneDataPtr, null without
+	const dtp::AnimIdle *animIdle; // like this
 #endif
 };
 

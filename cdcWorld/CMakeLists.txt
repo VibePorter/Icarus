@@ -1,6 +1,7 @@
 target_sources(dxhr PRIVATE
 	CalcSkeleton.cpp
 	CellStreamPrediction.cpp
+	CollisionData.cpp
 	CollisionWorld.cpp
 	GameTracker.cpp
 	Instance.cpp

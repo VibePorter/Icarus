@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 #include "MediaStream.h"
 #include "AudioMix.h"
 #include "MultiplexStream.h"
@@ -18,6 +19,7 @@ public:
 	Voice *GetVoice(int channelIndex);
 
 	void hackLoad(STRHEADER*, const char *path);
+	std::vector<char> face; // of what was loaded, see StreamSegments
 
 	void Start() override;
 	bool OnStreamStop() override;

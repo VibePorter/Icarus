@@ -86,7 +86,12 @@ struct UberObjectProp {
 		ConditionalAction *conditionalLeaveActions; // 30
 	};
 	struct SectionProp {
-		uint8_t gap0[0xC];
+		uint32_t dword0;
+		int16_t animationTrigger; // 4, sent to the animation graph to play something else
+		uint16_t animation; // 6, played at first, 0xFFFF for none
+		uint8_t choosesLoop; // 8, else the graph says whether that one repeats
+		uint8_t loop; // 9
+		uint8_t gapA[2];
 		uint32_t numStates; // C
 		State *states; // 10
 		uint32_t numTransitions; // 14

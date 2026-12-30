@@ -438,3 +438,47 @@ The journal drawn with ImGui is for debugging only. The game has its own screen,
 
 Left to do: mixed styles and bold, the layer blend mode, the clipped text, the feed from ObjectiveManager, keys and closing in the engine. Not checked: manual keyboard and mouse use, sound levels by ear, how retail looks.
 
+## Missions movie integration (2026-12-30)
+
+The U binding now opens movie 87479 from the installed archive. `MissionsData.h` copies assigned missions and objectives from `ObjectiveManager` into bounded, pointer-free rows. `EngineMenu` calls the movie's `addMission`, `addObjective` and controller-ready methods, and supplies `HasMissionsCompleted`. The player handles rich text runs and bold text, and the DX11 and CPU renderers handle the layer blend path. The movie can be closed with U or Escape. Initialization or rendering failure falls back to the existing debug journal. The opt-in objectives smoke mode opens empty and populated movies, closes both, and captures the CPU movie preview and engine frame.
+
+MSVC 19.44 RelWithDebInfo builds linked for x64 and Win32. The standalone suites passed 37/37 x64 and 39/39 Win32; movie tools passed 8/8. Installed-asset objectives smoke runs completed both open/close rounds on x64 and Win32, with a populated list. The x64 capture shows the mission row, but no mission detail panel. An automatic click at client coordinate (170,145) did not establish selection. `showMissionInfo` is currently acknowledged without behavior, and the movie reports a missing `object.onListClosed` function. Selection, detail display, live updates while open, and manual keyboard/mouse checks remain open. No retail visual comparison or sound listening was done. Captures and logs are under the external `icarus-missions-screen-work-20261230` directory.
+
+Follow-up tracing narrowed the selection problem. The click lands on `missionItem0_mc` at movie coordinate (349,205); its clip has `onRollOver` but no `onPress` or `onRelease`. The movie tracks that clip in `list_mc.m_currentlySelectedItem`. The global Mouse broadcaster has two listeners with `onMouseDown` handlers. `MainMissionsLog.m_infoBoxReady` and `m_listReady` are true; `missionInfo_mc` exists, is visible, and has `displayInfo`. An Enter key changed the row's label from Inactive to Active and requested the unsupported `MissionsLog_ToggleMission` service, but did not show details. Right key, a click on the arrow, and direct diagnostic calls to the selected item's `open` and `mousePressed` methods also left the detail panel blank. Exporting its cyclic mission object through the host value API fails by design. A temporary VM-internal call passed that same object from `getMission()` to `displayInfo()` without export or errors, but the panel still remained blank. All temporary probes were removed from source. Next inspect `displayInfo`'s changes to the info clip's display subtree and its draw commands, then compare the runtime frame to the authored movie's expected timeline state.
+
+## Main checkout integration (2026-12-30)
+
+The missions screen and animation work were merged with the main checkout's equipment and augmentation changes, leaving all changes unstaged. Clean MSVC 19.44 RelWithDebInfo engine builds linked on x64 and Win32 with `ICARUS_TESTS=ON` and `ICARUS_DX11_PROBE=ON`. `ctest --test-dir <build> -j 4 --output-on-failure` passed 37/37 x64 and 39/39 Win32. With the installed archive set as `BIGFILE`, `ICARUS_MENU_SMOKE=objectives` opened and closed empty and populated missions on both widths. The mission detail panel remains incomplete as described above. Logs and captures stayed outside the checkout.
+
+## Mission details (2026-12-31)
+
+Work continued in a separate worktree based on `057898b` with the main checkout's existing unstaged source changes copied into it. The main checkout was not changed. The live scene trace found that `infobox_mc.info0_mc` already held the installed mission title, primary objective title and description after controller-ready. `infobox_mc` itself remained at alpha 0 through the populated smoke run, which explained the blank panel. After mission data loads, the engine now reveals that authored parent panel when at least one mission is assigned; the empty journal still leaves it hidden. This does not establish how the retail controller animates the panel.
+
+The first visible capture exposed compressed and clipped text. DefineEditText's signed indent was read as unsigned (`-4` became `65532`), and the movie VM treated TextField `_width`/`_height` writes as matrix scaling. Parsing the signed indent and resizing the TextField layout box instead leaves the mission title, objective title and full description readable. Synthetic runtime checks cover the signed indent and verify that dimension writes resize the box without scaling the field. The populated CPU captures were visually inspected on both x64 and Win32; the x64 DX11 engine capture also showed readable details over the world. An opt-in two-mission smoke run on each width assigned two installed missions and injected a click on the first row. Both captures showed the first mission's details. A separate x64 run clicked the second row and showed the second mission's distinct objective details. A Down key diagnostic did not switch rows. Live updates, the `showMissionInfo` callback, manual input, retail visual comparison and other platforms remain unverified.
+
+MSVC 19.44, RelWithDebInfo, Ninja, Rust disabled for engine builds. Build products, settings, logs and captures stayed under external `<build64>`, `<build86>`, `<engine64>`, and `<engine86>` directories. Commands (the engine commands ran after `VsDevCmd.bat -arch=amd64` or `-arch=x86`):
+
+```powershell
+cmake -S tests -B <build64> -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DICARUS_DX11_PROBE=ON
+cmake --build <build64> -j 4
+ctest --test-dir <build64> -j 4 --output-on-failure  # 38/38
+cmake -S tests -B <build86> -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DICARUS_DX11_PROBE=ON
+cmake --build <build86> -j 4
+ctest --test-dir <build86> -j 4 --output-on-failure  # 40/40
+cmake -S . -B <engine64> -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DICARUS_TESTS=ON -DICARUS_DX11_PROBE=ON -DICARUS_RUST=OFF
+cmake --build <engine64> --target dxhr -j 4
+cmake -S . -B <engine86> -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DICARUS_TESTS=ON -DICARUS_DX11_PROBE=ON -DICARUS_RUST=OFF
+cmake --build <engine86> --target dxhr -j 4
+$env:BIGFILE = '<installed archive>'
+$env:ICARUS_MENU_SMOKE = 'objectives'
+$env:ICARUS_SETTINGS_FILE = '<external temporary profile>'
+$env:ICARUS_SCENE_CAPTURE = '<external capture prefix>'
+Start-Process -FilePath <engine64>\dxhr.exe -WorkingDirectory <engine64> -Wait -PassThru  # exit 0
+Start-Process -FilePath <engine86>\dxhr.exe -WorkingDirectory <engine86> -Wait -PassThru  # exit 0
+# For a two-mission run, set ICARUS_MISSION_SMOKE_TWO=1 before either Start-Process call.
+git diff --check  # passed
+```
+
+The one- and two-mission smoke runs opened and closed their journals, and reported `Journal smoke: bound-key and Escape cycles passed`. No AddressSanitizer run was needed for these text layout and menu changes; no resource lifetime code was changed. Rust, Vulkan and Switch paths were not exercised.
+
+Again after merging it with the faces and the first level trace, on 2026-12-31: 39/39 CTests on x64 and 41/41 on Win32, the standalone tests under AddressSanitizer 36/36 and 38/38, and all 94 units of `tools/level_runs.py` with the same pictures on both widths. Both journal runs passed on both widths, and the details of the first mission were looked at in their pictures.
