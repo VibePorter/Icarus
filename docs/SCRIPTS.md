@@ -2,6 +2,164 @@
 
 What runs of the game's scripts, and what is missing. The newest section is first. Test counts are those of the day a section was written.
 
+## What starts scenarios
+
+In normal play the story starts them: triggers, conversations and level scripts, and a scenario stays active from one level to the next. That needs level progression, which does not exist here. So a level that is loaded directly had almost none of its people.
+
+The developers left a tool for this. The master unit of each region (det_city__masterunit and others, named among the neighbors of a level at UnitData +0x68) holds `scenario_chooser` objects and a conversation with four options. An option sends a named message (`choseOption1` to `choseOption4`) to the chooser, whose script then starts the scenarios of that part of the story. `--scene` now loads the master unit and chooses option 1 in all its choosers (game/script/game/StoryChapter.cpp). `ICARUS_CHAPTER` sets another option, 0 none. New Game and automatic runs are left alone.
+
+What was needed:
+
+* Transitions of uber objects that wait for a named message (trigger 0x2E, 0x704D00). Their name is now converted for 64-bit too.
+* actor 66, actorplayer 1 and 16, which only report that they are skipped.
+* cdcSound/sfxmarker.cpp read units that were still loading. It crashed when a chapter loaded dozens of units at once.
+
+In det_city_sarif the four options start 34, 68, 38 and 41 scenarios. The chapter is also chosen in det_city_police, det_sarif_industries and det_adam_apt_c. dlc_hangar and det_sarifhq_rail_tutorial have no chooser.
+
+Different from retail: the menu is not shown, the message is sent directly and the player is not moved to the start of the chapter. Which option the developers meant for which part was not checked beyond the names of the scenarios. Retail was not compared at run time.
+
+tests/uber.cpp covers messages, tests/level.cpp the name of the master unit on both widths. Verified on 2026-12-30, MSVC RelWithDebInfo, Rust off: 37/37 x64 and 39/39 Win32 CTests, 21/21 under AddressSanitizer on both widths, and the scene and menu runs. The levels above ran two cycles on both widths with chapter 1 and unloaded to no instances; the four options of det_city_sarif ran on both widths. In one of nine x64 runs the second Sarif HQ picture differed; why is not known.
+
+## Scenarios
+
+A scenario adds objects to levels while it is active: people of a conversation, loot of a chapter, the lighting of an event. Scripts can now preload, start and stop them (cdcWorld/Scenario.cpp, game/script/game/NsScenario.cpp). Behavior follows the 32-bit DXHRDC.exe unless noted. In the survey described below 4,863 of 5,356 functions now have everything they need, 343 more than before.
+
+* scenario_database.drm lists 358 scenarios for all levels. Each has a script object and one or more units, which are level files with objects and a script but without scenery. Every unit names the level it belongs to. Units without a file are ignored.
+* scenario 0 loads the units of the levels that are there. scenario 1 also shows them, 2 removes them, 3 does nothing and 4 tells whether the scenario is active. After a start or stop the script gets its function 5 or 6. scenariomanager 0 stops all. scenarioref 1 returns the script object.
+* The objects of a preloaded unit wait until the scenario starts. The script of the unit does not wait.
+* Stopping takes effect once per frame. A scenario that is stopped and started again before that stays without units, as in retail.
+* If a level comes later, the units for it are added then. If it goes, its units go with it. A level loaded again gets them back.
+
+Different from retail:
+
+* The database is loaded before the first level. In retail a script object of the type scenariomanager does this, which nothing creates here. So scenariomanager 0 is only tested with synthetic scripts.
+* Units and their objects load at once at the end of the frame, not over many frames. Starting a large scenario makes the picture stop for a moment.
+
+Gaps: the state of the objects is not saved when a scenario stops, which is reported if a script asks for it. Objects that retail keeps after a stop (5 units have some) are removed. Characters only stand there, because there is no AI.
+
+HackFileSystem::FileExists always said yes. It now looks for the file. The game itself asks the archive.
+
+tests/level.cpp loads synthetic scenarios through stream.cpp: missing and malformed databases, scenarios and units, preload, start and stop in several orders, two levels, unloading at each step, and loading everything twice. tests/dtp.cpp covers the conversion for 64-bit. Verified on 2026-12-30 with MSVC RelWithDebInfo and Rust off:
+
+* `cmake --build <build-dir> --clean-first` and `ctest --test-dir <build-dir> -j 4 --output-on-failure` passed 37/37 x64 and 39/39 Win32. The 21 memory-related tests passed under AddressSanitizer on both widths.
+* The hangar and Sarif HQ ran two cycles on both widths and exited with 0, with the pictures from before. The menu runs passed on both widths. No scenario starts there by itself in such a short run.
+* Temporary code, removed again, sent the event for entering to the trigger volume 20625 in Sarif HQ. Its script started the scenario with Barrett (7eac) and the two objects appeared, on both widths.
+* Temporary code started, stopped and started again every scenario of a level: 4 in Sarif HQ and 9 in dlc_hangar on both widths, and on x64 those of dlc_cargo_int, det_city_sarif, det_city_police and det_sarif_industries, 16 to 23 each. All units loaded, all objects left with the level, and the runs exited with 0. The most objects at once were 1,109, in det_sarif_industries.
+* None of these levels started a scenario by itself in five frames. Whether the city levels should, and what does it in retail, is not known.
+* Not run: walking into a trigger volume by hand, a look at the added objects, other levels, Rust, GNU, Linux, and a comparison with retail at run time.
+
+## Security cameras
+
+The script of the security cameras in Sarif HQ runs (0x2136 in the messages). It has a sensor in the lens and sends the camera an event when the player comes into view or leaves. Behavior follows the 32-bit DXHRDC.exe unless noted.
+
+* Sensors now report the player. Ours wanted a script of an actor, but the player has the script of the spawn point in the level, here one of a plain instance. Retail only asks for an instance (0x7c95e0). NPCs are still found by their actor script.
+* What carries a sensor does not block its view. This is an assumption: the lens is 16 units inside a box of the camera, which hid everything. In retail neither the list of ignored objects of the sensor, the collision filter nor the actions of uber objects explain why it sees.
+* uberobjectbase 2 gives an anchor at a marker of a section (0x4d7070). The camera puts its sensor there.
+* actor 42 is false. In retail it reads the debug setting "AI/Ignore Player".
+* Skipped and reported, because the systems are missing: the radar (radarmanager 0 to 4) and the targets of uber objects (uberobjectbase 7 and 8). So cameras do not aim at the player and are on no radar, and nobody hears an alarm.
+
+In the survey described below 4,520 of 5,356 functions now have everything they need, 13 more than before. The ones that would help most are scenario 4, 1 and 2, then instance 4.
+
+Gaps: uberobjectbase 4, 9, 10 and 14 are missing. In retail the player may get an actorplayer script some other way than through the spawn point. None was found, so scripts that expect one from the player in Sarif HQ are not checked.
+
+tests/gamevalues.cpp covers anchors at sections, the own object of a sensor and a player without an actor script. Verified on 2026-12-30 with MSVC RelWithDebInfo and Rust off:
+
+* `cmake --build <build-dir> --clean-first` and `ctest --test-dir <build-dir> -j 4 --output-on-failure` passed 37/37 x64 and 39/39 Win32. The 21 memory-related tests passed under AddressSanitizer on both widths.
+* Temporary code, removed again, put the player in front of each of the three cameras in Sarif HQ (x64) and away again. Each time the script ran, sent its event to the right camera and did not stop.
+* The hangar and Sarif HQ ran two cycles on both widths and exited with 0. The six messages about this script are gone, and the radar is reported as skipped. The pictures are as before. The menu runs passed on both widths.
+* Not run: walking past a camera by hand, other levels, Rust, GNU, Linux, and a comparison with retail at run time.
+
+## A setting of uber objects
+
+uberobjectbase 15 no longer stops the scripts of uber objects (game/script/game/NsUberObjectBase.cpp). Behavior follows the 32-bit DXHRDC.exe (0x841200, 0x78bbe0).
+
+* It returns a byte at 0x58 of the data that the level has for the object. Only data of type 0x11 or 0x41B has it. On 64-bit the conversion of that data now copies the byte.
+* Two shipped scripts call it. Both send a further event or call another of their functions only if it is false.
+* In Sarif HQ object 5097 has it set and 501f does not, so both answers occur. Each of them stopped once per load before.
+
+What the setting means is not known. uberobjectbase 16, which no surveyed script calls, is false without it and otherwise compares two numbers. Retail reads address 0x58 and crashes if an object has no such data. Here the answer is false.
+
+Gaps: both scripts also call controller 3 and 5 for other events, which add and remove an action of the player. Actions do not exist here, so the scripts still stop if such an event comes. This is why the survey stays at 4,507 of 5,356 functions.
+
+tests/gamevalues.cpp covers the types, the values and missing data, tests/intro.cpp the conversion. Verified on 2026-12-30 with MSVC RelWithDebInfo and Rust off:
+
+* `cmake --build <build-dir> --clean-first` and `ctest --test-dir <build-dir> -j 4 --output-on-failure` passed 37/37 x64 and 39/39 Win32. The 21 memory-related tests passed under AddressSanitizer on both widths.
+* The hangar and Sarif HQ ran two cycles on both widths and exited with 0. The four messages about function 15 in Sarif HQ are gone and no new ones came. The pictures are as before. The menu runs passed on both widths.
+* Not run: other levels, longer play, Rust, GNU, Linux, and a comparison with retail at run time.
+
+## Dynamic arrays
+
+Scripts can now use dynamic arrays (cdcScript/ScriptList.cpp). Behavior follows the 32-bit DXHRDC.exe. In the survey described below 4,507 of 5,356 functions now have everything they need, 11 more than before.
+
+* Every member or local of this type has its own array, which starts empty. It is an object of the garbage collector, as in retail (0x5d99c0).
+* The six built-in methods work: Size, Clear, Resize, Remove, Push and Pop. Scripts call them by number, not through a function in a script type. So do DREFD and DBOUNDS, which reach an element, and MOVED, which copies one array to another.
+* An index outside gives zero, or is ignored by Remove and assignments. New elements are zero or have the default of their native type.
+* Elements can be numbers, bools, strings, objects and native values that are implemented.
+
+The 140 surveyed DRMs have three such members in two scripts. One, in the hangar, keeps a list of numbers and now runs to its end. The other needs the type soundspline and still stops.
+
+Differences from retail: a script stops if it wants more than 1,048,576 elements or a negative size, which retail does not check. Pushing an element of the same array is safe here.
+
+Gaps: arrays inside of others or as arguments of script functions, and maps with their methods Size, Clear, Find and Erase. The surveyed scripts have no such members or locals. Three native functions of scaleformmoviecontroller take an array, in the older ScriptDynArray layout, and no surveyed script passes one.
+
+tests/scriptexec.cpp covers the methods, growing, all kinds of elements, garbage collection and errors. Verified on 2026-12-30 with MSVC RelWithDebInfo and Rust off:
+
+* `cmake --build <build-dir> --clean-first` and `ctest --test-dir <build-dir> -j 4 --output-on-failure` passed 37/37 x64 and 39/39 Win32. The 21 memory-related tests passed under AddressSanitizer on both widths.
+* The hangar and Sarif HQ ran two cycles on both widths and exited with 0. The menu runs passed on both widths. The hangar no longer reports a script that stops. Two missing systems are still skipped there: a briefing and a question for a pickup.
+* The second frame of the hangar is 2dc53c3c87e44a09 or 0977328ec8c02400. Three runs of one x64 build gave both, so it is not a difference between widths. What it depends on is not known.
+* Not run: other levels, longer play, Rust, GNU, Linux, and a comparison with retail at run time.
+
+## Values that outlive their script
+
+stickybool, stickyint and stickyfloat can now be set (game/script/game/NtSticky.cpp). Behavior follows the 32-bit DXHRDC.exe. The shipped scripts have 54 of them, all as members: 41 bools, 12 ints and one float. In the survey described below 4,496 of 5,356 functions now have everything they need, 26 more than before.
+
+* A value is kept by its 16-bit name and by what its script belongs to: the id of the instance, the id of the level unit, or for other objects the name of the script type. The three types are kept apart. A value that was never set is zero.
+* Values stay when a level is unloaded, so they are there again when it is loaded later. New Game in the menu clears them, as retail does at 0x632610.
+* Retail finds the owner when the script object is made. Here the object gets its instance or unit after that, so the first use of the value finds it. A copy refers to the same value.
+* Retail also calls virtual functions 16 to 18 of gamebase when a value is set. In gamebase they only return and no shipped script has its own, so this is left out.
+
+Gaps: saved games keep these values in retail, but there are no saved games here. instanceref 8 to 16 and unitref 12 to 20, some of which use the values of another object, are missing. No shipped script calls them.
+
+tests/gamevalues.cpp covers the owners, copies, unloaded scripts, missing owners and the reset. The part of tests/scriptexec.cpp that used these types now uses others. Verified on 2026-12-30 with MSVC RelWithDebInfo and Rust off:
+
+* `cmake --build <build-dir> --clean-first` and `ctest --test-dir <build-dir> -j 4 --output-on-failure` passed 37/37 x64 and 39/39 Win32. The 21 memory-related tests passed under AddressSanitizer on both widths.
+* The hangar and Sarif HQ ran two cycles on both widths, exited with 0 and drew the same frames as in the section below. The menu runs passed on both widths.
+* The hangar no longer reports stickybool 0. Its script goes on to a briefing and to a question for a pickup in a second store, which are both skipped.
+* Not run: other levels, longer play, Rust, GNU, Linux, and a comparison with retail at run time.
+
+## The functions that stopped most scripts
+
+A temporary survey went through every script function in the shipped DRMs and listed what each one needs. Before this, 2,442 of 5,356 had everything. Now 4,470 do (83 %). About 340 of the others only call methods of a scenario object, which is never there, so those calls are skipped. The survey reads code and runs none of it: it does not show that a script does what it does in retail.
+
+These work, following the 32-bit DXHRDC.exe:
+
+* smartscript 1, 2, 5, 16 and 19 (game/script/game/NtSmartScript.cpp): variables that scripts share, or values of their own. The current value is kept in the loaded resource, as in retail, so it is lost when that is unloaded. Only bool and int have values. They are 347 of the 357 shared variables that were counted. The others are reported once, read as false or zero and cannot change.
+* instance 15 hides and shows an instance, also for collisions.
+* actor 63, 64, 65 and 68 count, add and remove pickups of the player (PlayerPickups in game/DX3Player.h).
+* objectivescriptablelocator 0, 2 and 3 show and hide the locators of objectives. Nothing draws them yet.
+* The values of inventoryitem, action, aifaction, npcinteraction and objectivescriptablelocator, with their records.
+
+These give the answer that retail gives when the thing is not there: actor 9 (no controller), 92 and 93 (in no action) and 111 (alive, because nobody has health), briefing 4 and 5 and sequencergraph 4 (not playing), scenarioref 1 and globalsref 0 (no object). Scripts skip calls on a missing object, as in retail.
+
+These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115, actornpc 8, 11 and 21, briefing 2, globaleffect 4 and 5, soundgroup 1 and 3, trophy 0, reverb 1, reverbpreset 1, globalparams 0, deferredobjgroup 2, deferredlight 2, light 1 and sequencergraph 1 to 3. instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
+
+Fixed in PackageBinaryLoader.cpp: scripts were sorted by depth only if more than two were loaded together. With exactly two, a script could be linked before its parent and miss its native type. In the two scenes this removed 167 "instance not registered" messages.
+
+Gaps:
+
+* The inventory starts empty, because the first equipment is not loaded. It has no grid, stack limits or weapon states. Other actors have none, and asking for one is reported and answered with false. That can differ from retail.
+* game/Actor/InventoryPlayer.cpp is an unused port with errors: removeFromSlot does not free a slot when a whole stack goes and then calls itself forever, and removeFromGrid is not finished.
+* Scripts now go on past skipped functions, so later parts can run although something before them did not happen.
+* Still missing, by how many functions need them: instance 4 (27, animation graphs), instance 11 (19), augmentationupgrade 1 (14) and the methods of containers (13).
+
+tests/gamevalues.cpp covers shared variables, visibility and pickups, tests/natives.cpp locators and missing things, tests/script.cpp the records and the order of two scripts. That last test fails without the fix. Verified on 2026-12-30 with MSVC RelWithDebInfo and Rust off:
+
+* `cmake --build <build-dir> --clean-first` and `ctest --test-dir <build-dir> -j 4 --output-on-failure` passed 37/37 x64 and 39/39 Win32. The 21 memory-related tests passed under AddressSanitizer on both widths.
+* The hangar and Sarif HQ ran two cycles on both widths and exited with 0. The frames are as before, except the second one of the hangar on Win32: three pixels differ from x64 by one colour level. Later runs showed that x64 can draw either frame too, see the section on dynamic arrays.
+* These runs called none of the skipped functions. Sarif HQ still reports uberobjectbase 15 and the hangar stickybool 0, and one script in each needs a value or container that is missing. So what is new shows mostly in the survey and the tests, not yet in these two levels.
+* The menu runs (idle, New Game, Exit, back) passed on both widths.
+* Not run: other levels, longer play, Rust, GNU, Linux, and a comparison with retail at run time.
+
 ## Scripts that start and wait
 
 Level units and instances now start their scripts, and scripts can sleep, wait and run in parallel. Behavior follows the 32-bit DXHRDC.exe.
@@ -37,7 +195,7 @@ Scripts can now call the native functions whose engine side already exists. Beha
 
 * corebase 0 to 9, 13, 15 to 17, 19 and 20, and gamebase 2, 7 to 10, 23 to 25, 28 and 29 (cdcScript/NativeFunctions.cpp): empty debug output, random numbers, small math and the 256 sound variables. These two types still create no objects, because Instance::ScriptAndUberInitCommon writes to whatever object it gets.
 * playerref 0, 2 and 3, objective 2 to 13 and mission 2 to 6 and 8 to 12 (game/script/game/NativeMethods.cpp). They use ObjectiveManager of the current player.
-* stickybool, stickyint and stickyfloat can be stored and read. Setting one is not implemented and stops the script, so reading returns the default, zero.
+* stickybool, stickyint and stickyfloat can be stored and read. Setting one came later, see above.
 * Every other native function still stops the script with an error.
 
 Differences from retail and gaps:
@@ -79,7 +237,7 @@ tests/scriptexec.cpp covers defaults, records, copies, arrays, arguments, null v
 ScriptObject::CallFunction now runs bytecode (cdcScript/ScriptExec.cpp), and objects have storage for their members with initial values (cdcScript/ScriptStorage.cpp). Behavior follows the interpreter in the 32-bit DXHRDC.exe.
 
 * Works: constants, locals, members, fixed arrays of plain types, assignments, arithmetic, comparisons, conversions, jumps, type checks, all five direct calls to native and script functions, and returns. Strings are copies owned by their slot. The collector follows object members, and arguments and locals of running scripts.
-* Not supported: native value types without an implementation, see above, dynamic arrays, maps, structs, creating objects (NEW), sequences (START, SSEQ*, PSEQ*, SLEEP, WAIT, and functions whose callType is not 0) and changing state. Such a script stops with an error on stderr that names the script, function and instruction, together with the scripts that called it. CallFunction then returns false. What the script did before stays done.
+* Not supported: native value types without an implementation, see above, dynamic arrays (they came later, see above), maps, structs, creating objects (NEW), sequences (START, SSEQ*, PSEQ*, SLEEP, WAIT, and functions whose callType is not 0) and changing state. Such a script stops with an error on stderr that names the script, function and instruction, together with the scripts that called it. CallFunction then returns false. What the script did before stays done.
 * Members of unsupported types stay zero, reported once for each script type. Native functions without an implementation also stop the caller.
 * Limits that retail does not have: 10 million instructions for one call from the engine and 200 calls inside each other.
 * Script offsets are for 4-byte pointers. x64 doubles every offset, stride and size, so each slot can hold a pointer. Native functions that get an address of script data have to use slotScale from ScriptStorage.h.

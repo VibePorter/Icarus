@@ -66,8 +66,10 @@ File *HackFileSystem::createFile(const char *path) {
 }
 
 bool HackFileSystem::FileExists(const char *path) {
-	// TODO
-	return true;
+	FILE *f = fopen(path, "rb");
+	if (f)
+		fclose(f);
+	return f != nullptr;
 }
 
 uint32_t HackFileSystem::getSize(const char *path) {

@@ -1,0 +1,139 @@
+#include <cstdio>
+#include <cstring>
+#include "cdcScript/NativeInit.h"
+#include "cdcScript/NativeScriptType.h"
+#include "cdcScript/ScriptManager.h"
+#include "cdcScript/ScriptStorage.h"
+#include "NtSmartScript.h"
+
+using namespace cdc;
+
+namespace {
+
+// A smartscript mostly refers to a variable that scripts share. It is a resource of its own with
+// a type and an initial value. Like in retail the current value is inside that resource, so it
+// lasts until all levels that use it are gone. A smartscript can also have a value of its own.
+//
+// Only bools and ints are implemented. Others are expressions, functions and objects.
+
+struct SmartValue { // two 4-byte slots each here with 8-byte pointers, 16 bytes in the scripts
+	uint8_t *variable; // null if it has a value of its own
+	uint32_t type; // NativeSmartInit::Type
+	uint32_t value; // the initial one if there is a variable
+	bool readOnly;
+};
+static_assert(sizeof(SmartValue) <= 16 * slotScale);
+
+SmartValue& get(void *value) { return *static_cast<SmartValue*>(value); }
+
+// The current value in the resource. The first byte is its type, zero before it is used.
+struct Current {
+	uint8_t *type, *value;
+	explicit Current(SmartValue& smart) :
+		type(smart.variable ? smart.variable + 4 : nullptr), value(smart.variable ? smart.variable + 8 : nullptr)
+	{
+		if (type && !*type) {
+			*type = uint8_t(smart.type);
+			memcpy(value, &smart.value, 4);
+		}
+	}
+};
+
+void read(SmartValue& smart, uint32_t& type, uint32_t& value) {
+	type = smart.type;
+	value = smart.value;
+	if (const Current current(smart); current.type) {
+		type = *current.type;
+		memcpy(&value, current.value, 4);
+	}
+	if (type != NativeSmartInit::EMPTY && type != NativeSmartInit::BOOL && type != NativeSmartInit::INT) {
+		static bool known = false;
+		if (!known)
+			fprintf(stderr, "Script: a smartscript of type %u is not implemented. It has no value and cannot change, also in other scripts\n", type);
+		known = true;
+	}
+}
+
+template<uint32_t wanted> void write(void *self, uint32_t number) {
+	SmartValue& smart = get(self);
+	uint32_t type, value;
+	read(smart, type, value);
+	if (smart.readOnly || (type != NativeSmartInit::EMPTY && type != NativeSmartInit::BOOL && type != NativeSmartInit::INT))
+		return;
+	if (const Current current(smart); current.type) { // it can change to the other type
+		*current.type = wanted;
+		memcpy(current.value, &number, 4);
+	} else {
+		smart.type = wanted;
+		smart.value = number;
+	}
+}
+
+void execute(void *self, int32_t, DataValue*, void*) { // 0x7D4FD0, does nothing for plain values
+	uint32_t type, value;
+	read(get(self), type, value); // reports the others
+}
+
+void setBool(void *self, int32_t, DataValue *args, void*) { // 0x7D5070
+	write<NativeSmartInit::BOOL>(self, args[0].int8Value != 0);
+}
+
+void setInt(void *self, int32_t, DataValue *args, void*) { // 0x7D52F0
+	write<NativeSmartInit::INT>(self, args[0].int32Value);
+}
+
+// There is no conversion: false or zero if it has the other type
+
+void getBool(void *self, int32_t, DataValue*, void *result) { // 0x7D2E00
+	uint32_t type, value;
+	read(get(self), type, value);
+	*static_cast<uint8_t*>(result) = type == NativeSmartInit::BOOL && value;
+}
+
+void getInt(void *self, int32_t, DataValue*, void *result) { // 0x7D3440
+	uint32_t type, value;
+	read(get(self), type, value);
+	if (type != NativeSmartInit::INT)
+		value = 0;
+	memcpy(result, &value, 4);
+}
+
+class NtSmartScript_ScriptType final : public NativeScriptType {
+public:
+	NtSmartScript_ScriptType() : NativeScriptType("game/script/game/game", "smartscript") { size = 16; align = 4; }
+
+	bool InitType(ScriptType *scriptType) override {
+		NativeScriptType::InitType(scriptType);
+		InitFunction(1, execute);
+		InitFunction(2, setBool);
+		InitFunction(5, setInt);
+		InitFunction(16, getBool);
+		InitFunction(19, getInt);
+		return true;
+	}
+
+	void InitValue(void *value, const void *record) override { // 0x7D4620
+		SmartValue& smart = get(value);
+		smart = {};
+		if (!record)
+			return;
+#ifdef ICARUS_NATIVE_RESOURCES
+		const NativeSmartInit init = *static_cast<const NativeSmartInit*>(record);
+#else
+		const NativeSmartInit init = ReadSmartInit(static_cast<const uint8_t*>(record));
+#endif
+		smart.variable = init.variable;
+		smart.type = init.type;
+		smart.value = init.value;
+		smart.readOnly = init.readOnly;
+	}
+
+	void CopyValue(void *value, const void *from) override { get(value) = *static_cast<const SmartValue*>(from); }
+};
+
+}
+
+void RegisterSmartScripts(ScriptManager& manager) {
+	static NtSmartScript_ScriptType smartScript;
+	manager.RegisterNativeScriptType(&smartScript);
+}

@@ -42,7 +42,6 @@ class UberObjectComposite : public ObjState, private UberObjectHost {
 	uint32_t repeatedOutputs = 0; // 88
 	std::shared_ptr<UberObjectState> state; // the only strong reference
 
-	Instance *GetSection(uint32_t index);
 	bool HasScript() override;
 	void React(uint32_t reaction, uint32_t objectId, uint32_t user) override;
 	void SendOutput(uint32_t output) override;
@@ -60,6 +59,7 @@ public:
 	~UberObjectComposite() override;
 	static UberObjectComposite *Get(Instance *instance); // null if it is something else
 	std::shared_ptr<UberObjectState> const& GetState() { return state; }
+	Instance *GetSection(uint32_t index); // null if there is no such section
 	void Process(float seconds);
 	bool FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target); // if it is closer
 	void Use(uint32_t section, int32_t transition);

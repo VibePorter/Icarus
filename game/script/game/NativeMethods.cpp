@@ -1,10 +1,12 @@
 #include <cstdio>
 #include <cstring>
 #include "NativeMethods.h"
+#include "NsScenario.h"
 #include "cdcNative/game/NsInstance.h"
 #include "cdcResource/DTPTypes.h"
 #include "cdcScript/ScriptExec.h"
 #include "cdcScript/ScriptStorage.h"
+#include "cdcScript/Skipped.h"
 #include "cdcWorld/Instance.h"
 #include "game/DX3Player.h"
 #include "game/ObjectiveManager.h"
@@ -79,6 +81,37 @@ template<class T, ObjectiveState state, bool force> void changeState(void *value
 		fprintf(stderr, "Script: objective or mission %x is not loaded, its state does not change\n", idOf(value));
 }
 
+// The locators that show the way to an objective. They are hidden or shown, but there is no HUD yet.
+
+template<bool active> static void setLocator(void *value, int32_t, DataValue*, void*) { // 0x7CEF00, 0x7CEF50
+	uint32_t words[4]; // cached objective in retail, group, index, id of the objective
+	for (uint32_t i = 0; i < 4; i++)
+		memcpy(&words[i], static_cast<const uint8_t*>(value) + i * 4 * slotScale, 4);
+	if (!words[3])
+		return;
+	DX3Player *player = currentPlayer();
+	Objective *objective = player && player->objectiveManager ? player->objectiveManager->getOrCreateObjective(words[3]) : nullptr;
+	if (!objective || !objective->updateForScriptableLocator(words[1], words[2], active))
+		fprintf(stderr, "Script: locator %u of group %u of objective %x is not loaded\n", words[2], words[1], words[3]);
+}
+
+// Briefings, a kind of conversation in a movie, cannot be played yet. So none is running.
+static void isNotPlaying(void*, int32_t, DataValue*, void *result) { returnBool(result, false); }
+static void dismissBriefing(void*, int32_t, DataValue*, void*) {} // stops it, if it is running or was to come
+
+static void globalsGet(void*, int32_t, DataValue*, void *result) {
+	reportSkipped<"the script object with the variables of the game">();
+	GCAssign<GCObject>(*static_cast<GCObject**>(result), nullptr);
+}
+
+// Adds the instance if it is not there. Here all are added with their level. 0x4D8FA0
+static void instanceSpawn(void *value, int32_t, DataValue*, void*) {
+	uint32_t id;
+	memcpy(&id, value, 4);
+	if (!Instance::Find(id))
+		reportSkipped<"adding an instance that did not come with its level">();
+}
+
 std::vector<NativeMethod> GetPlayerMethods() {
 	using enum ObjectiveState;
 	return {
@@ -99,6 +132,39 @@ std::vector<NativeMethod> GetPlayerMethods() {
 		{"objective", 11, isInState<Objective, kCompleted>},
 		{"objective", 12, isInState<Objective, kFailed>},
 		{"objective", 13, isInState<Objective, kDeleted>},
+
+		{"objectivescriptablelocator", 2, setLocator<true>},
+		{"objectivescriptablelocator", 3, setLocator<false>},
+
+		{"briefing", 2, skipped<"a briefing">},
+		{"briefing", 4, isNotPlaying},
+		{"briefing", 5, isNotPlaying},
+		{"briefing", 7, dismissBriefing},
+
+		{"scenarioref", 1, ScenarioRefGet},
+		{"globalsref", 0, globalsGet},
+		{"instanceref", 3, instanceSpawn},
+
+		{"radarmanager", 0, skipped<"the radar">},
+		{"radarmanager", 1, skipped<"the radar">},
+		{"radarmanager", 2, skipped<"the radar">},
+		{"radarmanager", 3, skipped<"the radar">},
+		{"radarmanager", 4, skipped<"the radar">},
+		{"globaleffect", 4, skipped<"a global effect">},
+		{"globaleffect", 5, skipped<"a global effect">},
+		{"soundgroup", 1, skipped<"the volume of a sound group">},
+		{"soundgroup", 3, skipped<"the volume of a sound group">},
+		{"trophy", 0, skipped<"a trophy">},
+		{"reverb", 1, skipped<"a change of the reverb">},
+		{"reverbpreset", 1, skipped<"a change of the reverb">},
+		{"globalparams", 0, skipped<"a change of the global render parameters">},
+		{"deferredobjgroup", 2, skipped<"an animation of a group of lights">},
+		{"deferredlight", 2, skipped<"a change of a deferred light">},
+		{"light", 1, skipped<"switching a light">},
+		{"sequencergraph", 1, skipped<"a sequencer graph">},
+		{"sequencergraph", 2, skipped<"a sequencer graph">},
+		{"sequencergraph", 3, skipped<"a sequencer graph">},
+		{"sequencergraph", 4, isNotPlaying},
 
 		{"mission", 2, isInState<Mission, kNotAssigned>},
 		{"mission", 3, isInState<Mission, kInProgress>},

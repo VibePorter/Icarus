@@ -1,0 +1,99 @@
+#include <cstdio>
+#include <cstring>
+#include "cdcNative/game/NsInstance.h"
+#include "cdcScript/NativeScriptType.h"
+#include "cdcScript/ScriptStorage.h"
+#include "cdcScript/Skipped.h"
+#include "game/DX3Player.h"
+#include "NsActor.h"
+
+using namespace cdc;
+
+static void returnBool(void *result, bool value) { *static_cast<uint8_t*>(result) = value; }
+
+// Its AI, or what translates the input of the player. There are no controllers here.
+static void getController(void*, int32_t, DataValue*, void *result) {
+	GCAssign<GCObject>(*static_cast<GCObject**>(result), nullptr);
+}
+
+// Actions are up to the controller. Retail returns false without one.
+static void isInAction(void*, int32_t, DataValue*, void *result) { returnBool(result, false); }
+
+// Retail: it has no health, or some is left. Nobody has health here. 0x830DC0
+static void isAlive(void*, int32_t, DataValue*, void *result) { returnBool(result, true); }
+
+// Inventory. Only the player has one, others would need the items of their object.
+
+static PlayerPickups *pickupsOf(void *self) {
+	DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+	Instance *instance = static_cast<NsInstance*>(static_cast<ScriptObject*>(self))->m_instance;
+	if (player && instance && player->instance == instance)
+		return &player->pickups;
+	reportSkipped<"the inventory of an actor other than the player">();
+	return nullptr;
+}
+
+static uint32_t wordOf(const void *value, uint32_t i) {
+	uint32_t word;
+	memcpy(&word, static_cast<const uint8_t*>(value) + i * 4 * slotScale, 4);
+	return word;
+}
+
+static void hasPickup(void *self, int32_t, DataValue *args, void *result) {
+	if (!args[0].nativeValue)
+		return;
+	if (args[2].int8Value) { // a store of its own, 0x6D4DB0
+		reportSkipped<"the question for a pickup in the second store of the player">();
+		return returnBool(result, false);
+	}
+	const PlayerPickups *pickups = pickupsOf(self);
+	returnBool(result, pickups && pickups->Count(wordOf(args[0].nativeValue, 0)) >= args[1].intValue);
+}
+
+static void addPickup(void *self, int32_t, DataValue *args, void*) { // 0x780160
+	if (args[0].nativeValue)
+		if (PlayerPickups *pickups = pickupsOf(self))
+			pickups->Add(wordOf(args[0].nativeValue, 0), args[1].intValue);
+}
+
+static void removePickup(void *self, int32_t, DataValue *args, void*) {
+	if (args[0].nativeValue)
+		if (PlayerPickups *pickups = pickupsOf(self))
+			pickups->Remove(wordOf(args[0].nativeValue, 0), args[1].intValue);
+}
+
+static void giveItem(void *self, int32_t, DataValue *args, void*) { // an inventoryitem, 0x784780
+	if (args[0].nativeValue)
+		if (PlayerPickups *pickups = pickupsOf(self))
+			pickups->Add(wordOf(args[0].nativeValue, 1), int16_t(wordOf(args[0].nativeValue, 2)));
+}
+
+void InitActorMethods(NativeScriptType& type) { // TODO: the others
+	type.InitFunction(9, getController);
+	type.InitFunction(25, skipped<"an action of an actor">);
+	type.InitFunction(63, hasPickup);
+	type.InitFunction(64, addPickup);
+	type.InitFunction(65, removePickup);
+	type.InitFunction(66, skipped<"a setting of an NPC">); // 0x830740, of its AI
+	type.InitFunction(68, giveItem);
+	type.InitFunction(92, isInAction);
+	type.InitFunction(93, isInAction);
+	type.InitFunction(104, skipped<"damage of an actor">);
+	type.InitFunction(111, isAlive);
+	type.InitFunction(115, skipped<"the removal of an actor">);
+}
+
+// "AI/Ignore Player", a setting of the debug menu of retail, which is off by default. 0x7882C0
+static void isIgnoredByAi(void*, int32_t, DataValue*, void *result) { returnBool(result, false); }
+
+void InitActorPlayerMethods(NativeScriptType& type) { // TODO: the others
+	type.InitFunction(1, skipped<"moving the player to another place">); // 0x789260
+	type.InitFunction(16, skipped<"a reset of the player">); // 0x8322F0
+	type.InitFunction(42, isIgnoredByAi);
+}
+
+void InitActorNpcMethods(NativeScriptType& type) { // TODO: the others, which are mostly up to the AI
+	type.InitFunction(8, skipped<"a waypoint for an NPC">);
+	type.InitFunction(11, skipped<"a waypoint for an NPC">);
+	type.InitFunction(21, skipped<"an interaction of an NPC">);
+}

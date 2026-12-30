@@ -39,6 +39,7 @@ public:
 	void Event(uint32_t handler);
 	bool Test(uint32_t query) const; // one of those for scripts
 	void Signal(uint32_t signal); // from Broadcast
+	void Message(const char *name); // to all sections, for example the choice in a menu
 	void RemoveSection(uint32_t section);
 
 	// The transition that starts if the player uses the section now, -1 if there is none. It says

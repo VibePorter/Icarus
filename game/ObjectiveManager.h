@@ -104,7 +104,8 @@ public:
 	Mission *getMission() const { return m_mission; }
 	void forfeitNotSeenBonus(const char *groupName);
 	void forfeitNoAlarmBonus(const char *groupName);
-	void updateForScriptableLocator(uint32_t groupIndex, uint32_t uiLocatorId, bool active);
+	bool updateForScriptableLocator(uint32_t groupIndex, uint32_t uiLocatorId, bool active); // false if it has no such locator
+	bool isLocatorActive(uint32_t groupIndex, uint32_t uiLocatorId) const;
 	bool shouldBeListedBefore(const Objective&) const;
 	const char *getState();
 	void stateTransition(ObjectiveState, bool force);

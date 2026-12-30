@@ -114,6 +114,18 @@ struct Converter {
 			COPY_WORDS(UnitData, dword4, dword140, 0x04, 0x144);
 			COPY_WORDS(UnitData, dword148, startIntro, 0x148, 0x154);
 		}
+		// The neighbours, 16 bytes each with the name at 12. Nothing else needs them yet.
+		const uint32_t numNeighbours = unit.raw(0x64);
+		const uintptr_t neighbours = unit.address(0x68);
+		Block list;
+		if (numNeighbours && numNeighbours <= 64 && neighbours && list.find(record, neighbours, numNeighbours, 16))
+			for (uint32_t i = 0; i < numNeighbours && !native.masterUnit; i++) {
+				Block entry;
+				const char *name = nullptr;
+				if (entry.find(record, neighbours + i * 16, 1, 16) && entry.string(record, 12, name) && name &&
+					std::strstr(name, "masterunit"))
+					native.masterUnit = name;
+			}
 		if (!postprocessing)
 			return true;
 

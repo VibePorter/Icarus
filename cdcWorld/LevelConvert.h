@@ -25,6 +25,7 @@ struct NativeLevel {
 	Level level {};
 	dtp::ADMD admd {};
 	dtp::UnitData unitData {};
+	const char *masterUnit = nullptr; // the unit of the region, among the neighbours of this one
 	dtp::UnitData::PostProcessing postprocessing {};
 	dtp::PPActiveSet activeSet {};
 	Terrain terrain {};

@@ -19,12 +19,15 @@
 namespace icarus::movie {
 EngineMenu::EngineMenu()=default;
 EngineMenu::~EngineMenu(){if(view)view->Release();if(texture)texture->Release();if(context)context->Release();}
-bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext){
+bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32_t overlayMovie,MenuSettings* settings){
+    overlay=overlayMovie!=0;modal=pause;
     context=deviceContext;if(!context)return false;context->AddRef();
     auto file=[&](const char* path){auto* fs=cdc::getDefaultFileSystem();uint32_t size=fs->getSize(path);if(!size||size==UINT32_MAX||size>256*1024*1024){error=std::string("UI archive file missing or over budget: ")+path;return std::vector<char>{};}std::unique_ptr<char[]> bytes(cdc::FSHelper_ReadFile(path));if(!bytes){error=std::string("UI archive read failed: ")+path;return std::vector<char>{};}std::vector<char> data(bytes.get(),bytes.get()+size);if(!cdc::drm::unpack(data)){error="UI archive decompression failed";return std::vector<char>{};}return data;};
-    auto outer=file("pc-w\\globaloutershell.drm"),database=file("pc-w\\globaldatabase.drm"),locals=file("pc-w\\local\\locals.bin");
-    if(!error.empty()||!player.load(outer,database,locals,error)){std::fprintf(stderr,"Movie menu load: %s\n",error.c_str());return false;}
-    player.host.service=[](const std::string& name,const std::vector<MovieValue>&,MovieValue&,std::string&){if(name=="MainMenu_StartNewGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::StartNewGame);return true;}if(name=="MainMenu_ExitGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::ExitGame);return true;}return false;};
+    auto outer=file((pause||overlay)?"pc-w\\globalscaleformdatabase.drm":"pc-w\\globaloutershell.drm"),database=file("pc-w\\globaldatabase.drm"),locals=file("pc-w\\local\\locals.bin");
+    if(!error.empty()||!player.load(outer,database,locals,error,overlayMovie?overlayMovie:pause?87518:87220)){std::fprintf(stderr,"Movie menu load: %s\n",error.c_str());return false;}
+    player.host.sharedSettings=settings;
+    if(pause)pauseSession=std::make_unique<PauseSession>(player.runtime,player.file());
+    player.host.service=[this,pause](const std::string& name,const std::vector<MovieValue>&,MovieValue& result,std::string&){if(pause){if(pauseSession->request(name))return true;if(name=="PauseMenu_ResumeGameloop"){resumeRequested=true;return true;}if(name=="PauseMenu_DisableGameloop"||name=="PauseMenu_ExitMenu")return true;if(name=="PauseMenu_IsLoadAllowed"||name=="PauseMenu_IsSaveAllowed"||name=="PauseMenu_IsOnliveDemo"||name=="PauseMenu_ShouldShowDebugMenu"){result=MovieValue(false);return true;}}if(name=="MainMenu_StartNewGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::StartNewGame);return true;}if(name=="MainMenu_ExitGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::ExitGame);return true;}return false;};
     if(!player.start(error)){std::fprintf(stderr,"Movie menu startup: %s\n",error.c_str());return false;}
 #if defined(_WIN32) && ENABLE_D3DCOMPILER
     gpu=std::make_unique<Dx11MovieRenderer>();if(!gpu->initialize(context,player.file(),player.boundAssets(),error)){std::fprintf(stderr,"Movie menu GPU initialization: %s\n",error.c_str());gpu.reset();return false;}ready=true;return true;
@@ -34,15 +37,29 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext){
 }
 void EngineMenu::message(uint32_t message,uintptr_t wparam,intptr_t lparam){
 #ifdef _WIN32
-    if(!ready)return;MovieInput input;
+    if(!ready)return;if(message==WM_KILLFOCUS){if(pauseSession)pauseSession->releaseInput();return;}MovieInput input;
     if(message==WM_KEYDOWN||message==WM_SYSKEYDOWN||message==WM_KEYUP||message==WM_SYSKEYUP){input.kind=message==WM_KEYDOWN||message==WM_SYSKEYDOWN?MovieInput::KeyDown:MovieInput::KeyUp;input.code=unsigned(wparam);}
     else if(message==WM_MOUSEMOVE||message==WM_LBUTTONDOWN||message==WM_LBUTTONUP){input.kind=message==WM_MOUSEMOVE?MovieInput::MouseMove:message==WM_LBUTTONDOWN?MovieInput::MouseDown:MovieInput::MouseUp;auto* viewport=ImGui::GetMainViewport();double width=viewport->Size.x,height=viewport->Size.y,scale=std::min(width/1280.,height/720.);if(scale<=0)return;pointerX=(GET_X_LPARAM(lparam)-(width-1280*scale)/2)/scale;pointerY=(GET_Y_LPARAM(lparam)-(height-720*scale)/2)/scale;input.x=pointerX;input.y=pointerY;}
     else if(message==WM_MOUSEWHEEL){input.kind=MovieInput::MouseWheel;input.wheel=GET_WHEEL_DELTA_WPARAM(wparam)/WHEEL_DELTA;input.x=pointerX;input.y=pointerY;}else return;
+    if(pauseSession&&pauseSession->showing()&&input.kind==MovieInput::KeyDown&&(input.code==13||input.code==65)&&(lparam&(intptr_t(1)<<30)))return;
+    if(pauseSession&&!pauseSession->allowInput(input))return;
+    bool wasModal=pauseSession&&pauseSession->showing();
     if(!player.input(input,error)){std::fprintf(stderr,"Movie menu input: %s\n",error.c_str());ready=false;}
+    else if(wasModal&&!pauseSession->pointer(input,player.report)){std::fprintf(stderr,"Pause pointer: %s\n",player.report.status.c_str());ready=false;}
+    else pumpPause();
 #endif
+}
+bool EngineMenu::pumpPause(){
+    if(!pauseSession)return true;
+    if(!pauseSession->pump(player.report)){error=player.report.status;std::fprintf(stderr,"Pause confirmation: %s\n",error.c_str());ready=false;return false;}
+    auto action=pauseSession->takeConfirmed();
+    if(action==PauseSession::Action::ExitGame)Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::ExitGame);
+    if(action==PauseSession::Action::ReturnToTitle)Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::ReturnToTitle);
+    return true;
 }
 void EngineMenu::draw(double seconds){
     if(!ready)return;if(!player.advance(std::min(seconds,0.25),error)){std::fprintf(stderr,"Movie menu advance: %s\n",error.c_str());ready=false;return;}
+    if(!pumpPause())return;
     ID3D11ShaderResourceView* presentation=view;
 #if defined(_WIN32) && ENABLE_D3DCOMPILER
     if(gpu){Dictionary dictionary;StaticFrame frame;if(!player.frame(dictionary,frame,error)||!gpu->render(dictionary,frame,error)){std::fprintf(stderr,"Movie menu GPU render: %s\n",error.c_str());ready=false;return;}presentation=gpu->image();}
@@ -52,7 +69,7 @@ void EngineMenu::draw(double seconds){
     RasterImage image;if(!player.render(1280,720,image,error)){std::fprintf(stderr,"Movie menu render: %s\n",error.c_str());ready=false;return;}
     D3D11_MAPPED_SUBRESOURCE mapped{};if(FAILED(context->Map(texture,0,D3D11_MAP_WRITE_DISCARD,0,&mapped))){error="UI presentation texture upload failed";ready=false;return;}for(unsigned y=0;y<image.height;++y)std::memcpy(static_cast<char*>(mapped.pData)+size_t(y)*mapped.RowPitch,image.rgba.data()+size_t(y)*image.width*4,size_t(image.width)*4);context->Unmap(texture,0);
     }
-    auto* viewport=ImGui::GetMainViewport();float scale=std::min(viewport->Size.x/1280,viewport->Size.y/720);ImVec2 start{viewport->Pos.x+(viewport->Size.x-1280*scale)/2,viewport->Pos.y+(viewport->Size.y-720*scale)/2};ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->Pos,{viewport->Pos.x+viewport->Size.x,viewport->Pos.y+viewport->Size.y},IM_COL32_BLACK);ImGui::GetBackgroundDrawList()->AddImage(presentation,start,{start.x+1280*scale,start.y+720*scale});
+    auto* viewport=ImGui::GetMainViewport();float scale=std::min(viewport->Size.x/1280,viewport->Size.y/720);ImVec2 start{viewport->Pos.x+(viewport->Size.x-1280*scale)/2,viewport->Pos.y+(viewport->Size.y-720*scale)/2};auto* drawList=modal?ImGui::GetForegroundDrawList():ImGui::GetBackgroundDrawList();if(!overlay)drawList->AddRectFilled(viewport->Pos,{viewport->Pos.x+viewport->Size.x,viewport->Pos.y+viewport->Size.y},IM_COL32_BLACK);drawList->AddImage(presentation,start,{start.x+1280*scale,start.y+720*scale});
     // What the movie asks for and does not get, each named once.
     auto missing=[&](const char* what,const auto& names){for(const auto& name:names)if(reported.insert(what+name).second)std::fprintf(stderr,"Movie menu: %s %s\n",what,name.c_str());};
     missing("no such service:",player.host.unsupported);missing("no such function:",player.report.missingCallables);missing("movie not loaded:",player.report.missingMovies);

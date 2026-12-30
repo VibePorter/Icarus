@@ -11,7 +11,9 @@
 #include "cdcWorld/stream.h"
 #include "game/DX3Player.h"
 #include "game/ObjectiveManager.h"
+#include "game/ui/ObjectivesView.h"
 #include "game/script/game/NativeMethods.h"
+#include "game/script/game/NsScenario.h"
 
 // Script methods that need the player, run on the engine's objectives and missions. There is no
 // level here, so nothing is found in it.
@@ -21,13 +23,26 @@ const char* localstr_get(uint32_t) { return nullptr; }
 Instance* Instance::Find(uint32_t) { return nullptr; }
 dtp::Intro* IntroManager::FindIntroUniqueID(int32_t, int32_t*) { return nullptr; }
 StreamUnit* STREAM_GetStreamUnitWithID(int32_t) { return nullptr; }
+void ScenarioRefGet(void*, int32_t, DataValue*, void*) { std::abort(); } // see level.cpp
 UserDataComponent* UserDataComponent::CreateIfNeeded(Instance*) { std::abort(); }
 
-enum : uint32_t { MAIN = 1, SIDE = 2, FIRST = 3, SECOND = 4, SIDEFIRST = 5, MISSING = 99 };
+enum : uint32_t { MAIN = 1, SIDE = 2, FIRST = 3, SECOND = 4, SIDEFIRST = 5, LOCATED = 6, MISSING = 99 };
 
 static Part objective(uint32_t id, uint32_t mission) {
     Part part{7, id, std::vector<char>(0x34)};
     part.put(0x08, mission);
+    return part;
+}
+
+// With a group of no locators and one of two, the second of which is shown at first
+static Part located(uint32_t id, uint32_t mission) {
+    Part part = objective(id, mission);
+    part.bytes.resize(0x34 + 2 * 0x18 + 2 * 8);
+    part.put(0x2C, 2);
+    part.local(0x30, 0x34);
+    part.put(0x34 + 0x18 + 0x10, 2);
+    part.local(0x34 + 0x18 + 0x14, 0x64);
+    part.bytes[0x64 + 8 + 4] = 1;
     return part;
 }
 
@@ -61,7 +76,24 @@ int main() {
         }
         return found;
     };
+    auto run = [&](const char* type, int32_t index, std::vector<uint32_t> words, void* result = nullptr) {
+        uint8_t value[4 * 4 * slotScale]{};
+        for (uint32_t i = 0; i < words.size(); ++i) std::memcpy(value + i * 4 * slotScale, &words[i], 4);
+        for (auto& method : methods)
+            if (!std::strcmp(method.type, type) && method.index == index)
+                return method.function(value, 0, nullptr, result);
+        std::abort();
+    };
+    // What does not exist is left out, or nothing is there
+    GCObject* object = nullptr;
+    run("globalsref", 0, {1}, &object);
+    CHECK(!object);
+    CHECK(call("briefing", 4, 0) == 0 && call("briefing", 5, 0) == 0 && call("sequencergraph", 4, 0) == 0);
+    for (int32_t i : {2, 7}) run("briefing", i, {1});
+    run("instanceref", 3, {5});
+
     // Without a player
+    run("objectivescriptablelocator", 2, {0, 1, 0, LOCATED});
     CHECK(call("playerref", 3, 0) == 0 && call("playerref", 2, 0) == 1);
     auto wait = [&] {
         for (auto& method : methods)
@@ -93,14 +125,17 @@ int main() {
     }
     {
         SectionRecord record;
-        auto file = build({mission(MAIN, 0), mission(SIDE, 1), objective(FIRST, MAIN), objective(SECOND, MAIN), objective(SIDEFIRST, SIDE)});
+        auto file = build({mission(MAIN, 0), mission(SIDE, 1), objective(FIRST, MAIN), objective(SECOND, MAIN), objective(SIDEFIRST, SIDE), located(LOCATED, SIDE)});
         drm::Plan plan;
         CHECK(drm::decode(file.data(), file.size(), plan));
         CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
 
         CHECK(state("objective", FIRST) == 0 && state("mission", MAIN) == 0);
+        auto& journal=*PlayerPair::s_pair->getPlayer()->objectiveManager;
+        CHECK(icarus::ui::listedMissions(journal,false).empty()&&icarus::ui::listedMissions(journal,true).empty());
         call("objective", 2, FIRST); // starts the mission too
         CHECK(state("objective", FIRST) == 1 && state("mission", MAIN) == 1 && state("objective", SECOND) == 0);
+        CHECK(icarus::ui::listedMissions(journal,false).size()==1&&icarus::ui::listedMissions(journal,false)[0]->m_dtpIndex==MAIN);
         call("objective", 4, FIRST);
         CHECK(state("objective", FIRST) == 3 && state("mission", MAIN) == 1); // the second one is open
         call("objective", 2, FIRST);
@@ -111,6 +146,7 @@ int main() {
         CHECK(state("objective", FIRST) == 2);
         call("objective", 4, SECOND);
         CHECK(state("objective", SECOND) == 3 && state("mission", MAIN) == 3);
+        CHECK(icarus::ui::listedMissions(journal,false).empty()&&icarus::ui::listedMissions(journal,true).size()==1);
 
         call("mission", 8, SIDE);
         call("objective", 2, SIDEFIRST);
@@ -123,8 +159,20 @@ int main() {
         CHECK(state("mission", SIDE) == 2 && state("objective", SIDEFIRST) == 2);
         call("mission", 11, SIDE);
         CHECK(state("mission", SIDE) == -1); // deleted
+        CHECK(icarus::ui::listedMissions(journal,true).size()==1); // deleted and unassigned missions never appear
         call("objective", 6, SIDEFIRST);
         CHECK(state("objective", SIDEFIRST) == 2);
+
+        // Locators
+        auto& objectives = *PlayerPair::s_pair->getPlayer()->objectiveManager;
+        auto shown = [&](uint32_t group, uint32_t index) { return objectives.getOrCreateObjective(LOCATED)->isLocatorActive(group, index); };
+        auto locator = [&](bool show, uint32_t group, uint32_t index, uint32_t id = LOCATED) { run("objectivescriptablelocator", show ? 2 : 3, {0, group, index, id}); };
+        CHECK(!shown(1, 0) && shown(1, 1) && !shown(0, 0) && !shown(1, 2) && !shown(2, 0));
+        locator(true, 1, 0), locator(false, 1, 1);
+        CHECK(shown(1, 0) && !shown(1, 1));
+        locator(true, 1, 2), locator(true, 0, 0), locator(true, 2, 0), locator(true, 0xFFFFFFFF, 0); // there are no such ones
+        locator(true, 1, 1, MISSING), locator(true, 1, 1, 0);
+        CHECK(shown(1, 0) && !shown(1, 1));
 
         // Not loaded: nothing is made up
         auto& manager = *PlayerPair::s_pair->getPlayer()->objectiveManager;

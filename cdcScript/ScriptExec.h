@@ -15,8 +15,8 @@ struct Prototype;
 // Runs script functions. Functions without a call type run from start to end. Others are
 // sequences: they can sleep, wait and start further sequences, see ScriptSequence.
 //
-// Not supported yet: changing state, threads (TSSTART, TPSTART, TEND), dynamic arrays,
-// maps, structs, and creating objects. Native values need an implementation of their
+// Not supported yet: changing state, threads (TSSTART, TPSTART, TEND), dynamic arrays
+// as arguments or inside of others, maps, structs, and creating objects. Native values need an implementation of their
 // type, see NativeValues.h, and native functions one of their own. A script that needs something
 // else stops with an error on stderr, together with the scripts that called it. What it did
 // before stays done.

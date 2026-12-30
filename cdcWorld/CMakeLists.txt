@@ -14,6 +14,7 @@ target_sources(dxhr PRIVATE
 	LevelConvert.cpp
 	RenderLayer.cpp
 	RMIDrawableBase.cpp
+	Scenario.cpp
 	SceneLayer.cpp
 	stream.cpp
 	StreamUnit.cpp

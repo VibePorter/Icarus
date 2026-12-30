@@ -53,6 +53,7 @@
 #include "game/ObjectiveManager.h"
 #include "game/script/game/GameValues.h"
 #include "game/script/game/NsMainMenuMovieController.h"
+#include "game/script/game/NtSticky.h"
 #include "game/script/game/TriggerVolumeData.h"
 #include "game/ui/FakeScaleform/fakescaleform.h"
 #include "game/ui/NsPopupRequest.h"
@@ -60,6 +61,9 @@
 #include "game/ui/Scaleform/ScaleformMovieInstance.h"
 #if ENABLE_IMGUI
 #include "game/ui/Movie/EngineMenu.h"
+#include "game/ui/ObjectivesView.h"
+#include "game/ui/Movie/SettingsStore.h"
+#include "cdcSound/AudioMix.h"
 #endif
 #include "cdcGameShell/cdcGameShell.h" // for LOAD_IMFFileName
 #ifdef _WIN32
@@ -72,6 +76,7 @@
 #include "cdcMath/VectorInlines.h"
 #include "cdcObjects/ObjectManager.h" // for buildObjectsUI
 #include "cdcObjects/UberObject.h"
+#include "cdcObjects/UberObjectState.h"
 #include "postprocessing/PPManager.h"
 #include "cdcRender/buffers/PCDX11ConstantBufferPool.h"
 #include "cdcRender/buffers/PCDX11IndexBuffer.h"
@@ -140,6 +145,8 @@
 #include "cdcWorld/RMIDrawableBase.h"
 #include "cdcWorld/stream.h" // for buildUnitsUI
 #include "cdcWorld/StreamUnit.h"
+#include "cdcWorld/Scenario.h"
+#include "game/script/game/StoryChapter.h"
 #include "cdcWorld/SceneLayer.h" // for g_scene
 
 #if ENABLE_IMGUI
@@ -1192,6 +1199,7 @@ int spinnyCube(HWND window,
 	bool showScaleformStringsWindow = false;
 	bool showAnimationsWindow = false;
 	bool showObjectivesWindow = false;
+    Mission* selectedMission=nullptr;
 	bool showPostProcessingWindow = false;
 	bool showAugmentations = false;
 	bool showInventory = false;
@@ -1247,15 +1255,31 @@ int spinnyCube(HWND window,
 	const char *smokeScene = std::getenv("ICARUS_SCENE_SMOKE");
 	const char *sceneName = startScene ? startScene : smokeScene;
 	bool mainMenuActive = !sceneName;
+    icarus::movie::SettingsStore settingsStore;
+    // Automatic runs have to behave the same whatever the player has chosen
+    const bool automatic=std::getenv("ICARUS_SCENE_SMOKE")||std::getenv("ICARUS_SCENE_CYCLES")||std::getenv("ICARUS_MENU_SMOKE");
+    if((!automatic||std::getenv("ICARUS_SETTINGS_FILE"))&&!settingsStore.load(icarus::movie::SettingsStore::defaultPath()))std::fprintf(stderr,"Settings load: %s\n",settingsStore.error.c_str());
+    auto& settings=settingsStore.values;
+	bool gamePaused = false;
 	const char *menuSmoke = std::getenv("ICARUS_MENU_SMOKE");
-	unsigned menuFrames = 0, menuWorldFrames = 0;
-	if (menuSmoke && (sceneName || (std::strcmp(menuSmoke, "idle") && std::strcmp(menuSmoke, "newgame") && std::strcmp(menuSmoke, "exit") && std::strcmp(menuSmoke, "back")))) {
-		std::fprintf(stderr, "ICARUS_MENU_SMOKE requires startup without a scene and idle/newgame/exit/back\n");
+	bool promptFound=false,promptLost=false;
+    const bool journalSmoke=menuSmoke&&!std::strcmp(menuSmoke,"objectives");
+    unsigned journalFrames=0,journalRounds=0;
+    bool journalFixtureActivated=false;
+    unsigned menuFrames = 0, menuWorldFrames = 0, pauseTestFrames = 0, titleFrames=0, pauseRounds=0, titleReturns=0;
+    const bool pauseSmoke=menuSmoke&&(!std::strcmp(menuSmoke,"pause")||!std::strcmp(menuSmoke,"pause-title")||!std::strcmp(menuSmoke,"pause-exit")||!std::strcmp(menuSmoke,"pause-cancel")||!std::strcmp(menuSmoke,"pause-mouse"));
+	if (menuSmoke && (sceneName || (std::strcmp(menuSmoke, "idle") && std::strcmp(menuSmoke, "newgame") && std::strcmp(menuSmoke, "exit") && std::strcmp(menuSmoke, "back") && !pauseSmoke && std::strcmp(menuSmoke,"prompt")&&!journalSmoke))) {
+		std::fprintf(stderr, "ICARUS_MENU_SMOKE requires startup without a scene and idle/newgame/exit/back/pause\n");
 		return 2;
 	}
 #if ENABLE_IMGUI
-	icarus::movie::EngineMenu movieMenu;
-	if (mainMenuActive) movieMenu.initialize(renderDevice->getD3DDeviceContext());
+	auto movieMenu=std::make_unique<icarus::movie::EngineMenu>();
+	std::unique_ptr<icarus::movie::EngineMenu> pauseMovie;
+	std::unique_ptr<icarus::movie::EngineMenu> hudReticle;
+	bool hudAttempted=false;
+    bool objectivesOpen=false,objectivesPreviousMouseLook=true;
+    icarus::ui::ObjectivesView objectivesView;
+	if (mainMenuActive) movieMenu->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings);
 #endif
 	const char *cycles = std::getenv("ICARUS_SCENE_CYCLES");
 	unsigned smokeCycles = smokeScene ? 2 : 0;
@@ -1270,6 +1294,11 @@ int spinnyCube(HWND window,
 	}
 	const bool smoke = smokeCycles != 0;
 	StreamUnit *startupUnit = nullptr;
+	// A level that is loaded directly has no story behind it. The chooser of the developers fills
+	// it, with the first chapter unless ICARUS_CHAPTER says otherwise (0 for none). New Game is left
+	// alone, and so are automatic runs.
+	int chapter = 0, chapterTries = 0;
+	StreamUnit *masterUnit = nullptr;
 	unsigned smokeFrames = 0;
 	unsigned smokeLoads = 0;
 	int exitCode = 0;
@@ -1300,23 +1329,61 @@ int spinnyCube(HWND window,
 		const auto frameTime = std::chrono::steady_clock::now();
 		const float frameSeconds = std::clamp(
 			std::chrono::duration<float>(frameTime - previousFrameTime).count(), 0.0f, 0.25f);
+        settingsStore.tick(frameSeconds);
+        cdc::SetAudioBusGain(cdc::AudioBus::Effects,float(settings.value("SFXVolume")/128));
+        cdc::SetAudioBusGain(cdc::AudioBus::Music,float(settings.value("MusicVolume")/128));
+        cdc::SetAudioBusGain(cdc::AudioBus::Dialog,float(settings.value("DialogVolume")/128));
 		previousFrameTime = frameTime;
-		cdc::GameShell::UpdateLoop(frameSeconds * 30.0f);
+		cdc::GameShell::UpdateLoop(gamePaused ? 0.f : frameSeconds * 30.0f);
 		const auto menuAction = Gameloop::ConsumeMainMenuAction();
 		if (menuAction == Gameloop::MainMenuAction::ExitGame) {
-			if (menuSmoke) std::fprintf(stderr, "Menu smoke: ExitGame received at frame %u, %u sounds started\n", menuFrames, movieMenu.soundsStarted);
+            if(menuSmoke&&!std::strcmp(menuSmoke,"pause-mouse")&&pauseTestFrames<180){std::fprintf(stderr,"Menu smoke: cancel incorrectly exited\n");exitCode=1;}
+			if (menuSmoke) std::fprintf(stderr, "Menu smoke: ExitGame received at frame %u, %u sounds started\n", menuFrames, movieMenu->soundsStarted);
 			goto end;
 		}
+        if (menuAction == Gameloop::MainMenuAction::ReturnToTitle) {
+            // Processed at the start of the next frame, after the last UI/world submission.
+            renderTerrainInstances.clear();
+            SCENARIO_Destroy();
+            STREAM_DumpAllLevels(-1,false);
+            STREAM_FreeResources();
+            startupUnit=nullptr;sceneName=nullptr;mainMenuActive=true;gamePaused=false;camera.walks=false;
+            titleFrames=0;menuWorldFrames=0;pauseTestFrames=0;++titleReturns;
+            objectiveManager.uninit();ResetStickyValues();
+            if(auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr)player->pickups=PlayerPickups{};
+            mouseLook=false;mouseKeyboard->setCursorGrab(false);
+#if ENABLE_IMGUI
+            pauseMovie.reset();hudReticle.reset();hudAttempted=false;objectivesOpen=false;objectivesView.reset();
+            uiact.selectedRenderTerrain=nullptr;uiact.selectedModel=nullptr;uiact.selectedBatch=nullptr;uiact.selectedVertexDecl=nullptr;
+            uiact.selectedMaterial=nullptr;uiact.selectedSubMaterial=nullptr;uiact.selectedScriptType=nullptr;
+            selectedMission=nullptr;
+            uiact.selectedIntro=nullptr;uiact.selectedIMFRef=nullptr;uiact.selectedInstance=nullptr;uiact.selectedMovable=nullptr;
+            movieMenu=std::make_unique<icarus::movie::EngineMenu>();
+            if(!movieMenu->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings)){exitCode=1;goto end;}
+#endif
+            if(menuSmoke)std::fprintf(stderr,"Menu smoke: returned to title, live units %zu\n",size_t(std::count_if(std::begin(StreamTracker),std::end(StreamTracker),[](const StreamUnit& unit){return unit.used!=0;})));
+        }
 		if (menuAction == Gameloop::MainMenuAction::StartNewGame) {
 			if (menuSmoke) std::fprintf(stderr, "Menu smoke: StartNewGame received at frame %u\n", menuFrames);
 			mainMenuActive = false;
+			ResetStickyValues();
+            objectiveManager.loadAll();
 			sceneName = globalDatabase->newGameMap;
 			mouseLook = true;
 			mouseKeyboard->setCursorGrab(true);
 		}
 
 		if (sceneName && !startupUnit) {
+			SCENARIO_LoadDatabase(); // TODO: retail does this for the scenariomanager that a script of the game creates
 			startupUnit = STREAM_LevelLoadAndInit(sceneName);
+			const char *wanted = std::getenv("ICARUS_CHAPTER");
+			chapter = sceneName != startScene ? 0 : wanted ? std::atoi(wanted) : automatic ? 0 : 1;
+			if (const char *master = chapter ? STREAM_GetMasterUnitName(startupUnit) : nullptr; !master)
+				chapter = 0;
+			else if ((masterUnit = STREAM_LevelLoadAndInit(master)))
+				chapterTries = 30;
+			else
+				chapter = 0, std::fprintf(stderr, "Could not load %s, so no chapter is chosen\n", master);
 			if (!startupUnit || !startupUnit->level) {
 				std::fprintf(stderr, "Could not load scene %s\n", sceneName);
 				exitCode = 1;
@@ -1352,7 +1419,8 @@ int spinnyCube(HWND window,
 			}
 
 			#if ENABLE_IMGUI
-			if (mainMenuActive && !menuSmoke && movieMenu.active()) movieMenu.message(msg.message, msg.wParam, msg.lParam);
+			if (mainMenuActive && !menuSmoke && movieMenu->active()) movieMenu->message(msg.message, msg.wParam, msg.lParam);
+            if(gamePaused&&!objectivesOpen&&!menuSmoke&&pauseMovie)pauseMovie->message(msg.message,msg.wParam,msg.lParam);
 			#endif
 			mouseKeyboard->processWndProc(msg.message, msg.wParam, msg.lParam);
 
@@ -1383,6 +1451,22 @@ int spinnyCube(HWND window,
 			mouseKeyboard->isPressedWhileCursorGrab(cdc::Keyboard_Inventory);
 			// this function only works between processWndProc and MouseKeyboard::update()
 		mouseKeyboard->update();
+#if ENABLE_IMGUI
+        if(journalSmoke&&startupUnit&&!mainMenuActive){
+            // In the opt-in second round only, assign an installed objective to exercise a populated journal.
+            if(journalRounds==1&&!journalFixtureActivated){
+                for(auto* mission:objectiveManager.m_missions)if(mission->m_dtpMission&&!mission->m_primaryObjectives.empty()){
+                    mission->m_primaryObjectives.front()->stateTransition(ObjectiveState::kInProgress,true);
+                    journalFixtureActivated=!icarus::ui::listedMissions(objectiveManager,false).empty();if(journalFixtureActivated)break;
+                }
+                if(!journalFixtureActivated){std::fprintf(stderr,"Journal smoke: no installed objective available\n");exitCode=1;goto end;}
+            }
+            // Inject at the producer boundary so the same bound-input path handles both opens and a close.
+            if((!objectivesOpen&&menuWorldFrames==5+journalRounds*10&&journalRounds<2)||(objectivesOpen&&journalFrames==60&&journalRounds==0))mouseKeyboard->state.keys[cdc::Input_Objectives]=127;
+            if(objectivesOpen&&journalFrames==60&&journalRounds==1)io.AddKeyEvent(ImGuiKey_Escape,true);
+            else io.AddKeyEvent(ImGuiKey_Escape,false);
+        }
+#endif
 		inputSystem.CombineInputs(0);
 
 		float forward = 0;
@@ -1398,7 +1482,7 @@ int spinnyCube(HWND window,
 #else
 		ImGui_ImplSDL3_NewFrame();
 #endif
-		if (mouseLook) {
+		if (mouseLook || (gamePaused&&!objectivesOpen)) {
 			io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
 			io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
 		} else {
@@ -1417,19 +1501,31 @@ int spinnyCube(HWND window,
 				ImGui::NavMoveRequestCancel();
 		}
 
-		if (!io.WantCaptureKeyboard) {
-			if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-				mouseLook = false;
-				mouseKeyboard->setCursorGrab(false);
+        bool objectivesHandled=false;
+        if(!mainMenuActive&&!io.WantTextInput&&(objectivesOpen||!gamePaused)&&
+            (inputSystem.IsKeyPressed(cdc::Input_Objectives)||(objectivesOpen&&ImGui::IsKeyPressed(ImGuiKey_Escape,false)))){
+            objectivesHandled=true;
+            if(!objectivesOpen){objectivesPreviousMouseLook=mouseLook;objectivesOpen=true;gamePaused=true;mouseLook=false;if(journalSmoke){journalFrames=0;std::fprintf(stderr,"Journal smoke: opened round %u, %zu current missions\n",journalRounds,icarus::ui::listedMissions(objectiveManager,false).size());}}
+            else {objectivesOpen=false;gamePaused=false;mouseLook=objectivesPreviousMouseLook;if(journalSmoke){++journalRounds;std::fprintf(stderr,"Journal smoke: closed round %u\n",journalRounds);}}
+            mouseKeyboard->setCursorGrab(mouseLook);
+        }
+		if (!io.WantCaptureKeyboard&&!objectivesHandled&&!objectivesOpen) {
+			if (ImGui::IsKeyPressed(ImGuiKey_Escape,false) && !mainMenuActive) {
+				if (!gamePaused) {
+					pauseMovie=std::make_unique<icarus::movie::EngineMenu>();
+					gamePaused=pauseMovie->initialize(renderDevice->getD3DDeviceContext(),true,0,&settings);
+				}
+				mouseLook = !gamePaused;
+				mouseKeyboard->setCursorGrab(mouseLook);
 			}
-			else if (ImGui::IsKeyPressed(ImGuiKey_Tab) &&
+			else if (!gamePaused && ImGui::IsKeyPressed(ImGuiKey_Tab) &&
 				!ImGui::IsKeyDown(ImGuiKey_ModCtrl) &&
 				!ImGui::IsKeyDown(ImGuiKey_ModAlt)) {
 				mouseLook = !mouseLook;
 				mouseKeyboard->setCursorGrab(mouseLook);
 			}
 
-			if (ImGui::IsKeyPressed(ImGuiKey_N, false))
+			if (!gamePaused && ImGui::IsKeyPressed(ImGuiKey_N, false))
 				camera.walks = !camera.walks;
 
 			bool openInventory = false;
@@ -1494,6 +1590,7 @@ int spinnyCube(HWND window,
 			0.0f, 1.0f };
 		float w = viewport.Width / viewport.Height; // width (aspect ratio)
 		renderViewport.aspect = w;
+        renderViewport.fov=settings.verticalFov(w);
 
 		///////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1508,13 +1605,14 @@ int spinnyCube(HWND window,
 					mouseKeyboard->state.deltaY);
 			} else {
 				camera.applyMouseDelta(
-					inputSystem.GetValue(cdc::Input_MouseX),
-					inputSystem.GetValue(cdc::Input_MouseY));
+					inputSystem.GetValue(cdc::Input_MouseX)*settings.mouseGain(false),
+					inputSystem.GetValue(cdc::Input_MouseY)*settings.mouseGain(true));
 			}
 		}
 
+		if(gamePaused){forward=sideways=0;sprint=jump=false;}
 		if (camera.walks) {
-			camera.walk(forward, sideways, sprint, jump, frameSeconds);
+			camera.walk(forward, sideways, sprint, jump, gamePaused?0.f:frameSeconds);
 		} else {
 			camera.forward += speedModifier * forward;
 			camera.sideways += speedModifier * sideways;
@@ -1594,29 +1692,76 @@ int spinnyCube(HWND window,
 
 		///////////////////////////////////////////////////////////////////////////////////////////
 
+        if(menuSmoke&&!std::strcmp(menuSmoke,"prompt")&&startupUnit&&menuWorldFrames==5&&!promptFound){
+            camera.walks=false;
+            for(auto* instance:InstanceManager::s_instances){
+                auto* composite=UberObjectComposite::Get(instance);if(!composite)continue;
+                for(uint32_t section=0;section<100&&!promptFound;++section){
+                    auto* part=composite->GetSection(section);if(!part)continue;
+                    auto* use=composite->GetState()->GetUse(section);if(!use||!part->instanceDrawable)continue;
+                    auto* drawable=static_cast<cdc::InstanceDrawable*>(part->instanceDrawable);
+                    cdc::Vector lo,hi;if(!drawable->GetBoundingBox(&lo,&hi))continue;
+                    auto& transform=part->GetTransformComponent();if(!transform.m_matrix)continue;const auto& matrix=transform.m_matrix[transform.GetNotAnimated()?0:-1];
+                    cdc::Vector4 center=matrix*cdc::Vector4{(lo.x+hi.x)/2,(lo.y+hi.y)/2,(lo.z+hi.z)/2,1};
+                    float distance=std::min(use->range*316.05f*.8f,200.f);
+                    for(unsigned side=0;side<4&&!promptFound;++side){
+                        camera.cameraRotation={0,0,float(side*1.57079632679)};const auto view=*camera.getMatrix();
+                        cdc::Vector direction{view.m[0][2],view.m[1][2],view.m[2][2],0};
+                        camera.cameraPosition={center.x-direction.x*distance,center.y-direction.y*distance,center.z-direction.z*distance};
+                        UberObjectTarget picked;
+                        if(UBEROBJECT_FindTarget(camera.cameraPosition,direction,picked)) {promptFound=true;std::fprintf(stderr,"Prompt smoke: selected real object %x section %u\n",picked.object,picked.section);}
+                    }
+                }
+                if(promptFound)break;
+            }
+            if(!promptFound){std::fprintf(stderr,"Prompt smoke: no usable target found\n");exitCode=1;goto end;}
+        }
+        if(menuSmoke&&!std::strcmp(menuSmoke,"prompt")&&menuWorldFrames==30)camera.cameraPosition.x+=100000.f;
 		cdc::Matrix viewMatrix = *cameraManager.getMatrix();
 		renderViewport.nearz = cameraManager.getNearPlane();
 
-		gameTrackerX.seconds = smoke ? 1/180.f : frameSeconds; // the smoke run has to draw the same frames each time
-		cdc::ScriptManager::s_instance->Process(gameTrackerX.seconds);
+		gameTrackerX.seconds = gamePaused ? 0.f : smoke ? 1/180.f : frameSeconds; // the smoke run has to draw the same frames each time
+		if (!gamePaused) { cdc::ScriptManager::s_instance->Process(gameTrackerX.seconds);
+		SCENARIO_Update();
+		if (chapter && Story_ChooseChapter(chapter)) {
+			std::fprintf(stderr, "Chapter %d of this region chosen. ICARUS_CHAPTER sets another, 0 none\n", chapter);
+			chapter = 0;
+		} else if (chapter && !--chapterTries) {
+			std::fprintf(stderr, "No chapter chooser, so no scenarios are started\n");
+			chapter = 0;
+		} }
 		{
 			// This replaces the contextual actions of the player, which depend on the camera as well.
 			// TODO: retail has other keys for the other inputs
 			const cdc::Vector direction {viewMatrix.m[0][2], viewMatrix.m[1][2], viewMatrix.m[2][2], 0.f};
 			UberObjectTarget target;
-			if (mouseLook && UBEROBJECT_FindTarget(camera.cameraPosition, direction, target)) {
+            const bool found=settings.value("ShowPrompts")&&mouseLook&&!gamePaused&&!mainMenuActive&&UBEROBJECT_FindTarget(camera.cameraPosition,direction,target);
 #if ENABLE_IMGUI
-				const char *hint = "[E]";
-				const ImVec2 size = ImGui::CalcTextSize(hint);
-				ImGui::GetForegroundDrawList()->AddText({(viewport.Width - size.x) / 2, (viewport.Height - size.y) / 2},
-					IM_COL32(255, 200, 80, 255), hint);
-				const bool typing = io.WantCaptureKeyboard;
+            const bool typing=io.WantCaptureKeyboard;
 #else
-				const bool typing = false;
+            const bool typing=false;
 #endif
-				if (!typing && inputSystem.IsKeyPressed(cdc::Input_Action))
-					UBEROBJECT_Use(target);
-			}
+            if(found&&!typing){
+#if ENABLE_IMGUI
+                const auto key=mouseKeyboard->keybinds.keybinds[cdc::Keyboard_Action].keycode[0];
+                char keyName[80]{};
+#ifdef _WIN32
+                if(key)GetKeyNameTextA(LONG(MapVirtualKeyW(key,MAPVK_VK_TO_VSC)<<16),keyName,sizeof(keyName));
+#elif defined(__linux__)
+                if(key)std::snprintf(keyName,sizeof(keyName),"%s",SDL_GetScancodeName(SDL_Scancode(key)));
+#endif
+                const char* action=localstr_get(13744); // shipped localization entry: Use
+                std::string hint=keyName[0]?"["+std::string(keyName)+"] ":"";hint+=action&&*action?action:"Use";
+                const ImVec2 size=ImGui::CalcTextSize(hint.c_str());auto* list=ImGui::GetForegroundDrawList();
+                ImVec2 point{(viewport.Width-size.x)/2,viewport.Height*.60f};
+                list->AddRectFilled({point.x-10,point.y-6},{point.x+size.x+10,point.y+size.y+6},IM_COL32(0,0,0,210),4);
+                list->AddText(point,IM_COL32(255,200,80,255),hint.c_str());
+                if(menuSmoke&&!std::strcmp(menuSmoke,"prompt")&&menuWorldFrames==20)std::fprintf(stderr,"Prompt smoke: visible '%s' for %x\n",hint.c_str(),target.object);
+#endif
+                if(inputSystem.IsKeyPressed(cdc::Input_Action))UBEROBJECT_Use(target);
+            }
+            if(menuSmoke&&!std::strcmp(menuSmoke,"prompt")&&menuWorldFrames==40){promptLost=!found;if(!promptLost){std::fprintf(stderr,"Prompt smoke: stale target after leaving range\n");exitCode=1;goto end;}std::fprintf(stderr,"Prompt smoke: hidden after leaving range\n");}
+
 		}
 		INSTANCE_ProcessAll(&gameTrackerX);
 		UpdateScriptSounds();
@@ -2081,7 +2226,7 @@ int spinnyCube(HWND window,
 			if (!unit.used)
 				continue;
 
-			if (unit.level == nullptr)
+			if (unit.level == nullptr || unit.coreUnit) // the level decides, not its scenarios
 				continue;
 			if (unit.level->unitData == nullptr)
 				continue;
@@ -2229,7 +2374,7 @@ int spinnyCube(HWND window,
 			ImGui::EndMainMenuBar();
 		}
 
-		if (subtitleIndex) {
+		if (subtitleIndex && settings.value("Subtitle")) {
 			ImGuiWindowFlags window_flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove;
 			const float PAD = 30.0f;
 			const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -2249,7 +2394,7 @@ int spinnyCube(HWND window,
 			ImGui::End();
 		}
 
-		if (!mouseLook && showIntroButtons) {
+		if (!gamePaused && !mouseLook && showIntroButtons) {
 
 			std::vector<FloatingButton> fbs2;
 
@@ -2355,20 +2500,58 @@ int spinnyCube(HWND window,
 		};
 		imGuiDrawable.renderImGui = true;
 		if (mainMenuActive) {
-			if (movieMenu.active()) {
-				movieMenu.draw(menuSmoke ? 1.0 / 30.0 : frameSeconds);
+			if (movieMenu->active()) {
+                ++titleFrames;
+				movieMenu->draw(menuSmoke ? 1.0 / 30.0 : frameSeconds);
 #ifdef _WIN32
 				if (menuSmoke) {
 					unsigned key = 0;
-					if (!std::strcmp(menuSmoke, "newgame") && (menuFrames == 60 || menuFrames == 90)) key = VK_RETURN;
+					if ((!std::strcmp(menuSmoke, "newgame") || pauseSmoke || !std::strcmp(menuSmoke,"prompt")||journalSmoke) && (titleFrames == 60 || titleFrames == 90)) key = VK_RETURN;
 					if (!std::strcmp(menuSmoke, "exit")) { if (menuFrames == 60) key = VK_UP; if (menuFrames == 90) key = VK_RETURN; }
 					if (!std::strcmp(menuSmoke, "back")) { if (menuFrames == 60 || menuFrames == 150) key = VK_RETURN; if (menuFrames == 90) key = VK_ESCAPE; if (menuFrames == 120) key = VK_UP; }
-					if (key) { movieMenu.message(WM_KEYDOWN, key, 0); movieMenu.message(WM_KEYUP, key, 0); }
+					if (key) { movieMenu->message(WM_KEYDOWN, key, 0); movieMenu->message(WM_KEYUP, key, 0); }
 				}
 #endif
 			}
 			else mainMenuInstance.buildUI();
 		}
+        if (!mainMenuActive && startupUnit && !smoke) {
+            if(!hudAttempted){
+                hudAttempted=true;hudReticle=std::make_unique<icarus::movie::EngineMenu>();
+                if(!hudReticle->initialize(renderDevice->getD3DDeviceContext(),false,87499,&settings))hudReticle.reset();
+            }
+            // The health movie contains an authored sample value of 100. Keep it hidden until real health exists.
+            if(!gamePaused&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
+        }
+		if (gamePaused && !objectivesOpen && pauseMovie) {
+			pauseMovie->draw(menuSmoke ? 1./30 : frameSeconds);
+#ifdef _WIN32
+			if (pauseSmoke) {
+                ++pauseTestFrames;
+                auto press=[&](unsigned key){pauseMovie->message(WM_KEYDOWN,key,0);pauseMovie->message(WM_KEYUP,key,0);};
+                if(!std::strcmp(menuSmoke,"pause")){if(pauseTestFrames==60)press(VK_RETURN);}
+                else if(!std::strcmp(menuSmoke,"pause-mouse")){
+                    auto click=[&](double x,double y){auto size=ImGui::GetMainViewport()->Size;double scale=std::min(size.x/1280.,size.y/720.);int px=int(std::lround((size.x-1280*scale)/2+x*scale)),py=int(std::lround((size.y-720*scale)/2+y*scale));intptr_t position=MAKELPARAM(px,py);pauseMovie->message(WM_MOUSEMOVE,0,position);pauseMovie->message(WM_LBUTTONDOWN,MK_LBUTTON,position);pauseMovie->message(WM_LBUTTONUP,0,position);};
+                    if(pauseTestFrames==60)press(VK_UP);
+                    if(pauseTestFrames==90||pauseTestFrames==150)press(VK_RETURN);
+                    if(pauseTestFrames==120)click(705,414);
+                    if(pauseTestFrames==180)click(575,414);
+                }
+                else if(!std::strcmp(menuSmoke,"pause-cancel")){
+                    if(pauseTestFrames==60)press(VK_UP);
+                    if(pauseTestFrames==90||pauseTestFrames==150)press(VK_RETURN);
+                    if(pauseTestFrames==120||pauseTestFrames==180||pauseTestFrames==210)press(VK_ESCAPE);
+                }else {
+                    if(pauseTestFrames==60){press(VK_UP);if(!std::strcmp(menuSmoke,"pause-title"))press(VK_UP);}
+                    if(pauseTestFrames==90||pauseTestFrames==120)press(VK_RETURN);
+                }
+            }
+#endif
+			if (pauseMovie->resumeRequested || !pauseMovie->active()) { gamePaused=false; mouseLook=true; mouseKeyboard->setCursorGrab(true);if(pauseSmoke){++pauseRounds;pauseTestFrames=0;std::fprintf(stderr,"Menu smoke: resumed pause round %u\n",pauseRounds);} }
+		}
+        if(objectivesOpen&&objectivesView.draw(objectiveManager)){
+            objectivesOpen=false;gamePaused=false;mouseLook=objectivesPreviousMouseLook;mouseKeyboard->setCursorGrab(mouseLook);
+        }
 		if (showFilesystemWindow) {
 			// TODO
 		}
@@ -2755,7 +2938,7 @@ int spinnyCube(HWND window,
 					continue;
 				ImGui::PushID(unit.name);
 				ImGui::Text("%s", unit.name);
-				auto scriptId = unit.level->unitData->m_scriptTypeID;
+				auto scriptId = unit.level && unit.level->unitData ? unit.level->unitData->m_scriptTypeID : 0;
 				if (auto *ty = (cdc::ScriptType*)cdc::g_resolveSections[8]->GetBasePointer(scriptId)) {
 					ImGui::SameLine();
 					if (ImGui::SmallButton("Unit Type"))
@@ -2958,7 +3141,7 @@ int spinnyCube(HWND window,
 			ImGui::End();
 		}
 		if (showObjectivesWindow) {
-			static Mission *selectedMission = nullptr;
+
 			if (ImGui::Begin("Objectives", &showObjectivesWindow)) {
 				if (ImGui::BeginListBox("##missions", ImVec2(300, -FLT_MIN))) {
 					for (Mission *mission : objectiveManager.m_missions) {
@@ -3131,14 +3314,33 @@ int spinnyCube(HWND window,
 		if (menuSmoke) {
 			++menuFrames;
 #if ENABLE_IMGUI
-			if (mainMenuActive && !movieMenu.active()) { std::fprintf(stderr, "Menu smoke: movie failed\n"); exitCode = 1; goto end; }
+			if (mainMenuActive && !movieMenu->active()) { std::fprintf(stderr, "Menu smoke: movie failed\n"); exitCode = 1; goto end; }
 #endif
-			if (menuFrames == 60 || menuFrames == 120) {
+#if ENABLE_IMGUI
+            if(journalSmoke&&objectivesOpen){
+                ++journalFrames;
+                if(!gamePaused||mouseLook){exitCode=1;goto end;}
+                if(journalFrames==30&&!reportSceneFrame(baseDevice,baseDeviceContext,renderContext->renderTarget2C->getTextureResource(),300+journalRounds)){exitCode=1;goto end;}
+            }
+            if(journalSmoke&&journalRounds==2&&!objectivesOpen&&menuWorldFrames>=30){std::fprintf(stderr,"Journal smoke: bound-key and Escape cycles passed\n");goto end;}
+            if(pauseSmoke&&gamePaused&&pauseMovie&&pauseMovie->confirmationShowing()&&pauseTestFrames==110)
+                if(!reportSceneFrame(baseDevice,baseDeviceContext,renderContext->renderTarget2C->getTextureResource(),200+titleReturns*10+pauseRounds)){exitCode=1;goto end;}
+#endif
+			if(menuFrames==120)std::fprintf(stderr,"Settings smoke: horizontal FOV %.0f, vertical %.6f, mouse %.3f/%.3f, subtitle %.0f, bus gains %.3f/%.3f/%.3f\n",settings.value("FOV"),renderViewport.fov,settings.mouseGain(false),settings.mouseGain(true),settings.value("Subtitle"),cdc::AudioBusGain(cdc::AudioBus::Effects),cdc::AudioBusGain(cdc::AudioBus::Music),cdc::AudioBusGain(cdc::AudioBus::Dialog));
+			if (menuFrames == 60 || menuFrames == 120 || (!std::strcmp(menuSmoke,"prompt")&&menuFrames==140)) {
 				if (!reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), menuFrames)) { exitCode = 1; goto end; }
 			}
 			if (!std::strcmp(menuSmoke, "idle") && menuFrames == 120) { std::fprintf(stderr, "Menu smoke: idle playback passed\n"); goto end; }
-			if (!mainMenuActive && startupUnit && ++menuWorldFrames == 90) { std::fprintf(stderr, "Menu smoke: loaded %s and ran 90 world frames\n", sceneName); goto end; }
-			if (menuFrames >= 360) { std::fprintf(stderr, "Menu smoke: action timed out\n"); exitCode = 1; goto end; }
+			#if ENABLE_IMGUI
+            if (!mainMenuActive && startupUnit && menuSmoke && pauseSmoke && !gamePaused && menuWorldFrames==5+pauseRounds*10 && pauseRounds<2 && !pauseTestFrames) {
+                pauseMovie=std::make_unique<icarus::movie::EngineMenu>();gamePaused=pauseMovie->initialize(renderDevice->getD3DDeviceContext(),true,0,&settings);
+                if(!gamePaused){exitCode=1;goto end;}mouseLook=false;mouseKeyboard->setCursorGrab(false);
+                std::fprintf(stderr,"Menu smoke: pause opened\n");
+            }
+#endif
+            if (!mainMenuActive && startupUnit && !gamePaused && ++menuWorldFrames == 90) {if(!std::strcmp(menuSmoke,"prompt")&&(!promptFound||!promptLost)){exitCode=1;goto end;} std::fprintf(stderr, "Menu smoke: loaded %s and ran 90 world frames\n", sceneName); goto end; }
+			if (pauseSmoke && titleReturns==2 && mainMenuActive && titleFrames==60) { std::fprintf(stderr,"Menu smoke: two title/restart cycles passed\n");goto end;}
+            if (menuFrames >= (pauseSmoke?900u:360u)) { std::fprintf(stderr, "Menu smoke: action timed out\n"); exitCode = 1; goto end; }
 		}
 
 		if (smoke && ++smokeFrames == 5) {
@@ -3162,7 +3364,11 @@ int spinnyCube(HWND window,
 			reportSceneResources(*renderDevice, "loaded", smokeLoads + 1);
 			recycleRMI.clear();
 			renderTerrainInstances.clear();
+			SCENARIO_Destroy();
 			STREAM_DumpUnit(startupUnit, false);
+			if (masterUnit)
+				STREAM_DumpUnit(masterUnit, false);
+			masterUnit = nullptr;
 			STREAM_FreeResources();
 			startupUnit = nullptr;
 			smokeFrames = 0;
@@ -3183,6 +3389,7 @@ int spinnyCube(HWND window,
 
 	}
 end:
+    if(!settingsStore.flush())std::fprintf(stderr,"Settings save: %s\n",settingsStore.error.c_str());
 #if ENABLE_IMGUI 
 	ImGui_ImplDX11_Shutdown();
 #ifdef _WIN32

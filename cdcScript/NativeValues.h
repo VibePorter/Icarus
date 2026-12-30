@@ -19,9 +19,9 @@ struct NativeValueLayout {
 
 	const char *package;
 	const char *name;
-	uint32_t size; // as in the scripts, 2 or a multiple of 4
+	uint32_t size; // as in the scripts: 1, 2 or a multiple of 4
 	uint32_t defaults[maxWords];
-	uint32_t recordBytes;
+	uint32_t recordBytes; // zero if it is not read
 	Load loads[3];
 	enum : uint8_t {
 		COPIES = 0,

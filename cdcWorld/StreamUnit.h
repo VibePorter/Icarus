@@ -40,14 +40,17 @@ static_assert(sizeof(void*) != 4 || sizeof(Level) == 0x54);
 
 struct StreamUnit {
 	uint32_t StreamUnitID; // 0
+	uint32_t scenarioId; // 4, zero if the unit does not belong to a scenario
 	uint8_t used; // 8
+	bool hidden; // 9, the objects of a scenario that did not start wait
 	cdc::Level *level; // C
 	uint8_t name[128]; // 10
 	cdc::ResolveObject *resolveObject_streamGroup; // 90
 	cdc::ResolveObject *resolveObject; // 98
 	cdc::GCPtr<NsUnit> scriptObject; // CC, null if the unit has no script
 	cdc::ISceneCellGroup *sceneCellGroup; // D4
-	StreamUnit *coreUnit; // D8
+	StreamUnit *coreUnit; // D8, the level that the unit of a scenario was added to
+	bool introduced; // whether a scenario's objects were added
 
 	int introShowRange[2] = {0, 99999};
 	int imfShowRange[2] = {0, 0};

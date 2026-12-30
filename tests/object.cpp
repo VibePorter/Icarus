@@ -60,7 +60,7 @@ static_assert(offsetof(dtp::Model, field_54) == 0x54 && offsetof(dtp::Model, ren
 static_assert(offsetof(dtp::Model, segList) == 0x68 && offsetof(dtp::Model, boneMap) == 0x6C);
 static_assert(offsetof(dtp::Model, boneMapHash) == 0x70 && offsetof(Segment, hInfo) == 0x3C);
 static_assert(offsetof(SegmentList, segmentList) == 4 && offsetof(dtp::BoneMap, entries) == 8);
-static_assert(sizeof(Base::SoundHandle) == 12 && sizeof(dtp::AnimGraphRootRef) == 8);
+static_assert(sizeof(Base::SoundHandle) == 12 && sizeof(dtp::AnimGraphRootRef) == (sizeof(void*) == 4 ? 8 : 24));
 #endif
 
 constexpr uint32_t OBJECT = 7, BASE = 500, MODEL = 42, ARRAYS = 43;

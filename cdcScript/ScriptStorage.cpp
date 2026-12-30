@@ -3,6 +3,7 @@
 #include "GCObject.h"
 #include "NativeScriptType.h"
 #include "ScriptDataCursor.h"
+#include "ScriptList.h"
 #include "ScriptStorage.h"
 #include "ScriptType.h"
 
@@ -45,16 +46,19 @@ const char *ScriptField::Set(DataMember& member, uint32_t size) {
 	DataType *element = &member.m_type;
 	type = element->type & 15;
 	count = 1;
+	this->element = DataType::DTVOID;
 	native = nullptr;
 	init = member.m_init;
-	if (type == DataType::ARRAY) {
+	const bool list = type == DataType::DYNARRAY;
+	if (type == DataType::ARRAY || list) {
 		if ((member.m_type.type & 0x80) || !member.m_type.m_subType)
 			return "compound array";
 		if (init)
 			return "array with initial values";
 		element = member.m_type.m_subType;
 		type = element->type & 15;
-		count = member.m_type.count;
+		if (!list)
+			count = member.m_type.count;
 	}
 	if (type == DataType::NATIVE && ((element->type & 0x80) == 0 || element->m_compound))
 		native = GetNativeValueType(element->GetScriptType());
@@ -62,7 +66,6 @@ const char *ScriptField::Set(DataMember& member, uint32_t size) {
 	if (element != &member.m_type && !bytes)
 		return "array of unsupported elements";
 	switch (type) {
-	case DataType::DYNARRAY: return "dynamic array";
 	case DataType::MAP: return "map";
 	case DataType::NATIVE:
 		if (!native)
@@ -76,10 +79,14 @@ const char *ScriptField::Set(DataMember& member, uint32_t size) {
 	}
 	if (!bytes)
 		return "unknown type";
-	if (member.m_offset + bytes * count > size)
+	if (member.m_offset + (list ? 4 : bytes * count) > size)
 		return "outside the storage";
 	offset = member.m_offset * slotScale;
 	stride = bytes * slotScale;
+	if (list) {
+		this->element = type;
+		type = DataType::DYNARRAY;
+	}
 	return nullptr;
 }
 
@@ -89,6 +96,8 @@ void ScriptField::Init(uint8_t *storage) const {
 		const void *record = init ? *reinterpret_cast<const void* const*>(init) : nullptr;
 		for (uint32_t i = 0; i < count; i++)
 			native->InitValue(storage + offset + i * stride, record);
+	} else if (type == DataType::DYNARRAY) {
+		GCAssign(*reinterpret_cast<GCObject**>(storage + offset), static_cast<GCObject*>(new ScriptList(*this)));
 	} else if (init) { // a value or the address of a string, never set for arrays
 		Copy(storage, &init);
 	}
@@ -132,7 +141,7 @@ void ScriptField::Destroy(uint8_t *storage) const {
 }
 
 void ScriptField::Mark(uint8_t *storage) const {
-	if (type == DataType::SCRIPT)
+	if (type == DataType::SCRIPT || type == DataType::DYNARRAY)
 		for (uint32_t i = 0; i < count; i++)
 			GCMark(*reinterpret_cast<GCObject**>(storage + offset + i * stride));
 }

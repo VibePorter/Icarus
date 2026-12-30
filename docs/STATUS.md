@@ -52,9 +52,9 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Sensors and trigger volumes | Partly | See the player and objects, not enemies or bodies |
 | Object states and timed updates | Partly | Many effects and actions of objects are skipped and reported |
 | Body of the player | Missing | Hidden, no animation |
-| Characters | Missing | They are placed but do not walk, see, talk or fight. Animations can be played from the inspector, but not chosen by the animation graph |
+| Characters | Missing | They are placed, stand and breathe, as their data says for a calm character. They do not walk, look around, see, talk or fight |
 | Weapons, health, augmentations, hacking | Missing | Inventory and augmentations have debug windows only |
-| Objectives | Partly | Scripts can change them. No rewards and no messages |
+| Objectives | Partly | Scripts can change them; U opens a plain journal of current and finished missions, meant for debugging; the game's own missions screen is not connected yet. No rewards, notifications or saved progression |
 
 ## Scripts
 
@@ -63,7 +63,8 @@ Details in [SCRIPTS](SCRIPTS.md).
 | Area | State | Notes |
 |---|---|---|
 | Interpreter | Partly | Runs, sleeps, waits and starts scripts. A few opcodes are missing |
-| Native functions | Partly | Those with an engine side work. A script that calls a missing one stops, and the function is reported |
+| Scenarios | Partly | Scripts can add objects to a level and remove them. A level loaded with `--scene` gets the chapter that the chooser of the developers gives, in Detroit levels. Their state is not saved |
+| Native functions | Partly | 91 % of the shipped script functions find all they call. Some of it is only skipped and reported, because its game system is missing. Any other missing function stops the script |
 
 ## Interface
 
@@ -72,9 +73,10 @@ Details in [UI_PROGRESS](UI_PROGRESS.md).
 | Area | State | Notes |
 |---|---|---|
 | Main menu | Works | The retail menu in our own Flash player, without Scaleform. New Game and Exit work by keyboard and mouse |
-| Options | Partly | Can be changed, but have no effect and are not saved. Most video options have no values |
+| Options | Partly | FOV, mouse sensitivity/inversion, volumes, subtitles and prompt/reticle visibility apply and persist per user. Other values are stored but lack consumers; most video options have no values |
 | Load, Tutorials, Credits, Making Of, key bindings | Missing | Nothing opens |
-| HUD, pause menu, computers, dialogs | Missing | Other movies were not tried in the player |
+| HUD and pause menu | Partly | Pause/resume, exit confirmations and return to title run on both widths. Use prompts follow the current target. Health is hidden until real data exists; reticle values, target names, radar and shared popup services remain unfinished |
+| Computers, dialogs | Missing | Not integrated into the movie player |
 | Gamepad | Missing | Keyboard and mouse only, in the game too |
 
 ## Sound

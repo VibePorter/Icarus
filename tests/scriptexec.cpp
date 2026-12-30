@@ -680,9 +680,9 @@ static void values() {
 // Functions of the types that all scripts derive from
 static void baseFunctions() {
     const char *core = "game/script/core/core", *game = "game/script/game/game";
-    enum : uint32_t { CORE, GAME, STICKYBOOL, STICKYINT, PLAYER };
+    enum : uint32_t { CORE, GAME, PICKUP, WAYPOINT, PLAYER };
     nativeTypes.resize(5);
-    const char* names[] = {"corebase", "gamebase", "stickybool", "stickyint", "playerref"};
+    const char* names[] = {"corebase", "gamebase", "pickup", "waypointnode", "playerref"};
     for (uint32_t i = 0; i < 5; ++i) {
         nativeTypes[i].package = i ? game : core;
         nativeTypes[i].native = names[i];
@@ -691,15 +691,15 @@ static void baseFunctions() {
     auto native = [](uint32_t offset, uint32_t type, std::vector<uint32_t> record = {}) {
         return Member{DataType::NATIVE, offset, 0, 0, 0, int(type), std::move(record)};
     };
-    Program p({BASE, 60, {native(4, STICKYBOOL, {0xAAAA0007}), native(28, STICKYINT, {8}), native(52, PLAYER), {DataType::INT, 56, 5}}, {
-        {DataType::INT, {}, {{DataType::INT, 32, 9}}, Code{op(SCMD_PUSHLA, 32), op(SCMD_PUSHSA, 28), op(SCMD_CALLU), method(STICKYINT, 2)} +
+    Program p({BASE, 60, {native(4, PICKUP, {7}), native(28, WAYPOINT, {0xAAAA0008, 9}), native(52, PLAYER), {DataType::INT, 56, 5}}, {
+        {DataType::INT, {}, {{DataType::INT, 32, 9}}, Code{op(SCMD_PUSHLA, 32), op(SCMD_PUSHSA, 28), op(SCMD_CALLU), method(WAYPOINT, 1)} +
             returning({op(SCMD_PUSHL32, 32), op(SCMD_PUSHS32, 56), op(SCMD_ADDI)})},
-        {DataType::INT, {}, {}, {op(SCMD_PUSHLA, 8), op(SCMD_PUSHI, 1), op(SCMD_PUSHSA, 4), op(SCMD_CALLU), method(STICKYBOOL, 0), op(SCMD_RET)}},
+        {DataType::INT, {}, {}, {op(SCMD_PUSHLA, 8), op(SCMD_PUSHI, 1), op(SCMD_PUSHSA, 4), op(SCMD_CALLU), method(PICKUP, 1), op(SCMD_RET)}},
     }});
     Root object(p.base->CreateObject());
     int32_t result = 0;
-    CHECK(object->CallFunction(p.function(0), 0, nullptr, &result) && result == 5); // never set
-    CHECK(!object->CallFunction(p.function(1), 0, nullptr, &result)); // setting is not implemented
+    CHECK(object->CallFunction(p.function(0), 0, nullptr, &result) && result == 13);
+    CHECK(!object->CallFunction(p.function(1), 0, nullptr, &result)); // this one is not implemented
 
     auto function = [&](uint32_t type, uint32_t index) { return p.handlers.scripts.FindScript(NATIVES + type)->blob->m_functions[index].nativeFunc; };
     uint8_t out[8];
@@ -1020,6 +1020,147 @@ static void nativeSequences() {
     CHECK(!NativeWait::live);
 }
 
+// Dynamic arrays
+static void lists() {
+    enum : uint32_t { SIZE, CLEAR, RESIZE, REMOVE, PUSH, POP };
+    enum : uint32_t { NUMBERS = 4, TEXTS = 8, FLAGS = 12, OBJECTS = 16, VALUES = 20, OTHER = 24, TABLE = 28, UNKNOWN = 32, FLOATS = 36, END = 40 };
+    nativeTypes = {Script{0, 64, {}, {}, {}, 0, "test", "tracked"}, Script{0, 64, {}, {}, {}, 0, "test", "missing"}};
+    natives = {{0, nativeCollect}, {1, nativeInspect}};
+    tracked.live = tracked.copied = tracked.attached = 0;
+    auto list = [](uint32_t offset, uint32_t element, int native = -1) { return Member{DataType::DYNARRAY, offset, 0, 0, element, native}; };
+    auto on = [](uint32_t offset, uint32_t method) { return Code{op(SCMD_PUSHSR, offset), op(SCMD_CALLU), method << 16 | 0x701}; };
+    auto item = [](Code from, Code index) { return from + Code{op(SCMD_DREFD)} + index + Code{op(SCMD_DBOUNDS)}; };
+    const Code argument{op(SCMD_PUSHL32, 4)}, resultTo{op(SCMD_PUSHL32, 0)};
+    auto at = [&](uint32_t offset) { return item({op(SCMD_PUSHSR, offset)}, argument); };
+    const std::vector<Member> number{{DataType::INT, 4}}, text{{DataType::STRING, 4}}, any{{DataType::SCRIPT, 4}};
+    auto get = [&](uint32_t offset, uint32_t code) { return Fn{DataType::INT, number, {}, returning(at(offset) + Code{op(code)})}; };
+    auto size = [&](uint32_t offset) { return Fn{DataType::INT, {}, {}, resultTo + on(offset, SIZE) + ret}; };
+    enum : uint32_t { COLLECT, INSPECT, PUSH_INT, GET_INT, INT_SIZE, INT_RESIZE, INT_REMOVE, INT_POP, INT_CLEAR, PUSH_TEXT, TEXT_IS, PUSH_FLAG,
+        GET_FLAG, PUSH_OBJECT, GET_OBJECT, PUSH_VALUE, VALUE_REMOVE, VALUE_RESIZE, VALUE_AGAIN, ASSIGN, OTHER_SIZE, LOCAL, SET_INT, NOTHING,
+        TOO_MANY, BAD_METHOD, BAD_MAP, NO_ARGUMENT, WRONG_ASSIGN, TEXT_AGAIN, PUSH_FLOAT, GET_FLOAT, TEXT_REMOVE, VALUE_POP, VALUE_ASSIGN };
+    const Code tooFew{op(SCMD_PUSHSR, NUMBERS), op(SCMD_CALLU), PUSH << 16 | 0x701, op(SCMD_RET)};
+    Fn collect{}, inspect{0, {{DataType::INT, 4}}};
+    collect.flags = inspect.flags = Function::NATIVE;
+    Program p({BASE, END, {list(NUMBERS, DataType::INT), list(TEXTS, DataType::STRING), list(FLAGS, DataType::BOOL), list(OBJECTS, DataType::SCRIPT),
+            list(VALUES, DataType::NATIVE, 0), list(OTHER, DataType::INT), {DataType::MAP, TABLE}, list(UNKNOWN, DataType::NATIVE, 1), list(FLOATS, DataType::FLOAT)}, {
+        collect, inspect,
+        {0, number, {}, argument + on(NUMBERS, PUSH) + ret},
+        get(NUMBERS, SCMD_DREF32), size(NUMBERS),
+        {0, number, {}, argument + on(NUMBERS, RESIZE) + ret},
+        {0, number, {}, argument + on(NUMBERS, REMOVE) + ret},
+        {0, {}, {}, on(NUMBERS, POP) + ret},
+        {0, {}, {}, on(NUMBERS, CLEAR) + ret},
+        {0, text, {}, Code{op(SCMD_PUSHLR, 4)} + on(TEXTS, PUSH) + ret},
+        {DataType::BOOL, {{DataType::INT, 4}, {DataType::STRING, 8}}, {}, resultTo + at(TEXTS) + Code{op(SCMD_DREFR), op(SCMD_PUSHLR, 8), op(SCMD_EQC), op(SCMD_MOVE8), op(SCMD_RET)}},
+        {0, {{DataType::BOOL, 4}}, {}, Code{op(SCMD_PUSHL8, 4)} + on(FLAGS, PUSH) + ret},
+        get(FLAGS, SCMD_DREF8),
+        {0, any, {}, Code{op(SCMD_PUSHLR, 4)} + on(OBJECTS, PUSH) + ret},
+        {DataType::SCRIPT, number, {}, resultTo + at(OBJECTS) + Code{op(SCMD_DREFR), op(SCMD_MOVER), op(SCMD_RET)}},
+        {0, {{DataType::NATIVE, 4, 0, 0, 0, 0}}, {}, Code{op(SCMD_PUSHLA, 4)} + on(VALUES, PUSH) + ret},
+        {0, number, {}, argument + on(VALUES, REMOVE) + ret},
+        {0, number, {}, argument + on(VALUES, RESIZE) + ret},
+        {0, number, {}, at(VALUES) + Code{op(SCMD_DREFA, 4)} + on(VALUES, PUSH) + ret}, // one of its own elements
+        {0, {}, {}, {op(SCMD_PUSHSA, OTHER), op(SCMD_PUSHSR, NUMBERS), op(SCMD_MOVED), op(SCMD_RET)}},
+        size(OTHER),
+        {DataType::INT, number, {list(8, DataType::INT)}, argument + Code{op(SCMD_PUSHLR, 8), op(SCMD_CALLU), PUSH << 16 | 0x701, op(SCMD_CALL1), Word(Word::FUNCTION, COLLECT)} +
+            returning(item({op(SCMD_PUSHLR, 8)}, push(0)) + Code{op(SCMD_DREF32)})},
+        {0, number, {}, at(NUMBERS) + Code{op(SCMD_DREFA, 4)} + push(-1) + Code{op(SCMD_MOVE32), op(SCMD_RET)}},
+        {DataType::INT, number, {}, argument + on(UNKNOWN, PUSH) + resultTo + on(UNKNOWN, SIZE) + returning(at(UNKNOWN) + Code{op(SCMD_DREF32)})},
+        {0, {}, {}, push(-1) + on(NUMBERS, RESIZE) + ret},
+        {0, {}, {}, on(NUMBERS, 6) + ret},
+        {0, {}, {}, {op(SCMD_PUSHSR, NUMBERS), op(SCMD_CALLU), 0x801, op(SCMD_RET)}},
+        {0, {}, {}, tooFew},
+        {0, {}, {}, {op(SCMD_PUSHSA, OTHER), op(SCMD_PUSHSR, TEXTS), op(SCMD_MOVED), op(SCMD_RET)}},
+        {0, number, {}, at(TEXTS) + Code{op(SCMD_DREFR)} + on(TEXTS, PUSH) + ret},
+        {0, {{DataType::FLOAT, 4}}, {}, argument + on(FLOATS, PUSH) + ret},
+        get(FLOATS, SCMD_DREF32),
+        {0, number, {}, argument + on(TEXTS, REMOVE) + ret},
+        {0, {}, {}, on(VALUES, POP) + ret},
+        {0, {}, {}, {op(SCMD_PUSHSA, VALUES), op(SCMD_PUSHSR, VALUES), op(SCMD_MOVED), op(SCMD_RET)}},
+    }});
+    {
+        Root object(p.base->CreateObject()), second(p.base->CreateObject());
+        auto run = [&](ScriptObject* on, uint32_t f, DataValue a = {}, DataValue b = {}) {
+            DataValue args[]{a, b};
+            const auto count = p.function(f)->prototype->GetNumArgs();
+            return on->CallFunction(p.function(f), int32_t(count), args, nullptr);
+        };
+        auto value = [](int32_t v) { DataValue d{}; d.int32Value = uint32_t(v); return d; };
+        auto pointer = [](const void* v) { DataValue d{}; d.nativeValue = const_cast<void*>(v); return d; };
+        auto ask = [&](ScriptObject* on, uint32_t f, int32_t v = 0) {
+            DataValue a = value(v);
+            int32_t result = 77;
+            CHECK(on->CallFunction(p.function(f), int32_t(p.function(f)->prototype->GetNumArgs()), &a, &result));
+            return result;
+        };
+        auto is = [&](int32_t index, const char* expected) {
+            DataValue args[]{value(index), pointer(expected)};
+            uint8_t result = 9;
+            CHECK(object->CallFunction(p.function(TEXT_IS), 2, args, &result));
+            return result == 1;
+        };
+
+        // Numbers. An index outside gives zero and is ignored by assignments.
+        CHECK(ask(object, INT_SIZE) == 0 && ask(object, GET_INT, 0) == 0);
+        for (int i = 0; i < 300; ++i) CHECK(run(object, PUSH_INT, value(i - 5)));
+        CHECK(ask(object, INT_SIZE) == 300 && ask(second, INT_SIZE) == 0);
+        for (int i = 0; i < 300; ++i) CHECK(ask(object, GET_INT, i) == i - 5);
+        CHECK(ask(object, GET_INT, 300) == 0 && ask(object, GET_INT, -1) == 0);
+        CHECK(run(object, INT_REMOVE, value(1)) && run(object, INT_REMOVE, value(299)) && run(object, INT_REMOVE, value(-1)));
+        CHECK(ask(object, INT_SIZE) == 299 && ask(object, GET_INT, 0) == -5 && ask(object, GET_INT, 1) == -3 && ask(object, GET_INT, 298) == 294);
+        CHECK(run(object, INT_POP) && ask(object, INT_SIZE) == 298 && ask(object, GET_INT, 298) == 0);
+        CHECK(run(object, INT_RESIZE, value(2)) && run(object, INT_RESIZE, value(4)) && ask(object, INT_SIZE) == 4);
+        CHECK(ask(object, GET_INT, 1) == -3 && ask(object, GET_INT, 2) == 0 && ask(object, GET_INT, 3) == 0);
+        CHECK(run(object, SET_INT, value(1)) && run(object, SET_INT, value(4)) && ask(object, GET_INT, 1) == -1 && ask(object, INT_SIZE) == 4);
+
+        // Assigning copies
+        CHECK(run(object, ASSIGN) && ask(object, OTHER_SIZE) == 4 && run(object, WRONG_ASSIGN) && ask(object, OTHER_SIZE) == 4);
+        CHECK(run(object, INT_CLEAR) && ask(object, INT_SIZE) == 0 && ask(object, OTHER_SIZE) == 4);
+        CHECK(run(object, INT_POP) && ask(object, INT_SIZE) == 0 && run(object, PUSH_INT, value(8)) && ask(object, GET_INT, 0) == 8);
+        CHECK(ask(object, LOCAL, 6) == 6 && ask(object, LOCAL, 7) == 7);
+
+        // Other elements
+        DataValue flag{};
+        flag.int8Value = 1;
+        CHECK(run(object, PUSH_FLAG) && run(object, PUSH_FLAG, flag) && run(object, PUSH_FLAG) && ask(object, GET_FLAG, 0) == 0 && ask(object, GET_FLAG, 1) == 1 && ask(object, GET_FLAG, 2) == 0);
+        CHECK(run(object, PUSH_FLOAT, value(int32_t(bits(1.5f)))) && ask(object, GET_FLOAT, 0) == int32_t(bits(1.5f)));
+        {
+            char temporary[] = "one";
+            CHECK(run(object, PUSH_TEXT, pointer(temporary)));
+            temporary[0] = 'x';
+        }
+        CHECK(is(0, "one") && run(object, TEXT_AGAIN, value(0)) && run(object, PUSH_TEXT, pointer("two")) && run(object, PUSH_TEXT));
+        CHECK(is(0, "one") && is(1, "one") && is(2, "two") && is(3, nullptr));
+        CHECK(run(object, TEXT_REMOVE, value(1)) && is(0, "one") && is(1, "two") && is(2, nullptr));
+
+        // Objects stay alive while they are in one
+        {
+            Root third(p.base->CreateObject());
+            CHECK(run(object, PUSH_OBJECT, pointer(third.Get())) && run(third, PUSH_INT, value(33)));
+        }
+        run(object, COLLECT);
+        GarbageCollector::s_instance->Collect();
+        ScriptObject* found = nullptr;
+        DataValue zero{};
+        CHECK(object->CallFunction(p.function(GET_OBJECT), 1, &zero, &found) && found && ask(found, GET_INT, 0) == 33);
+
+        // Native values
+        const uint32_t one[2]{1};
+        CHECK(run(object, PUSH_VALUE, pointer(one)) && tracked.live == 1);
+        for (int i = 0; i < 4; ++i) CHECK(run(object, VALUE_AGAIN, value(0)) && tracked.live == i + 2);
+        CHECK(run(object, VALUE_REMOVE, value(0)) && tracked.live == 4 && run(object, VALUE_RESIZE, value(7)) && tracked.live == 7);
+        CHECK(run(object, VALUE_ASSIGN) && tracked.live == 7 && run(object, VALUE_POP) && tracked.live == 6);
+        CHECK(run(object, VALUE_RESIZE, value(1)) && tracked.live == 1 && !tracked.attached);
+
+        // Elements that cannot be stored are reported when the type is used. Then there is no array.
+        CHECK(ask(object, NOTHING, 5) == 0);
+        for (uint32_t f : {TOO_MANY, BAD_METHOD, BAD_MAP, NO_ARGUMENT}) CHECK(!run(object, f));
+        CHECK(ask(object, INT_SIZE) == 1);
+    }
+    GarbageCollector::s_instance->Collect();
+    CHECK(!tracked.live && !GarbageCollector::s_instance->NumObjects());
+}
+
 static void failures() {
     nativeTypes = valueTypes();
     natives = {{1, nativeAgain}};
@@ -1039,8 +1180,8 @@ static void failures() {
     };
     auto code = [&](const char* what, const Code& c) { Fn f; f.code = c; refuse(what, f); };
 
-    for (uint32_t i : {SCMD_CALLU, SCMD_SSEQ1, SCMD_PSEQ1, SCMD_START, SCMD_SLEEP, SCMD_STATE, SCMD_WAIT, SCMD_MOVED, SCMD_MAP32, SCMD_DREFD, SCMD_MOVEP})
-        code("unsupported", push(0) + push(0) + (i == SCMD_CALLU || i == SCMD_SSEQ1 || i == SCMD_PSEQ1 || i == SCMD_START ? Code{op(i), Word(Word::FUNCTION, 0)} : Code{op(i)}) + ret);
+    for (uint32_t i : {SCMD_CALLU, SCMD_SSEQ1, SCMD_PSEQ1, SCMD_START, SCMD_SLEEP, SCMD_STATE, SCMD_WAIT, SCMD_MOVEAD, SCMD_MAP32, SCMD_MOVET, SCMD_MOVEP})
+        code("unsupported", push(0) + push(0) + (i == SCMD_CALLU || i == SCMD_SSEQ1 || i == SCMD_PSEQ1 || i == SCMD_START || i == SCMD_MOVET ? Code{op(i), Word(Word::FUNCTION, 0)} : Code{op(i)}) + ret);
     code("unknown", {op(0x86), op(SCMD_RET)});
     code("no return", {op(SCMD_NOP)});
     code("empty stack", {op(SCMD_POP), op(SCMD_RET)});
@@ -1056,7 +1197,7 @@ static void failures() {
     code("endless recursion", {op(SCMD_CALL1), Word(Word::FUNCTION, 0), op(SCMD_RET)});
     code("endless recursion through native code", {op(SCMD_CALL1), Word(Word::FUNCTION, 1), op(SCMD_PUSHL32, 64)});
     code("no code", {});
-    code("method of an array", push(0) + push(0) + Code{op(SCMD_CALLU), 0x40701} + ret);
+    code("method of a map", push(0) + push(0) + Code{op(SCMD_CALLU), 0x00801} + ret);
     code("method that is missing", {op(SCMD_PUSHLA, 8), op(SCMD_PUSHLA, 4), op(SCMD_CALLU), method(GOAL, 2), op(SCMD_RET)});
     code("method without its argument", {op(SCMD_PUSHLA, 8), op(SCMD_PUSHLA, 4), op(SCMD_CALLU), method(GOAL, 1), op(SCMD_RET)});
     code("method without a function", push(0) + push(0) + Code{op(SCMD_CALLU), 0} + ret);
@@ -1114,7 +1255,7 @@ int main() {
     RegisterNativeValues(manager, {{"instanceref", 7, referenceGet}});
     RegisterNativeFunctions(manager);
     manager.RegisterNativeScriptType(&tracked);
-    for (auto* test : {arithmetic, jumps, members, calls, sequences, nativeSequences, values, baseFunctions, failures}) {
+    for (auto* test : {arithmetic, jumps, members, calls, sequences, nativeSequences, values, baseFunctions, lists, failures}) {
         natives.clear();
         nativeTypes.clear();
         test();

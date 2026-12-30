@@ -166,17 +166,17 @@ struct Machine {
     double milliseconds=0,frameClock=0,mouseX=0,mouseY=0;
     unsigned lastKey=0,lastAscii=0;
     std::set<unsigned> pressedKeys;
-    size_t hoverClip=0,pressedClip=0;
+    size_t hoverClip=0,pressedClip=0,pointerRoot=0;
     bool mouseVisible=true;
     bool pointInClip(size_t id,double x,double y){Matrix world=worldMatrix(id);if(std::abs(world.a*world.d-world.b*world.c)<1e-12)return false;Matrix inv=inverse(world);double px=inv.a*x*20+inv.c*y*20+inv.x,py=inv.b*x*20+inv.d*y*20+inv.y;std::array<double,4> box;std::string error;bool valid=scene->bounds(*dictionary,id,box,error,false);need(valid,error);return px>=box[0]&&px<=box[1]&&py>=box[2]&&py<=box[3];}
     size_t pointerTarget(){
-        std::function<size_t(size_t,unsigned)> find=[&](size_t id,unsigned depth)->size_t{need(depth<=64,"pointer hit-test nesting budget");const auto* node=scene->get(id);if(!node||!node->placement.visible)return 0;auto children=node->children;for(auto i=children.rbegin();i!=children.rend();++i){size_t hit=find(i->second,depth+1);if(hit)return hit;}if(!node->sprite)return 0;Value receiver=clipValue(id);Value enabled=get(receiver,"enabled");if(enabled.type!=Value::Undefined&&!truth(enabled))return 0;if(!callable(get(receiver,"onPress"))&&!callable(get(receiver,"onRelease"))&&!callable(get(receiver,"onRollOver")))return 0;return pointInClip(id,mouseX,mouseY)?id:0;};return find(scene->root(),0);
+        std::function<size_t(size_t,unsigned)> find=[&](size_t id,unsigned depth)->size_t{need(depth<=64,"pointer hit-test nesting budget");const auto* node=scene->get(id);if(!node||!node->placement.visible)return 0;auto children=node->children;for(auto i=children.rbegin();i!=children.rend();++i){size_t hit=find(i->second,depth+1);if(hit)return hit;}if(!node->sprite)return 0;Value receiver=clipValue(id);Value enabled=get(receiver,"enabled");if(enabled.type!=Value::Undefined&&!truth(enabled))return 0;if(!callable(get(receiver,"onPress"))&&!callable(get(receiver,"onRelease"))&&!callable(get(receiver,"onRollOver")))return 0;return pointInClip(id,mouseX,mouseY)?id:0;};return find(pointerRoot&&scene->get(pointerRoot)?pointerRoot:scene->root(),0);
     }
     void clipEvent(size_t id,const std::string& name){if(!id||!scene->get(id))return;Value receiver=clipValue(id),method=get(receiver,name);if(callable(method))call(method,receiver,{});}
     void input(const MovieInput& input){
         if(input.kind==MovieInput::KeyDown||input.kind==MovieInput::KeyUp){need(input.code<=255&&input.ascii<=65535,"key input range");lastKey=input.code;lastAscii=input.ascii;bool down=input.kind==MovieInput::KeyDown;if(down)pressedKeys.insert(lastKey);else pressedKeys.erase(lastKey);broadcast(get(Value::obj(global),"Key"),down?"onKeyDown":"onKeyUp",{});drainLoads();return;}
         need(std::isfinite(input.x)&&std::isfinite(input.y),"nonfinite pointer input");mouseX=input.x;mouseY=input.y;Value mouse=get(Value::obj(global),"Mouse");size_t target=pointerTarget();
-        if(input.kind==MovieInput::MouseMove){if(target!=hoverClip){size_t previous=hoverClip;hoverClip=target;clipEvent(previous,pressedClip?"onDragOut":"onRollOut");clipEvent(target,pressedClip?"onDragOver":"onRollOver");}broadcast(mouse,"onMouseMove",{});std::vector<size_t> ids;for(const auto& item:clipObjects)if(scene->get(item.first))ids.push_back(item.first);for(size_t id:ids)clipEvent(id,"onMouseMove");}
+        if(input.kind==MovieInput::MouseMove){if(target!=hoverClip){size_t previous=hoverClip;hoverClip=target;clipEvent(previous,pressedClip?"onDragOut":"onRollOut");clipEvent(target,pressedClip?"onDragOver":"onRollOver");}broadcast(mouse,"onMouseMove",{});std::vector<size_t> ids;for(const auto& item:clipObjects)if(scene->get(item.first))ids.push_back(item.first);for(size_t id:ids){bool allowed=!pointerRoot;size_t ancestor=id;for(unsigned hops=0;!allowed&&ancestor&&hops<64;++hops){if(ancestor==pointerRoot){allowed=true;break;}const auto* node=scene->get(ancestor);ancestor=node?node->parent:0;}if(allowed)clipEvent(id,"onMouseMove");}}
         else if(input.kind==MovieInput::MouseDown){pressedClip=target;clipEvent(target,"onPress");broadcast(mouse,"onMouseDown",{});}
         else if(input.kind==MovieInput::MouseUp){size_t pressed=pressedClip;pressedClip=0;clipEvent(pressed,target==pressed?"onRelease":"onReleaseOutside");broadcast(mouse,"onMouseUp",{});}
         else if(input.kind==MovieInput::MouseWheel)broadcast(mouse,"onMouseWheel",{Value::num(input.wheel)});drainLoads();
@@ -406,6 +406,31 @@ struct Machine {
     Value call(Value functionValue,Value self,const std::vector<Value>& args){
         auto& fn=object(functionValue);need(activeCalls<limits.callDepth,"AVM1 call depth budget");
         ++activeCalls;struct CallGuard{unsigned& calls;~CallGuard(){--calls;}} guard{activeCalls};
+        // Native dispatch has many independent local values. Keep its larger
+        // compiler/ASan stack frame out of ordinary recursive script calls.
+        if(fn.native!=Object::None)return callNative(functionValue,self,args);
+        if(self.type==Value::Object&&object(self).superThis)self=Value::obj(object(self).superThis);
+        need(bool(fn.function),"call of unsupported/non-function object");const auto& function=*fn.function;
+        Frame frame;frame.locals=create();need(self.type==Value::Object,"function this binding not implemented");frame.thisObject=self.object;frame.pool=function.pool;frame.scopes=function.scopes;
+        unsigned preload=1;
+        if(function.flags&1)frame.registers[preload++]=self;
+        Value arguments=Value::obj(create());for(size_t i=0;i<args.size();++i)defineValue(arguments,std::to_string(i),args[i]);defineValue(arguments,"length",Value::num(double(args.size())));
+        if(function.flags&4)frame.registers[preload++]=arguments;
+        if((function.flags&0x10)||!(function.flags&0x20)){
+            size_t owner=object(self).prototype;unsigned hops=0;while(owner){need(++hops<=limits.callDepth,"super owner chain budget");bool found=false;for(const auto& item:object(Value::obj(owner)).props)if(item.first!="__constructor__"&&!item.second.accessor&&item.second.value.type==Value::Object&&item.second.value.object==functionValue.object){found=true;break;}if(found)break;owner=object(Value::obj(owner)).prototype;}
+            size_t base=owner?object(Value::obj(owner)).prototype:0;Value super=native(Object::SuperConstructor);auto& proxy=object(super);proxy.superThis=self.object;proxy.prototype=base;
+            Value ctor=base?get(Value::obj(base),"constructor"):Value{};if(ctor.type==Value::Object)proxy.superConstructor=ctor.object;
+            if(function.flags&0x10)frame.registers[preload++]=super;if(!(function.flags&0x20))defineValue(Value::obj(frame.locals),"super",super);
+        }
+        if(function.flags&0x40)frame.registers[preload++]=Value::obj(root);
+        if(function.flags&0x80)frame.registers[preload++]=get(self,"_parent");
+        if(function.flags&0x100)frame.registers[preload++]=Value::obj(global);
+        if(!(function.flags&8))defineValue(Value::obj(frame.locals),"arguments",arguments);
+        for(size_t i=0;i<function.params.size();++i){Value v=i<args.size()?args[i]:Value{};if(function.registers[i])frame.registers[function.registers[i]]=v;else defineValue(Value::obj(frame.locals),function.params[i],v);}
+        return execute(function.code,frame);
+    }
+    Value callNative(Value functionValue,Value self,const std::vector<Value>& args){
+        auto& fn=object(functionValue);
         if(fn.native==Object::SuperConstructor){need(fn.superConstructor,"super constructor missing");return call(Value::obj(fn.superConstructor),Value::obj(fn.superThis),args);}
         if(self.type==Value::Object&&object(self).superThis)self=Value::obj(object(self).superThis);
         if(fn.native==Object::AddProperty){
@@ -510,24 +535,7 @@ struct Machine {
             need(args.size()==3||args.size()==4,"attachMovie arguments");auto symbol=symbols.find(text(args[0]));need(symbol!=symbols.end(),"attachMovie symbol missing: "+text(args[0]));size_t child=0;bool valid=scene->attach(movie,*dictionary,id,symbol->second,text(args[1]),uint32_t(count(args[2],1048575)+16384),child,error);need(valid,error);Value receiver=clipValue(child);
             if(args.size()==4&&args[3].type!=Value::Null&&args[3].type!=Value::Undefined){object(args[3]);for(const auto& name:enumerate(args[3]))set(receiver,name,get(args[3],name));}initializeClip(child);return receiver;
         }
-        need(bool(fn.function),"call of unsupported/non-function object");const auto& function=*fn.function;
-        Frame frame;frame.locals=create();need(self.type==Value::Object,"function this binding not implemented");frame.thisObject=self.object;frame.pool=function.pool;frame.scopes=function.scopes;
-        unsigned preload=1;
-        if(function.flags&1)frame.registers[preload++]=self;
-        Value arguments=Value::obj(create());for(size_t i=0;i<args.size();++i)defineValue(arguments,std::to_string(i),args[i]);defineValue(arguments,"length",Value::num(double(args.size())));
-        if(function.flags&4)frame.registers[preload++]=arguments;
-        if((function.flags&0x10)||!(function.flags&0x20)){
-            size_t owner=object(self).prototype;unsigned hops=0;while(owner){need(++hops<=limits.callDepth,"super owner chain budget");bool found=false;for(const auto& item:object(Value::obj(owner)).props)if(item.first!="__constructor__"&&!item.second.accessor&&item.second.value.type==Value::Object&&item.second.value.object==functionValue.object){found=true;break;}if(found)break;owner=object(Value::obj(owner)).prototype;}
-            size_t base=owner?object(Value::obj(owner)).prototype:0;Value super=native(Object::SuperConstructor);auto& proxy=object(super);proxy.superThis=self.object;proxy.prototype=base;
-            Value ctor=base?get(Value::obj(base),"constructor"):Value{};if(ctor.type==Value::Object)proxy.superConstructor=ctor.object;
-            if(function.flags&0x10)frame.registers[preload++]=super;if(!(function.flags&0x20))defineValue(Value::obj(frame.locals),"super",super);
-        }
-        if(function.flags&0x40)frame.registers[preload++]=Value::obj(root);
-        if(function.flags&0x80)frame.registers[preload++]=get(self,"_parent");
-        if(function.flags&0x100)frame.registers[preload++]=Value::obj(global);
-        if(!(function.flags&8))defineValue(Value::obj(frame.locals),"arguments",arguments);
-        for(size_t i=0;i<function.params.size();++i){Value v=i<args.size()?args[i]:Value{};if(function.registers[i])frame.registers[function.registers[i]]=v;else defineValue(Value::obj(frame.locals),function.params[i],v);}
-        return execute(function.code,frame);
+        throw Halt("unsupported native function");
     }
     // An error nobody catches ends the script that threw it, not the movie.
     Value execute(Code code,Frame& frame){
@@ -565,7 +573,7 @@ struct Machine {
             case 0x4f:{Value value=pop(frame);auto name=text(pop(frame));set(pop(frame),name,value);break;}
             case 0x3a:{auto name=text(pop(frame));Value receiver=pop(frame);push(frame,Value::boolean(eraseProperty(receiver,name)));break;}
             case 0x3b:{auto name=text(pop(frame));Value receiver=Value::obj(frame.locals);if(!findProperty(receiver,name))receiver=Value::obj(global);push(frame,Value::boolean(eraseProperty(receiver,name)));break;}
-            case 0x46:case 0x55:{Value receiver=pop(frame);if(i.op==0x46)receiver=variable(frame,text(receiver));auto names=enumerate(receiver);need(frame.stack.size()<limits.stack&&names.size()<=limits.stack-frame.stack.size()-1,"AVM1 operand stack budget");Value end;end.type=Value::Null;push(frame,end);for(const auto& name:names)push(frame,string(name));break;}
+            case 0x46:case 0x55:{Value receiver=pop(frame);if(i.op==0x46)receiver=variable(frame,text(receiver));auto names=receiver.type==Value::Null||receiver.type==Value::Undefined?std::vector<std::string>{}:enumerate(receiver);need(frame.stack.size()<limits.stack&&names.size()<=limits.stack-frame.stack.size()-1,"AVM1 operand stack budget");Value end;end.type=Value::Null;push(frame,end);for(const auto& name:names)push(frame,string(name));break;}
             case 0x44:{Value v=pop(frame);std::string type=v.type==Value::Undefined?"undefined":v.type==Value::Boolean?"boolean":v.type==Value::Number?"number":v.type==Value::String?"string":"object";if(v.type==Value::Object&&(object(v).function||object(v).native!=Object::None))type="function";push(frame,string(type));break;}
             case 0x12:push(frame,Value::boolean(!truth(pop(frame))));break;
             case 0x34:push(frame,Value::num(milliseconds));break;
@@ -702,5 +710,13 @@ bool MovieRuntime::invokeMethod(const std::string& path,const std::vector<MovieV
 }
 bool MovieRuntime::snapshot(StaticFrame& output,std::string& error)const{
     if(!impl){error="runtime not loaded";return false;}return impl->scene.snapshot(impl->dictionary,output,error);
+}
+}
+
+namespace icarus::movie {
+bool MovieRuntime::setPointerRoot(size_t id,std::string& error){
+    error.clear();if(!impl||!impl->machine->scene){error="pointer root requires a loaded scene";return false;}
+    auto& m=*impl->machine;if(id&&(!m.scene->get(id)||!m.scene->get(id)->sprite)){error="invalid pointer root";return false;}
+    m.pointerRoot=id;m.hoverClip=m.pressedClip=0;return true;
 }
 }

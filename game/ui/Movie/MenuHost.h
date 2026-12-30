@@ -23,6 +23,8 @@ public:
     std::set<std::string> unsupported;
     std::deque<std::vector<MovieValue>> soundRequests;
     MenuSettings settings;
+    MenuSettings* sharedSettings=nullptr;
+    MenuSettings& currentSettings(){return sharedSettings?*sharedSettings:settings;}
     size_t invalidLocalizationRequests=0;
     bool bind(MovieRuntime& movie,std::string& error){
         runtime=&movie;
@@ -43,13 +45,14 @@ public:
             if(args.size()!=1){error="localized string argument count";return false;}if(args[0].type!=MovieValue::String){++invalidLocalizationRequests;return true;}auto key=args[0].text;if(!key.empty()&&key[0]=='$')key.erase(0,1);auto found=globalStrings.find(key);if(found!=globalStrings.end())result=MovieValue(found->second);else{auto local=menuStrings.find(key);result=MovieValue(local==menuStrings.end()?args[0].text:local->second);}return true;
         }
         const std::string suffix="_onASAPIReady";
-        if(name.size()>=suffix.size()&&name.compare(name.size()-suffix.size(),suffix.size(),suffix)==0){ready.insert(name.substr(0,name.size()-suffix.size()));if(name=="MainMenu_onASAPIReady")pending.push_back({"MainMenu_IScaleformInterface_onControllerStatusChanged",{}});return true;}
+        if(name.size()>=suffix.size()&&name.compare(name.size()-suffix.size(),suffix.size(),suffix)==0){ready.insert(name.substr(0,name.size()-suffix.size()));if(name=="MainMenu_onASAPIReady"||name=="PauseMenu_onASAPIReady")pending.push_back({name.substr(0,name.size()-suffix.size())+"_IScaleformInterface_onControllerStatusChanged",{}});return true;}
         if(name=="MainMenu_GetMenuInfo"){pending.push_back({"MainMenu_setMenuInfo",{MovieValue(false),MovieValue(false)}});return true;}
         if(name=="MainMenu_GetDLCInfo"){pending.push_back({"MainMenu_setDLCInfoDetails",{}});return true;}
-        if(name.compare(0,7,"Config_")==0){if(settings.call(name.substr(7),args,result,error))return true;if(!error.empty())return false;}
+        if(name.compare(0,7,"Config_")==0){if(currentSettings().call(name.substr(7),args,result,error))return true;if(!error.empty())return false;}
         if(name=="Config_GetFOVValues"){std::vector<MovieValue> degrees;for(const char* value:{"75","80","85","90","95","100"})degrees.emplace_back(std::string(value));MovieValue ignored;StartupReport called; // the list arrives during the request
             if(!runtime->invoke("Config_setFOVValues",degrees,ignored,called)){error=called.status;return false;}result=MovieValue(6.);return true;}
         // These movies cannot be loaded yet; the original also answers -1 for a movie it lacks.
+        if(name=="getPopupSystemMovieId"){result=MovieValue(-1.);return true;}
         if(name=="Config_GetSaveLoadSystemMovieId"||name=="Config_GetTutorialViewerMovieId"||name=="Config_GetPopupSystemMovieId"){result=MovieValue(-1.);return true;}
         // The engine has no stereo display, no display spanning and no controller vibration.
         if(name=="Config_IsAMD3DAvailable"||name=="Config_IsEyefinityEnabled"||name=="Config_IsVibrationAllowed"){result=MovieValue(false);return true;}

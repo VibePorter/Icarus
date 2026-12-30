@@ -1,6 +1,8 @@
 #include "scripts.h"
 #include "cdc/dtp/script/scriptsound.h"
 #include "cdcNative/game/NsInstance.h"
+#include "cdcNative/game/NsUnit.h"
+#include "cdcObjects/UberObject.h"
 #include "cdcResource/DTPDataSection.h"
 #include "cdcResource/Specialisation.h"
 #include "cdcResource/WaveSection.h"
@@ -21,9 +23,14 @@
 #include "cdcWorld/Object.h"
 #include "cdcWorld/StreamUnit.h"
 #include "cdcWorld/stream.h"
+#include "cdcWorld/Intro.h"
+#include "game/DX3Player.h"
 #include "game/script/game/GameValues.h"
+#include "game/script/game/NsActor.h"
 #include "game/script/game/NsTriggerVolume.h"
+#include "game/script/game/NsUberObjectBase.h"
 #include "game/script/game/NtActorSensor.h"
+#include "game/script/game/NtSticky.h"
 #include "game/script/game/TriggerVolumeData.h"
 #include <cmath>
 #include <functional>
@@ -43,6 +50,26 @@ Instance::~Instance() {}
 StreamUnit StreamTracker[80]; // what COLLISION_Line looks at
 static bool noDraw;
 bool InstanceDrawable::QueryNoDraw() const { return noDraw; }
+void InstanceDrawable::EnableNoDraw() { noDraw = true; }
+void InstanceDrawable::DisableNoDraw() { noDraw = false; }
+InstanceDrawable::InstanceDrawable(Instance* i) : m_instance(i) {}
+InstanceDrawable::~InstanceDrawable() {}
+void InstanceDrawable::GetBoundingVolume(BasicCullingVolume*) {}
+void InstanceDrawable::draw(Matrix*, float) {}
+bool InstanceDrawable::GetBoundingSphere(Vector*, float*) { return false; }
+bool InstanceDrawable::GetBoundingBox(Vector*, Vector*) { return false; }
+std::vector<uint32_t> objectiveDatabase; // for the objectives of the player, which are not used here
+const char* localstr_get(uint32_t) { return nullptr; }
+dtp::Intro* IntroManager::FindIntroUniqueID(int32_t, int32_t*) { return nullptr; }
+StreamUnit* STREAM_GetStreamUnitWithID(int32_t) { return nullptr; }
+UserDataComponent* UserDataComponent::CreateIfNeeded(Instance*) { std::abort(); }
+// Without states. Only one instance has sections, and only one of them is there.
+static Instance* withSections;
+static uint64_t composite;
+UberObjectComposite* UberObjectComposite::Get(Instance* i) {
+    return i && i == withSections ? reinterpret_cast<UberObjectComposite*>(&composite) : nullptr;
+}
+Instance* UberObjectComposite::GetSection(uint32_t index) { return index == 4 ? Instance::Find(77) : nullptr; }
 char pathPrefix[36]{};
 void Specialisation::BlockingChange(uint32_t) {}
 static std::string songs; // what the music player is told
@@ -73,11 +100,24 @@ struct InstanceType final : NativeScriptType {
     ScriptObject* CreateObject(ScriptType* type) override { return new NsInstance(type); }
 };
 
-enum : uint32_t { USER = 1, INSTANCE, ANCHOR, MODELMARKER, SOUND, CINEMATIC, MUSIC, UBEROBJECT, ACTORSENSOR, GAMEBASE, ACTOR, VOLUME, PLANE };
-enum : uint32_t { SOUND1, SOUND2, HOSTED, UNKNOWN, ADDED, MOVED, NOTHING, CINEMATIC1, CINEMATIC2, SONG1, SONG2, SILENCE, SENSOR, NUM_MEMBERS };
+enum : uint32_t { USER = 1, INSTANCE, ANCHOR, MODELMARKER, SOUND, CINEMATIC, MUSIC, UBEROBJECT, ACTORSENSOR, GAMEBASE, ACTOR, VOLUME, PLANE, SMART,
+    STICKYBOOL, STICKYINT, STICKYFLOAT };
+enum : uint32_t { SOUND1, SOUND2, HOSTED, UNKNOWN, ADDED, MOVED, NOTHING, CINEMATIC1, CINEMATIC2, SONG1, SONG2, SILENCE, SENSOR,
+    SHARED1, SHARED2, NUMBER, FIXED, OWN, EXPRESSION, NOSMART,
+    DONE, STEPS, OTHERSTEPS, HEIGHT, NUM_MEMBERS };
+
+struct ActorType final : NativeScriptType {
+    ActorType() : NativeScriptType("game/script/game/game", "actor") {}
+    bool InitType(ScriptType* type) override {
+        NativeScriptType::InitType(type);
+        InitActorMethods(*this);
+        return true;
+    }
+};
 
 static Part nativeType(uint32_t id, const char* name, uint32_t count = 30, uint32_t numArgs = 0, uint32_t parent = 0) {
     Builder b(id, parent ? 1 : 0);
+    b.part.put(0x08, 0x00220000 | id); // its name
     for (uint32_t i = 0x1C; i < 0x2C; i += 4) b.part.put(i, 0);
     b.part.local(0x0C, b.text("game/script/game/game"));
     b.part.local(0x10, b.text(name));
@@ -99,8 +139,9 @@ static uint32_t bits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
 static std::vector<Part> scripts() {
     Builder b(USER, 1);
     for (uint32_t i = 0x1C; i < 0x2C; i += 4) b.part.put(i, 0);
-    const uint32_t sizes[NUM_MEMBERS] = {4, 4, 24, 24, 24, 24, 24, 4, 4, 8, 8, 8, 4},
-        types[] = {SOUND, SOUND, MODELMARKER, MODELMARKER, MODELMARKER, MODELMARKER, MODELMARKER, CINEMATIC, CINEMATIC, MUSIC, MUSIC, MUSIC, ACTORSENSOR};
+    const uint32_t sizes[NUM_MEMBERS] = {4, 4, 24, 24, 24, 24, 24, 4, 4, 8, 8, 8, 4, 16, 16, 16, 16, 16, 16, 16, 24, 24, 24, 24},
+        types[] = {SOUND, SOUND, MODELMARKER, MODELMARKER, MODELMARKER, MODELMARKER, MODELMARKER, CINEMATIC, CINEMATIC, MUSIC, MUSIC, MUSIC, ACTORSENSOR,
+            SMART, SMART, SMART, SMART, SMART, SMART, SMART, STICKYBOOL, STICKYINT, STICKYINT, STICKYFLOAT};
     std::vector<std::vector<uint32_t>> list;
     uint32_t offset = 4;
     for (uint32_t size : sizes) { list.push_back({DataType::NATIVE, offset, 0}); offset += size; }
@@ -134,9 +175,31 @@ static std::vector<Part> scripts() {
     record(UNKNOWN, {0xAAAA0007, 8, 1, 0}, 12, {34});
     record(ADDED, {7, 8, 2, 0}, 12, {0xAAAA0001, 5, bits(1), bits(2), bits(3), bits(180), 0, 0});
     record(MOVED, {7, 8, 2, 0}, 12, {0xAAAAFFFF, 5, bits(4), bits(5), bits(6), 0, 0, 0});
-    return {b.part, nativeType(INSTANCE, "instance"), nativeType(ANCHOR, "anchor"), nativeType(MODELMARKER, "modelmarker"), nativeType(SOUND, "sound"),
+    // Variables of scripts: the type is in the last byte of a word, bit 0 after the pointer to the value makes it read-only
+    auto variable = [&](uint32_t type, uint32_t value, uint32_t flags = 0) {
+        const auto at = b.add({0, 0, 0, 0, 0, 0, 0, type << 24, 0, flags}), number = b.add({value});
+        b.part.local(at + 0x20, number);
+        return at;
+    };
+    const auto shared = variable(5, 1);
+    auto smart = [&](uint32_t member, uint32_t target) {
+        const auto reference = b.add({0}), at = b.add({0, 7 << 24, 0, 0, 0}); // its own value is not used
+        b.part.local(members + member * 0x14 + 0x10, reference);
+        b.part.local(reference, at);
+        b.part.local(at, target);
+    };
+    smart(SHARED1, shared), smart(SHARED2, shared);
+    smart(NUMBER, variable(7, uint32_t(-5))), smart(FIXED, variable(7, 9, 1)), smart(EXPRESSION, variable(9, 1));
+    record(OWN, {0, 7 << 24, 0, 0, 1}, 8, {12});
+    for (uint32_t i : {DONE, STEPS, OTHERSTEPS, HEIGHT}) { // their names are 16 bits. Three have the same
+        const auto reference = b.add({0});
+        b.part.local(members + i * 0x14 + 0x10, reference);
+        b.part.local(reference, b.add({i == OTHERSTEPS ? 0xAAAA0008 : 0xBBBB0007}));
+    }
+    return {b.part, nativeType(SMART, "smartscript"), nativeType(STICKYBOOL, "stickybool"),
+        nativeType(STICKYINT, "stickyint"), nativeType(STICKYFLOAT, "stickyfloat"), nativeType(INSTANCE, "instance"), nativeType(ANCHOR, "anchor"), nativeType(MODELMARKER, "modelmarker"), nativeType(SOUND, "sound"),
         nativeType(CINEMATIC, "cinematic"), nativeType(MUSIC, "music"), nativeType(UBEROBJECT, "uberobjectbase"),
-        nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor"),
+        nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor", 120, 3, INSTANCE),
         nativeType(VOLUME, "triggervolumebase", 21, 2), nativeType(PLANE, "triggerplanebase", 10, 1, VOLUME)};
 }
 
@@ -168,7 +231,7 @@ struct Game {
 struct Values {
     Game& game;
     std::vector<ScriptField> fields;
-    std::unique_ptr<uint64_t[]> bytes{new uint64_t[64]()};
+    std::unique_ptr<uint64_t[]> bytes{new uint64_t[128]()};
     explicit Values(Game& game, ScriptObject* owner = nullptr) : game(game), fields(game.type(USER)->GetStorage().fields) {
         CHECK(fields.size() == NUM_MEMBERS);
         for (auto& f : fields) f.Init(data());
@@ -207,8 +270,9 @@ int main() {
     ScriptManager::s_instance = &manager;
     InstanceType instanceType;
     manager.RegisterNativeScriptType(&instanceType);
-    NativeScriptType uberObjectType("game/script/game/game", "uberobjectbase");
-    manager.RegisterNativeScriptType(&uberObjectType);
+    RegisterUberObjectBase(manager);
+    ActorType actorType;
+    manager.RegisterNativeScriptType(&actorType);
     RegisterGameValues(manager);
     RegisterTriggerVolumes(manager);
     SOUND_Init();
@@ -276,11 +340,211 @@ int main() {
         CHECK((position(game, copy) == Vec{11, 20, 30}));
     }
 
+    { // smartscript
+        auto number = [&](void* value) {
+            int32_t result = 77;
+            game.call(SMART, 19, value, &result);
+            return result;
+        };
+        auto set = [&](void* value, bool isBool, int32_t to) {
+            DataValue argument{};
+            if (isBool) argument.int8Value = uint8_t(to);
+            else argument.int32Value = to;
+            game.call(SMART, isBool ? 2 : 5, value, nullptr, argument);
+        };
+        {
+            Values v(game), other(game);
+            CHECK(game.ask(SMART, 16, v[SHARED1]) && number(v[SHARED1]) == 0 && number(v[NUMBER]) == -5 && !game.ask(SMART, 16, v[NUMBER]));
+            set(v[SHARED1], true, 0);
+            CHECK(!game.ask(SMART, 16, v[SHARED2]) && !game.ask(SMART, 16, other[SHARED1])); // everywhere
+            set(v[SHARED2], true, 1);
+            CHECK(game.ask(SMART, 16, other[SHARED1]));
+            set(v[NUMBER], false, 40);
+            CHECK(number(other[NUMBER]) == 40);
+            set(v[FIXED], false, 40);
+            CHECK(number(v[FIXED]) == 9);
+            CHECK(number(v[OWN]) == 12);
+            set(v[OWN], false, 13);
+            CHECK(number(v[OWN]) == 13 && number(other[OWN]) == 12);
+            set(v[OWN], true, 1); // becomes a bool
+            CHECK(number(v[OWN]) == 0 && game.ask(SMART, 16, v[OWN]));
+            CHECK(number(v[EXPRESSION]) == 0 && !game.ask(SMART, 16, v[EXPRESSION])); // not implemented, reported once
+            set(v[EXPRESSION], false, 3);
+            CHECK(number(v[EXPRESSION]) == 0);
+            CHECK(number(v[NOSMART]) == 0 && !game.ask(SMART, 16, v[NOSMART]));
+            set(v[NOSMART], false, 3);
+            CHECK(number(v[NOSMART]) == 3);
+            Value copy(game.native(SMART));
+            game.native(SMART).CopyValue(copy, v[NUMBER]);
+            set(copy, false, 41);
+            CHECK(number(v[NUMBER]) == 41);
+            for (uint32_t i = SHARED1; i <= NOSMART; ++i) game.call(SMART, 1, v[i]);
+        }
+        Values later(game); // the variable outlives the scripts
+        CHECK(number(later[NUMBER]) == 41 && number(later[OWN]) == 12);
+    }
+
+    { // values that outlive their script
+        auto read = [&](void* value, uint32_t type = STICKYINT, uint32_t method = 2) {
+            int32_t result = 77;
+            game.call(type, method, value, &result);
+            return result;
+        };
+        auto set = [&](void* value, uint32_t type, uint32_t to) {
+            DataValue argument{};
+            if (type == STICKYBOOL) argument.int8Value = uint8_t(to);
+            else argument.int32Value = int32_t(to);
+            game.call(type, 0, value, nullptr, argument);
+        };
+        StreamUnit unit{};
+        unit.StreamUnitID = 77; // like the instance
+        auto* unitObject = new NsUnit(game.type(INSTANCE));
+        auto* sameInstance = static_cast<NsInstance*>(game.type(INSTANCE)->CreateObject());
+        GCPtr<ScriptObject> keepsUnit(unitObject), keepsSame(sameInstance),
+            plain(new ScriptObject(game.type(ACTOR))), samePlain(new ScriptObject(game.type(ACTOR))), otherPlain(new ScriptObject(game.type(VOLUME)));
+        {
+            Values v(game, sameInstance), ofUnit(game, unitObject);
+            sameInstance->m_instance = instance, unitObject->m_unit = &unit; // after the values were made
+            CHECK(!game.ask(STICKYBOOL, 1, v[DONE]) && !game.ask(STICKYBOOL, 2, v[DONE]) && read(v[STEPS]) == 0 && read(v[HEIGHT], STICKYFLOAT) == 0);
+            set(v[STEPS], STICKYINT, uint32_t(-6)), set(v[DONE], STICKYBOOL, 2), set(v[HEIGHT], STICKYFLOAT, bits(1.5f)); // same name, other types
+            CHECK(read(v[STEPS]) == -6 && read(v[STEPS], STICKYINT, 1) == -6 && read(v[OTHERSTEPS]) == 0);
+            CHECK(game.ask(STICKYBOOL, 1, v[DONE]) && game.ask(STICKYBOOL, 2, v[DONE]) && read(v[HEIGHT], STICKYFLOAT) == int32_t(bits(1.5f)));
+            CHECK(read(ofUnit[STEPS]) == 0);
+            set(ofUnit[STEPS], STICKYINT, 4);
+            CHECK(read(v[STEPS]) == -6 && read(ofUnit[STEPS]) == 4);
+            CHECK(game.ask(STICKYINT, 3, v[STEPS], v[STEPS]) && !game.ask(STICKYINT, 3, v[STEPS], v[OTHERSTEPS]) && !game.ask(STICKYINT, 3, v[STEPS], ofUnit[STEPS]));
+        }
+        {
+            Values v(game, object), a(game, plain.Get()), b(game, samePlain.Get()), c(game, otherPlain.Get());
+            CHECK(read(v[STEPS]) == -6 && game.ask(STICKYBOOL, 2, v[DONE])); // another script of this instance, later
+            set(a[STEPS], STICKYINT, 9);
+            CHECK(read(b[STEPS]) == 9 && read(c[STEPS]) == 0 && read(v[STEPS]) == -6); // by type
+        }
+        { // copies refer to the same one, also when the script they came from is gone
+            Value copy(game.native(STICKYINT)), none(game.native(STICKYINT));
+            {
+                Values v(game, object);
+                game.native(STICKYINT).CopyValue(copy, v[STEPS]);
+            }
+            CHECK(read(copy) == -6);
+            set(copy, STICKYINT, 3);
+            Values v(game, object);
+            CHECK(read(v[STEPS]) == 3);
+            set(none, STICKYINT, 1); // belongs to nothing, reported
+            CHECK(read(none) == 0 && !game.ask(STICKYINT, 3, none, none));
+        }
+        {
+            Values v(game, nobody.Get()); // no instance
+            set(v[STEPS], STICKYINT, 1);
+            CHECK(read(v[STEPS]) == 0);
+        }
+        Values v(game, object);
+        ResetStickyValues();
+        CHECK(read(v[STEPS]) == 0 && !game.ask(STICKYBOOL, 2, v[DONE]) && read(v[HEIGHT], STICKYFLOAT) == 0);
+        set(v[STEPS], STICKYINT, 2);
+        CHECK(read(v[STEPS]) == 2);
+        sameInstance->m_instance = nullptr, unitObject->m_unit = nullptr;
+    }
+
+    { // visibility
+        InstanceDrawable drawable(instance);
+        DataValue on{}, off{};
+        on.int8Value = 1;
+        game.call(INSTANCE, 15, self, nullptr, off); // not drawn at all
+        game.call(INSTANCE, 15, empty, nullptr, off);
+        CHECK(!noDraw);
+        instance->instanceDrawable = &drawable;
+        game.call(INSTANCE, 15, self, nullptr, off);
+        CHECK(noDraw);
+        game.call(INSTANCE, 15, self, nullptr, on);
+        CHECK(!noDraw);
+        instance->instanceDrawable = nullptr;
+    }
+
+    { // actors. Only the player has pickups
+        uint32_t pickup[slotScale]{}, item[4 * slotScale]{};
+        pickup[0] = 0xAAAA0009;
+        item[1 * slotScale] = 0xAAAA0009, item[2 * slotScale] = 5 | 0xBBBB0000; // the count is 16 bits
+        auto act = [&](uint32_t method, void* value, int32_t count, bool second = false) {
+            DataValue args[3]{};
+            args[0].nativeValue = value;
+            args[1].intValue = count;
+            args[2].int8Value = second;
+            auto* function = game.type(ACTOR)->blob->m_functions[method].nativeFunc;
+            CHECK(function);
+            uint8_t result = 7;
+            function(self, 3, args, &result);
+            return int(result);
+        };
+        act(64, pickup, 3); // there is no player
+        CHECK(act(63, pickup, 1) == 0);
+        PlayerPair::init();
+        auto& player = *PlayerPair::s_pair->getPlayer();
+        act(64, pickup, 3); // somebody else
+        CHECK(act(63, pickup, 1) == 0 && player.pickups.Count(pickup[0]) == 0);
+        player.instance = instance;
+        CHECK(act(63, pickup, 1) == 0 && act(63, pickup, 0) == 1);
+        act(64, pickup, 3);
+        CHECK(act(63, pickup, 3) == 1 && act(63, pickup, 4) == 0 && act(63, pickup, 1, true) == 0);
+        act(68, item, 0);
+        CHECK(player.pickups.Count(pickup[0]) == 8);
+        act(65, pickup, 2);
+        CHECK(player.pickups.Count(pickup[0]) == 6);
+        act(64, pickup, INT32_MAX), act(64, pickup, -1), act(65, pickup, -1);
+        CHECK(player.pickups.Count(pickup[0]) == 6);
+        act(65, pickup, 50);
+        CHECK(act(63, pickup, 1) == 0);
+        for (uint32_t i : {63, 64, 65, 68}) CHECK(act(i, nullptr, 1) == 7); // like retail
+        CHECK(act(111, nullptr, 0) == 1 && act(92, nullptr, 0) == 0 && act(93, nullptr, 0) == 0);
+        GCObject* controller = nullptr;
+        game.call(ACTOR, 9, self, &controller);
+        CHECK(!controller);
+        player.instance = nullptr;
+        PlayerPair::uninit_a();
+    }
+
     { // the functions for using an uber object, which have no arguments
         ScriptType* type = game.type(UBEROBJECT);
         auto* functions = &type->blob->m_functions[0];
         CHECK(FindUberObjectUsed(type) == functions + 18 && FindUberObjectCanUse(type) == functions + 19 && !FindUberObjectReaction(type));
         CHECK(!FindUberObjectUsed(game.type(INSTANCE)) && !FindUberObjectCanUse(game.type(USER)));
+
+        // The setting from the level, which only two kinds of data have
+        auto place = std::make_unique<Instance>();
+        GCPtr<NsInstance> script = static_cast<NsInstance*>(type->CreateObject());
+        dtp::IntroDataUberObject data {};
+        auto setting = [&] { return game.ask(UBEROBJECT, 15, static_cast<ScriptObject*>(script.Get())); };
+        CHECK(!setting());
+        script->m_instance = place.get();
+        place->introData = nullptr;
+        CHECK(!setting());
+        place->introData = &data;
+        for (uint32_t kind : {0x11u, 0x41Bu, 0x12u})
+            for (uint8_t value : {0, 1, 0x80}) {
+                data.type = kind, data.byte58 = value;
+                CHECK(setting() == (value && kind != 0x12));
+            }
+
+        // Anchors at markers of a section
+        auto section = [&](uint32_t index, int32_t marker, void* result) {
+            uint64_t id[2] = {index};
+            DataValue arguments[2]{};
+            arguments[0].nativeValue = id;
+            arguments[1].intValue = marker;
+            type->blob->m_functions[2].nativeFunc(static_cast<ScriptObject*>(script.Get()), 2, arguments, result);
+        };
+        Value at(game.native(ANCHOR));
+        section(4, 3, at);
+        CHECK(!static_cast<const AnchorValue*>(static_cast<void*>(at))->anchor); // no uber object
+        withSections = place.get();
+        section(4, 3, at);
+        CHECK((position(game, at) == Vec{100, 201, 300}));
+        section(4, 999, at); // no such marker
+        CHECK((position(game, at) == Vec{instance->position.x, instance->position.y, instance->position.z}));
+        section(5, 3, at); // no such section
+        CHECK(static_cast<const AnchorValue*>(static_cast<void*>(at))->anchor && (position(game, at) == Vec{0, 0, 0}));
+        withSections = nullptr;
+        script->m_instance = nullptr;
     }
 
     { // music
@@ -428,6 +692,10 @@ int main() {
             CHECK(go(100, 0, 0) == "1+1 ");
 
             CHECK(go(0, 0, 0) == "1-0 ");
+            {   // the player is reported with any script of an instance, as spawn points can have their own
+                thing->position.x = 1000;
+                CHECK(run(Vector3 {100, 0, 0}, thing) == "3+1 " && run(Vector3 {}, thing) == "3-0 ");
+            }
             {   // Cones and beams along the x axis of the anchor, with walls and things in the way
                 static constexpr float meter = 316.05f;
                 instance->position = Vector3 {0, 0, meter};
@@ -500,6 +768,21 @@ int main() {
                 id = 0;
                 game.call(ACTORSENSOR, 5, sensor, nullptr, DataValue {.nativeValue = &id});
                 CHECK(go(5 * meter, 0, 0) == "1-0 ");
+                {   // but what carries the sensor does not block its view, and others still do
+                    Value mounted(game.native(ANCHOR));
+                    const Anchor on {3};
+                    static_cast<AnchorValue*>(static_cast<void*>(mounted))->Set(&on);
+                    const Vector3 place = thing->position;
+                    thing->position = Vector3 {0, 0, meter};
+                    game.call(ACTORSENSOR, 2, sensor, nullptr, DataValue {.nativeValue = mounted});
+                    CHECK(go(5 * meter, 0, 0) == "1+1 " && go(-5 * meter, 0, 0) == "1-0 ");
+                    StreamTracker[3].used = 1;
+                    CHECK(go(5 * meter, 0, 0) == "");
+                    StreamTracker[3].used = 0;
+                    thing->position = place;
+                    game.call(ACTORSENSOR, 2, sensor, nullptr, DataValue {.nativeValue = at});
+                    CHECK(go(5 * meter, 0, 0) == "");
+                }
 
                 id = 3;
                 CHECK(!look({CollisionQuery::SIGHT, &id, 1}));

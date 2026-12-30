@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <cstdlib>
 #include "NativeScriptType.h"
 #include "PackageBinaryLoader.h"
 #include "ScriptManager.h"
@@ -14,10 +13,9 @@ void ScriptBinaryLoader::LoadScriptType(ScriptType *ty) {
 
 void ScriptBinaryLoader::Link() {
 	// sort by inheritance depth
-	if (m_links.size() > 2)
-		qsort(m_links.data(), m_links.size(), sizeof(LinkData), [](void const *a, void const *b) -> int {
-			return ((LinkData*)a)->m_inheritanceDepth - ((LinkData*)b)->m_inheritanceDepth;
-		});
+	std::stable_sort(m_links.begin(), m_links.end(), [](const LinkData& a, const LinkData& b) {
+		return a.m_inheritanceDepth < b.m_inheritanceDepth;
+	});
 
 	// call InitType and propagate downwards
 	for (auto& link : m_links) {

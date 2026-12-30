@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 
 namespace dtp {
@@ -60,6 +61,7 @@ struct UberObjectProp {
 			uint32_t signal;
 			uint8_t input; // for the player: 8 use, 10 (hex A) containers and drawers, 14 (hex E) weak walls
 			Query *query;
+			const char *message; // 0x2E, the name of a message
 		};
 		uint8_t byte20; // 20
 		uint8_t gap21[0x2A-0x21];
@@ -229,7 +231,9 @@ struct IntroDataUberObject {
 	uint32_t *email; // 48, email_database.drm must be loaded separately to retrieve
 	uint32_t numConditionalEMail; // 4C
 	void *conditionalEMail; // 50
-	uint8_t gap54[0x5C-0x54];
+	uint8_t gap54[4];
+	uint8_t byte58; // 58, a bool for scripts, see uberobjectbase 15. Only in types with links
+	uint8_t gap59[3];
 	uint32_t keycode; // 5C
 	uint8_t gap60[0x68-0x60];
 	UberObjectLink *links; // 68
@@ -254,5 +258,7 @@ static_assert(sizeof(UberObjectProp::Condition) == 0x10 && sizeof(UberObjectProp
 	sizeof(UberObjectProp::ConditionalAction) == 0x44 && sizeof(UberObjectProp::Command) == 0x44 &&
 	sizeof(UberObjectProp::FlagCondition) == 8 && sizeof(UberObjectLink) == 0xC);
 static_assert(sizeof(void*) != 4 || sizeof(UberObjectProp::Reaction) == 0x24);
+static_assert(sizeof(void*) != 4 || (offsetof(IntroDataUberObject, byte58) == 0x58 &&
+	offsetof(IntroDataUberObject, keycode) == 0x5C && offsetof(IntroDataUberObject, numDefaultPrograms) == 0xE0));
 
 }

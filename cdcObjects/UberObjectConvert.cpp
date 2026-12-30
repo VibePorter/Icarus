@@ -68,7 +68,11 @@ class Converter {
 
 	bool transition(const Block& block, Prop::Transition& out) {
 		COPY_WORDS(Prop::Transition, dword0, trigger, 0, 0x1C);
-		if (out.trigger != 11)
+		if (out.trigger == 0x2E) {
+			out.message = nullptr;
+			if (!block.string(record, 0x1C, out.message))
+				return false;
+		} else if (out.trigger != 11)
 			out.signal = block.word(0x1C);
 		else if (out.query = nullptr; !queryAt(block, 0x1C, out.query))
 			return false;

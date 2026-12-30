@@ -16,8 +16,12 @@
 #include "cdcWorld/InstanceManager.h"
 #include "cdcWorld/IntroExtraDataConvert.h"
 #include "cdcWorld/LevelConvert.h"
+#include "cdcWorld/Scenario.h"
 #include "cdcWorld/SceneLayer.h"
+#include "cdcNative/game/NsScenario.h"
+#include "cdcScript/ScriptStorage.h"
 #include "game/dtp/objecttypes/globalplayerinfo.h"
+#include "game/script/game/NsScenario.h"
 #include <functional>
 #include <string>
 #include <windows.h>
@@ -39,7 +43,8 @@ static std::vector<std::string> introduced;
 static uint32_t markersCreated;
 Instance* InstanceManager::s_chain = nullptr;
 Instance* Instance::IntroduceInstance(Intro* intro, int16_t unit, bool) {
-    CHECK(!STREAM_GetStreamUnitWithID(unit)->scriptObject.Get()); // starts when all instances are there
+    const StreamUnit* at = STREAM_GetStreamUnitWithID(unit);
+    CHECK(at->coreUnit || !at->scriptObject.Get()); // that of a level starts when all instances are there
     introduced.push_back(std::to_string(intro->uniqueID) + "/" + std::to_string(intro->objectListIndex) + "/" + std::to_string(unit));
     return nullptr;
 }
@@ -522,6 +527,214 @@ static void checkExtraData(Intro* intros) {
     if (native) for (int i = 0; i < 2; ++i) CHECK(!STREAM_GetIntroExtraData(&intros[1], 0x5B));
 }
 
+// Scripts derived from the native types of scenarios, whose functions can be called from here
+constexpr uint32_t SCENARIOSCRIPT = 910, MANAGERSCRIPT = 911, SCENARIOS = 501, PLACE = 33, OTHERPLACE = 34;
+static uint32_t events[2];
+static void onEvent5(void*, int32_t numArgs, DataValue*, void*) { CHECK(!numArgs); ++events[0]; }
+static void onEvent6(void*, int32_t numArgs, DataValue*, void*) { CHECK(!numArgs); ++events[1]; }
+
+static Part nativeScript(uint32_t id, const char* name, const std::vector<bool>& takesBool) {
+    Builder script(id, 0);
+    const auto count = uint32_t(takesBool.size());
+    script.part.put(0x1C, 8);
+    script.part.local(0x0C, script.text("game/script/game/game"));
+    script.part.local(0x10, script.text(name));
+    std::vector<uint32_t> prototypes;
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto at = script.add({0, i << 16, 0, 0, DataType::DTVOID, 0, 0});
+        script.part.byId(at, SCRIPT, id);
+        if (takesBool[i]) script.part.local(at + 0x0C, script.members({{DataType::BOOL, 0, 0}}));
+        prototypes.push_back(at);
+    }
+    const auto functions = script.array(count, std::vector<uint32_t>(count * 7));
+    script.part.local(0x38, functions);
+    const auto tables = script.add(std::vector<uint32_t>(count));
+    for (uint32_t i = 0; i < count; ++i) {
+        script.part.local(functions + i * 0x1C, prototypes[i]);
+        script.part.put(functions + i * 0x1C + 4, Function::NATIVE);
+        const auto table = script.add({1, 0});
+        script.part.local(table + 4, functions + i * 0x1C);
+        script.part.local(tables + i * 4, table);
+    }
+    script.part.put(0x3C, count);
+    script.part.local(0x44, tables);
+    return script.part;
+}
+
+struct UnitOf { const char* name; uint32_t unit, parent; };
+static Part scenario(uint32_t id, uint32_t script, const std::vector<UnitOf>& units, uint32_t count, uint32_t keeps = 0) {
+    Part part{7, id, std::vector<char>(0x10 + units.size() * 0x28)};
+    part.put(0, script);
+    part.put(4, count);
+    part.local(8, 0x10);
+    part.put(0xC, keeps);
+    for (uint32_t i = 0; i < units.size(); ++i) {
+        const uint32_t text = 0x10 + uint32_t(units.size()) * 8 + i * 0x20;
+        part.local(0x10 + i * 8, text);
+        part.put(0x10 + i * 8 + 4, units[i].unit | units[i].parent << 16);
+        std::strcpy(part.bytes.data() + text, units[i].name);
+    }
+    return part;
+}
+
+static void checkScenarios(ScriptManager& manager) {
+    const auto databaseFile = path(pathPrefix, "scenario_database.drm");
+    CHECK(!SCENARIO_LoadDatabase() && !SCENARIO_Find(SCENARIOS)); // no file
+    writeFile(databaseFile, build({Part{0, 1, {4, 0, 0}}}));
+    CHECK(!SCENARIO_LoadDatabase() && !ResolveObject::find(databaseFile.c_str()));
+
+    RegisterScenarios(manager);
+    Part root{0, 1, std::vector<char>(32)};
+    root.put(0, 7);
+    for (uint32_t i = 0; i < 7; ++i) root.put(4 + i * 4, i == 6 ? 999 : SCENARIOS + i); // the last does not exist
+    writeFile(databaseFile, build({root, nativeScript(SCENARIOSCRIPT, "scenario", {false, false, true, false, false, false, false}),
+        nativeScript(MANAGERSCRIPT, "scenariomanager", {true}),
+        scenario(SCENARIOS, SCENARIOSCRIPT, {{"scna", 40, PLACE}, {"scnb", 41, OTHERPLACE}, {"gone", 42, PLACE}}, 3, 1),
+        scenario(SCENARIOS + 1, SCENARIOSCRIPT, {}, 0),
+        scenario(SCENARIOS + 2, SCENARIOSCRIPT, {{"scna", 40, PLACE}}, native ? 5000 : 1),
+        scenario(SCENARIOS + 3, 920, {{"scna", 40, PLACE}}, 1), // no script
+        scenario(SCENARIOS + 4, MANAGERSCRIPT, {{"scna", 40, PLACE}}, 1), // a script of another kind
+        scenario(SCENARIOS + 5, SCENARIOSCRIPT, {{native ? "broken" : "gone", 43, PLACE}}, 1)}));
+    for (auto [name, id] : {std::pair{"scna", 40u}, {"scnb", 41u}, {"place", PLACE}, {"next", OTHERPLACE}}) {
+        auto unit = flareUnit();
+        unit[0].id = 600 + id; // the first section with an id is used for all
+        unit[0].put(LEVEL + 0x18, id);
+        writeFile(path(pathPrefix, (std::string(name) + ".drm").c_str()), build(unit));
+    }
+    const auto collect = [] { GarbageCollector::s_instance->Collect(); return GarbageCollector::s_instance->NumObjects(); };
+    const auto named = STREAM_GetStreamUnitWithName;
+
+    for (int pass = 0; pass < 2; ++pass) {
+        CHECK(SCENARIO_LoadDatabase() && SCENARIO_LoadDatabase());
+        CHECK(SCENARIO_GetAll().size() == (native ? 3 : 4) && !SCENARIO_Find(SCENARIOS + 2) == native);
+        CHECK(!SCENARIO_Find(SCENARIOS + 3) && !SCENARIO_Find(SCENARIOS + 4) && !SCENARIO_Find(999));
+        ScriptType* type = scriptHandler.FindScript(SCENARIOSCRIPT);
+        type->blob->m_functions[5].nativeFunc = onEvent5;
+        type->blob->m_functions[6].nativeFunc = onEvent6;
+        events[0] = events[1] = 0;
+        // Found like scripts do it
+        const auto get = [](uint32_t id) {
+            GCObject* object = nullptr;
+            ScenarioRefGet(&id, 0, nullptr, &object);
+            GCPtr<NsScenario> script(static_cast<NsScenario*>(object));
+            GCAssign<GCObject>(object, nullptr);
+            return script;
+        };
+        const auto call = [](NsScenario* script, uint32_t function, bool argument = false) {
+            DataValue argumentValue{};
+            argumentValue.int8Value = argument;
+            uint8_t result = 7;
+            script->GetType()->blob->m_functions[function].nativeFunc(script, function == 2, &argumentValue, &result);
+            return result;
+        };
+        GCPtr<NsScenario> script = get(SCENARIOS), empty = get(SCENARIOS + 1), broken = get(SCENARIOS + 5);
+        CHECK(script && script->m_scenario == SCENARIO_Find(SCENARIOS) && empty && broken && !get(999).Get());
+
+        // Without a level
+        call(script, 2);
+        CHECK(!events[1] && call(script, 4) == 0);
+        call(empty, 1);
+        CHECK(events[0] == 1 && call(empty, 4) == 1);
+        SCENARIO_Update();
+
+        introduced.clear();
+        StreamUnit* place = STREAM_LevelLoadAndInit("place");
+        CHECK(place && !place->scenarioId && !place->coreUnit && introduced.size() == 3 && !named("scna"));
+        introduced.clear();
+
+        call(script, 0); // preload
+        StreamUnit* unit = named("scna");
+        CHECK(unit && unit->hidden && unit->coreUnit == place && unit->scenarioId == SCENARIOS && !named("scnb") && !named("gone"));
+        for (int i = 0; i < 2; ++i) SCENARIO_Update();
+        CHECK(unit->level && unit->StreamUnitID == 40 && unit->hidden && introduced.empty());
+        CHECK(unit->scriptObject.Get() && unit->scriptObject->m_unit == unit && call(script, 4) == 0);
+        place->imfShowRange[1] = 1;
+        call(script, 1);
+        CHECK(events[0] == 2 && call(script, 4) == 1 && !unit->hidden);
+        call(script, 1); // is active
+        call(script, 0);
+        for (int i = 0; i < 2; ++i) SCENARIO_Update();
+        // The players are for levels
+        CHECK(events[0] == 2 && (introduced == std::vector<std::string>{"100/1/40", "102/3/40"}) && unit->imfShowRange[1] == 2);
+
+        // A level that comes later
+        introduced.clear();
+        CHECK(STREAM_LevelLoadAndInit("next") && named("scnb"));
+        CHECK(introduced.size() == 3);
+        SCENARIO_Update();
+        CHECK(introduced.size() == 5 && introduced[3] == "100/1/41" && named("scnb")->coreUnit == named("next"));
+
+        // The units go with their level and come back with it
+        STREAM_DumpUnit(place, false);
+        CHECK(place->used == 4 && unit->used == 4 && !unit->scriptObject.Get() && named("scnb"));
+        STREAM_FreeResources();
+        CHECK(!unit->used && !unit->coreUnit && !unit->scenarioId);
+        place = STREAM_LevelLoadAndInit("place");
+        SCENARIO_Update();
+        CHECK(place && named("scna") && introduced.back() == "102/3/40" && introduced.size() == 10);
+
+        call(script, 2, pass);
+        unit = named("scna");
+        CHECK(events[1] == 1 && call(script, 4) == 0 && unit && named("scnb")); // until the update
+        call(script, 2);
+        SCENARIO_Update();
+        CHECK(events[1] == 1 && unit->used == 4 && !named("scna") && !named("scnb"));
+        STREAM_FreeResources();
+
+        // Without preload, and stopped before it is loaded
+        call(script, 1);
+        SCENARIO_Update();
+        CHECK(introduced.size() == 14 && named("scna"));
+        call(script, 2);
+        SCENARIO_Update();
+        STREAM_FreeResources();
+        call(script, 1);
+        call(script, 2);
+        SCENARIO_Update();
+        STREAM_FreeResources();
+        CHECK(introduced.size() == 14 && !named("scna") && !named("scnb"));
+        call(script, 1);
+        STREAM_DumpUnit(place, false); // before the update
+        CHECK(!named("scna"));
+        STREAM_FreeResources();
+        CHECK(STREAM_LevelLoadAndInit("place"));
+        SCENARIO_Update();
+
+        call(broken, 1); // stays without its unit
+        for (int i = 0; i < 2; ++i) SCENARIO_Update();
+        CHECK(call(broken, 4) == 1 && !named("broken") && named("scna"));
+
+        // The scenariomanager stops all
+        const auto before = events[1];
+        auto stopAll = scriptHandler.FindScript(MANAGERSCRIPT)->blob->m_functions[0].nativeFunc;
+        for (int i = 0; i < 2; ++i) {
+            DataValue save{};
+            stopAll(nullptr, 1, &save, nullptr);
+            CHECK(events[1] == before + 3 && call(script, 4) == 0 && call(empty, 4) == 0);
+        }
+        SCENARIO_Update();
+        CHECK(!named("scna") && named("place"));
+        STREAM_FreeResources();
+
+        call(script, 1);
+        if (pass) SCENARIO_Update();
+        SCENARIO_Destroy();
+        SCENARIO_Destroy();
+        CHECK(!named("scna") && !named("scnb") && named("place") && SCENARIO_GetAll().empty() && !script->m_scenario);
+        for (uint32_t i = 0; i < 4; ++i) call(script, i); // nothing happens
+        CHECK(call(script, 4) == 0 && !get(SCENARIOS).Get());
+        SCENARIO_Update();
+        script = empty = broken = nullptr;
+        STREAM_DumpAllLevels(0, false);
+        STREAM_FreeResources();
+        CHECK(!collect() && !scriptHandler.FindScript(SCENARIOSCRIPT) && !ResolveObject::find(databaseFile.c_str()));
+        CHECK(!getByObjectListIndex(1)->resolveObject && !getByObjectListIndex(3)->resolveObject);
+        for (auto& any : StreamTracker) CHECK(!any.used);
+    }
+    for (auto name : {"scenario_database.drm", "scna.drm", "scnb.drm", "place.drm", "next.drm"})
+        CHECK(DeleteFileA(path(pathPrefix, name).c_str()));
+}
+
 // Loads units from files through stream.cpp
 static void checkStream() {
     std::snprintf(buildType, sizeof buildType, "icl%lu", GetCurrentProcessId());
@@ -541,7 +754,18 @@ static void checkStream() {
     for (auto name : {"box", "jensen", "lamp", "player"}) {
         writeFile(path(pathPrefix, (std::string(name) + ".drm").c_str()), build({Part{0, uint32_t(name[0]), std::vector<char>(4)}}));
     }
-    writeFile(path(pathPrefix, "unit.drm"), build(flareUnit()));
+    {
+        // With neighbours, one of which is the unit of the region
+        auto parts = flareUnit();
+        Part& level = parts[0];
+        level.bytes.resize(BYTES + 2 * 16 + 32);
+        zero(level, BYTES, BYTES + 2 * 16);
+        level.put(UNIT + 0x64, 2), level.local(UNIT + 0x68, BYTES);
+        level.local(BYTES + 12, BYTES + 32), level.local(BYTES + 16 + 12, BYTES + 40);
+        std::memcpy(level.bytes.data() + BYTES + 32, "next", 5);
+        std::memcpy(level.bytes.data() + BYTES + 40, "a__masterunit", 14);
+        writeFile(path(pathPrefix, "unit.drm"), build(parts));
+    }
     auto broken = fixture();
     broken[0].id = 6;
     broken[0].put(ADMDAT + 0x14, 5000);
@@ -596,6 +820,8 @@ static void checkStream() {
     Intro* intros = level->admdData->objects;
     CHECK(intros[0].field3C == 0x40 && intros[1].objectListIndex == 2 && !std::strcmp(level->unitData->name, "units\\box"));
     CHECK(STREAM_LevelLoadAndInit("unit") == unit && markersCreated == 1); // is there already
+    const char *master = STREAM_GetMasterUnitName(unit);
+    CHECK(master && !std::strcmp(master, "a__masterunit") && !STREAM_GetMasterUnitName(nullptr));
 
     checkExtraData(intros);
 
@@ -651,6 +877,7 @@ static void checkStream() {
     }
     CHECK(!GarbageCollector::s_instance->NumObjects());
     if (native) CHECK(!ResolveObject::find(path(pathPrefix, "broken.drm").c_str()));
+    checkScenarios(manager);
 
     for (auto name : {"objectlist.txt", "objlist.dat", "box.drm", "jensen.drm", "lamp.drm", "player.drm", "unit.drm", "other.drm", "plain.drm", "named.drm", "first.drm"})
         CHECK(DeleteFileA(path(pathPrefix, name).c_str()));

@@ -215,6 +215,8 @@ int main(){
     movie=script({0x99,2,0,0xfb,0xff});StartupLimits limits;limits.instructions=20;
     CHECK(!runStartup(movie,report,limits)&&report.status=="AVM1 instruction budget");
     movie=script({0x99,2,0,0xfd,0xff});CHECK(!runStartup(movie,report)&&report.status=="AVM1 branch into operand");
+    movie=script({0x96,1,0,2,0x55,0x26,0});CHECK(runStartup(movie,report)&&report.traces==std::vector<std::string>{"null"});
+    movie=script({0x96,1,0,3,0x55,0x26,0});CHECK(runStartup(movie,report)&&report.traces==std::vector<std::string>{"null"});
     movie=script({0x50,0});CHECK(!runStartup(movie,report)&&report.status=="AVM1 operand stack underflow");
     movie=script({0x17,0});CHECK(runStartup(movie,report)&&report.emptyDiscards==1);
     movie=script({0x96,2,0,8,0,0});CHECK(!runStartup(movie,report)&&report.status=="constant pool index");

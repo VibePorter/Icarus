@@ -332,9 +332,17 @@ void Objective::forfeitNoAlarmBonus(const char *groupName) {
 	}
 }
 
-void Objective::updateForScriptableLocator(uint32_t groupIndex, uint32_t uiLocatorId, bool active) {
-	Locator *l = &m_locators[groupIndex][uiLocatorId];
+bool Objective::updateForScriptableLocator(uint32_t groupIndex, uint32_t uiLocatorId, bool active) { // 0x6D79C0
+	if (groupIndex >= m_dtpObjective->numLocatorGroups || uiLocatorId >= m_dtpObjective->locatorGroups[groupIndex].numLocators)
+		return false; // retail does not check
+	m_locators[groupIndex][uiLocatorId].isActive = active;
 	// TODO: send message 10
+	return true;
+}
+
+bool Objective::isLocatorActive(uint32_t groupIndex, uint32_t uiLocatorId) const {
+	return groupIndex < m_dtpObjective->numLocatorGroups && uiLocatorId < m_dtpObjective->locatorGroups[groupIndex].numLocators &&
+		m_locators[groupIndex][uiLocatorId].isActive;
 }
 
 bool Objective::shouldBeListedBefore(const Objective& other) const {

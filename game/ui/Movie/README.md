@@ -76,3 +76,12 @@ movie_menu globaloutershell.raw.drm globaldatabase.raw.drm locals.bin out.png --
 ```
 
 Keys are Windows codes: 13 Enter, 27 Escape, 37 to 40 the arrows. `--tree _root` prints the clips below a path, and `MOVIE_TRACE=1` prints what the scripts trace. Keep the output outside the checkout.
+
+In-game screens: `MoviePlayer::load` also accepts an explicit movie data ID. The diagnostic player can run health-bar 87489 and reticle 87499. The engine displays the unbound reticle layer but hides the health movie because its authored sample value of 100 is misleading without health data. Escape opens pause movie 87518. Resume stops the pause UI and restores gameplay time/control. Shared HUD composition and popup-dependent pause actions remain incomplete; see docs/UI_PROGRESS.md for checks and limitations. `movie_menu --movie <id>` selects a screen from the supplied raw UI bundle.
+
+`PauseSession` uses the pause movie's own Window_Popup for confirmed exit/title requests, centers it from scene bounds, and restores the lower windows after cancellation. The engine consumes accepted actions at the next frame boundary. Return to title releases the streamed level and rebuilds the menu. Hold/repeat acceptance is filtered until release. The shared popup-system movie for settings is still missing. See docs/UI_PROGRESS.md for checks.
+
+
+The title and pause players share a `MenuSettings` instance owned by `SettingsStore` in the engine. Slider changes apply to the camera and audio voices; subtitles and HUD visibility use the same model. Settings save after a short quiet interval and on exit, to the per-user Icarus settings file. `ICARUS_SETTINGS_FILE` supplies an explicit file for isolated checks. A damaged file is preserved as `.invalid` before a changed profile replaces it. Writes use a temporary sibling and atomic replacement. `movie_menu --settings <path>` uses this storage path for diagnostic runs; without that option it keeps its previous in-memory behavior.
+
+The player-facing objectives journal uses the native UI renderer and live `ObjectiveManager` state. Its view retains a mission data ID instead of a pointer across frames. The authored missions-log movie currently stops on unsupported bold/mixed rich text; it is not substituted with fabricated mission data.

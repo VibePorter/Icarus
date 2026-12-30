@@ -23,6 +23,7 @@ struct MovieFile {
     uint16_t frameCount = 0;
     bool gfx = false;
     std::vector<uint8_t> bytes; // Decompressed file; no engine pointers.
+    size_t containerPadding=1; // bytes to the aligned resource count; legacy fixtures default to one
     std::vector<uint8_t> containerTail; // Engine metadata after the length-delimited movie; opaque for now.
     std::vector<Tag> tags;
 };

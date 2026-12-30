@@ -5,6 +5,7 @@
 #include <unordered_set>
 #include "config.h"
 #include "SceneLayer.h" // for StreamingCallback
+#include "Scenario.h"
 #include "stream.h"
 #include "StreamUnit.h"
 #include "cdcFile/FileHelpers.h"
@@ -247,14 +248,14 @@ void STREAM_FreeResources() { // line 976
 			unit.level = nullptr;
 			unit.used = 0;
 			unit.StreamUnitID = 0;
-			// unit.dword4 = 0;
+			unit.scenarioId = 0;
 			// unit.FrameCount_B4 = 0;
 			// unit.flagsA = 0;
-			// unit.hidden9 = 0;
+			unit.hidden = false;
 			unit.resolveObject = nullptr;
 			// unit.word9A = 0;
 			// unit.dword9C = 0;
-			// unit.coreUnit = nullptr;
+			unit.coreUnit = nullptr;
 		}
 	}
 }
@@ -286,9 +287,10 @@ StreamUnit *STREAM_GetAndInitStreamUnitWithID(const char *name, int32_t id) { //
 	unit->StreamUnitID = id; // might be a dummy ID, put proper ID in STREAM_LoadLevelReturn
 	// unit->wordA = 0;
 	// unit->word240 = 0;
-	// unit->dword4 = 0;
+	unit->scenarioId = 0;
 	// unit->dwordB4 = 0;
-	// unit->byte9 = 0;
+	unit->hidden = false;
+	unit->introduced = false;
 	// unit->dword9C = 0;
 	unit->coreUnit = nullptr;
 	unit->sceneCellGroup = nullptr;
@@ -336,6 +338,8 @@ void STREAM_FinishLoad(StreamUnit *unit) { // line 1658
 	// TODO
 	SceneLayer::PostStreamIn(unit); // this calls UnitLoaded()
 	// TODO
+	if (unit->coreUnit)
+		createUnitScript(unit); // retail does not wait for the objects. STREAM_LevelLoadAndInit has the one of the level
 }
 
 #ifdef ICARUS_NATIVE_RESOURCES
@@ -349,6 +353,25 @@ static Level *nativeLevel(ResolveObject *resolveObj) {
 	return native ? &native->level : nullptr;
 }
 #endif
+
+const char *STREAM_GetMasterUnitName(StreamUnit *unit) {
+	if (!unit || !unit->used || !unit->level || !unit->level->unitData)
+		return nullptr;
+#ifdef ICARUS_NATIVE_RESOURCES
+	auto *resolveObj = unit->resolveObject;
+	if (!resolveObj || !resolveObj->nativeRoot)
+		return nullptr;
+	return static_cast<NativeLevel*>(resolveObj->nativeRoot.get())->masterUnit;
+#else
+	const auto *data = unit->level->unitData;
+	struct Neighbour { uint32_t unknown[3]; const char *name; };
+	const auto *neighbours = reinterpret_cast<const Neighbour*>(data->dword68);
+	for (uint32_t i = 0; neighbours && i < data->dword64; i++)
+		if (neighbours[i].name && std::strstr(neighbours[i].name, "masterunit"))
+			return neighbours[i].name;
+	return nullptr;
+#endif
+}
 
 void *STREAM_GetIntroExtraData(dtp::Intro *intro, uint32_t family) {
 #ifdef ICARUS_NATIVE_RESOURCES
@@ -400,6 +423,26 @@ void STREAM_StreamLoadLevelReturn(void *loadData, void *data, void *data2, Resol
 	// TODO
 }
 
+static void loadUnit(StreamUnit *unit, void (*callback)(void*, void*, void*, ResolveObject*)) {
+	char filename[256];
+	GameShell::LOAD_UnitFileName(filename, (const char*)unit->name);
+	ResolveObject *resolveObject = ResolveObject::create(
+		filename,
+		callback,
+		0,
+		unit,
+		(void**)&unit->level, // put pointer to blob here
+		0,
+		0,
+		0,
+		cdc::FileRequest::NORMAL
+	);
+	unit->resolveObject = resolveObject;
+	// The callback is not used if the resource was still loaded.
+	if (resolveObject->m_pRecord && setLevel(unit, resolveObject))
+		STREAM_FinishLoad(unit);
+}
+
 StreamUnit *STREAM_LoadLevel(const char *baseAreaName, StreamUnitPortal *streamPortal, bool loadObjects) { // line 2085
 	// TODO
 	if (true) {
@@ -408,41 +451,61 @@ StreamUnit *STREAM_LoadLevel(const char *baseAreaName, StreamUnitPortal *streamP
 		if (streamPortal)
 			i = streamPortal->word84;
 		StreamUnit *unit = STREAM_GetAndInitStreamUnitWithID(baseAreaName, i);
-		if (unit) {
-			char filename[256];
-			GameShell::LOAD_UnitFileName(filename, baseAreaName);
-			ResolveObject *resolveObject;
-			if (streamPortal) {
-				resolveObject = ResolveObject::create(
-					filename,
-					&STREAM_StreamLoadLevelReturn,
-					0,
-					unit,
-					(void**)&unit->level, // put pointer to blob here
-					0,
-					0,
-					0,
-					cdc::FileRequest::NORMAL
-				);
-			} else {
-				resolveObject = ResolveObject::create(
-					filename,
-					&STREAM_LoadLevelReturn,
-					0,
-					unit,
-					(void**)&unit->level, // put pointer to blob here
-					0,
-					0,
-					0,
-					cdc::FileRequest::NORMAL
-				);
-			}
-			unit->resolveObject = resolveObject;
-			// The callback is not used if the resource was still loaded.
-			if (resolveObject->m_pRecord && setLevel(unit, resolveObject))
-				STREAM_FinishLoad(unit);
-		}
+		if (unit)
+			loadUnit(unit, streamPortal ? &STREAM_StreamLoadLevelReturn : &STREAM_LoadLevelReturn);
 		return unit;
+	}
+}
+
+StreamUnit *STREAM_LoadScenarioUnit(const char *name, StreamUnit *parent, uint32_t scenarioId) { // 0x61F640
+	if (StreamUnit *preexisting = STREAM_GetStreamUnitWithName(name))
+		return preexisting;
+	char filename[256];
+	if (std::strlen(name) < sizeof(StreamUnit::name))
+		GameShell::LOAD_UnitFileName(filename, name);
+	else
+		return nullptr;
+	if (!getDefaultFileSystem()->FileExists(filename)) // the database names some that retail does not have
+		return nullptr;
+	StreamUnit *unit = STREAM_GetAndInitStreamUnitWithID(name, -1);
+	if (!unit) {
+		fprintf(stderr, "Too many units, %s is not loaded\n", name);
+		return nullptr;
+	}
+	unit->scenarioId = scenarioId;
+	unit->hidden = true;
+	unit->coreUnit = parent;
+	loadUnit(unit, &STREAM_StreamLoadLevelReturn);
+	return unit;
+}
+
+void STREAM_UpdateScenarioUnits() {
+	bool any = false;
+	for (auto &unit : StreamTracker)
+		any |= unit.used == 1 && unit.coreUnit && !unit.introduced;
+	if (!any)
+		return;
+	// HACK: retail loads them and their objects over many frames
+	getDefaultFileSystem()->processAll();
+	for (auto &unit : StreamTracker) {
+		if (unit.used != 1 || !unit.coreUnit || unit.introduced)
+			continue;
+		if (!unit.level) { // malformed
+			fprintf(stderr, "Unit %s could not be loaded\n", unit.name);
+			Resolve::Release(unit.resolveObject);
+			unit.resolveObject = nullptr;
+			unit.used = 0;
+			continue;
+		}
+		if (unit.hidden)
+			continue;
+		unit.introduced = true; // first, scripts of the objects can start and stop scenarios
+		dtp::ADMD *admd = unit.level->admdData; // 0x61E5A0
+		for (uint32_t i = 0; i < admd->numObjects; i++)
+			if (!isPlayer(admd->objects[i].objectListIndex))
+				Instance::IntroduceInstance(&admd->objects[i], unit.StreamUnitID, /*force=*/ false);
+		if (unit.coreUnit->imfShowRange[1]) // if the level shows its own
+			unit.imfShowRange[1] = int(admd->numIMFRefs);
 	}
 }
 
@@ -476,12 +539,20 @@ void STREAM_DumpUnitScript(StreamUnit *unit) { // line 2511
 }
 
 void STREAM_DumpUnit(StreamUnit *unit, bool doSave) { // line 2524
+	if (!unit->used || unit->used == 4)
+		return;
+	if (!unit->level && unit->resolveObject)
+		getDefaultFileSystem()->processAll(); // a unit of a scenario that did not load yet
+	for (auto &other : StreamTracker) // the units that scenarios added to it
+		if (other.used == 1 && other.coreUnit == unit)
+			STREAM_DumpUnit(&other, doSave);
 	printf("STREAM_DumpUnit %p StreamUnitID=%d\n", unit, unit->StreamUnitID);
 	// TODO
 	STREAM_RemoveInstancesWithIDInInstanceList(unit, doSave);
 	// TODO
 	uint32_t previousUseState = unit->used;
 	unit->used = 4;
+	unit->imfShowRange[1] = 0;
 	// TODO
 	STREAM_DumpUnitScript(unit);
 	if (unit->level) {
@@ -573,6 +644,7 @@ StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName) { // line 2855
 		Instance::IntroduceInstance(&admd->objects[i], streamUnit->StreamUnitID, /*force=*/ false);
 	}
 	createUnitScript(streamUnit); // it can use them. Retail does both in STREAM_FinishLoad
+	SCENARIO_LevelLoaded(streamUnit); // this as well
 
 	// TODO
 	return streamUnit;

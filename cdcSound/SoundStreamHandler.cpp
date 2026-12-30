@@ -114,6 +114,7 @@ void SoundStreamHandler::Start() { // line 1143
 		channel.voice = Voice::s_voiceCollection.Create(channel.sample);
 		if (!channel.voice)
 			break;
+		static_cast<VoiceImpl*>(channel.voice)->bus=bus;
 		// if (m_channelCount > 1)
 		// 	voice->SyncWhenStarted();
 		// static_cast<VoiceImpl*>(channel.voice)->SetControls(channel.controls, channel.controls3d);

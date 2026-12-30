@@ -3,6 +3,7 @@
 #include "BlockCopy.h"
 #include "cdc/dtp/objectproperties/intermediatemesh.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
+#include "cdcWorld/Scenario.h"
 #include "game/LogicInput.h"
 #include "game/dtp/objective.h"
 #include "game/dtp/pickup.h"
@@ -236,6 +237,20 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 				value.showDtpId = entry.word(0);
 				value.dword4 = entry.word(4);
 				return true;
+			});
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::Scenario*) {
+	return convert<dtp::Scenario>(record, address, 0x10, [&](const auto& block, auto& out, Blocks& storage) {
+		out.scriptTypeId = block.word(0);
+		out.count = block.raw(4);
+		out.keepsState = block.word(0xC);
+		return array(record, block, 8, out.count, 8, storage, out.units,
+			[&](const SectionBlock& entry, dtp::ScenarioUnit& value) {
+				value.unitId = uint16_t(entry.word(4));
+				value.parentUnitId = uint16_t(entry.word(4) >> 16);
+				return storage.string(record, entry, 0, value.name);
 			});
 	});
 }

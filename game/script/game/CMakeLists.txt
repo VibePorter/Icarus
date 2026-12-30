@@ -1,7 +1,10 @@
 target_sources(dxhr PRIVATE
 	Anchor.cpp
+	AnimConditions.cpp
+	StoryChapter.cpp
 	GameValues.cpp
 	NativeMethods.cpp
+	NsActor.cpp
 	NsAlarmPanelMovieController.cpp
 	NsAugmentationWheelMovieController.cpp
 	NsBombMovieController.cpp
@@ -62,6 +65,7 @@ target_sources(dxhr PRIVATE
 	NsSaveLoadMovieController.cpp
 	NsScaleformMovieController.cpp
 	NsScaleformPromptController.cpp
+	NsScenario.cpp
 	NsSecurityHubMovieController.cpp
 	NsSelectionBoxMinimalMovieController.cpp
 	NsSelectionBoxMovieController.cpp
@@ -86,4 +90,6 @@ target_sources(dxhr PRIVATE
 	NtActorSensor.cpp
 	NtCinematic.cpp
 	NtMusic.cpp
+	NtSmartScript.cpp
+	NtSticky.cpp
 	NtSound.cpp)

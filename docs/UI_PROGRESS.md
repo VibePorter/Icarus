@@ -305,3 +305,136 @@ Gaps:
 * Only this movie runs. The HUD, pause menu, computers and other movies were not tried, and the language is English.
 
 Not run: comparison with the retail menu side by side, real mouse and keyboard in the last build, a gamepad, other window sizes than 624x441 in this build, FMOD, Rust, GNU, Linux and Switch.
+
+
+### First in-game screens, 2026-12-30
+
+The movie loader now selects an explicit movie data ID (default 87220 retains the main menu). `globalscaleformdatabase.drm` supplies the in-game screens. In-engine health-bar 87489 and reticle 87499 run as independent transparent layers after a level loads. No health, ammo, equipment, target or radar values are sent. Their own authored empty state can therefore be invisible. This is not a complete HUD: there is no shared movie hierarchy/API registration or radar layer yet. Controller movie 87480 starts independently in the diagnostic tool, but is not the engine's HUD compositor.
+
+Escape in gameplay opens authored PC pause movie 87518, releases the cursor, stops gameplay time and script/scenario processing, and keeps the UI ticking. Resume restores control. The pause movie is drawn above editor overlays, with letterboxing. Its texture remains alive through submission of the frame that resumes gameplay; deleting it immediately after queuing AddImage caused an access violation and was corrected. Escape also dismisses the screen. Save/load availability queries return false because those services do not exist. Popup-dependent actions, return to title, settings effects and complete pause audio remain unfinished. ExitGame is forwarded if the movie reaches that service, but its confirmation flow has not been validated. Audio playback is not globally suspended by this change. No manual desktop input test was made.
+
+Two loading assumptions blocked these movies: resource counts begin at the next four-byte boundary after the compressed movie, and movie descriptors can be embedded inside another DTP section. The resource reader now uses the container's actual alignment, accepts repeated identical named references, rejects conflicting IDs, and reads strings/sounds relative to each descriptor. The English font library is also registered at the observed four-parent import URL. Null/undefined AVM1 enumeration produces only its null sentinel, allowing the root HUD controller to enumerate its absent parent. Synthetic checks cover all resource padding lengths, invalid padding, enumeration, and sound descriptors at section offset zero and offset 0x100. `movie_menu --movie <id>` exposes the same loader for diagnostics.
+
+Verified MSVC 19.44, RelWithDebInfo, Rust off. Clean engine builds were followed by final source rebuilds after header changes (the source-junction dependency issue still applies). Full standalone suites passed 34/34 x64 and 36/36 Win32 in the shared gameplay tree. Movie tools passed 7/7 before adding movie_script to their CMake tests; AddressSanitizer tools including movie_script passed 8/8 on each width. The ASan builds were cleaned for shared movie layouts before the final targeted changes. Engine UI smoke runs on each width returned 0: New Game loaded det_sarifhq_rail_tutorial, the test opened pause after five world frames, accepted Resume after sixty UI frames, and completed ninety world frames excluding the paused interval. Frame-120 DX11 backbuffer captures matched byte for byte between widths and were visually inspected. This uses the application's input handler and renderer readback, not OS keyboard/mouse automation. Pause ambience sound 87419 is unavailable; shared HUD registration, optional child controller calls, object.concat and popup movie requests remain reported.
+
+Commands (all build directories and captures are external):
+
+```powershell
+cmake --build "$env:TEMP/icarus-ui-engine64" --config RelWithDebInfo --clean-first --parallel 4
+cmake --build "$env:TEMP/icarus-ui-engine86" --config RelWithDebInfo --clean-first --parallel 4
+# Final incremental rebuild after the changed sources/headers settle.
+# For each architecture, launch from its build directory with BIGFILE set:
+$env:ICARUS_MENU_SMOKE = 'pause'
+$env:ICARUS_SCENE_CAPTURE = Join-Path $env:TEMP 'icarus-ui-pause-engine64'
+# Start-Process <build>/RelWithDebInfo/dxhr.exe -WorkingDirectory <build> -PassThru;
+# retain its Handle, WaitForExit(), inspect ExitCode.
+foreach ($build in @('icarus-ui-tests64','icarus-ui-alias86')) {
+    cmake --build "$env:TEMP/$build" --config RelWithDebInfo --clean-first --parallel 4
+    ctest --test-dir "$env:TEMP/$build" -C RelWithDebInfo -j 4 --output-on-failure
+}
+# Matching MSVC ASan runtime on PATH for each width:
+# cmake --build <asan-tools> --config RelWithDebInfo --clean-first --parallel 4
+# ctest --test-dir <asan-tools> -C RelWithDebInfo --output-on-failure
+```
+
+Logs: temporary `icarus-ui-hud-{engine64,engine86,tools,asan64,asan86,suite64,suite86}*` and `icarus-ui-pause-engine{64,86}*`. No assets or captures were added to the repository. No animation graph files were changed by this UI work. Next: shared HUD movie/API composition, real data bindings as gameplay systems become available, popup movies and complete pause actions, then manual input/audio checks. Linux, ARM64, consoles, retail visual equivalence and GPU timing were not tested.
+
+
+### Pause confirmations, return to title and interaction prompts, 2026-12-30
+
+`PauseSession.h` connects Exit Game and Exit to Main Menu to the confirmation window already exported by pause movie 87518. The first request queues `mainPauseMenu_mc.loadWindowId(10, {actionIdOnConfirm: 0 or 1})` after the current event returns. The script constructs Window_Popup, supplies its localized question/buttons, and processes accept/cancel. The host centers the window using its measured bounds and ancestor transforms, dims the windows behind it, and restores them after cancellation. Only a matching second request from that live window commits the action. Pointer targeting and clip mouse-move handlers are restricted to the modal subtree while it is live; mouse events are routed to its authored doHitTestClick/doMouseMove methods. This fixes a reproduced click-through where Cancel also activated Exit underneath. The subtree restriction is cleared when the popup is removed. Duplicate confirmations are delivered once. A held accept key cannot accept the new window; release and a fresh press are required. The Win32 boundary also rejects repeated accept messages while confirmation is shown. Escape reaches the script's topmost window, so it cancels confirmation before it can resume gameplay.
+
+Return to title is a new deferred Gameloop action. At the next frame boundary, it clears terrain render instances, destroys scenarios, unloads streamed levels, releases resources and UI references into them, clears objective/sticky/pickup state, and constructs a fresh main menu. New Game reloads objectives and the level. It does not create save data. The inspector's selected mission moved out of a function-static slot so it can be cleared before objective destruction. Existing unrelated gameplay and animation edits remain intact.
+
+Visual inspection also exposed an authored sample health value of 100. The health movie is now kept off the world overlay until real health data is available; its standalone loader remains supported. The reticle layer remains unbound. Editor mouse/navigation input is disabled behind the pause modal.
+
+The world interaction hint now displays the actual bound action key and localized Use (string 13744) in a readable panel. It is generated from the existing nearest usable target picker each frame and uses the same target for the existing action input. No hint is drawn while paused, typing, looking away or out of range. Player-facing object-name metadata has not been verified; the hint deliberately has no target name and does not expose internal asset names. The research probes did not establish a name field and were removed. The underlying picker still uses the existing box/occlusion/range/facing/script checks; this work does not change doors' behavior or claim retail raycast equivalence.
+
+Original synthetic movie-script fixtures exercise modal input isolation/restoration, deferred open/accept, cancel/reopen, the two distinct actions, wrong-action rejection, duplicate rejection, held-key/release handling, bounds-based centering under a scaled/translated parent, and restoring the lower window's alpha. Tools and ASan tools passed 8/8 on x64 and Win32. Full standalone suites passed 34/34 x64 and 36/36 Win32 in the shared tree (MSVC 19.44, RelWithDebInfo, Rust off). Synthetic native DX11 fill/mask/straight-alpha checks passed on hardware and WARP; the debug layer is unavailable (debug=0). The interpreter now has a pointer-subtree API for modal targets. An asset-backed x64 ASan run exposed a stack overflow at pause startup. Splitting native dispatch out of ordinary recursive script calls reduced stack use without raising the process stack reserve or relaxing VM limits. Clean ASan tools passed 8/8 on both widths after this fix; each also loaded the owned pause movie and ran keyboard open, mouse Cancel, reopen and mouse Accept with one confirmed action and no sanitizer report. The resulting CPU captures matched byte for byte. Relevant engine sources and full suites were rebuilt after the final interpreter change.
+
+The opt-in engine smoke runner now has modes pause, pause-cancel, pause-title, pause-exit, pause-mouse and prompt. The pause cases cover repeated resume, repeated cancel/reopen before resume, two title/New Game cycles with zero live streamed units on each title return, confirmed quit, and mouse cancel/reopen/accept through the engine's client-coordinate input path. All six modes returned 0 on both widths. The prompt case finds a real usable section in the installed Sarif HQ scene, positions a test camera, observes `[E] Use`, then moves out of range and checks that the target is cleared. These are application input/scene tests and GPU backbuffer readbacks, not OS desktop automation or manual play. The test camera is confined to the prompt mode.
+
+```powershell
+# Existing external MSVC engine builds, both architectures:
+cmake --build "$env:TEMP/icarus-ui-engine64" --config RelWithDebInfo --parallel 4
+cmake --build "$env:TEMP/icarus-ui-engine86" --config RelWithDebInfo --parallel 4
+# With BIGFILE set to the installed archive, launch from each build directory:
+foreach ($mode in @('pause','pause-cancel','pause-title','pause-exit','pause-mouse','prompt')) {
+    $env:ICARUS_MENU_SMOKE=$mode
+    $env:ICARUS_SCENE_CAPTURE=Join-Path $env:TEMP "icarus-ui-actions-$mode-64"
+    # Start-Process <build>/RelWithDebInfo/dxhr.exe -WorkingDirectory <build> -PassThru;
+    # retain its Handle, WaitForExit(), inspect ExitCode. Repeat for Win32.
+}
+foreach ($build in @('icarus-ui-tests64','icarus-ui-alias86')) {
+    cmake --build "$env:TEMP/$build" --config RelWithDebInfo --parallel 4
+    ctest --test-dir "$env:TEMP/$build" -C RelWithDebInfo -j 4 --output-on-failure
+}
+# Movie tools: same commands for icarus-ui-tools and icarus-ui-analysis-asan64/86.
+# For ASan prepend the matching MSVC Hostx64/x64 or Hostx64/x86 runtime to PATH.
+& "$env:TEMP/icarus-ui-tools/RelWithDebInfo/movie_menu_dx11.exe"
+$env:ICARUS_MOVIE_WARP='1'
+& "$env:TEMP/icarus-ui-tools/RelWithDebInfo/movie_menu_dx11.exe"
+```
+
+Pause-confirmation GPU captures matched across architectures. Prompt-panel pixels matched; the complete world frames differed, and gameplay time in these UI runs uses measured frame time, so they do not establish whole-world rendering equivalence. Captures were visually inspected. Logs/captures remain external: `icarus-ui-pause-actions-*`, `icarus-ui-actions-final-<mode>-<width>*`, `icarus-ui-confirm-asan64/86*`. The diagnostic `movie_menu` uses the same confirmation policy for movie 87518 and adds `--catalog <key-or-exact-text>` for inspecting its bound localization. No proprietary assets, extracted scripts or captures were added. Remaining work includes the shared popup-system movie used by settings, complete HUD composition, verified target names, save/load, settings persistence, pausing audio and manual keyboard/mouse checks. Existing optional controller, object.concat and unavailable ambience diagnostics remain visible. Linux/ARM64/consoles and a retail visual comparison are unverified.
+
+
+## Applied settings and live objectives journal (2026-12-30)
+
+Title, pause and overlay movie hosts now share one `MenuSettings` model. `SettingsStore` loads physical values from `%LOCALAPPDATA%/Icarus/settings.cfg` on Windows (XDG/HOME fallback on non-Windows, not tested here). `ICARUS_SETTINGS_FILE` overrides the file for isolated tests. Saves debounce for 0.3 seconds of quiet and flush on orderly exit; no change means no write. The bounded, versioned text format rejects unknown/duplicate keys, nonfinite values, invalid booleans and out-of-range values transactionally. A damaged existing file is backed up as `.invalid[.N]` before replacement. A temporary sibling is flushed/closed, then replaced with `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)` on Windows. Orphan temporary files are ignored. This is not a tested power-loss guarantee or concurrent-profile merge mechanism.
+
+The engine consumes horizontal FOV 75?100 degrees as vertical projection radians at the current aspect ratio. Mouse sensitivity scales the old response around the default 64; X/Y sensitivity and Y inversion apply as well. Subtitle visibility gates the existing stream-caption path; it does not add conversations or fix caption lifetime. ShowPrompts/ShowReticle gate the existing HUD layers. Other stored options still need engine consumers, including brightness/contrast, aim assist, vibration, highlighting and objective locators. Difficulty persists as a preference; full difficulty-dependent gameplay is not implemented.
+
+`AudioMix.h` supplies game-thread-owned effects/music/dialog gains. Every `VoiceImpl::Update` applies its category gain through the backend channel API, including voices that are already playing. Wave voices default to effects; explicit music streams use music; SoundPlex streams carrying subtitle metadata use dialog. Untagged dialogue/music may remain on effects. Backend routing is tested with a recording device; manual listening and complete authored category classification remain open. Audio still plays during pause.
+
+`ObjectivesView` is a read-only native journal: the normal Input_Objectives binding (U on the current Windows defaults) opens/closes it, Escape and its Close button close it, and current/finished tabs select missions. It displays localized mission/objective names, descriptions, states and primary/secondary groups. Unassigned/deleted entries stay hidden; an empty manager shows an honest empty state. Selection retains a stable mission data ID, resolves it each frame and resets on title return. The journal pauses gameplay input/time, releases the pointer and restores the previous camera-control mode. A fresh New Game can have no assigned mission because scenario startup/progression remains incomplete. The authored movie 87479 was inspected locally but stops on an unsupported `<b>` HTML tag in its PC legend (byte 93469/opcode 79); mixed rich text/font runs are still required before integrating that movie. No style is silently discarded.
+
+Changed sources: `MenuSettings`, `SettingsStore`, `MenuHost`, `EngineMenu`, new `ObjectivesView`, `spinnycube.cpp`, the voice/stream category boundaries, CMake source lists, diagnostic `movie_menu`, and synthetic movie/audio/native-method tests. The animation agent's files were preserved.
+
+Verification used MSVC 19.44, RelWithDebInfo, Rust disabled, x64 and Win32. Both engine builds were cleaned first after shared class/header changes; the final source edits were rebuilt incrementally. Final full suites passed **34/34 x64**, **36/36 Win32**; tools **8/8**. Both movie ASan suites passed **8/8**, and separate ASan native-method/audio checks passed **2/2** on each architecture. MSVC AddressSanitizer used `/fsanitize=address /Zi`, matching Hostx64/x64 or Hostx64/x86 runtime on PATH. The first Ninja sanitizer rebuild lacked the MSVC INCLUDE environment and failed to find standard headers; rerunning under the matching `vcvarsall.bat` fixed it. An initial persistence test incorrectly assumed Windows must report a nonexistent child of a regular file as a load error; it now verifies the material behavior: saving fails and preserves the obstructing file. No production workaround was added for that assertion.
+
+```powershell
+foreach ($build in @('icarus-ui-engine64','icarus-ui-engine86','icarus-ui-tests64','icarus-ui-alias86','icarus-ui-tools','icarus-ui-analysis-asan64','icarus-ui-analysis-asan86')) {
+    cmake --build "$env:TEMP/$build" --config RelWithDebInfo --clean-first --parallel 4
+}
+# Following final source edits, build again without --clean-first.
+foreach ($build in @('icarus-ui-tests64','icarus-ui-alias86','icarus-ui-tools','icarus-ui-analysis-asan64','icarus-ui-analysis-asan86')) {
+    ctest --test-dir "$env:TEMP/$build" -C RelWithDebInfo -j4 --output-on-failure
+}
+# Each from the matching MSVC developer environment (x64 or x86):
+cmake --build "$env:TEMP/icarus-native-x64-debug-asan" --target audio_checks native_checks --parallel 3
+ctest --test-dir "$env:TEMP/icarus-native-x64-debug-asan" -R '^(native_methods|audio_checks)$' --output-on-failure
+cmake --build "$env:TEMP/icarus-native-msvc86-asan" --target audio_checks native_checks --parallel 3
+ctest --test-dir "$env:TEMP/icarus-native-msvc86-asan" -R '^(native_methods|audio_checks)$' --output-on-failure
+& "$env:TEMP/icarus-ui-tools/RelWithDebInfo/movie_menu_dx11.exe"
+$env:ICARUS_MOVIE_WARP='1'
+& "$env:TEMP/icarus-ui-tools/RelWithDebInfo/movie_menu_dx11.exe"
+```
+
+Persistence fixtures exercise two movie hosts sharing values, normalization/projection, file round trips, rejected malformed/duplicate/future inputs without partial mutation, recovery backup, orphan temporary files and a blocked destination that retains its original content. Audio checks change three gains independently while recorded voices play. Native-method fixtures exercise real manager transitions and journal filtering with original synthetic resource data.
+
+The locally installed authored Options/Audio screen was navigated using `movie_menu --settings <temporary-profile> --key 40 --key 13 --key 40 --key 13`, then five Left presses, three Down presses and Right. It wrote MusicVolume=102 and Subtitle=0. A fresh diagnostic process reopened the same screen without altering the file. Fresh x64 and Win32 engines then loaded that exact profile: music gain 0.797, subtitles off, default mouse gain 1 and horizontal FOV 75. Separate profiles with FOV 90, mouse raw 128, effects/music/dialog 96/32/64 and subtitles off produced vertical FOV 1.230458 at 624x441, mouse gains 2/2 and category gains 0.75/0.25/0.5. Real profile files were never used by automation.
+
+Both engines passed the new `ICARUS_MENU_SMOKE=objectives` mode. It injects the bound objectives input at the producer boundary, tests an empty journal, closes by the binding, assigns one installed objective **only in this opt-in test session**, reopens a populated journal and closes with Escape. Checks assert paused time/control and capture frames 300/301 with `ICARUS_SCENE_CAPTURE`. The installed objective displayed its real localized name/description. These are application input checks, not OS desktop automation or manual play. Empty/populated 624x441 captures were visually inspected on x64. Across widths their whole frames differed in 7545/587 pixels respectively; the translucent background includes a world using measured time, so no pixel-equivalence claim is made. Six previous modes (`pause`, `pause-cancel`, `pause-title`, `pause-exit`, `pause-mouse`, `prompt`) also returned 0 on both widths with isolated nondefault settings. DX11 hardware and WARP fixture probes both passed with debug=0. `git diff --check` passed (existing line-ending warnings only).
+
+Logs/captures/profiles remain outside the checkout: `icarus-ui-settings-*`, `icarus-ui-authored-*`, `<build>-settings*.build/test`, and `<native-build>-ui-settings.build`. Missing language services, shared settings popups, controller callbacks, `object.concat`, unavailable pause ambience and targeting services remain visible diagnostics. Graphics API validation layers, manual listening/input, Linux, ARM64 and consoles remain unverified. Shared HUD composition, authored rich text, unsupported option consumers and mission progression/notifications/save games remain open.
+
+## Check of settings and objectives, and the missions screen (2026-12-30)
+
+The settings and journal work above was verified on the tree with the animation changes, on x64 and Win32:
+
+* The smoke modes pause, pause-cancel, pause-title, pause-exit, pause-mouse, prompt and objectives passed, each with its own settings file.
+* In movie_menu, Options opens from the pause movie, and so do its four pages. Field of view set there to 90 was saved and used by a fresh engine (x64). A damaged file was reported and left in place.
+* Automatic runs (scene and menu smoke, scene cycles) now ignore the settings of the player unless ICARUS_SETTINGS_FILE is set. Before, their pictures depended on them.
+
+The journal drawn with ImGui is for debugging only. The game has its own screen, movie 87479 of globalscaleformdatabase.drm. A temporary prototype ran it with made-up data and was removed. What it showed:
+
+* `_root.MainMissionsLog` has `addMission(id, index, title, description, category, contentState, state)`, `addObjective(missionId, id, title, description, category, state, isOptional)` and `IScaleformInterface_onControllerReady()`.
+* DXHRDC.exe (0x7F6E70 to 0x7F7450) skips missions and objectives that are not assigned. For a mission it passes its data id, Mission::getMissionIndex, name, description, 1 for a main mission and 2 for a side quest, m_dword18, and 6 if it is the active one, else its state. Then for each of its objectives: the id of the mission, its own id, name, description, 1 if primary else 2, its state and 0.
+* The player stops at the `<b>` of the key legend (`<font color="#CC841B"><b>F1</b></font> null`), which needs more than one style in a text field.
+* It draws nothing while blend mode 2 (layer) is reported as unsupported. Drawn as normal, the lists and objectives appear.
+* With both let through, some text is cut off: the title and descriptions of the right panel, and the first letter of objective names. The cause is not known.
+* It asks for `HasMissionsCompleted`, which was missing.
+
+Left to do: mixed styles and bold, the layer blend mode, the clipped text, the feed from ObjectiveManager, keys and closing in the engine. Not checked: manual keyboard and mouse use, sound levels by ear, how retail looks.
+

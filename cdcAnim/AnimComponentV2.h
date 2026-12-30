@@ -31,6 +31,7 @@ public:
 	void BuildTransforms();
 	void PrePhysics();
 	void TriggerStateTransition(uint32_t trigger, uint32_t hackAnimIndex, bool hackLoop);
+	void KeepBindOffsets();
 	void BuildSegTransformForRoot(Matrix&, Matrix&);
 	void BuildSegTransforms();
 };

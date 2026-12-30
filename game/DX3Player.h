@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <map>
 #include "cdcWorld/Player.h"
 #include "cdcWorld/UserDataComponent.h"
 
@@ -7,11 +8,34 @@ class ObjectiveManager;
 struct GameTracker;
 struct Player;
 
+// How many of each pickup the player has, by the id of their data, also money. It starts empty: the
+// first equipment is not loaded. Retail keeps items in slots of a grid (Actor/InventoryPlayer.h), so
+// they can fail to fit and weapons have a state. There is no such limit here.
+class PlayerPickups {
+	std::map<uint32_t, int32_t> counts;
+public:
+	int32_t Count(uint32_t pickup) const {
+		const auto it = counts.find(pickup);
+		return it == counts.end() ? 0 : it->second;
+	}
+	void Add(uint32_t pickup, int32_t count) {
+		if (count > 0 && counts[pickup] <= INT32_MAX - count)
+			counts[pickup] += count;
+	}
+	void Remove(uint32_t pickup, int32_t count) { // as many as there are
+		if (count >= Count(pickup))
+			counts.erase(pickup);
+		else if (count > 0)
+			counts[pickup] -= count;
+	}
+};
+
 class DX3Player : public cdc::CdcPlayer {
 public:
 	Player *player; // 8
 	// ContextualActionManager *contextualActionManager = nullptr; // 24
 	ObjectiveManager *objectiveManager = nullptr; // 30
+	PlayerPickups pickups;
 
 	bool init();
 	bool method_4();

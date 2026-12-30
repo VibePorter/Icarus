@@ -16,6 +16,7 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <string>
 #include <thread>
 #include <vector>
@@ -73,6 +74,20 @@ struct Recorder : AudioDevice {
 
 static bool near(float a, float b) { return std::fabs(a - b) < 1e-4f; }
 static VoiceImpl* start(Sample* sample) { return static_cast<VoiceImpl*>(voices.Create(sample)); }
+
+static void checkBusGains(){
+    Recorder device;gAudioDevice=&device;char data[8]{};
+    auto* sample=Sample::Create(0,8,0,0,22050);sample->Upload(0,data,0);
+    auto* effects=start(sample);auto* music=start(sample);auto* dialog=start(sample);
+    music->bus=AudioBus::Music;dialog->bus=AudioBus::Dialog;
+    SetAudioBusGain(AudioBus::Effects,.25f);SetAudioBusGain(AudioBus::Music,0);SetAudioBusGain(AudioBus::Dialog,.75f);
+    voices.Update(0);CHECK(near(device.channels[0]->volume,.25f)&&device.channels[1]->volume==0&&near(device.channels[2]->volume,.75f));
+    SetAudioBusGain(AudioBus::Music,.5f);voices.Update(0);CHECK(near(device.channels[1]->volume,.5f)&&near(device.channels[0]->volume,.25f));
+    SetAudioBusGain(AudioBus::Music,std::numeric_limits<float>::quiet_NaN());CHECK(AudioBusGain(AudioBus::Music)==.5f);
+    delete effects;delete music;delete dialog;sample->Release();
+    for(auto bus:{AudioBus::Effects,AudioBus::Music,AudioBus::Dialog})SetAudioBusGain(bus,1);
+    gAudioDevice=nullptr;
+}
 
 static void checkEngineCalls() {
     Recorder device;
@@ -499,6 +514,7 @@ static void checkOutput() {
 int main(int argc, char** argv) {
     if (argc == 2 && !std::strcmp(argv[1], "output")) { checkOutput(); return 0; }
     if (argc == 4 && !std::strcmp(argv[1], "compare")) return compare(std::atoi(argv[2]), std::atoi(argv[3]));
+    checkBusGains();
     checkEngineCalls();
     checkDevice(CreateSilentAudioDevice(), false);
     checkDevice(CreateMiniaudioDevice(false), true);

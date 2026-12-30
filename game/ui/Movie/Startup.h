@@ -61,6 +61,8 @@ public:
     bool advance(double seconds,StartupReport&);
     bool setFonts(const TextFonts&,std::string& error);
     bool input(const MovieInput&,StartupReport&);
+    // Pointer targets stay within this modal subtree; zero restores the whole scene.
+    bool setPointerRoot(size_t,std::string& error);
     bool invokeMethod(const std::string&,const std::vector<MovieValue>&,MovieValue&,StartupReport&);
     std::map<size_t,TextField> textStyles()const;
     MovieScene* scene();

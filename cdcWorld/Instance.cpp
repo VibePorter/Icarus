@@ -1,5 +1,6 @@
 #include <cstdio>
 #include "cdcAnim/AnimComponentV2.h"
+#include "cdcAnim/AnimGraph.h"
 #include "cdcNative/game/NsInstance.h"
 #include "cdcObjects/ObjectManager.h"
 #include "cdcResource/ResolveSection.h"
@@ -149,7 +150,9 @@ void Instance::InitCommonComponents(bool initEffects, bool unknown) { // line 28
 		//   CreateSectionInstance
 		//   UBEROBJECT_BirthSectionInstance
 
-		if (object->numAnims + object->numPatterns > 0) {
+		// People have their animations only in a library
+		const bool hasLibrary = objectFamilyId == 0x53 && object->dtpData && AnimGraph_Library(*object->dtpData);
+		if (object->numAnims + object->numPatterns > 0 || hasLibrary) {
 			dtp::ObjectBaseData *dtpData = object->dtpData;
 			if (dtpData->hasAnimGraph || dtpData->numHostedAnimGraphs) {
 				animComponentV2 = new AnimComponentV2(this);

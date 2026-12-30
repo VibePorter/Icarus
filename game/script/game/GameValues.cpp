@@ -11,7 +11,9 @@
 #include "NtActorSensor.h"
 #include "NtCinematic.h"
 #include "NtMusic.h"
+#include "NtSmartScript.h"
 #include "NtSound.h"
+#include "NtSticky.h"
 
 using namespace cdc;
 
@@ -164,11 +166,19 @@ static void instanceReference(void *self, int32_t, DataValue*, void *result) { /
 		memcpy(result, &instance->introUniqueID, 4);
 }
 
+static void instanceSetVisible(void *self, int32_t, DataValue *args, void*) { // 0x4D5670, also for collisions
+	Instance *instance = instanceOf(self);
+	auto *drawable = instance ? dynamic_cast<InstanceDrawable*>(instance->instanceDrawable) : nullptr;
+	if (drawable)
+		args[0].int8Value ? drawable->DisableNoDraw() : drawable->EnableNoDraw();
+}
+
 void InitInstanceMethods(NativeScriptType& type) {
 	type.InitFunction(7, instanceAnchor);
 	type.InitFunction(8, instanceSegmentAnchor);
 	type.InitFunction(9, instanceMarkerAnchor);
 	type.InitFunction(10, instanceModelMarkerAnchor);
+	type.InitFunction(15, instanceSetVisible);
 	type.InitFunction(17, instanceReference);
 }
 
@@ -181,4 +191,6 @@ void RegisterGameValues(ScriptManager& manager) {
 	RegisterScriptCinematics(manager);
 	RegisterScriptMusic(manager);
 	RegisterActorSensors(manager);
+	RegisterSmartScripts(manager);
+	RegisterStickyValues(manager);
 }

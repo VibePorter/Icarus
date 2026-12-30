@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include "AudioDevice.h"
+#include "AudioMix.h"
 #include "cdcSound.h"
 #include "cdcSys/SList.h"
 #include "Sample.h"
@@ -56,6 +57,7 @@ public:
 
 	cdc::SList<VoiceImpl*>::iterator it; // 4
 	std::unique_ptr<AudioChannel> m_channel; // 8
+	AudioBus bus=AudioBus::Effects;
 	Sample *m_sample; // C
 	SoundTypes::Controls3d *m_controls3d = nullptr; // 20
 	bool m_bPreventVol0Virtual = false; // 25

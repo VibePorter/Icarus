@@ -43,7 +43,7 @@ Voice::UpdateCode VoiceImpl::Update() { // 498
 	float directOcclusion, reverbOcclusion;
 	float volume3d = Update3D(directOcclusion, reverbOcclusion);
 	// TODO
-	m_channel->SetVolume(volume3d);
+	m_channel->SetVolume(volume3d*AudioBusGain(bus));
 	m_channel->SetOcclusion(directOcclusion, reverbOcclusion);
 	bool isVirtual = m_channel->IsVirtual();
 	bool isPaused = m_channel->IsPaused();

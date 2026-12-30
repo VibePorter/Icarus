@@ -15,7 +15,7 @@ void SFXMARKER_ProcessAllMarkers() { // line 100
 	for (uint32_t i=0; i<sizeof(StreamTracker)/sizeof(StreamUnit); i++) {
 		StreamUnit& streamUnit = StreamTracker[i];
 		// if (streamUnit.used != 2) continue;
-		if (streamUnit.used == 0) continue;
+		if (streamUnit.used == 0 || !streamUnit.level) continue; // it can still be loading
 		auto& admd = streamUnit.level->admdData;
 		for (uint32_t j=0; j<admd->m_SfxMarkerCount; j++)
 			SFXMARKER_Process(admd->m_ppSfxMarkers[j]);

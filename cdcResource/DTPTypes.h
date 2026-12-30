@@ -12,6 +12,7 @@ struct Keycode;
 struct EMail;
 struct TvProgram;
 struct TvShow;
+struct Scenario;
 }
 
 namespace cdc {
@@ -26,6 +27,7 @@ std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Keycode*)
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::EMail*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::TvProgram*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::TvShow*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Scenario*);
 #endif
 
 template<class T>

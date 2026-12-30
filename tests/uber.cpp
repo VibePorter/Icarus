@@ -13,7 +13,7 @@ struct Query { std::vector<Cond> conditions; bool any = false, invert = false, m
 struct Act { uint32_t kind; Words args; };
 struct If { uint32_t bit; bool wanted; Act act; };
 struct Trans { uint32_t trigger = 0; int32_t target = 0; uint32_t value = 0; std::vector<std::pair<uint32_t, bool>> flags;
-    uint32_t options = 0, animation = 0xFFFF; int32_t chance = 0; std::optional<Query> query; };
+    uint32_t options = 0, animation = 0xFFFF; int32_t chance = 0; std::optional<Query> query; std::string message; };
 struct State { Words transitions; std::vector<Act> enter, leave; std::vector<If> enterIf, leaveIf; };
 struct Use { uint32_t kind = 0; float range = 0; uint32_t axis = 0; bool facing = false; std::vector<char> augmentations; };
 struct Section { std::vector<State> states; std::vector<Trans> transitions; uint32_t initial = 0; std::vector<char> flags; Use use; };
@@ -71,6 +71,11 @@ struct Writer {
             part.put(t + 0x28, trans.animation << 16), part.put(t + 0x2C, uint32_t(trans.chance));
             part.bytes[t + 0x3C] = char(trans.options);
             queryAt(t + 0x1C, trans.query);
+            if (!trans.message.empty()) {
+                const auto text = reserve(trans.message.size() + 1);
+                std::memcpy(part.bytes.data() + text, trans.message.c_str(), trans.message.size() + 1);
+                part.local(t + 0x1C, text);
+            }
             array(t, 0x34, 0x38, 8, trans.flags, [&](uint32_t f, const std::pair<uint32_t, bool>& flag) {
                 part.put(f, flag.first);
                 part.bytes[f + 4] = flag.second;
@@ -408,6 +413,21 @@ static void signals() {
     LOG("");
 }
 
+// A menu sends its choice to an object by name
+static void messages() {
+    Object o;
+    Section s{{{{0, 1}}, {}, {}}, {{0x2E, 1, 0, {}, 0, 0xFFFF, 0, {}, "first"}, {0x2E, 2, 0, {}, 0, 0xFFFF, 0, {}, "second"}}};
+    o.sections = {s};
+    Run run(o);
+    run.state.Message("second"), IS(0, -1); // it has not started
+    run.state.Process(0.f), IS(0, 0);
+    run.state.Message("third"), IS(0, 0);
+    run.state.Signal(0), IS(0, 0);
+    run.state.Message("second"), IS(0, 2);
+    run.state.Message("first"), IS(0, 2); // the state has no transitions
+    LOG("");
+}
+
 // A door that the player opens and a panel that only works while a flag is set
 static void uses() {
     constexpr uint32_t USE = 0x13;
@@ -514,6 +534,6 @@ static void malformed() {
 }
 
 int main() {
-    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), uses(), rays(), malformed();
+    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed();
     std::puts("states, queries, commands, nesting, transitions, signals, uses, rays and malformed data checked");
 }

@@ -7,9 +7,10 @@ extern GlobalDatabase *globalDatabase;
 namespace Gameloop {
 
 enum class MainMenuAction : uint8_t {
-	None,
-	StartNewGame,
-	ExitGame
+	None = 0,
+	StartNewGame = 1,
+	ExitGame = 2,
+	ReturnToTitle = 3
 };
 
 void InitiateLevelLoad(const char *baseAreaName, void *gameTracker);

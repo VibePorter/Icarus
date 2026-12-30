@@ -20,11 +20,12 @@ constexpr uint32_t slotScale = sizeof(void*) / 4;
 // A member, argument or local. Arrays are described by their elements.
 struct ScriptField {
 	uint32_t offset; // scaled
-	uint32_t stride; // scaled
+	uint32_t stride; // scaled. For dynamic arrays that of an element
 	uint8_t type; // DataType::BaseType
 	uint8_t count;
+	uint8_t element; // type of the elements of a dynamic array
 	uintptr_t init;
-	NativeScriptType *native; // for native values
+	NativeScriptType *native; // for native values, also as elements of a dynamic array
 
 	// Returns null, or why the type cannot be stored yet. `size` is the unscaled size of the storage.
 	const char *Set(DataMember& member, uint32_t size);

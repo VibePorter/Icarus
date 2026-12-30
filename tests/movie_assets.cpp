@@ -10,6 +10,8 @@ int main(){
     MovieFile movie;movie.containerTail.resize(5+260+4);word(movie.containerTail,1,1);
     std::memcpy(movie.containerTail.data()+5,"textures/icon",14);word(movie.containerTail,261,123);
     MovieResources resources;std::string error;CHECK(readResources(movie,resources,error)&&resources.textures[0].id==123);
+    for(size_t padding=0;padding<4;++padding){MovieFile aligned;aligned.containerPadding=padding;aligned.containerTail.assign(padding+8,0);CHECK(readResources(aligned,resources,error));if(padding){aligned.containerTail[0]=1;CHECK(!readResources(aligned,resources,error));}}
+    CHECK(readResources(movie,resources,error));
     Requirements requirements;requirements.images.push_back({7,0,4,4,"icon","Textures\\icon.tga"});ImageBindings images;
     CHECK(bindImages(requirements,resources,images,error)&&images.at(7).resource==123);
     requirements.images[0].file="other/icon.tga";CHECK(!bindImages(requirements,resources,images,error)&&images.at(7).resource==123);

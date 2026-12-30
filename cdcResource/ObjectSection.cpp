@@ -123,8 +123,6 @@ static bool convertBase(
 
 	auto pointer = [&](uint32_t site) { return at->pointerField(site).value_or(0); };
 	out.TuneDataPtr = reinterpret_cast<void*>(pointer(0xBC));
-	if (pointer(0xC4))
-		fprintf(stderr, "Object base data: pointer table at C4 is not converted\n");
 
 	std::optional<SectionRecord::Location> array;
 	auto readGraphs = [&](uint32_t site, uint32_t count, std::vector<dtp::AnimGraphRootRef>& refs) {
@@ -148,6 +146,7 @@ static bool convertBase(
 			if (ref.ext) {
 				const auto extAt = record.locate(reinterpret_cast<uintptr_t>(ref.ext));
 				if (!extAt || extAt->remaining < sizeof(dtp::AnimGraphExt)) return false;
+				ref.extSize = extAt->remaining;
 			}
 			if (ref.graph) {
 				dtp::AnimStateGraph* graph = nullptr;
@@ -159,6 +158,8 @@ static bool convertBase(
 	};
 	if (!convertGraphs(graphs) || !convertGraphs(hostedGraphs))
 		return false;
+	out.movement = animGraphs.movement(record, pointer(0xBC));
+	out.animationLibrary = animGraphs.library(record, pointer(0xC4));
 	out.pAnimGraph = graphs.empty() ? nullptr : graphs.data();
 	out.pHostedAnimGraphs = hostedGraphs.empty() ? nullptr : hostedGraphs.data();
 

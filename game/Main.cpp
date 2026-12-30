@@ -25,6 +25,7 @@
 #include "cdcSound/Sound.h"
 #include "cdcSound/MultiplexStream.h"
 #include "cdcWorld/Object.h"
+#include "cdcWorld/Scenario.h"
 #include "cdcWorld/SceneLayer.h"
 #include "cdcWorld/StreamUnit.h"
 #include "cdcWorld/stream.h"
@@ -265,6 +266,7 @@ void MAIN_Init() { // 2312
 
 void MAIN_Uninit() { // 2573
 
+	SCENARIO_Destroy();
 	STREAM_DumpAllLevels(0, false);
 	// TODO
 	STREAM_FreeResources(); 

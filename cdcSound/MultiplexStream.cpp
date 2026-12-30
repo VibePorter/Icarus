@@ -69,6 +69,7 @@ bool MultiplexStreamImpl::Init(StreamType streamType, uint8_t priority, const ch
 		// TODO
 	}
 
+	m_soundStreamHandler->bus=streamType==kMusicStream?AudioBus::Music:AudioBus::Effects;
 	m_soundStreamHandler->hackLoad(&m_streamHeader, mulname);
 
 	return true;

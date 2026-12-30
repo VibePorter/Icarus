@@ -212,16 +212,23 @@ class Converter {
 	bool initializer(const SectionRecord& record, DataMember& member, const char *name) {
 		const std::string_view kind(name);
 		const bool soundInit = kind == "sound", actionInit = kind == "action", musicInit = kind == "music", markerInit = kind == "modelmarker";
+		const bool smartInit = kind == "smartscript";
 		uint32_t bytes = 0; // plain numbers, which keep their layout
-		if (const auto *layout = FindNativeValue(name))
+		if (const auto *layout = FindNativeValue(name)) {
 			bytes = layout->recordBytes;
-		else if (kind == "inventoryitem" || kind == "occupation" || kind == "sequencergraph")
+			if (!bytes) { // the value keeps its default
+				member.m_init = 0;
+				return true;
+			}
+		} else if (kind == "occupation")
 			bytes = 4;
 		else if (kind == "cinematic")
 			bytes = 8;
 		else if (kind == "actorsensor")
 			bytes = 32;
-		if (!soundInit && !actionInit && !musicInit && !markerInit && !bytes)
+		else if (kind == "stickybool" || kind == "stickyint" || kind == "stickyfloat")
+			bytes = 2;
+		if (!soundInit && !actionInit && !musicInit && !markerInit && !smartInit && !bytes)
 			return true;
 
 		View reference;
@@ -272,6 +279,37 @@ class Converter {
 				marker->data = copy;
 			}
 			converted = marker;
+		} else if (smartInit) { // see ReadSmartInit
+			if (!value.fits(0, 1, 0x14)) return false;
+			auto *smart = static_cast<NativeSmartInit*>(allocate(sizeof(NativeSmartInit)));
+			View from = value.from(4);
+			bool empty = false;
+			if (!value.byte(0x10)) {
+				const uintptr_t variable = value.pointer(0);
+				empty = !variable;
+				if (!variable && value.strayPointer(0)) return false;
+				if (variable) {
+					View target;
+					if (!find(variable, target) || !target.fits(0, 1, 0x28)) return false;
+					smart->variable = reinterpret_cast<uint8_t*>(variable);
+					from = target.from(0x1C);
+				}
+			}
+			if (!empty) {
+				smart->type = from.byte(3);
+				smart->readOnly = from.byte(8) & 1;
+				const bool isBool = smart->type == NativeSmartInit::BOOL;
+				if (isBool || smart->type == NativeSmartInit::INT || smart->type == NativeSmartInit::FLOAT) {
+					View number;
+					if (const uintptr_t address = from.pointer(4)) {
+						if (!find(address, number) || number.size < (isBool ? 1u : 4u)) return false;
+						smart->value = isBool ? number.byte(0) != 0 : number.raw(0);
+					} else if (from.strayPointer(4)) {
+						return false;
+					}
+				}
+			}
+			converted = smart;
 		} else if (musicInit) {
 			uintptr_t text;
 			if (!value.fits(0, 1, 8) || !string(value, 0, text)) return false;

@@ -1,5 +1,7 @@
 // Plays the retail main menu without the engine, with scripted input.
 #include "game/ui/Movie/Player.h"
+#include "game/ui/Movie/SettingsStore.h"
+#include "game/ui/Movie/PauseSession.h"
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -54,26 +56,34 @@ static void tree(MoviePlayer &player, size_t id, unsigned indent) {
 int main(int argc, char **argv) {
 	if (argc < 5) {
 		std::cerr << "Usage: movie_menu raw-outershell.drm raw-globaldatabase.drm locals.bin output.png [option value ...]\n"
+			"  --settings path  load and save an explicit diagnostic preferences file\n"
+			"  --movie id       select a movie from the supplied UI DRM before loading\n"
 			"  --key code       press and release a virtual key, then play 30 frames\n"
 			"  --click x,y      move there and click, then play 30 frames\n"
 			"  --move x,y       move the pointer, then play 5 frames\n"
 			"  --wheel steps    turn the wheel, then play 5 frames\n"
 			"  --wait frames    play so many frames\n"
 			"  --shot file.png  save the picture at this point\n"
-			"  --tree path      print the clips below a path, such as _root\n";
+			"  --tree path      print the clips below a path, such as _root\n"
+            "  --catalog text   print localization keys containing text, or matching values\n";
 		return 2;
 	}
 	MoviePlayer player;
 	std::string error;
-	auto fail = [&](const std::string &what) { std::cerr << what << ": " << error << '\n'; return 1; };
+	auto fail = [&](const std::string &what) { std::cerr << what << " at byte " << player.report.offset << " opcode " << unsigned(player.report.opcode) << ": " << error << '\n'; return 1; };
 	const auto outer = file(argv[1]), database = file(argv[2]), locals = file(argv[3]);
 	const auto began = std::chrono::steady_clock::now();
-	if (!player.load(outer, database, locals, error)) return fail("load");
-	player.host.service = [](const std::string &name, const std::vector<MovieValue> &, MovieValue &, std::string &) {
-		if (name != "MainMenu_StartNewGame" && name != "MainMenu_ExitGame") return false;
-		std::cout << "requested action: " << name << '\n';
-		return true;
-	};
+	SettingsStore settingsStore;bool persist=false;
+    for(int i=5;i+1<argc;i+=2)if(std::string(argv[i])=="--settings"){persist=true;if(!settingsStore.load(argv[i+1])){error=settingsStore.error;return fail("settings load");}}
+	uint32_t movieId=87220;for(int i=5;i+1<argc;i+=2)if(std::string(argv[i])=="--movie")movieId=uint32_t(std::stoul(argv[i+1]));
+	if (!player.load(outer, database, locals, error,movieId)) return fail("load");
+	if(persist)player.host.sharedSettings=&settingsStore.values;
+	PauseSession pause(player.runtime,player.file());
+    player.host.service = [&](const std::string& name,const std::vector<MovieValue>&,MovieValue&,std::string&){
+        if(movieId==87518&&pause.request(name))return true;
+        if(name!="MainMenu_StartNewGame"&&name!="MainMenu_ExitGame")return false;
+        std::cout<<"requested action: "<<name<<'\n';return true;
+    };
 	if (!player.start(error)) return fail("start");
 	const auto started = std::chrono::steady_clock::now();
 
@@ -83,6 +93,8 @@ int main(int argc, char **argv) {
 		for (unsigned i = 0; i < count; ++i, ++frames) {
 			const auto before = std::chrono::steady_clock::now();
 			if (!player.advance(1. / 30, error)) return false;
+            if(movieId==87518&&!pause.pump(player.report)){error=player.report.status;return false;}
+            auto action=pause.takeConfirmed();if(action!=PauseSession::Action::None)std::cout<<"confirmed pause action: "<<(action==PauseSession::Action::ExitGame?"ExitGame":"ReturnToTitle")<<'\n';
 			slowest = std::max(slowest, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count());
 			player.host.soundRequests.clear(); // no sound here
 		}
@@ -109,7 +121,7 @@ int main(int argc, char **argv) {
 		std::vector<MovieInput> inputs;
 		unsigned wait = 0;
 		MovieInput input;
-		if (mode == "--key") {
+		if (mode == "--movie"||mode=="--settings") { continue; } else if (mode == "--key") {
 			input.code = unsigned(std::stoul(value));
 			input.kind = MovieInput::KeyDown; inputs.push_back(input);
 			input.kind = MovieInput::KeyUp; inputs.push_back(input);
@@ -129,14 +141,21 @@ int main(int argc, char **argv) {
 			inputs.push_back(input);
 			wait = 5;
 		} else if (mode == "--wait") wait = unsigned(std::stoul(value));
-		else if (mode != "--shot" && mode != "--tree") return 2;
-		for (const auto &item : inputs) if (!player.input(item, error)) return fail(what);
+		else if(mode=="--catalog") {for(const auto* catalog:{&player.host.globalStrings,&player.host.menuStrings})for(const auto& item:*catalog)if(item.first.find(value)!=std::string::npos||item.second==value)std::cout<<item.first<<" = "<<item.second<<'\n';}
+        else if (mode != "--shot" && mode != "--tree") return 2;
+		for (const auto &item : inputs) {
+            if(movieId==87518&&!pause.allowInput(item))continue;
+            bool wasModal=movieId==87518&&pause.showing();
+            if(!player.input(item,error))return fail(what);
+            if(wasModal&&!pause.pointer(item,player.report)){error=player.report.status;return fail(what);}
+        }
 		if (!play(wait)) return fail(what);
 		if (mode == "--shot" && !shot(value.c_str())) return fail(what);
 		if (mode == "--tree") tree(player, player.runtime.scene()->find(value), 0);
 		if (mode == "--wait") std::cout << "frame " << frames << ": " << player.report.objects << " objects, "
 			<< player.report.instructions << " instructions\n";
 	}
+	if(persist&&!settingsStore.flush()){error=settingsStore.error;return fail("settings save");}
 	const auto advanced = std::chrono::steady_clock::now();
 	if (!shot(argv[4])) return fail("render");
 	const auto rendered = std::chrono::steady_clock::now();

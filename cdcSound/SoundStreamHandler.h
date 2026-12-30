@@ -1,5 +1,6 @@
 #pragma once
 #include "MediaStream.h"
+#include "AudioMix.h"
 #include "MultiplexStream.h"
 
 namespace cdc {
@@ -10,6 +11,7 @@ class SoundStreamHandler : public MediaStreamHandler {
 protected:
 	SoundStreamHandler(MediaStream*);
 public:
+	AudioBus bus=AudioBus::Effects;
 	static SoundStreamHandler *Create(MediaStream*);
 	static void Destroy(SoundStreamHandler*);
 	int ChannelCount() const;

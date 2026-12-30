@@ -1,5 +1,9 @@
 // Script features the retail menu needs, checked with scripts assembled here.
 #include "game/ui/Movie/MenuHost.h"
+#include "game/ui/Movie/SettingsStore.h"
+#include <fstream>
+#include <chrono>
+#include "game/ui/Movie/PauseSession.h"
 #include "game/ui/Movie/ScalingGrid.h"
 #include "movie_actions.h"
 #include <cmath>
@@ -277,18 +281,19 @@ static void host() {
 }
 
 static void sounds() {
+	for(uint32_t base : {0u, 0x100u}) {
 	// One section: the descriptor of movie 77 with its list of sounds at 0xa0.
 	std::vector<char> drm;
 	const auto word = [&](uint32_t value) { for (int i = 0; i < 4; ++i) drm.push_back(char(value >> (8 * i))); };
-	const uint32_t relocations = 20 + 8 + 4, size = 0xac;
+	const uint32_t relocations = 20 + 8 + 4, size = base + 0xac;
 	for (uint32_t value : {21u, 0u, 0u, 0u, 0u, 0u, 1u, 0u}) word(value);
 	for (uint32_t value : {size, 7u, relocations << 8, 5u, 0xffffffffu}) word(value);
 	while (drm.size() % 16) drm.push_back(0);
-	for (uint32_t value : {1u, 0u, 1u, 0u, 0u, 0xcu, 0xa0u, 7u << 25 | 0x94u / 4}) word(value);
+	for (uint32_t value : {1u, 0u, 1u, 0u, 0u, base + 0xcu, base + 0xa0u, 7u << 25 | (base + 0x94u) / 4}) word(value);
 	while (drm.size() % 16) drm.push_back(0);
 	const size_t payload = drm.size();
 	drm.resize(payload + size);
-	const auto put = [&](size_t at, uint32_t value) { for (int i = 0; i < 4; ++i) drm[payload + at + i] = char(value >> (8 * i)); };
+	const auto put = [&](size_t at, uint32_t value) { for (int i = 0; i < 4; ++i) drm[payload + base + at + i] = char(value >> (8 * i)); };
 	put(8, 3); put(0x94, 77); put(0xa0, 11); put(0xa8, 33);
 	std::vector<uint32_t> ids;
 	std::string error;
@@ -302,8 +307,84 @@ static void sounds() {
 	for (size_t length = 0; length < drm.size(); ++length)
 		CHECK(!readMenuSounds(std::vector<char>(drm.begin(), drm.begin() + length).data(), length, 77, ids, error));
 }
+}
+
+static void pauseConfirmation() {
+    Script load,code,released,clicked;clicked.trace("popup clicked");code.function("clicked",{},clicked);released.trace("under clicked");code.function("released",{},released);
+    load.variable("id");load.trace();load.variable("params");load.member("actionIdOnConfirm");load.trace();
+    load.number(2);load.str("dialog");load.method("this","createEmptyMovieClip",2);load.store(2);
+    load.reg(2);load.str("doHitTestClick");load.variable("clicked");load.op(0x4f);
+    load.number(1);load.str("popup_mc");load.number(2);load.reg(2);load.str("createEmptyMovieClip");load.op(0x52);load.pop();
+    code.function("load",{"id","params"},load);
+    code.number(1);code.str("mainPauseMenu_mc");code.method("_root","createEmptyMovieClip",2);code.store(1);
+    code.reg(1);code.str("loadWindowId");code.variable("load");code.op(0x4f);
+    code.number(1);code.str("underlying");code.number(2);code.reg(1);code.str("createEmptyMovieClip");code.op(0x52);code.store(3);
+    code.reg(3);code.str("onRelease");code.variable("released");code.op(0x4f);
+    MovieFile movie=movieOf(code);movie.bounds={0,25600,0,14400};
+    MovieRuntime runtime;StartupReport report;std::string error;CHECK(runtime.load(movie,error)&&runtime.start(report));
+    auto* scene=runtime.scene();size_t menu=scene->child(scene->root(),"mainPauseMenu_mc"),under=scene->child(menu,"underlying");
+    CHECK(scene->setMatrix(menu,Matrix{2,0,0,1,200,0},error));
+    PauseSession pause(runtime,movie);
+    CHECK(!pause.request("Unrelated")&&!pause.showing());
+    MovieInput accept;accept.kind=MovieInput::KeyDown;accept.code=13;CHECK(pause.allowInput(accept));
+    CHECK(pause.request("PauseMenu_ExitGame")&&pause.takeConfirmed()==PauseSession::Action::None);
+    CHECK(pause.pump(report)&&pause.showing()&&report.traces==Lines({"10","0"}));
+    CHECK(!pause.allowInput(accept));accept.kind=MovieInput::KeyUp;CHECK(pause.allowInput(accept));accept.kind=MovieInput::KeyDown;CHECK(pause.allowInput(accept));pause.releaseInput();
+    size_t dialog=scene->child(menu,"dialog");CHECK(dialog&&std::abs(scene->get(dialog)->placement.matrix.x-6300)<1e-8);
+    CHECK(std::abs(scene->get(under)->placement.color.multiply[3]-.15)<1e-8);
+    MovieInput pointer;pointer.kind=MovieInput::MouseDown;pointer.x=10;pointer.y=0;
+    CHECK(runtime.input(pointer,report));pointer.kind=MovieInput::MouseUp;CHECK(runtime.input(pointer,report));
+    CHECK(report.traces==Lines({"10","0"})); // the covered button receives neither press nor release
+
+    pointer.kind=MovieInput::MouseDown;CHECK(pause.pointer(pointer,report));CHECK(report.traces.back()=="popup clicked");
+    // Cancel by removing the window, as its authored outro does. No exit is delivered.
+    CHECK(scene->remove(dialog,error)&&pause.pump(report)&&!pause.showing());
+    CHECK(pause.takeConfirmed()==PauseSession::Action::None&&scene->get(under)->placement.color.multiply[3]==1);
+    pointer.kind=MovieInput::MouseDown;CHECK(runtime.input(pointer,report));pointer.kind=MovieInput::MouseUp;CHECK(runtime.input(pointer,report));
+    CHECK(report.traces==Lines({"10","0","popup clicked","under clicked"}));
+
+    CHECK(pause.request("PauseMenu_ExitToMainMenu")&&pause.pump(report)&&pause.showing());
+    CHECK(report.traces==Lines({"10","0","popup clicked","under clicked","10","1"}));
+    CHECK(pause.request("PauseMenu_ExitGame")&&pause.takeConfirmed()==PauseSession::Action::None);
+    CHECK(pause.request("PauseMenu_ExitToMainMenu")&&pause.takeConfirmed()==PauseSession::Action::ReturnToTitle);
+    CHECK(pause.request("PauseMenu_ExitToMainMenu")&&pause.takeConfirmed()==PauseSession::Action::None);
+}
+
+static void persistence(){
+    const auto directory=std::filesystem::temp_directory_path()/("icarus-settings-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directory(directory);const auto file=directory/"profile.cfg";
+    auto set=[](MenuSettings& model,const char* key,double number){MovieValue result;std::string error;CHECK(model.call(key,{MovieValue(number)},result,error)&&error.empty());};
+    SettingsStore first;CHECK(first.load(file)&&!std::filesystem::exists(file));
+    MenuHost title,pause;title.sharedSettings=pause.sharedSettings=&first.values;MovieValue sharedResult;std::string sharedError;
+    CHECK(title.external("Config_SetFOV",{MovieValue(3.)},sharedResult,sharedError));
+    CHECK(pause.external("Config_GetFOV",{},sharedResult,sharedError)&&sharedResult.number==3);
+    CHECK(pause.external("Config_SetFOV",{MovieValue(0.)},sharedResult,sharedError));
+    CHECK(std::abs(first.values.mouseGain(false)-1)<1e-6);
+    set(first.values,"SetFOV",3);set(first.values,"SetMusicVolume",32);set(first.values,"SetSubtitle",0);set(first.values,"SetInvertYAxis",1);
+    CHECK(first.values.value("FOV")==90&&first.values.mouseGain(true)==-1);
+    CHECK(std::abs(first.values.verticalFov(16.f/9)-2*std::atan(9./16))<1e-6);
+    first.tick(.4);CHECK(!std::filesystem::exists(file));first.tick(.4);CHECK(std::filesystem::exists(file));
+    SettingsStore second;CHECK(second.load(file));CHECK(second.values.encode()==first.values.encode());
+    std::ofstream(directory/"profile.cfg.tmp.interrupted")<<"partial";
+    CHECK(second.load(file)&&second.values.value("MusicVolume")==32);
+    auto before=second.values.encode();std::string error;
+    for(auto invalid:{"", "icarus-settings 2\n", "icarus-settings 1\nFOV=nan\n", "icarus-settings 1\nFOV=101\n", "icarus-settings 1\nFOV=75\nFOV=80\n", "icarus-settings 1\nSubtitle=2\n", "icarus-settings 1\nUnknown=3\n"}){
+        CHECK(!second.values.decode(invalid,error)&&!error.empty()&&second.values.encode()==before);
+    }
+    {std::ofstream broken(file,std::ios::trunc);broken<<"damaged";}
+    SettingsStore recovered;CHECK(!recovered.load(file));set(recovered.values,"SetSFXVolume",64);CHECK(recovered.flush());
+    std::ifstream backup(directory/"profile.cfg.invalid");std::string bytes;backup>>bytes;CHECK(bytes=="damaged");backup.close();
+    SettingsStore reread;CHECK(reread.load(file)&&reread.values.value("SFXVolume")==64);
+    {std::ofstream obstruction(directory/"obstruction");obstruction<<"keep";}
+    SettingsStore blocked;blocked.load(directory/"obstruction"/"profile.cfg");set(blocked.values,"SetMusicVolume",0);CHECK(!blocked.flush());
+    CHECK(std::filesystem::file_size(directory/"obstruction")==4);
+    // Every removed path is inside the unique test directory created above.
+    std::filesystem::remove_all(directory);
+}
 
 int main() {
+    persistence();
+	pauseConfirmation();
 	values();
 	errors();
 	timers();

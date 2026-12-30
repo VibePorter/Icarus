@@ -58,8 +58,8 @@ void SceneLayer::PreStreamIn(StreamUnit *unit) { // line 1282
 	// TODO
 	if (!unit->coreUnit) {
 		// TODO
-		// HACK: units like "s_scn_tym_coverpoints_a_sha_tym_assembly_line" don't have CellGroupData.
-		//    this should be indicated by coreUnit pointing somewhere but that's not implemented yet.
+		// Units of scenarios have no CellGroupData. They have a coreUnit, unless the units window
+		// loaded them on their own.
 		if (unit->level->pSceneData)
 			unit->sceneCellGroup = g_scene->CreateCellGroup(unit->level->pSceneData);
 		// TODO

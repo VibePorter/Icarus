@@ -9,10 +9,11 @@ target_sources(dxhr PRIVATE
 target_sources(dxhr PRIVATE
     Movie/MovieFile.cpp Movie/Requirements.cpp Movie/DisplayList.cpp
     Movie/Scene.cpp Movie/ScalingGrid.cpp Movie/Text.cpp Movie/Tessellation.cpp Movie/RasterPreview.cpp
-    Movie/Assets.cpp Movie/Startup.cpp Movie/Player.cpp)
+    Movie/Assets.cpp Movie/Startup.cpp Movie/SettingsStore.cpp Movie/Player.cpp)
 
 if (ENABLE_IMGUI)
 	target_sources(dxhr PRIVATE
+		ObjectivesView.cpp
 		Movie/EngineMenu.cpp
 		FakeScaleform/mainmenu.cpp
 		FakeScaleform/popups.cpp)

@@ -1,3 +1,4 @@
+#include <cstring>
 #include "UberObjectState.h"
 
 using Prop = dtp::UberObjectProp;
@@ -6,7 +7,7 @@ namespace {
 
 // How a transition starts. Others are listed in Fires.
 enum TriggerKind : uint32_t {
-	Time = 1, Always = 4, WhileQuery = 11, OnSignal = 15, OnLocalSignal = 18, OnUse = 0x13, ItemMissing = 0x1C, ItemPresent = 0x1D
+	Time = 1, Always = 4, WhileQuery = 11, OnSignal = 15, OnLocalSignal = 18, OnMessage = 0x2E, OnUse = 0x13, ItemMissing = 0x1C, ItemPresent = 0x1D
 };
 
 enum ActionKind : uint32_t {
@@ -272,6 +273,22 @@ void UberObjectState::Use(uint32_t s, int32_t transition, uint32_t user) { // 0x
 		return; // something changed
 	sections[s].user = user;
 	StartTransition(s, transition);
+}
+
+void UberObjectState::Message(const char *name) { // 0x704D00
+	for (uint32_t s = 0; s < sections.size(); s++) {
+		auto& section = sections[s];
+		if (!section.present || section.transition >= 0 || !section.started || section.state < 0)
+			continue;
+		auto& state = StateOf(s);
+		for (uint32_t i = 0; i < state.numTransitions; i++) {
+			auto& t = *state.transitions[i];
+			if (t.trigger == OnMessage && t.message && !std::strcmp(t.message, name) && FlagsAllow(s, t)) {
+				StartTransition(s, int32_t(&t - prop.sectionList[s].transitions));
+				break;
+			}
+		}
+	}
 }
 
 void UberObjectState::Signal(uint32_t signal) {

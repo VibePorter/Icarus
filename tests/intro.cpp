@@ -141,6 +141,7 @@ int main() {
         uber.put(0x140, 3), uber.put(0x144, 0xABCD), uber.put(0x148, 4);
         uber.put(0x44, 1);
         uber.local(0x48, 0xE4);
+        uber.bytes[0x57] = 5, uber.bytes[0x58] = 1, uber.bytes[0x59] = 6;
         uber.put(0x5C, 41);
         uber.local(0x6C, 0xE8);
         uber.local(0x88, 0xF4);
@@ -164,7 +165,7 @@ int main() {
         CHECK(!!converted == valid);
         if (converted) {
             const auto& d = converted->uber;
-            CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41);
+            CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41 && d.byte58 == 1);
             CHECK(d.numDefaultPrograms == 1 && d.defaultPrograms[0] == 59);
             CHECK(d.HasLinks() && d.numLinks == 2 && d.links[1].output == 3 && d.links[1].target == 0xABCD && d.links[1].event == 4);
             CHECK(d.numLoot == 1 && d.loot[0].sectionIndex == 2 && d.loot[0].items[0].pickupDtpIndex == 61);

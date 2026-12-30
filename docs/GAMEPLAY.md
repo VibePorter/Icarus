@@ -30,7 +30,7 @@ tests/process.cpp (new, `object_process`) covers the lookup of functions, order,
 
 Doors close when the player leaves, and scripts learn who is near. Behavior follows the 32-bit DXHRDC.exe unless noted.
 
-* actorsensor 0 to 8 work (game/script/game/NtActorSensor.cpp). A sensor belongs to the script that has it as a member and calls its gamebase function 60 when an actor comes near its anchor or leaves. Shapes are spheres, cylinders and half cylinders, which nearly all shipped sensors use. Each sensor looks every second frame.
+* actorsensor 0 to 8 work (game/script/game/NtActorSensor.cpp). A sensor belongs to the script that has it as a member and calls its gamebase function 60 when the player or an NPC comes near its anchor or leaves. The object that carries a sensor does not block its view, which is an assumption, see SCRIPTS.md. Shapes are spheres, cylinders and half cylinders, which nearly all shipped sensors use. Each sensor looks every second frame.
 * triggervolumebase 0 to 9 work (NsTriggerVolume.cpp). The volumes compare the last and the current place of the player, of instances that a script asked for, and on request of all objects made for triggers, and call functions 10 to 15.
 * actor 9 returns null, because there are no controllers.
 * The box or sphere of a volume is TriggerVolumeExtraData in the intro (object family 0x52). x64 converts it with a check of its size, and the inspector uses the same structure.
@@ -91,7 +91,7 @@ Uber objects (doors, switches, lights and similar) now keep the states of their 
 * They are processed each frame with the measured time, see Timed updates above.
 * Objects send events to linked objects through IntroDataUberObject, whose links are now converted on x64.
 * cdcObjects/UberObjectConvert.cpp converts all of UberObjectProp on x64 and replaces the partial converter in ObjectSection.cpp. It refuses arrays that leave their section, except empty ones, which shipped objects have at its very end.
-* uberobjectbase 0 (query) and 1 (send an event) are in game/script/game/NsUberObjectBase.cpp.
+* uberobjectbase 0 (query), 1 (send an event), 2 (an anchor at a section) and 15 (a setting of the level) are in game/script/game/NsUberObjectBase.cpp.
 * Actions that work: change the render model (1), remove the section (5), send an event (0xC), broadcast a signal (0x10), show or hide (0x21), set a flag (0x22) and send an output (0x37).
 
 Gaps. Skipped triggers, commands and actions are reported once per kind on stderr:

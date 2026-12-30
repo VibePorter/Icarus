@@ -72,6 +72,7 @@ bool read(const void* data, size_t size, MovieFile& output, std::string& error, 
         if (size < 12 || !hasSignature(p + 4, size - 4)) return fail("unsupported signature");
         const size_t movieSize = u32(p);
         if (movieSize < 8 || movieSize > size - 4) return fail("container length mismatch");
+        file.containerPadding=(4-movieSize%4)%4;
         file.containerTail.assign(p + 4 + movieSize, p + size);
         p += 4;
         size = movieSize;

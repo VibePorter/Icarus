@@ -12,5 +12,6 @@ target_sources(dxhr PRIVATE
 	ScriptExec.cpp
 	ScriptManager.cpp
 	ScriptObject.cpp
+	ScriptList.cpp
 	ScriptStorage.cpp
 	ScriptType.cpp)

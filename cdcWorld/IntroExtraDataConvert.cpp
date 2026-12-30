@@ -80,6 +80,7 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 	auto& out = native.uber;
 	COPY_WORDS(dtp::IntroDataUberObject, type, numEMail, 0, 0x48);
 	out.numConditionalEMail = block.raw(0x4C);
+	out.byte58 = static_cast<uint8_t>(block.start[0x58]);
 	out.keycode = block.word(0x5C);
 	out.numLoot = static_cast<uint8_t>(block.start[0xD9]);
 	out.numDefaultPrograms = static_cast<uint8_t>(block.start[0xE0]);

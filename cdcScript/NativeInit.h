@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <cstring>
 
 namespace cdc {
 
@@ -27,6 +28,38 @@ struct NativeMarkerPlace {
 	float rotation[3]; // 14, in degrees
 };
 static_assert(sizeof(NativeMarkerPlace) == 0x20);
+
+// The initial value of a smartscript: a shared variable or a value of its own
+struct NativeSmartInit {
+	enum Type : uint8_t { EMPTY = 0, BOOL = 5, FLOAT = 6, INT = 7 }; // others have no value here
+	uint8_t *variable; // the resource of the shared variable, which has room for the current value
+	uint32_t value; // zero for other types
+	uint8_t type;
+	bool readOnly;
+};
+
+#ifndef ICARUS_NATIVE_RESOURCES
+// From the serialized record, whose pointers are usable on x86. 0x7D4620
+inline NativeSmartInit ReadSmartInit(const uint8_t *record) {
+	NativeSmartInit init {};
+	const uint8_t *value = record + 4; // of its own
+	if (!record[0x10]) {
+		memcpy(&init.variable, record, 4);
+		if (!init.variable)
+			return init;
+		value = init.variable + 0x1C;
+	}
+	init.type = value[3];
+	init.readOnly = value[8] & 1;
+	const uint8_t *number;
+	memcpy(&number, value + 4, 4);
+	if (number && init.type == NativeSmartInit::BOOL)
+		init.value = *number != 0;
+	else if (number && (init.type == NativeSmartInit::INT || init.type == NativeSmartInit::FLOAT))
+		memcpy(&init.value, number, 4);
+	return init;
+}
+#endif
 
 struct NativeMusicInit {
 	const char *name;

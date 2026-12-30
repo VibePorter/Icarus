@@ -13,7 +13,9 @@
 #include "game/_NsScaleformMovieController.h"
 #include "game/script/game/GameValues.h"
 #include "game/script/game/NativeMethods.h"
+#include "game/script/game/NsActor.h"
 #include "game/script/game/NsScaleformMovieController.h"
+#include "game/script/game/NsScenario.h"
 #include "game/script/game/NsTriggerVolume.h"
 #include "game/script/game/NsUberObjectBase.h"
 
@@ -44,18 +46,13 @@ ScriptObject *NsInstance_ScriptType::CreateObject(ScriptType *type) { // line 18
 	return new NsInstance(type);
 }
 
-// Its AI, or what translates the input of the player. There are no controllers here.
-static void NsActor_GetController(void*, int32_t, DataValue*, void *retVal) {
-	GCAssign<GCObject>(*static_cast<GCObject**>(retVal), nullptr);
-}
-
 class NsActor_ScriptType : public NativeScriptType {
 public:
 	NsActor_ScriptType() : NativeScriptType("game/script/game/game", "actor") {}
 
 	bool InitType(ScriptType *type) override {
 		NativeScriptType::InitType(type);
-		InitFunction(9, NsActor_GetController); // TODO: the others
+		InitActorMethods(*this);
 		return true;
 	}
 
@@ -71,7 +68,21 @@ public:
 
 	bool InitType(ScriptType *type) override {
 		NativeScriptType::InitType(type);
+		InitActorPlayerMethods(*this);
 		InitFunction(44, NsActorPlayer_IsInBriefing); // TODO: the others and the actor's
+		return true;
+	}
+
+	ScriptObject *CreateObject(ScriptType *type) override { return new NsInstance(type); }
+};
+
+class NsActorNpc_ScriptType : public NativeScriptType {
+public:
+	NsActorNpc_ScriptType() : NativeScriptType("game/script/game/game", "actornpc") {}
+
+	bool InitType(ScriptType *type) override {
+		NativeScriptType::InitType(type);
+		InitActorNpcMethods(*this);
 		return true;
 	}
 
@@ -197,7 +208,7 @@ void Init_NativeScripts() { // line 44434
 	// scriptManager->RegisterNativeScriptType(new NtAccessCode_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtAction_ScriptType());
 	scriptManager->RegisterNativeScriptType(new NsActor_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsActorNpc_ScriptType());
+	scriptManager->RegisterNativeScriptType(new NsActorNpc_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtActorSensor_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtActorTuneData_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NsAiController_ScriptType());
@@ -331,8 +342,7 @@ void Init_NativeScripts() { // line 44434
 	// scriptManager->RegisterNativeScriptType(new NtScaleformMovie_ScriptType());
 	scriptManager->RegisterNativeScriptType(new NsScaleformMovieController_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtScaleformValue_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsScenario_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsScenarioManager_ScriptType());
+	RegisterScenarios(*scriptManager);
 	// scriptManager->RegisterNativeScriptType(new NtScenarioRef_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NsScriptedSequence_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtSequencerGraph_ScriptType());

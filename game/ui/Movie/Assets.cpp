@@ -21,7 +21,7 @@ struct StringSource {
 }
 bool readMenuStrings(const void* drm,size_t size,const void* locals,size_t localSize,uint32_t movieId,LocalizedStrings& output,std::string& error){
     error.clear();try{if(!drm||!locals)throw std::runtime_error("null localization input");StringSource source{static_cast<const char*>(drm),size,static_cast<const char*>(locals),localSize};source.initialize();LocalizedStrings next;bool found=false;
-        for(const auto& f:source.plan.fixups)if(f.kind>=2&&f.target==7&&f.site==0x94&&source.word(f.source,f.site)==movieId){if(found)throw std::runtime_error("ambiguous movie localization descriptor");auto p=source.pointer(f.source,0xb0);source.table(p.first,p.second,source.word(f.source,0xb4),true,next);found=true;}
+        for(const auto& f:source.plan.fixups)if(f.kind>=2&&f.target==7&&f.site>=0x94&&source.word(f.source,f.site)==movieId){if(found)throw std::runtime_error("ambiguous movie localization descriptor");size_t base=f.site-0x94;uint32_t count=source.word(f.source,base+0xb4);if(count){auto p=source.pointer(f.source,base+0xb0);source.table(p.first,p.second,count,true,next);}found=true;}
         if(!found)throw std::runtime_error("movie localization descriptor missing");output=std::move(next);return true;
     }catch(const std::exception& e){error=e.what();return false;}
 }
@@ -29,10 +29,10 @@ bool readMenuSounds(const void* drm,size_t size,uint32_t movieId,std::vector<uin
     error.clear();try{if(!drm||size>256*1024*1024)throw std::runtime_error("invalid menu sound input");
         const char* data=static_cast<const char*>(drm);cdc::drm::Plan plan;if(!cdc::drm::decode(data,size,plan))throw std::runtime_error("invalid menu sound DRM");
         auto word=[&](size_t section,size_t offset){const auto& s=plan.sections.at(section);if(offset>s.size||s.size-offset<4)throw std::runtime_error("menu sound field bounds");return cdc::drm::word(data+s.payload+offset);};
-        const cdc::drm::Fixup* movie=nullptr;for(const auto& f:plan.fixups)if(f.kind>=2&&f.target==7&&f.site==0x94&&word(f.source,f.site)==movieId){if(movie)throw std::runtime_error("ambiguous movie descriptor");movie=&f;}
+        const cdc::drm::Fixup* movie=nullptr;for(const auto& f:plan.fixups)if(f.kind>=2&&f.target==7&&f.site>=0x94&&word(f.source,f.site)==movieId){if(movie)throw std::runtime_error("ambiguous movie descriptor");movie=&f;}
         if(!movie)throw std::runtime_error("movie descriptor missing");
-        const uint32_t count=word(movie->source,8);if(count>4096)throw std::runtime_error("menu sound budget");std::vector<uint32_t> next(count);
-        if(count){const cdc::drm::Fixup* list=nullptr;for(const auto& f:plan.fixups)if(f.source==movie->source&&f.site==0xc&&f.kind<2)list=&f;if(!list)throw std::runtime_error("menu sound list missing");
+        const uint32_t count=word(movie->source,movie->site-0x94+8);if(count>4096)throw std::runtime_error("menu sound budget");std::vector<uint32_t> next(count);
+        if(count){const cdc::drm::Fixup* list=nullptr;for(const auto& f:plan.fixups)if(f.source==movie->source&&f.site==movie->site-0x94+0xc&&f.kind<2)list=&f;if(!list)throw std::runtime_error("menu sound list missing");
             for(uint32_t i=0;i<count;++i)next[i]=word(list->target,size_t(list->offset)+size_t(i)*4);} // ids, not relocated
         output=std::move(next);return true;
     }catch(const std::exception& e){error=e.what();return false;}
@@ -54,9 +54,9 @@ struct Reader{
 };
 std::vector<NamedResource> table(Reader& r){
     uint32_t count=r.dword();need(count<=65535 && count<=(r.size-r.pos)/260,"resource table bounds");
-    std::vector<NamedResource> result;std::set<std::string> names;
+    std::vector<NamedResource> result;std::map<std::string,uint32_t> ids;
     for(uint32_t i=0;i<count;++i){auto raw=r.text(256);auto end=raw.find('\0');need(end!=std::string::npos,"unterminated resource name");raw.resize(end);
-        uint32_t id=r.dword();need(!raw.empty()&&names.insert(raw).second,"empty/duplicate resource name");result.push_back({std::move(raw),id});}
+        uint32_t id=r.dword();need(!raw.empty(),"empty resource name");auto previous=ids.emplace(raw,id);need(previous.second||previous.first->second==id,"conflicting resource name");result.push_back({std::move(raw),id});}
     return result;
 }
 std::string imageKey(std::string s){
@@ -98,7 +98,7 @@ FontData font(Reader r,bool font3){
 }
 }
 bool readResources(const MovieFile& movie,MovieResources& output,std::string& error){
-    error.clear();try{MovieResources result;if(!movie.containerTail.empty()){Reader r{movie.containerTail.data(),movie.containerTail.size()};result.flags=r.byte();result.textures=table(r);result.other=table(r);need(r.pos==r.size,"unknown movie resource metadata");}output=std::move(result);return true;}catch(const Invalid& e){error=e.what();return false;}
+    error.clear();try{MovieResources result;if(!movie.containerTail.empty()){Reader r{movie.containerTail.data(),movie.containerTail.size()};need(movie.containerPadding<=3,"resource alignment range");for(size_t i=0;i<movie.containerPadding;++i)need(r.byte()==0,"nonzero resource alignment");result.textures=table(r);result.other=table(r);need(r.pos==r.size,"unknown movie resource metadata");}output=std::move(result);return true;}catch(const Invalid& e){error=e.what();return false;}
 }
 bool bindImages(const Requirements& requirements,const MovieResources& resources,ImageBindings& output,std::string& error){
     error.clear();try{ImageBindings result;std::map<std::string,uint32_t> names;

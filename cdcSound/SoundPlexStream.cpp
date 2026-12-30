@@ -1,5 +1,6 @@
 #include <cstdio>
 #include "Sample.h"
+#include "SoundStreamHandler.h"
 #include "SoundPlexStream.h"
 
 // HACK
@@ -30,6 +31,8 @@ uint32_t SoundPlexStream::Init() {
 		// TODO
 	);
 
+	if(!multiplexStream)return false;
+	if(dtpStream->stringIndex12)static_cast<MultiplexStreamImpl*>(multiplexStream)->GetSoundStreamHandler()->bus=AudioBus::Dialog;
 	subtitleIndex = dtpStream->stringIndex12;
 
 	// HACK

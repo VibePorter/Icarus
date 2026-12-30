@@ -278,6 +278,38 @@ int main() {
         }
     }
 
+    { // two scripts, the younger first. It gets the native type of the other, which has to be linked before
+        Builder young(CHILD, 1), old(BASE, 0);
+        young.part.byId(0x18, SCRIPT, BASE);
+        old.part.local(0x0C, old.text("game"));
+        old.part.local(0x10, old.text("base"));
+        const auto table = old.functions(3);
+        for (uint32_t i = 0; i < 3; ++i) old.part.local(table + i * 0x1C, old.prototype(i));
+        Handlers h;
+        SectionRecord record;
+        CHECK(h.load(record, {young.part, old.part}));
+        CHECK(h.scripts.FindScript(BASE)->nativeScriptType == &type && h.scripts.FindScript(CHILD)->nativeScriptType == &type);
+    }
+
+    // Records of values: those that are not read leave the default, damaged ones too
+    for (const char* name : {"smartscript", "short smartscript", "soundgroup", "inventoryitem"}) {
+        if (!native) break; // used in place
+        const bool isShort = name[1] == 'h', smart = isShort || name[1] == 'm', known = smart || name[0] == 'i';
+        Builder of(BASE, 0), user(PARENT, 1);
+        of.part.local(0x10, of.text(isShort ? name + 6 : name));
+        const auto members = user.members({{DataType::NATIVE, 0, 0}});
+        user.part.local(0x2C, members);
+        user.part.byId(members + 8, SCRIPT, BASE);
+        const auto reference = user.add({0}), record = user.add({3, 4, 0, 0, 0});
+        user.part.local(members + 0x10, reference);
+        user.part.local(reference, record);
+        if (smart) user.part.local(record, user.add(std::vector<uint32_t>(isShort ? 9 : 10)));
+        Handlers handlers;
+        SectionRecord loaded;
+        CHECK(handlers.load(loaded, {user.part, of.part}));
+        CHECK(!!handlers.scripts.FindScript(PARENT)->blob->m_members[0].m_init == (known && !isShort));
+    }
+
     {
         Handlers h;
         SectionRecord first, second, third;

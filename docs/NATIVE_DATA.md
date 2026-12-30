@@ -2,6 +2,12 @@
 
 How serialized 32-bit data becomes native structures, and how sections load, share and unload. The newest section is first. Test counts are those of the day a section was written.
 
+## Embedded animation graphs on x64
+
+Pipeline nodes that embed a pipeline or a state graph kept a 32-bit address, so the x64 build could not follow them. AnimGraphStorage now converts them. The data of such a node is the graph, as read from real files: the graph of a character in dlc_hangar converted with 16 states and 37 transitions inside its pipeline. Pipelines can nest 64 deep, a deeper graph rejects the object.
+
+tests/anim.cpp covers embedded state graphs and pipelines, sharing, missing and malformed data and the depth limit. Verified on 2026-12-30: 37/37 x64 and 39/39 Win32 CTests, 21/21 under AddressSanitizer on both widths, and the scene and menu runs as before. MSVC, Rust off.
+
 ## Intro data and animation graphs on x64
 
 This finishes the delegated work on billboards, lens flares and the animation state graph. It started from the other agent's version, which did not build on x64.
@@ -20,7 +26,6 @@ Verified on 2026-12-29: 23/23 CTests on MSVC Win32 Rust off and on, 21/21 on MSV
 
 Known limits:
 
-* The data of embedded pipeline and state nodes keeps its serialized address. Which of the two pointers holds the graph is not known, and nothing reads them.
 * Transition conditions, the data of other states and of nodes that are not fragments also keep serialized addresses.
 * Billboard modes 1 and 2 are still not drawn, and the layout of Billboard2 is not confirmed.
 * Of the extra data of uber objects (IntroDataUberObject), only the emails, items and links are converted. That of triggers is converted since, see GAMEPLAY.md.

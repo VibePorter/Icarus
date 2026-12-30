@@ -2,6 +2,7 @@
 #include "cdcFile/FileHelpers.h"
 #include "cdcResource/DTPTypes.h"
 #include "cdcResource/GenericSection.h"
+#include "cdcWorld/Scenario.h"
 #include "cdc/dtp/objectproperties/intermediatemesh.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
 #include "game/LogicInput.h"
@@ -65,8 +66,16 @@ static std::vector<Part> fixture() {
     show.local(0x10, 0x14);
     show.local(0x18, 0x1C);
     show.put(0x1C, 56);
+    Part scenario{7, 11, std::vector<char>(0x20)};
+    scenario.put(0, 77);
+    scenario.put(4, 2);
+    scenario.local(8, 0x10);
+    scenario.put(0xC, 1);
+    scenario.cross(0x10, 9, 0);
+    scenario.put(0x14, 40 | 33 << 16);
+    scenario.put(0x1C, 41 | 65535u << 16);
     Part text{0, 10, {'f','i','x','t','u','r','e','\0'}};
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text};
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario};
 }
 
 int main() {
@@ -105,6 +114,10 @@ int main() {
         CHECK(getDtp<dtp::Keycode>(6)->stridx_code == 49);
         CHECK(getDtp<dtp::EMail>(7)->stridx_body == 57);
         CHECK(getDtp<dtp::TvProgram>(8)->entries[0].showDtpId == 9);
+        auto *scenario = getDtp<dtp::Scenario>(11);
+        CHECK(scenario && scenario->scriptTypeId == 77 && scenario->count == 2 && scenario->keepsState == 1);
+        CHECK(!std::strcmp(scenario->units[0].name, "fixture") && scenario->units[0].unitId == 40 && scenario->units[0].parentUnitId == 33);
+        CHECK(!scenario->units[1].name && scenario->units[1].unitId == 41 && scenario->units[1].parentUnitId == 65535);
         first.clear();
         CHECK(getDtp<LogicInputBlob>(1) == logic);
 #ifdef ICARUS_NATIVE_RESOURCES
@@ -122,7 +135,8 @@ int main() {
         parts[0].fixups[0].back() = 0x10; // gate's child points back to the same gate
         parts[1].bytes.resize(0x48);
         parts[2].put(0x2C, 500);
+        parts[10].put(4, 3);
         load(record, parts);
-        CHECK(!getDtp<LogicInputBlob>(1) && !getDtp<dtp::Pickup>(2) && !getDtp<dtp::Objective>(3));
+        CHECK(!getDtp<LogicInputBlob>(1) && !getDtp<dtp::Pickup>(2) && !getDtp<dtp::Objective>(3) && !getDtp<dtp::Scenario>(11));
     }
 }

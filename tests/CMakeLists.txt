@@ -40,7 +40,7 @@ if(ICARUS_TESTS)
     target_include_directories(movie_startup_checks PRIVATE ..)
     target_compile_features(movie_startup_checks PRIVATE cxx_std_17)
     add_test(NAME movie_startup COMMAND movie_startup_checks)
-    add_executable(movie_script movie_script.cpp ../game/ui/Movie/Startup.cpp ../game/ui/Movie/Scene.cpp ../game/ui/Movie/DisplayList.cpp ../game/ui/Movie/ScalingGrid.cpp ../game/ui/Movie/Text.cpp ../game/ui/Movie/Assets.cpp ../game/ui/Movie/Requirements.cpp)
+    add_executable(movie_script movie_script.cpp ../game/ui/Movie/SettingsStore.cpp ../game/ui/Movie/Startup.cpp ../game/ui/Movie/Scene.cpp ../game/ui/Movie/DisplayList.cpp ../game/ui/Movie/ScalingGrid.cpp ../game/ui/Movie/Text.cpp ../game/ui/Movie/Assets.cpp ../game/ui/Movie/Requirements.cpp)
     target_include_directories(movie_script PRIVATE .. ../3rdParty)
     target_compile_features(movie_script PRIVATE cxx_std_17)
     add_test(NAME movie_script COMMAND movie_script)
@@ -141,7 +141,7 @@ if(ICARUS_TESTS)
         ../game/ObjectiveManager.cpp ../game/DX3Player.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp
         ../cdcResource/GenericSection.cpp ../cdcSound/SoundConvert.cpp ../cdcScript/GarbageCollector.cpp
         ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
-    set(script_runtime ../cdcScript/ScriptObject.cpp ../cdcScript/ScriptExec.cpp ../cdcScript/ScriptStorage.cpp
+    set(script_runtime ../cdcScript/ScriptObject.cpp ../cdcScript/ScriptExec.cpp ../cdcScript/ScriptList.cpp ../cdcScript/ScriptStorage.cpp
         ../cdcScript/NativeValues.cpp ../cdcScript/NativeFunctions.cpp ../cdcScript/ScriptDataCursor.cpp ../cdcScript/ByteCodeNames.cpp)
     add_executable(script_checks script.cpp ../3rdParty/miniz/miniz.c ../cdcResource/ScriptSection.cpp
         ../cdcScript/ScriptConvert.cpp ../cdcScript/ScriptType.cpp ../cdcScript/ScriptManager.cpp
@@ -156,8 +156,9 @@ if(ICARUS_TESTS)
         ../cdcSys/RCObject.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ${script_runtime}
         ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
     # Anchors, markers and sounds of scripts, with sounds on the silent audio device
-    add_executable(value_checks gamevalues.cpp ../3rdParty/miniz/miniz.c ../game/script/game/Anchor.cpp ../game/script/game/GameValues.cpp
+    add_executable(value_checks gamevalues.cpp ../3rdParty/miniz/miniz.c ../game/script/game/NsUberObjectBase.cpp ../cdcObjects/UberObjectState.cpp ../game/script/game/Anchor.cpp ../game/script/game/GameValues.cpp
         ../game/script/game/NtSound.cpp ../game/script/game/NtCinematic.cpp ../game/script/game/NtMusic.cpp ../cdcWorld/InstanceMarkers.cpp
+        ../game/script/game/NtSmartScript.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/DX3Player.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
         ../cdcWorld/CollisionWorld.cpp ../cdcCollide/Collide.cpp ../game/script/game/NtActorSensor.cpp ../game/script/game/NsTriggerVolume.cpp
         ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexWave.cpp
         ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp
@@ -179,7 +180,7 @@ if(ICARUS_TESTS)
     add_executable(gc_checks gc.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
     # The engine's animation node decodes what the section handler loads.
     add_executable(anim_checks anim.cpp ../3rdParty/miniz/miniz.c ../cdcResource/AnimationSection.cpp
-        ../cdcAnim/AnimConvert.cpp ../cdcAnim/AnimDecoder.cpp ../cdcAnim/AnimFragment.cpp ../cdcAnim/AnimPipelineNode.cpp
+        ../cdcAnim/AnimConvert.cpp ../cdcAnim/AnimGraph.cpp ../cdcAnim/AnimNodes/AnimAdditiveNode.cpp ../cdcAnim/AnimDecoder.cpp ../cdcAnim/AnimFragment.cpp ../cdcAnim/AnimPipelineNode.cpp
         ../cdcAnim/AnimPose.cpp ../cdcAnim/AnimNodes/AnimFragmentNode.cpp ../cdcKit/Animation/anitracker.cpp
         ../cdcMath/Math.cpp ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
     add_executable(intro_checks intro.cpp ../3rdParty/miniz/miniz.c ../cdcWorld/IntroExtraDataConvert.cpp ../cdcResource/GenericSection.cpp)
@@ -197,6 +198,7 @@ if(ICARUS_TESTS)
         ../cdcMath/Math.cpp ../cdcSys/RCObject.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
     # stream.cpp loads units from files. The scene and instances are stand-ins.
     add_executable(level_checks level.cpp ../3rdParty/miniz/miniz.c ../cdcWorld/LevelConvert.cpp ../cdcWorld/IntroExtraDataConvert.cpp ../cdcWorld/stream.cpp
+        ../cdcWorld/Scenario.cpp ../game/script/game/NsScenario.cpp ../cdcResource/DTPTypes.cpp
         ../postprocessing/ActiveSetConvert.cpp ../cdcScene/SceneConvert.cpp ../cdcSound/SfxMarkerConvert.cpp
         ../cdcSound/SoundConvert.cpp ../cdcObjects/ObjectManager.cpp ../cdcObjects/ObjectTracker.cpp
         ../cdcResource/ResolveObject.cpp ../cdcResource/ResolveReceiver.cpp ../cdcResource/DRMIndex.cpp
@@ -241,6 +243,7 @@ if(ICARUS_TESTS)
         endif()
     endforeach()
     target_compile_features(scene_checks PRIVATE cxx_std_20)
+    target_compile_features(anim_checks PRIVATE cxx_std_20)
     target_compile_features(native_checks PRIVATE cxx_std_20)
     target_compile_features(value_checks PRIVATE cxx_std_20)
     target_compile_features(process_checks PRIVATE cxx_std_20)

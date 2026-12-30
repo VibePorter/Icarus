@@ -11,6 +11,8 @@ namespace dtp {
 
 struct AnimGraphRootRef;
 struct AnimStateGraph;
+struct NpcMovement;
+struct AnimLibrary;
 struct Model;
 struct SoundPlex;
 
@@ -112,6 +114,10 @@ struct ObjectBaseData {
 	uint32_t dword124;
 	uint32_t dword128;
 	uint32_t hasDeferredLightMaybe;
+#ifdef ICARUS_NATIVE_RESOURCES
+	const dtp::NpcMovement *movement; // converted from TuneDataPtr, null if that is none
+	const dtp::AnimLibrary *animationLibrary; // at +0xC4, null without
+#endif
 };
 
 #ifndef ICARUS_NATIVE_RESOURCES

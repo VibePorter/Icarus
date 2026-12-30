@@ -42,8 +42,14 @@ void STREAM_RemoveInstancesWithIDInInstanceList(StreamUnit *streamUnit, bool doS
 void STREAM_DumpUnit(StreamUnit *unit, bool doSave);
 void STREAM_DumpAllLevels(int32_t, bool);
 StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName);
+// Loads a unit of a scenario into a level that is loaded. It is hidden at first. Returns the unit if
+// it is there already, and null if it has no file or there are too many units.
+StreamUnit *STREAM_LoadScenarioUnit(const char *name, StreamUnit *parent, uint32_t scenarioId);
+void STREAM_UpdateScenarioUnits(); // finishes loading them and adds the objects of those not hidden
 const dtp::Intro *STREAM_GetSceneSpawn(const StreamUnit& unit);
 // Intro::extraData1 in the layout that the object family expects. Null if absent or malformed.
 void *STREAM_GetIntroExtraData(dtp::Intro *intro, uint32_t family);
+// The unit that holds what the whole region of a level shares, null if it names none
+const char *STREAM_GetMasterUnitName(StreamUnit *unit);
 
 const char *unitNameById(uint32_t);

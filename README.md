@@ -8,13 +8,13 @@ Icarus rebuilds the engine of Deus Ex: Human Revolution Director's Cut in C++, f
 
 | Works | Partly | Missing |
 |---|---|---|
-| Main menu, with New Game and Exit | Menu options: no effect, not saved | Enemies, weapons, health, hacking |
-| Walking, jumping, crouching | Collision: not for characters or moving objects | Conversations, HUD, pause menu |
+| Main menu, with New Game and Exit | Options: FOV, mouse, volumes and subtitles apply and persist | Enemies, weapons, health, hacking |
+| Walking, jumping, crouching | HUD: reticle layer and Use prompts; health hidden | Conversations, weapons and radar |
 | Loading, drawing and unloading two levels | Doors, switches, sensors, object states | Animated characters and player body |
 | Native 64-bit data | Scripts: many native functions missing | Saved games, travelling between levels |
-| | Sound effects and music | Shadows, cinematics, gamepad |
+| Pause/resume, confirmed quit and return to title | Sound and music; collision; NPCs stand but do not move | Shadows, cinematics, gamepad |
 
-Next come more script functions and working options, then animation. Vulkan, Linux and other systems are longer plans.
+U shows current and finished missions in a plain debug view; the game's own missions screen comes next. More script functions, animation and shared HUD composition come next. Vulkan, Linux and other systems are longer plans.
 
 * [Status](docs/STATUS.md): every area in detail
 * [Roadmap](docs/ROADMAP.md): the plans

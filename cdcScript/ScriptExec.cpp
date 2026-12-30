@@ -8,6 +8,7 @@
 #include "ByteCodeEnum.h"
 #include "NativeScriptType.h"
 #include "ScriptExec.h"
+#include "ScriptList.h"
 #include "ScriptObject.h"
 #include "ScriptStorage.h"
 
@@ -103,11 +104,17 @@ bool effectOf(uint32_t op, Effect& effect) {
 	case SCMD_AND: case SCMD_OR: case SCMD_XOR: case SCMD_SHL: case SCMD_SHR:
 		effect = {2, 1};
 		return true;
+	case SCMD_DREFD:
+		effect = {1, 2};
+		return true;
+	case SCMD_DBOUNDS:
+		effect = {3, 2};
+		return true;
 	case SCMD_BOUNDS:
 		effect = {2, 2};
 		return true;
 	case SCMD_MOVE8: case SCMD_MOVE32: case SCMD_MOVER: case SCMD_MOVEC: case SCMD_MOVEN:
-	case SCMD_MOVEU: case SCMD_MOVEAU:
+	case SCMD_MOVED: case SCMD_MOVEU: case SCMD_MOVEAU:
 		effect = {2, 0};
 		return true;
 	case SCMD_POP: case SCMD_JMPF: case SCMD_WAIT:
@@ -160,6 +167,8 @@ private:
 		const bool arg = index < numArgs;
 		DataMember& member = arg ? function->prototype->args[index] : function->m_locals[index - numArgs];
 		const char *problem = result.Set(member, function->m_localSize);
+		if (arg && !problem && result.type == DataType::DYNARRAY)
+			problem = "dynamic array";
 		if (problem && report)
 			fail(function, "%s %u cannot be stored: %s", arg ? "argument" : "local", arg ? index : index - numArgs, problem);
 		return !problem;
@@ -629,6 +638,22 @@ ScriptExec::Result ScriptExec::Run(Frame& frame, ScriptSequence *sequence) {
 			if (a.address)
 				a.address += ptrdiff_t(b.intValue) * ptrdiff_t(zx * slotScale);
 			break;
+		case SCMD_DREFD: { // the elements of a dynamic array and their number, for DBOUNDS
+			auto *list = static_cast<ScriptList*>(a.object);
+			set(a, uintptr_t(0));
+			set(b, uintptr_t(list ? list->GetSize() : 0));
+			if (list)
+				a.address = list->GetData();
+			break;
+		}
+		case SCMD_DBOUNDS: { // leaves the elements and the index
+			const DataValue index = cells[2];
+			const bool valid = index.int32Value < b.int32Value;
+			if (!valid)
+				set(a, uintptr_t(0));
+			set(b, uintptr_t(valid ? index.int32Value : 0));
+			break;
+		}
 		case SCMD_BOUNDS: // an index outside turns the array into null
 			if (b.int32Value >= zx)
 				set(a, uintptr_t(0));
@@ -650,6 +675,11 @@ ScriptExec::Result ScriptExec::Run(Frame& frame, ScriptSequence *sequence) {
 		case SCMD_MOVEC:
 			if (a.address)
 				AssignScriptString(*reinterpret_cast<char**>(a.address), b.stringValue);
+			break;
+		case SCMD_MOVED: // copies the elements
+			if (a.address && b.object)
+				if (auto *list = static_cast<ScriptList*>(*reinterpret_cast<GCObject**>(a.address)))
+					list->Assign(*static_cast<ScriptList*>(b.object));
 			break;
 		case SCMD_MOVEN:
 			if (a.address && b.address)
@@ -759,8 +789,23 @@ ScriptExec::Result ScriptExec::Run(Frame& frame, ScriptSequence *sequence) {
 			break;
 		}
 		case SCMD_CALLU: { // method of the native value a points to
-			if (operand[0] & 1) // not an address, see convertCode in ScriptConvert.cpp
-				return fail(function, "instruction %u, %s, calls a method of an array or map, which is not supported yet", at, opcodeNames[op]);
+			if (operand[0] & 1) { // not an address, see convertCode in ScriptConvert.cpp
+				// A byte that is 1, the DataType of the container and the method in the upper half
+				const uint32_t binding = uint32_t(sizeof(uintptr_t) > 4 ? uint64_t(operand[0]) >> 1 : operand[0]);
+				const uint32_t containerMethod = binding >> 16;
+				if ((binding & 0xFFFF) != (DataType::DYNARRAY << 8 | 1) || containerMethod >= ScriptList::NUM_METHODS || serial || parallel)
+					return fail(function, "instruction %u, %s, calls %x of an array or map, which is not supported yet", at, opcodeNames[op], binding);
+				const bool returns = containerMethod == ScriptList::SIZE;
+				const uint32_t taken = ScriptList::NumArgs(containerMethod) + returns;
+				if (frame.numCells < taken)
+					return fail(function, "instruction %u, %s, needs %u arguments", at, opcodeNames[op], taken);
+				frame.numCells -= taken;
+				DataValue *args = frame.stack + frame.numCells;
+				auto *list = static_cast<ScriptList*>(a.object);
+				if (list && !(returns && !args[0].nativeValue) && !list->Call(containerMethod, args, args[0].nativeValue))
+					return fail(function, "instruction %u, %s, makes a dynamic array of more than %u elements", at, opcodeNames[op], ScriptList::maxSize);
+				break;
+			}
 			auto *target = reinterpret_cast<Function*>(operand[0]);
 			if (!target || !target->prototype || !(target->flags & Function::NATIVE))
 				return fail(function, "instruction %u, %s, has no native function", at, opcodeNames[op]);

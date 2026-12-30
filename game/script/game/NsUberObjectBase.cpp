@@ -1,9 +1,13 @@
+#include <cstring>
 #include "NsUberObjectBase.h"
 #include "cdcNative/game/NsInstance.h"
 #include "cdcObjects/UberObject.h"
 #include "cdcScript/NativeScriptType.h"
 #include "cdcScript/NativeValues.h"
 #include "cdcScript/ScriptManager.h"
+#include "cdcScript/Skipped.h"
+#include "cdcWorld/Instance.h"
+#include "GameValues.h"
 
 using namespace cdc;
 
@@ -33,6 +37,29 @@ static void sendCommand(void *self, int32_t, DataValue *args, void*) {
 		state->Event(handler);
 }
 
+// An anchor at a marker of a section. 0x4D7070
+// Retail finds the section again each time the anchor is used. Here that happens once, as an
+// object keeps its sections. Without the section the position is zero, like in retail.
+static void sectionAnchor(void *self, int32_t, DataValue *args, void *result) {
+	auto *script = static_cast<NsInstance*>(static_cast<ScriptObject*>(self));
+	auto *composite = UberObjectComposite::Get(script->m_instance);
+	if (!args[0].nativeValue || !composite)
+		return;
+	uint32_t index;
+	memcpy(&index, args[0].nativeValue, 4);
+	const Instance *section = composite->GetSection(index);
+	const Anchor anchor {section ? uint32_t(section->introUniqueID) : 0x7FFFFFFF, Anchor::MARKER, uint32_t(args[1].int32Value)};
+	static_cast<AnchorValue*>(result)->Set(&anchor);
+}
+
+// A setting that the level has for each object. Its meaning is not known, only that function 16
+// is false without it. Retail crashes if the object has no such data, here it is false. 0x78BBE0
+static void testSetting(void *self, int32_t, DataValue*, void *result) {
+	auto *script = static_cast<NsInstance*>(static_cast<ScriptObject*>(self));
+	auto *extra = script->m_instance ? static_cast<const dtp::IntroDataUberObject*>(script->m_instance->introData) : nullptr;
+	*static_cast<uint8_t*>(result) = extra && extra->HasLinks() && extra->byte58;
+}
+
 namespace {
 
 class NsUberObjectBase_ScriptType final : public NativeScriptType {
@@ -42,6 +69,10 @@ public:
 		NativeScriptType::InitType(scriptType);
 		InitFunction(0, testQuery);
 		InitFunction(1, sendCommand);
+		InitFunction(2, sectionAnchor);
+		InitFunction(7, skipped<"adding a target of an uber object">);
+		InitFunction(8, skipped<"removing a target of an uber object">);
+		InitFunction(15, testSetting);
 		return true;
 	}
 	ScriptObject *CreateObject(ScriptType *scriptType) override { return new NsInstance(scriptType); }

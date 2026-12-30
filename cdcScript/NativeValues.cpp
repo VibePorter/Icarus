@@ -38,10 +38,33 @@ constexpr Layout layouts[] = {
 	{game, "barkevent", 4, {none}, 4, {{4, 0, 0}}},
 	{game, "lookat", 4, {none}, 4, {{4, 0, 0}}},
 
+	{game, "aifaction", 4, {0}, 4, {{4, 0, 0}}},
+	{game, "npcinteraction", 8, {0, none}, 8, {{4, 0, 0}, {4, 4, 1}}},
+	{game, "inventoryitem", 16, {0, 0, 0, 0}, 8, {{4, 0, 1}, {2, 4, 2}}}, // the count is an int16
+	{game, "action", 12, {0, 0, 0}, 8, {}, Layout::KEEPS_RECORD},
+	// The record names the objective, the group of its locators and the one in it
+	{game, "objectivescriptablelocator", 16, {0, 0, 0, 0}, 12, {{4, 0, 3}, {4, 4, 1}, {4, 8, 2}}},
+
+	// Scripts can have these, but what uses them is missing. So their initial values are not read.
+	{game, "soundgroup", 4, {0}, 0, {}},
+	{game, "instancestatus", 4, {0}, 0, {}},
+	{game, "conversation", 8, {0, 0}, 0, {}},
+	{game, "inputmap", 8, {0, 0}, 0, {}},
+	{game, "animgraphtransition", 8, {0, 0}, 0, {}},
+	{game, "deferredobjanimation", 8, {0, 0}, 0, {}},
+	{game, "reverb", 4, {0}, 0, {}},
+	{game, "reverbpreset", 4, {0}, 0, {}},
+	{game, "sequencergraph", 8, {0, 0}, 0, {}},
+	{game, "globalparams", 8, {0, 0}, 0, {}},
+	{game, "deferredobjgroup", 8, {0, 0}, 0, {}},
+	{game, "light", 12, {0, 0, 0}, 0, {}},
+	{game, "deferredlight", 24, {0, 0, 0, 0, 0, 0}, 0, {}},
+	{game, "globalsref", 1, {0}, 0, {}}, // empty in retail
+	{game, "globaleffect", 1, {0}, 0, {}},
+	{game, "aimanager", 1, {0}, 0, {}},
+	{game, "radarmanager", 1, {0}, 0, {}},
+
 	{game, "playerref", 4, {0}, 0, {}},
-	{game, "stickybool", 24, {0}, 2, {{2, 0, 1}}},
-	{game, "stickyint", 24, {0}, 2, {{2, 0, 1}}},
-	{game, "stickyfloat", 24, {0}, 2, {{2, 0, 1}}},
 
 	{game, "objective", 8, {0, 0}, 4, {{4, 0, 1}}, Layout::COPY_IGNORED},
 	{game, "mission", 8, {0, 0}, 4, {{4, 0, 1}}, Layout::COPY_IGNORED},
@@ -86,6 +109,12 @@ void equalID(void *value, int32_t, DataValue *args, void *result) { // zero refe
 		returnBool(result, load(value) && load(value) == load(other));
 }
 
+void equalLocator(void *value, int32_t, DataValue *args, void *result) { // 0x7CEE90
+	if (const void *other = args[0].nativeValue)
+		returnBool(result, load(value, 3) && load(value, 1) == load(other, 1) &&
+			load(value, 2) == load(other, 2) && load(value, 3) == load(other, 3));
+}
+
 void isValid(void *value, int32_t, DataValue*, void *result) {
 	returnBool(result, int32_t(load(value)) >= 0);
 }
@@ -99,10 +128,6 @@ template<uint32_t word> void getWord(void *value, int32_t, DataValue*, void *res
 	const uint32_t number = load(value, word);
 	memcpy(result, &number, 4);
 }
-
-// Sticky values belong to an instance or unit and outlive it. Setting one is not implemented, also
-// because it calls the script. So none was ever set, and what retail returns then is zero.
-template<uint32_t bytes> void neverSet(void*, int32_t, DataValue*, void *result) { memset(result, 0, bytes); }
 
 // Values of uber objects know the type of the script they are in. Retail refers to the type itself. This refers
 // to a list of names that stays, because an event can be copied and outlive a script.
@@ -162,11 +187,9 @@ const NativeMethod plainMethods[] = {
 	{"soundendtype", 0, equal<1>},
 	{"aistate", 0, equal<1>},
 	{"pickup", 0, equal<1>},
+	{"objectivescriptablelocator", 0, equalLocator},
 	{"goal", 0, isValid},
 	{"goal", 1, equalValid},
-	{"stickybool", 1, neverSet<1>}, {"stickybool", 2, neverSet<1>},
-	{"stickyint", 1, neverSet<4>}, {"stickyint", 2, neverSet<4>},
-	{"stickyfloat", 1, neverSet<4>}, {"stickyfloat", 2, neverSet<4>},
 	{"uberobjectevent", 0, equalEvent},
 	{"uberobjectevent", 1, getWord<1>},
 	{"waypointnode", 0, equal<3>},

@@ -91,10 +91,9 @@ bool inCone(const Vector3& place, const float *axis, float range, float degrees,
 	return near;
 }
 
-// The player and NPCs
-bool isActor(Instance *instance) {
+bool hasScript(Instance *instance, const char *native) {
 	auto *script = instance->m_scriptObject.Get();
-	return script && FindNativeBase(script->GetType(), "actor");
+	return script && FindNativeBase(script->GetType(), native);
 }
 
 ActorSensor& stateOf(const void *value) { return **static_cast<ActorSensor* const*>(value); }
@@ -103,7 +102,8 @@ void setState(void *value, ActorSensor *state) { *static_cast<ActorSensor**>(val
 
 void ActorSensor::report(uint32_t id, bool entered) { // 0x7C95E0
 	Instance *instance = Instance::Find(id);
-	if (!init || !owner || !instance || !isActor(instance))
+	// No actor is asked for. The script of the player can be the one of its spawn point, which is none.
+	if (!init || !owner || !instance || !hasScript(instance, "instance"))
 		return;
 	if (init->once)
 		enabled = false;
@@ -166,14 +166,16 @@ void ActorSensor::evaluate(
 	if (init->shape == ActorSensorInit::SPHERE) { // 0x7CA720
 		inside = square() <= range * range;
 	} else if (init->shape == ActorSensorInit::CONE) { // 0x7CA7D0
-		const uint32_t ignore[] = {id, ignored};
+		// Assumption: what carries the sensor does not block its view. The lenses of security cameras are
+		// inside of a box of the camera, so that they would see nothing. How retail avoids this is not known.
+		const uint32_t ignore[] = {id, anchor->introUniqueID, ignored};
 		inside = false;
 		bool near = false;
 		for (uint32_t i = 0; i < 3 && !inside && !(near && i == 2); i++) {
 			const Vector point {position.x, position.y, position.z + seenHeights[i], 0.0f};
 			CollisionHit hit;
 			inside = inCone(place, axis, range, init->radius, point, near) &&
-				!COLLISION_Line(point, place, {CollisionQuery::SIGHT, ignore, ignored ? 2u : 1u}, hit);
+				!COLLISION_Line(point, place, {CollisionQuery::SIGHT, ignore, ignored ? 3u : 2u}, hit);
 		}
 	} else if (init->shape == ActorSensorInit::BEAM) { // 0x7CAC90
 		const Vector end {place.x + axis[0] * range, place.y + axis[1] * range, place.z + axis[2] * range, 0.0f};
@@ -337,7 +339,7 @@ void UpdateScriptSensors(Instance *player, const Vector3& position) {
 	std::vector<uint32_t> npcs; // scripts can remove instances
 	if (!sensors.empty())
 		for (Instance *instance : InstanceManager::s_instances)
-			if (instance != player && isActor(instance))
+			if (instance != player && hasScript(instance, "actor"))
 				npcs.push_back(instance->introUniqueID);
 	for (ActorSensor *sensor : sensors) {
 		if (player && Instance::Find(playerId) != player)
