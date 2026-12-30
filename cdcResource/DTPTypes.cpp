@@ -4,6 +4,7 @@
 #include "cdc/dtp/lookat.h"
 #include "cdc/dtp/objectproperties/intermediatemesh.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
+#include "cdcScript/NativeInit.h"
 #include "cdcWorld/Scenario.h"
 #include "game/LogicInput.h"
 #include "game/dtp/augmentation.h"
@@ -228,6 +229,23 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 					dst = {link.word(0), link.word(4)};
 					return true;
 				});
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, NativeSmartInit*) { // see ReadSmartInit
+	return convert<NativeSmartInit>(record, address, 0x28, [&](const auto& block, auto& out, Blocks&) {
+		out.variable = reinterpret_cast<uint8_t*>(address);
+		out.type = uint8_t(block.start[0x1F]);
+		out.readOnly = block.start[0x24] & 1;
+		const bool isBool = out.type == NativeSmartInit::BOOL;
+		uintptr_t number;
+		if (!isBool && out.type != NativeSmartInit::INT && out.type != NativeSmartInit::FLOAT)
+			return true;
+		if (!block.pointer(0x20, number)) return false;
+		SectionBlock value;
+		if (number && !value.find(record, number, 1, isBool ? 1 : 4, isBool ? 1 : 4)) return false;
+		out.value = !number ? 0 : isBool ? value.start[0] != 0 : value.raw(0);
+		return true;
 	});
 }
 

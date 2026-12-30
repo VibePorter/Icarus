@@ -20,6 +20,9 @@ struct NpcSettings;
 
 namespace cdc {
 
+struct NativeSmartInit;
+struct SequencerGraph;
+
 #ifdef ICARUS_NATIVE_RESOURCES
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, LogicInputBlob*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Pickup*);
@@ -34,6 +37,8 @@ std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Scenario*
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Augmentation*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::AugmentationUpgrade*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::NpcSettings*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, NativeSmartInit*); // of a game variable
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, SequencerGraph*); // in SequencerData.cpp
 #endif
 
 template<class T>

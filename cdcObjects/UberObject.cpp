@@ -20,6 +20,7 @@
 #include "cdcWorld/InstncG2.h"
 #include "cdc/dtp/objectbasedata.h"
 #include "game/DX3Player.h"
+#include "game/SequencerUpdate.h"
 #include "UberObject.h"
 #include "UberObjectUse.h"
 
@@ -270,6 +271,7 @@ void UberObjectComposite::React(uint32_t reaction, uint32_t objectId, uint32_t u
 }
 
 void UberObjectComposite::SendOutput(uint32_t output) { // 0x711AC0, of the DX3 object
+	SEQUENCER_Output(instance->introUniqueID, output);
 	auto *extra = static_cast<dtp::IntroDataUberObject*>(instance->introData);
 	if (!extra || !extra->HasLinks())
 		return;

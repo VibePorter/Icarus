@@ -10,6 +10,7 @@
 #include "cdcWorld/Instance.h"
 #include "game/DX3Player.h"
 #include "game/ObjectiveManager.h"
+#include "game/SequencerUpdate.h"
 #include "game/dtp/objective.h"
 
 using namespace cdc;
@@ -131,6 +132,29 @@ static void instanceSpawn(void *value, int32_t, DataValue*, void*) {
 		reportSkipped<"adding an instance that did not come with its level">();
 }
 
+// Sequencer graphs. The second word is the id of their data
+
+static void sequencerEquals(void *value, int32_t, DataValue *args, void *result) { // 0x7D0100
+	if (args[0].nativeValue)
+		returnBool(result, idOf(value) == idOf(args[0].nativeValue));
+}
+
+template<void (*function)(uint32_t)> void onSequencer(void *value, int32_t, DataValue*, void*) { function(idOf(value)); }
+
+template<bool paused> void pauseSequencer(void *value, int32_t, DataValue*, void*) { SEQUENCER_Pause(idOf(value), paused); }
+
+static void sequencerSend(void *value, int32_t, DataValue *args, void*) {
+	uint16_t symbol;
+	if (!args[0].nativeValue)
+		return;
+	memcpy(&symbol, args[0].nativeValue, 2);
+	SEQUENCER_SendSymbol(idOf(value), symbol);
+}
+
+static void sequencerIsPlaying(void *value, int32_t, DataValue*, void *result) {
+	returnBool(result, SEQUENCER_IsPlaying(idOf(value)));
+}
+
 std::vector<NativeMethod> GetPlayerMethods() {
 	using enum ObjectiveState;
 	return {
@@ -184,10 +208,13 @@ std::vector<NativeMethod> GetPlayerMethods() {
 		{"deferredobjgroup", 2, skipped<"an animation of a group of lights">},
 		{"deferredlight", 2, skipped<"a change of a deferred light">},
 		{"light", 1, skipped<"switching a light">},
-		{"sequencergraph", 1, skipped<"a sequencer graph">},
-		{"sequencergraph", 2, skipped<"a sequencer graph">},
-		{"sequencergraph", 3, skipped<"a sequencer graph">},
-		{"sequencergraph", 4, isNotPlaying},
+		{"sequencergraph", 0, sequencerEquals},
+		{"sequencergraph", 1, onSequencer<SEQUENCER_Start>},
+		{"sequencergraph", 2, onSequencer<SEQUENCER_Stop>},
+		{"sequencergraph", 3, sequencerSend},
+		{"sequencergraph", 4, sequencerIsPlaying},
+		{"sequencergraph", 5, pauseSequencer<true>},
+		{"sequencergraph", 6, pauseSequencer<false>},
 
 		{"mission", 2, isInState<Mission, kNotAssigned>},
 		{"mission", 3, isInState<Mission, kInProgress>},

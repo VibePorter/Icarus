@@ -44,6 +44,7 @@ public:
 	uint32_t FindResource(uint32_t) override; // 0x44
 
 	static void *getPointer(uint32_t);
+	static uint32_t getSize(uint32_t); // of the serialized data, 0 if it is not loaded
 	static void ReadIDs();
 	static const char *GetName(uint32_t);
 };

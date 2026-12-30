@@ -15,6 +15,10 @@ void RegisterGameValues(cdc::ScriptManager& manager);
 // The methods of `instance` that exist so far
 void InitInstanceMethods(cdc::NativeScriptType& type);
 
+// The same for others. The instance can be null
+void SetInstanceVisible(Instance *instance, bool visible);
+void RemoveInstance(Instance *instance); // at the end of the frame
+
 // Lets sounds follow the anchors they play at. Once per frame, after the scripts.
 void UpdateScriptSounds();
 

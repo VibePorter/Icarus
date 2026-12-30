@@ -21,6 +21,8 @@ target_sources(dxhr PRIVATE
 	ObjectiveManager.cpp
 	PackedVector.cpp
 	PlayerAugmentations.cpp
+	Sequencer.cpp
+	SequencerUpdate.cpp
 	objects/objects.cpp
 	objects/UberObject_DX3.cpp)
 

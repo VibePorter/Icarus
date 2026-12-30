@@ -49,6 +49,10 @@ Instance* Instance::IntroduceInstance(Intro* intro, int16_t unit, bool) {
     return nullptr;
 }
 void Instance::ReallyRemoveInstance() {}
+
+static std::string unitEvents; // what the sequencer is told
+void SEQUENCER_UnitLoaded(const StreamUnit& unit) { unitEvents += "+" + std::to_string(unit.StreamUnitID); }
+void SEQUENCER_UnitDumped(const StreamUnit& unit) { CHECK(unit.used == 1 && unit.level); unitEvents += "-" + std::to_string(unit.StreamUnitID); }
 static StreamingCallback* streaming;
 void SceneLayer::AddStreamingCallback(StreamingCallback* callback) { streaming = callback; }
 void SceneLayer::PreStreamIn(StreamUnit*) {}
@@ -82,10 +86,10 @@ char* FSHelper_ReadFile(const char* path) {
 }
 
 constexpr uint32_t LEVEL = 0, ADMDAT = 0x60, INTROS = 0x110, IMFS = 0x260, OVERRIDES = 0x380, FIXEDAT = 0x390, UNIT = 0x3D0,
-                   POST = 0x528, ACTIVE = 0x658, LINKS = 0x6B0, INDICES = 0x6D0, TERRAINAT = 0x6F0, PORTAL = 0x720, GROUP = 0x820,
-                   GROUPHEADER = 0x840, STREAMS = 0x85C, CELLS = 0x870, CELL = 0x874, CELLHEADER = 0x89C, MARKERS = 0x900,
-                   MARKERAT = 0x910, EXTRA = 0x950, TEXT = 0x980, MESHES = 0x9A0, VERTICES = 0xA30, FACES = 0xA60, NODES = 0xA80,
-                   MESHINSTANCES = 0xAD4, MESHEND = 0xBD0, BYTES = 0xBF0;
+                   POST = 0x528, SEQUENCERS = 0x684, ACTIVE = 0x6A8, LINKS = 0x700, INDICES = 0x720, TERRAINAT = 0x740, PORTAL = 0x770, GROUP = 0x870,
+                   GROUPHEADER = 0x890, STREAMS = 0x8AC, CELLS = 0x8C0, CELL = 0x8C4, CELLHEADER = 0x8EC, MARKERS = 0x950,
+                   MARKERAT = 0x960, EXTRA = 0x9A0, TEXT = 0x9D0, MESHES = 0x9F0, VERTICES = 0xA80, FACES = 0xAB0, NODES = 0xAD0,
+                   MESHINSTANCES = 0xB24, MESHEND = 0xC20, BYTES = 0xC40;
 constexpr uint32_t THING = 61, OTHERGROUP = 0x10, THINGBYTES = 0x24;
 constexpr uint32_t introAt(uint32_t i) { return INTROS + i * 0x70; }
 constexpr uint32_t imfAt(uint32_t i) { return IMFS + i * 0x90; }
@@ -146,6 +150,9 @@ static std::vector<Part> fixture() {
     p.local(UNIT, TEXT + 6);
     p.local(UNIT + 0x144, POST);
     p.local(POST + 0x11C, ACTIVE);
+    p.put(POST + 0x154, 2);
+    p.local(POST + 0x158, SEQUENCERS);
+    p.put(SEQUENCERS + 8, 0xFFFFFF01), p.put(SEQUENCERS + 20, 0xFFFFFF00);
     p.local(ACTIVE, TEXT);
     p.cross(ACTIVE + 4, 1, 0);
     p.put(ACTIVE + 8, 1);
@@ -294,6 +301,13 @@ static void check(Level& level, const char* bytes, const char* thing, bool conve
     SAME(post, gap110, POST + 0x110);
     SAME(post, dword120, POST + 0x120);
     SAME(post, dword12C, POST + 0x12C);
+    SAME(post, unknown130, POST + 0x130);
+    CHECK(post.numSequencers == 2);
+    for (uint32_t i = 0; i < 2; ++i) {
+        SAME(post.sequencers[i], graph, SEQUENCERS + i * 12);
+        SAME(post.sequencers[i], variable, SEQUENCERS + i * 12 + 4);
+        CHECK(post.sequencers[i].wanted == !i);
+    }
     dtp::PPActiveSet& set = *post.ppactiveset;
     CHECK(!std::strcmp(set.name, "first") && set.numLinks == 1 && is(set.links, bytes + LINKS));
     CHECK(is(set.varPassTex, converted ? nullptr : thing) && is(set.dword1C, thing + 8) && !set.dword24);
@@ -416,6 +430,7 @@ static void checkLayout() {
         CHECK(level.admdData->objects[1].sceneCellIdent->numCells == 9);
     });
     edit(true, [](Part& p) { unlink(p, UNIT + 0x144); }, [](Level& level, const char*, const char*) { CHECK(!level.unitData->postprocessing); });
+    edit(true, [](Part& p) { unlink(p, POST + 0x158); p.put(POST + 0x154, 0); }, [](Level& level, const char*, const char*) { CHECK(!level.unitData->postprocessing->sequencers); });
     edit(true, [](Part& p) { unlink(p, POST + 0x11C); }, [](Level& level, const char*, const char*) { CHECK(!level.unitData->postprocessing->ppactiveset); });
     edit(true, [](Part& p) { unlink(p, introAt(1) + 0x44); });                      // the engine skips it
     edit(true, [](Part& p) { p.put(EXTRA, 0x40C); move(p, introAt(1) + 0x44, BYTES - 4); p.put(BYTES - 4, 0x40C); });
@@ -429,11 +444,11 @@ static void checkLayout() {
     auto bad = [](const std::function<void(Part&)>& change) { edit(false, change); };
     for (uint32_t site : {LEVEL, LEVEL + 0x2C, LEVEL + 0x30, LEVEL + 0x50, ADMDAT + 0x18, ADMDAT + 0x5C, ADMDAT + 0xA8, MARKERS,
                           introAt(1) + 0x44, introAt(0) + 0x5C, imfAt(0) + 0x40, imfAt(0) + 0x44, imfAt(0) + 0x4C, imfAt(0) + 0x74,
-                          UNIT, UNIT + 0x144, POST + 0x11C, ACTIVE, ACTIVE + 0xC, ACTIVE + 0x14, ACTIVE + 0x4C, TERRAINAT + 4,
+                          UNIT, UNIT + 0x144, POST + 0x11C, POST + 0x158, ACTIVE, ACTIVE + 0xC, ACTIVE + 0x14, ACTIVE + 0x4C, TERRAINAT + 4,
                           TERRAINAT + 0x18, TERRAINAT + 0x20, MESHES + 0x20, MESHES + 0x24, MESHES + 0x28, MESHINSTANCES + 0x74})
         bad([=](Part& p) { stray(p, site, TEXT); });                                // offset without a relocation
     for (uint32_t site : {LEVEL, LEVEL + 0x2C, LEVEL + 0x30, LEVEL + 0x50, ADMDAT + 0x18, ADMDAT + 0x5C, ADMDAT + 0xA8, MARKERS,
-                          introAt(1) + 0x44, introAt(0) + 0x5C, imfAt(0) + 0x40, imfAt(0) + 0x74, UNIT + 0x144, POST + 0x11C, ACTIVE + 0xC,
+                          introAt(1) + 0x44, introAt(0) + 0x5C, imfAt(0) + 0x40, imfAt(0) + 0x74, UNIT + 0x144, POST + 0x11C, POST + 0x158, ACTIVE + 0xC,
                           ACTIVE + 0x4C, TERRAINAT + 4, TERRAINAT + 0x18, TERRAINAT + 0x20, MESHES + 0x20, MESHES + 0x24, MESHES + 0x28}) {
         bad([=](Part& p) { move(p, site, BYTES - 8); if (site == introAt(1) + 0x44) p.put(BYTES - 8, 0x40B); }); // leaves the section
         if (site != introAt(1) + 0x44) bad([=](Part& p) { move(p, site, BYTES - 0x200 + 2); }); // unaligned
@@ -441,7 +456,7 @@ static void checkLayout() {
     for (uint32_t site : {LEVEL + 0x30, ADMDAT + 0x18, ADMDAT + 0x5C, ADMDAT + 0xA8, MARKERS, imfAt(0) + 0x74, ACTIVE + 0xC, ACTIVE + 0x4C,
                           TERRAINAT + 4})
         bad([=](Part& p) { unlink(p, site); });                                     // required
-    for (uint32_t site : {ADMDAT + 0x14, ADMDAT + 0x58, ADMDAT + 0xA4, imfAt(0) + 0x70, ACTIVE + 8}) {
+    for (uint32_t site : {ADMDAT + 0x14, ADMDAT + 0x58, ADMDAT + 0xA4, imfAt(0) + 0x70, POST + 0x154, ACTIVE + 8}) {
         bad([=](Part& p) { p.put(site, 5000); });
         bad([=](Part& p) { p.put(site, UINT32_MAX); });
     }

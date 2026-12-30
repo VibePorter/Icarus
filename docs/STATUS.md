@@ -2,7 +2,7 @@
 
 What works, what does not, and how sure we are. State of 2026-12-31, on Windows. Plans are in [ROADMAP.md](ROADMAP.md), the next tasks in [NEXT_STEPS.md](../NEXT_STEPS.md).
 
-In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; authored sequencer graph and briefing calls were skipped. There are no enemies, weapons, conversations, missions that progress or saved games.
+In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; the level's sequencer graphs run, but conversations, cinematics, videos and briefings in them are skipped. There are no enemies, weapons, conversations, missions that progress or saved games.
 
 * **Works**: does what is described and was checked, with tests or in an installed level.
 * **Partly**: useful, but with known gaps.

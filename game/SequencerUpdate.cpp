@@ -1,0 +1,269 @@
+#include <algorithm>
+#include <cstdio>
+#include <set>
+#include <unordered_map>
+#include "Sequencer.h"
+#include "SequencerUpdate.h"
+#include "cdc/dtp/unitdata.h"
+#include "cdcAnim/AnimGraphRun.h"
+#include "cdcNative/game/NsInstance.h"
+#include "cdcObjects/UberObject.h"
+#include "cdcResource/DTPTypes.h"
+#include "cdcResource/ScriptSection.h"
+#include "cdcResource/SectionRecord.h"
+#include "cdcScript/GCObject.h"
+#include "cdcScript/ScriptManager.h"
+#include "cdcScript/ScriptObject.h"
+#include "cdcScript/ScriptType.h"
+#include "cdcWorld/Instance.h"
+#include "cdcWorld/stream.h"
+#include "cdcWorld/StreamUnit.h"
+#include "game/Actor/Barks.h"
+#include "game/DX3Player.h"
+#include "game/script/game/GameValues.h"
+#include "game/script/game/NtSmartScript.h"
+
+using namespace cdc;
+
+namespace {
+
+// Their scripts extend gamebase or quest, which have no objects otherwise
+class NsGraphScript final : public NsGameBase {
+public:
+	explicit NsGraphScript(ScriptType *type) : NsGameBase(type) {}
+	void OnSequences() override { ScriptManager::s_instance->AddActiveObject(this); }
+};
+
+class Script final : public SequencerScript {
+public:
+	GCPtr<ScriptObject> object;
+	~Script() override { object->Stop(); } // it lives until the next collection
+};
+
+const char *missingAction(uint32_t kind) {
+	switch (kind) {
+	case 0: return "a conversation";
+	case 4: return "an animation of somebody";
+	case 5: case 11: return "a message on the screen";
+	case 6: return "the objective on the screen";
+	case 7: return "loading other units";
+	case 8: case 9: return "what somebody does";
+	case 16: return "a change of an instance";
+	case 19: return "a briefing";
+	case 20: return "where somebody looks";
+	case 21: return "a cinematic";
+	case 22: return "what the player can do";
+	case 24: return "a fade";
+	}
+	return "unknown";
+}
+
+void report(const char *what, uint32_t kind) {
+	static std::set<uint32_t> known;
+	if (known.insert(kind).second)
+		fprintf(stderr, "Sequencer: %s (action %u) is not implemented and skipped, also in other graphs\n", what, kind);
+}
+
+class Host final : public SequencerHost {
+	struct Loaded {
+		const void *payload;
+		std::shared_ptr<const Graph> graph; // null if it is malformed
+	};
+	std::unordered_map<uint32_t, Loaded> graphs;
+
+public:
+	struct Video { uint32_t id; int updates; };
+	std::vector<Video> videos;
+	void Clear() {
+		graphs.clear();
+		videos.clear();
+	}
+
+	std::shared_ptr<const Graph> Find(uint32_t id) override {
+		const void *payload = DTPDataSection::getPointer(id);
+		if (!payload) {
+			graphs.erase(id);
+			return nullptr;
+		}
+		Loaded& loaded = graphs[id];
+		if (loaded.payload == payload)
+			return loaded.graph;
+		loaded = {payload, nullptr};
+#ifdef ICARUS_NATIVE_RESOURCES
+		if (const auto *graph = getDtp<Graph>(id))
+			loaded.graph = std::make_shared<Graph>(*graph);
+#else
+		auto graph = std::make_shared<Graph>();
+		if (readSequencer(SectionRecord(), reinterpret_cast<uintptr_t>(payload), DTPDataSection::getSize(id), *graph))
+			loaded.graph = graph;
+#endif
+		if (!loaded.graph)
+			fprintf(stderr, "Sequencer: graph %x is malformed and cannot start\n", id);
+		return loaded.graph;
+	}
+
+	bool GetBool(uint32_t variable) override { return GetGameBool(variable); }
+	int32_t GetInt(uint32_t variable) override { return GetGameInt(variable); }
+
+	void SetVariable(const Graph::Action& action) override { // 0x6BAB90
+		const uint32_t id = action.args[0], value = action.args[2];
+		switch (action.args[1]) {
+		case 0: return SetGameBool(id, uint8_t(value) != 0);
+		case 1: return SetGameInt(id, int32_t(value));
+		case 3: return SetGameBool(id, !GetGameBool(id));
+		case 4: return SetGameInt(id, int32_t(uint32_t(GetGameInt(id)) + value));
+		}
+		report("a change of a variable that is a float", action.kind);
+	}
+
+	float Random(float min, float max) override { return min + (max - min) * AnimGraphRun::Random(); }
+	bool InstanceExists(uint32_t id) override { return Instance::Find(id); }
+	bool AllLoaded() override { return !STREAM_IsLoading(); }
+
+	uint32_t SpawnPoint() override {
+		DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+		return player && player->instance ? uint32_t(player->instance->introUniqueID) : 0;
+	}
+
+	std::unique_ptr<SequencerScript> CreateScript(uint32_t id) override {
+		auto *scripts = static_cast<ScriptSection*>(g_resolveSections[8]);
+		ScriptType *type = scripts->FindScript(id);
+		if (!type || !type->blob) {
+			fprintf(stderr, "Sequencer: script %x of a graph is not loaded\n", id);
+			return nullptr;
+		}
+		auto script = std::make_unique<Script>();
+		script->object = new NsGraphScript(type);
+		script->object->Start();
+		return script;
+	}
+
+	void Call(SequencerScript& script, uint16_t name, const std::vector<Graph::Argument>& values) override { // 0x6BADA0
+		GCPtr<ScriptObject> object = static_cast<Script&>(script).object;
+		Prototype *prototype = nullptr;
+		for (ScriptType *type = object->GetType(); type && !prototype; type = type->getParentType())
+			if (auto& functions = type->blob->m_functions)
+				for (auto& function : functions)
+					if (function.prototype && function.prototype->id8 == name) {
+						prototype = function.prototype;
+						break;
+					}
+		Function *function = prototype ? object->GetFunction(object->GetState(), prototype->vtIndex) : nullptr;
+		if (!function || function->prototype->GetNumArgs() != values.size()) {
+			fprintf(stderr, "Sequencer: function %x of a graph's script is not there\n", name);
+			return;
+		}
+		std::vector<DataValue> args(values.size() + 1);
+		for (size_t i = 0; i < values.size(); i++) {
+			using Argument = Graph::Argument;
+			const bool isVariable = values[i].isVariable;
+			const uint32_t kind = values[i].kind, variable = values[i].variable;
+			uint32_t value = values[i].value;
+			args[i] = {};
+			if (isVariable && kind == Argument::Bool)
+				value = GetGameBool(variable);
+			else if (isVariable && kind != Argument::Float)
+				value = uint32_t(GetGameInt(variable));
+			else if (isVariable)
+				report("a function with a variable that is a float", 15);
+			if (kind == 8) { // an instance
+				Instance *instance = Instance::Find(value);
+				args[i].object = instance ? instance->m_scriptObject.Get() : nullptr;
+			} else if (kind == Argument::Byte || kind == Argument::Bool) {
+				args[i].int8Value = uint8_t(value);
+			} else if (kind == Argument::Half) {
+				args[i].int16Value = uint16_t(value);
+			} else {
+				args[i].int32Value = value;
+			}
+		}
+		uint64_t result[16] {}; // ignored
+		object->CallFunction(function, int32_t(values.size()), args.data(), result);
+	}
+
+	void Act(const Graph& graph, const Graph::Action& action) override {
+		using Action = Graph::Action;
+		const auto instance = [&] {
+			return action.args[0] < graph.instances.size() ? Instance::Find(graph.instances[action.args[0]]) : nullptr;
+		};
+		switch (action.kind) {
+		case Action::Bark: // 0x6DA110
+			BARK_Say(instance(), action.args[1]);
+			return;
+		case Action::Command: { // 0x6DA190
+			auto& command = graph.commands[action.args[0]];
+			Instance *target = Instance::Find(command.instance);
+			if (auto *composite = target ? UberObjectComposite::Get(target) : nullptr)
+				composite->GetState()->Event(command.number);
+			return;
+		}
+		case Action::Video: // 0x6BB110
+			fprintf(stderr, "Sequencer: video %x cannot be shown and counts as over at once\n", action.args[0]);
+			videos.push_back({action.args[0], 0});
+			return;
+		case Action::Instance:
+			if (action.args[1] == 0)
+				return SetInstanceVisible(instance(), uint8_t(action.args[2]) != 0);
+			if (action.args[1] == 2)
+				return RemoveInstance(instance());
+			if (action.args[1] == 1 && instance()) // here all come with their unit
+				return;
+			return report(action.args[1] == 1 ? "adding an instance that did not come with its level" : "a change of a person",
+				action.kind | action.args[1] << 8);
+		}
+		report(missingAction(action.kind), action.kind);
+	}
+};
+
+Host host;
+Sequencer sequencer(host);
+
+}
+
+void SEQUENCER_Start(uint32_t id) { sequencer.Start(id); }
+void SEQUENCER_Stop(uint32_t id) { sequencer.Stop(id); }
+void SEQUENCER_Pause(uint32_t id, bool paused) { sequencer.Pause(id, paused); }
+void SEQUENCER_SendSymbol(uint32_t id, uint16_t symbol) { sequencer.SendSymbol(id, symbol); }
+bool SEQUENCER_IsPlaying(uint32_t id) { return sequencer.IsPlaying(id); }
+
+template<class Do> static void eachOfUnit(const StreamUnit& unit, Do act) {
+	const auto *data = unit.level ? unit.level->unitData : nullptr;
+	const auto *post = data ? data->postprocessing : nullptr;
+	for (uint32_t i = 0; post && post->sequencers && i < post->numSequencers; i++)
+		act(post->sequencers[i]);
+}
+
+void SEQUENCER_UnitLoaded(const StreamUnit& unit) {
+	eachOfUnit(unit, [](const dtp::UnitData::Sequencer& entry) {
+		if (!entry.variable || GetGameBool(entry.variable) == (entry.wanted != 0))
+			sequencer.Start(entry.graph);
+	});
+}
+
+void SEQUENCER_LevelEntered(const StreamUnit& unit) { sequencer.Unit(uint32_t(unit.StreamUnitID), SequencerGraph::Loaded); }
+
+void SEQUENCER_UnitDumped(const StreamUnit& unit) {
+	sequencer.Unit(uint32_t(unit.StreamUnitID), SequencerGraph::Unloaded);
+	eachOfUnit(unit, [](const dtp::UnitData::Sequencer& entry) { sequencer.Stop(entry.graph); });
+}
+
+void SEQUENCER_Output(uint32_t instance, uint32_t output) { sequencer.Output(instance, output); }
+bool SEQUENCER_Talk(uint32_t person, bool& usual) { return sequencer.Talk(person, usual); }
+void SEQUENCER_BarkEnded(uint32_t person, uint32_t event) { sequencer.BarkEnded(person, event); }
+
+void SEQUENCER_Update(float seconds) {
+	// There is nothing that plays videos. Levels wait for their start and end, so both are
+	// sent, with time between them for the graphs to get to their next steps
+	for (auto& video : host.videos)
+		if (++video.updates == 1)
+			sequencer.Video(video.id, SequencerGraph::VideoStarted);
+		else if (video.updates == 3)
+			sequencer.Video(video.id, SequencerGraph::VideoEnded);
+	std::erase_if(host.videos, [](auto& video) { return video.updates >= 3; });
+	sequencer.Update(seconds);
+}
+
+void SEQUENCER_Destroy() {
+	sequencer.Reset();
+	host.Clear();
+}

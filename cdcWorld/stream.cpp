@@ -27,6 +27,7 @@
 #endif
 #include "cdc/dtp/objectproperties/sfxmarker.h"
 #include "cdc/dtp/unitdata.h"
+#include "game/SequencerUpdate.h"
 #include "game/dtp/objecttypes/globalplayerinfo.h"
 
 #if ENABLE_IMGUI
@@ -479,6 +480,13 @@ StreamUnit *STREAM_LoadScenarioUnit(const char *name, StreamUnit *parent, uint32
 	return unit;
 }
 
+bool STREAM_IsLoading() { // 0x61E720
+	for (auto &unit : StreamTracker)
+		if (unit.used == 1 && unit.coreUnit && !unit.introduced && !unit.hidden)
+			return true;
+	return false;
+}
+
 void STREAM_UpdateScenarioUnits() {
 	bool any = false;
 	for (auto &unit : StreamTracker)
@@ -547,6 +555,7 @@ void STREAM_DumpUnit(StreamUnit *unit, bool doSave) { // line 2524
 		if (other.used == 1 && other.coreUnit == unit)
 			STREAM_DumpUnit(&other, doSave);
 	printf("STREAM_DumpUnit %p StreamUnitID=%d\n", unit, unit->StreamUnitID);
+	SEQUENCER_UnitDumped(*unit);
 	// TODO
 	STREAM_RemoveInstancesWithIDInInstanceList(unit, doSave);
 	// TODO
@@ -645,6 +654,7 @@ StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName) { // line 2855
 	}
 	createUnitScript(streamUnit); // it can use them. Retail does both in STREAM_FinishLoad
 	SCENARIO_LevelLoaded(streamUnit); // this as well
+	SEQUENCER_UnitLoaded(*streamUnit);
 
 	// TODO
 	return streamUnit;

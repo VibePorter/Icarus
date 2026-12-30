@@ -32,6 +32,13 @@ StreamUnit* STREAM_GetStreamUnitWithID(int32_t) { return nullptr; }
 void ScenarioRefGet(void*, int32_t, DataValue*, void*) { std::abort(); } // see level.cpp
 UserDataComponent* UserDataComponent::CreateIfNeeded(Instance*) { std::abort(); }
 
+static std::string sequencerCalls;
+void SEQUENCER_Start(uint32_t id) { sequencerCalls += "start" + std::to_string(id) + " "; }
+void SEQUENCER_Stop(uint32_t id) { sequencerCalls += "stop" + std::to_string(id) + " "; }
+void SEQUENCER_Pause(uint32_t id, bool paused) { sequencerCalls += (paused ? "pause" : "resume") + std::to_string(id) + " "; }
+void SEQUENCER_SendSymbol(uint32_t id, uint16_t symbol) { sequencerCalls += "send" + std::to_string(id) + ":" + std::to_string(symbol) + " "; }
+bool SEQUENCER_IsPlaying(uint32_t id) { return id == 6; }
+
 enum : uint32_t { MAIN = 1, SIDE = 2, FIRST = 3, SECOND = 4, SIDEFIRST = 5, LOCATED = 6, SIDESECOND = 7, MISSING = 99 };
 
 static Part objective(uint32_t id, uint32_t mission,bool secondary=false) {
@@ -118,6 +125,28 @@ int main() {
     CHECK(call("briefing", 4, 0) == 0 && call("briefing", 5, 0) == 0 && call("sequencergraph", 4, 0) == 0);
     for (int32_t i : {2, 7}) run("briefing", i, {1});
     run("instanceref", 3, {5});
+
+    for (int32_t i : {1, 2, 5, 6}) run("sequencergraph", i, {0, 6});
+    CHECK(call("sequencergraph", 4, 6) == 1);
+    auto withArgument = [&](int32_t index, void* argument, void* result) {
+        uint8_t value[2 * 4 * slotScale]{};
+        value[4 * slotScale] = 6;
+        DataValue args[1]{};
+        args[0].nativeValue = argument;
+        for (auto& method : methods)
+            if (!std::strcmp(method.type, "sequencergraph") && method.index == index) method.function(value, 1, args, result);
+    };
+    uint16_t symbol = 0x1234;
+    withArgument(3, &symbol, nullptr), withArgument(3, nullptr, nullptr);
+    CHECK(sequencerCalls == "start6 stop6 pause6 resume6 send6:4660 ");
+    uint8_t other[2 * 4 * slotScale]{}, same = 9;
+    withArgument(0, nullptr, &same);
+    CHECK(same == 9);
+    withArgument(0, other, &same);
+    CHECK(same == 0);
+    other[4 * slotScale] = 6;
+    withArgument(0, other, &same);
+    CHECK(same == 1);
 
     // Without a player
     run("objectivescriptablelocator", 2, {0, 1, 0, LOCATED});

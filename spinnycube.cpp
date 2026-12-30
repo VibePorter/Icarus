@@ -52,6 +52,7 @@
 #include "game/GlobalParamManager.h"
 #include "game/LensFlareAndCoronaID.h"
 #include "game/LogicInput.h"
+#include "game/SequencerUpdate.h"
 #include "game/ObjectiveManager.h"
 #include "game/script/game/GameValues.h"
 #include "game/script/game/NsMainMenuMovieController.h"
@@ -1379,7 +1380,8 @@ int spinnyCube(HWND window,
         if (menuAction == Gameloop::MainMenuAction::ReturnToTitle) {
             // Processed at the start of the next frame, after the last UI/world submission.
             renderTerrainInstances.clear();
-            SCENARIO_Destroy();
+            SEQUENCER_Destroy();
+			SCENARIO_Destroy();
             STREAM_DumpAllLevels(-1,false);
             STREAM_FreeResources();
             startupUnit=nullptr;sceneName=nullptr;mainMenuActive=true;gamePaused=false;camera.walks=false;
@@ -1424,6 +1426,7 @@ int spinnyCube(HWND window,
 				exitCode = 1;
 				goto end;
 			}
+			SEQUENCER_LevelEntered(*startupUnit);
 			const auto *admd = startupUnit->level->admdData;
 			const auto *intro = viewSpawn ? STREAM_GetSceneSpawn(*startupUnit) :
 				admd->numObjects ? admd->objects : nullptr;
@@ -1778,6 +1781,7 @@ int spinnyCube(HWND window,
 		gameTrackerX.seconds = gamePaused ? 0.f : smoke ? 1/180.f : frameSeconds; // the smoke run has to draw the same frames each time
 		if (!gamePaused) { cdc::ScriptManager::s_instance->Process(gameTrackerX.seconds);
 		SCENARIO_Update();
+		SEQUENCER_Update(gameTrackerX.seconds);
 		if (chapter && Story_ChooseChapter(chapter)) {
 			std::fprintf(stderr, "Chapter %d of this region chosen. ICARUS_CHAPTER sets another, 0 none\n", chapter);
 			chapter = 0;
@@ -3449,6 +3453,7 @@ int spinnyCube(HWND window,
 			reportSceneResources(*renderDevice, "loaded", smokeLoads + 1);
 			recycleRMI.clear();
 			renderTerrainInstances.clear();
+			SEQUENCER_Destroy();
 			SCENARIO_Destroy();
 			STREAM_DumpUnit(startupUnit, false);
 			if (masterUnit)

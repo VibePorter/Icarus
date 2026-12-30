@@ -4,6 +4,7 @@
 #include <cstring>
 #include "cdcFile/ArchiveFileSystem.h"
 #include "cdcFile/FileHelpers.h"
+#include "game/SequencerUpdate.h"
 #include "game/Gameloop.h"
 #include "game/GlobalData.h"
 #include "game/dtp/objecttypes/globalplayerinfo.h"
@@ -278,6 +279,7 @@ void MAIN_Init() { // 2312
 
 void MAIN_Uninit() { // 2573
 
+	SEQUENCER_Destroy();
 	SCENARIO_Destroy();
 	STREAM_DumpAllLevels(0, false);
 	// TODO

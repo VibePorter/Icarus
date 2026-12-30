@@ -29,6 +29,12 @@ struct UnitData {
 		uint32_t dword3C;
 	};
 
+	struct Sequencer { // a sequencer graph that starts with the unit
+		uint32_t graph;
+		uint32_t variable; // of the game by id, on x86 by address. Or 0
+		uint8_t wanted; // value of the variable, otherwise it does not start
+	};
+
 	struct PostProcessing {
 		uint8_t gap0[20];
 		uint32_t ssaoMaterial_A; // 14
@@ -42,6 +48,9 @@ struct UnitData {
 		uint32_t dword124;
 		float float128;
 		uint32_t dword12C;
+		uint32_t unknown130[9];
+		uint32_t numSequencers; // 154
+		Sequencer *sequencers;
 	};
 
 	const char *name;
@@ -117,6 +126,6 @@ struct UnitData {
 };
 
 static_assert(sizeof(UnitData::depthq) == 0x40);
-static_assert(sizeof(void*) != 4 || (sizeof(UnitData) == 0x154 && sizeof(UnitData::PostProcessing) == 0x130));
+static_assert(sizeof(void*) != 4 || (sizeof(UnitData) == 0x154 && sizeof(UnitData::PostProcessing) == 0x15C));
 
 }

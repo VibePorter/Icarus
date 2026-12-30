@@ -42,6 +42,7 @@ constexpr Layout layouts[] = {
 	{game, "npcinteraction", 8, {0, none}, 8, {{4, 0, 0}, {4, 4, 1}}},
 	{game, "inventoryitem", 16, {0, 0, 0, 0}, 8, {{4, 0, 1}, {2, 4, 2}}}, // the count is an int16
 	{game, "augmentationupgrade", 12, {none, none, none}, 8, {{4, 0, 0}, {4, 4, 1}}}, // the last is the player
+	{game, "sequencergraph", 8, {0, 0}, 4, {{4, 0, 1}}}, // retail keeps the address of the record
 	{game, "action", 12, {0, 0, 0}, 8, {}, Layout::KEEPS_RECORD},
 	// The record names the objective, the group of its locators and the one in it
 	{game, "objectivescriptablelocator", 16, {0, 0, 0, 0}, 12, {{4, 0, 3}, {4, 4, 1}, {4, 8, 2}}},
@@ -55,7 +56,6 @@ constexpr Layout layouts[] = {
 	{game, "deferredobjanimation", 8, {0, 0}, 0, {}},
 	{game, "reverb", 4, {0}, 0, {}},
 	{game, "reverbpreset", 4, {0}, 0, {}},
-	{game, "sequencergraph", 8, {0, 0}, 0, {}},
 	{game, "globalparams", 8, {0, 0}, 0, {}},
 	{game, "deferredobjgroup", 8, {0, 0}, 0, {}},
 	{game, "light", 12, {0, 0, 0}, 0, {}},

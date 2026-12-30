@@ -26,6 +26,7 @@
 #include "cdcWorld/stream.h"
 #include "cdcWorld/Intro.h"
 #include "cdcWorld/InstanceProcess.h"
+#include "game/script/game/NtSmartScript.h"
 #include "game/DX3Player.h"
 #include "game/dtp/objecttypes/globalplayerinfo.h"
 #include "game/script/game/GameValues.h"
@@ -291,6 +292,22 @@ static Vec position(Game& game, void* anchor, uint32_t method = 0, void* other =
 }
 
 int main() {
+    { // variables of the game by the id of their data
+        Part parts[4];
+        const uint32_t types[] = {5, 7, 7, 9}, values[] = {1, 6, 9, 1};
+        for (uint32_t i = 0; i < 4; ++i) {
+            parts[i] = Part{7, 40 + i, std::vector<char>(0x2C)};
+            parts[i].put(0x1C, types[i] << 24), parts[i].put(0x24, i == 2), parts[i].put(0x28, values[i]);
+            parts[i].local(0x20, 0x28);
+        }
+        Handlers handlers;
+        handlers.list[7] = &dtpHandler;
+        SectionRecord record;
+        CHECK(handlers.load(record, {parts[0], parts[1], parts[2], parts[3]}));
+        CHECK(GetGameBool(40) && !GetGameInt(40) && GetGameInt(41) == 6 && !GetGameBool(41) && GetGameInt(42) == 9);
+        SetGameBool(40, false), SetGameInt(41, -7), SetGameInt(42, 5), SetGameInt(43, 5), SetGameInt(44, 5);
+        CHECK(!GetGameBool(40) && GetGameInt(41) == -7 && GetGameInt(42) == 9 && !GetGameInt(43) && !GetGameInt(44) && !GetGameBool(44));
+    }
     GarbageCollector::Create();
     ScriptManager manager;
     ScriptManager::s_instance = &manager;

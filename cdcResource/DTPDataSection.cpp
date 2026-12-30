@@ -169,6 +169,10 @@ void *DTPDataSection::getPointer(uint32_t id) {
 	return (void*)dtp->data;
 }
 
+uint32_t DTPDataSection::getSize(uint32_t id) {
+	return getPointer(id) ? dtpData[id]->payloadSize : 0;
+}
+
 static char *copyLine(char *dst, char *src) {
 	if (*src && *src != '\n') {
 		while (*src && *src != '\r') {

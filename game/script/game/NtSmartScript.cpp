@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <cstring>
+#include "cdcResource/DTPTypes.h"
 #include "cdcScript/NativeInit.h"
 #include "cdcScript/NativeScriptType.h"
 #include "cdcScript/ScriptManager.h"
@@ -131,6 +132,46 @@ public:
 	void CopyValue(void *value, const void *from) override { get(value) = *static_cast<const SmartValue*>(from); }
 };
 
+}
+
+static SmartValue gameVariable(uint32_t id) { // 0x7D07F0
+	NativeSmartInit init {};
+#ifdef ICARUS_NATIVE_RESOURCES
+	if (const auto *found = getDtp<NativeSmartInit>(id))
+		init = *found;
+#else
+	void *variable = id >= 0x18000 ? reinterpret_cast<void*>(id) : DTPDataSection::getSize(id) >= 0x28 ? DTPDataSection::getPointer(id) : nullptr;
+	if (variable) {
+		uint8_t record[0x14] {};
+		memcpy(record, &variable, 4);
+		init = ReadSmartInit(record);
+	}
+#endif
+	return {init.variable, init.type, init.value, init.readOnly || !init.variable};
+}
+
+bool GetGameBool(uint32_t id) {
+	SmartValue value = gameVariable(id);
+	uint8_t result;
+	getBool(&value, 0, nullptr, &result);
+	return result;
+}
+
+int32_t GetGameInt(uint32_t id) {
+	SmartValue value = gameVariable(id);
+	int32_t result;
+	getInt(&value, 0, nullptr, &result);
+	return result;
+}
+
+void SetGameBool(uint32_t id, bool number) {
+	SmartValue value = gameVariable(id);
+	write<NativeSmartInit::BOOL>(&value, number);
+}
+
+void SetGameInt(uint32_t id, int32_t number) {
+	SmartValue value = gameVariable(id);
+	write<NativeSmartInit::INT>(&value, uint32_t(number));
 }
 
 void RegisterSmartScripts(ScriptManager& manager) {

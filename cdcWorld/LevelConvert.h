@@ -27,6 +27,7 @@ struct NativeLevel {
 	dtp::UnitData unitData {};
 	const char *masterUnit = nullptr; // the unit of the region, among the neighbours of this one
 	dtp::UnitData::PostProcessing postprocessing {};
+	std::vector<dtp::UnitData::Sequencer> sequencers;
 	dtp::PPActiveSet activeSet {};
 	Terrain terrain {};
 	std::vector<CollisionMesh> meshes; // of the terrain

@@ -21,6 +21,7 @@
 #include "cdcWorld/Object.h"
 #include "cdcWorld/stream.h"
 #include "cdcWorld/StreamUnit.h"
+#include "game/SequencerUpdate.h"
 #include "game/dtp/objecttypes/globaldatabase.h"
 #include "game/dtp/objecttypes/npcintro.h"
 
@@ -74,6 +75,7 @@ struct Person : Speaker { // referred to by the sounds that it starts
 	int32_t id;
 	BarkChooser chooser;
 	const BarkTable::Bark *bark = nullptr; // valid while the person exists
+	bool tellsEnd = false; // when it was said
 	SoundHandle sound; // until its stream starts
 	std::weak_ptr<Speech> speech;
 
@@ -165,6 +167,7 @@ bool BARK_Say(Instance *person, uint32_t event) {
 	sound->speaker = state;
 	state->sound = sound;
 	state->bark = bark;
+	state->tellsEnd = true;
 	return true;
 }
 
@@ -175,11 +178,15 @@ bool BARK_TalkTo(const Instance *player, VectorArg eyes, VectorArg direction) {
 	CollisionHit hit;
 	if (!COLLISION_Line(eyes, eyes + direction * talkDistance, {CollisionQuery::SIGHT, ignored, player ? 1u : 0u}, hit) || !hit.instance)
 		return false;
-	return BARK_Say(findPerson(int32_t(hit.instance)), globalDatabase->barkPlayerInteract);
+	Instance *person = findPerson(int32_t(hit.instance));
+	bool usual = true;
+	const bool handled = person && SEQUENCER_Talk(hit.instance, usual); // 0x6BBFA0
+	return (usual && BARK_Say(person, globalDatabase->barkPlayerInteract)) || handled;
 }
 
 void BARK_Update(float seconds) {
 	now += seconds;
+	std::vector<std::pair<uint32_t, uint32_t>> ended;
 	for (auto it = people.begin(); it != people.end();) {
 		Person& state = *it->second;
 		const Instance *person = findPerson(state.id);
@@ -192,6 +199,12 @@ void BARK_Update(float seconds) {
 		}
 		if (speech && speech->IsPlaying())
 			speech->SetPosition(headOf(*person));
+		if (state.tellsEnd && !state.IsSpeaking()) {
+			state.tellsEnd = false;
+			ended.emplace_back(uint32_t(state.id), state.bark->event);
+		}
 		++it;
 	}
+	for (auto& [person, event] : ended)
+		SEQUENCER_BarkEnded(person, event);
 }

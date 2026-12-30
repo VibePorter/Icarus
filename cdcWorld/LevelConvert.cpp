@@ -18,7 +18,7 @@ using PostProcessing = UnitData::PostProcessing;
 using Block = SectionBlock;
 
 constexpr uint32_t levelBytes = 0x54, terrainBytes = 0x24, portalBytes = 0x100, admdBytes = 0xB0, introBytes = 0x70,
-	meshBytes = 0x44, instanceStride = 0x80, instanceBytes = 0x7A, imfRefBytes = 0x90, overrideBytes = 8, unitDataBytes = 0x154, postprocessingBytes = 0x130;
+	meshBytes = 0x44, instanceStride = 0x80, instanceBytes = 0x7A, imfRefBytes = 0x90, overrideBytes = 8, unitDataBytes = 0x154, postprocessingBytes = 0x15C;
 constexpr uint32_t playerObject = 0x12, playerIntroType = 0x40B; // see STREAM_LevelLoadAndInit
 
 struct Converter {
@@ -104,7 +104,7 @@ struct Converter {
 
 	bool unitData(uintptr_t address) {
 		Block unit;
-		uintptr_t postprocessing, activeSet;
+		uintptr_t postprocessing, activeSet, sequencers;
 		if (!unit.find(record, address, 1, unitDataBytes) || !unit.pointer(0x144, postprocessing) ||
 			!unit.string(record, 0x00, native.unitData.name))
 			return false;
@@ -131,10 +131,24 @@ struct Converter {
 
 		PostProcessing& out = native.postprocessing;
 		Block block;
-		if (!block.find(record, postprocessing, 1, postprocessingBytes) || !block.pointer(0x11C, activeSet))
+		if (!block.find(record, postprocessing, 1, postprocessingBytes) || !block.pointer(0x11C, activeSet) ||
+			!block.pointer(0x158, sequencers))
 			return false;
 		COPY_WORDS(PostProcessing, gap0, gap110, 0x00, 0x11C);
-		COPY_WORDS(PostProcessing, dword120, dword12C, 0x120, 0x130);
+		COPY_WORDS(PostProcessing, dword120, unknown130, 0x120, 0x154);
+		out.numSequencers = block.raw(0x154);
+		if (out.numSequencers) {
+			Block list;
+			if (!list.find(record, sequencers, out.numSequencers, 12))
+				return false;
+			const auto variable = [&](uint32_t offset) { // a pointer has the id in the file
+				const auto *slot = list.slot(offset);
+				return slot && slot->kind == 2 ? list.word(offset) : list.raw(offset);
+			};
+			for (uint32_t i = 0; i < out.numSequencers; i++)
+				native.sequencers.push_back({list.word(i * 12), variable(i * 12 + 4), uint8_t(list.start[i * 12 + 8])});
+			out.sequencers = native.sequencers.data();
+		}
 		if (activeSet) {
 			if (!convertActiveSet(record, activeSet, native.activeSet))
 				return false;

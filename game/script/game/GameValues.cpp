@@ -174,16 +174,23 @@ static void instanceReference(void *self, int32_t, DataValue*, void *result) { /
 }
 
 static void instanceSetVisible(void *self, int32_t, DataValue *args, void*) { // 0x4D5670, also for collisions
-	Instance *instance = instanceOf(self);
+	SetInstanceVisible(instanceOf(self), args[0].int8Value != 0);
+}
+
+void SetInstanceVisible(Instance *instance, bool visible) {
 	auto *drawable = instance ? dynamic_cast<InstanceDrawable*>(instance->instanceDrawable) : nullptr;
 	if (drawable)
-		args[0].int8Value ? drawable->DisableNoDraw() : drawable->EnableNoDraw();
+		visible ? drawable->DisableNoDraw() : drawable->EnableNoDraw();
 }
 
 // Takes effect at the end of the frame. Retail ends sounds and effects of the instance here, and leaves the rest
 // to the object if a flag says so. 0x4D5460
 static void instanceRemove(void *self, int32_t, DataValue*, void*) {
-	if (Instance *instance = instanceOf(self)) {
+	RemoveInstance(instanceOf(self));
+}
+
+void RemoveInstance(Instance *instance) {
+	if (instance) {
 		UBEROBJECT_RemoveSections(instance);
 		INSTANCE_PlainDeath(instance);
 	}
