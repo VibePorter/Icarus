@@ -46,6 +46,30 @@ bool ConversationRunner::Fits(const Node& node, bool& known) { // 0x6C3FD0
 	return result;
 }
 
+template<class T> static bool compare(uint32_t how, T a, T b) { // 0x6CB460, 0x6CB520
+	using Test = Conversation::Test;
+	switch (how) {
+	case Test::Less: return a < b;
+	case Test::LessOrEqual: return a <= b;
+	case Test::Equal: return a == b;
+	case Test::NotEqual: return a != b;
+	case Test::Greater: return a > b;
+	case Test::GreaterOrEqual: return a >= b;
+	}
+	return false;
+}
+
+template<class T> static bool passes(const std::vector<Conversation::Test>& tests, T value) {
+	bool result = false;
+	uint32_t how = 0;
+	for (auto& test : tests) { // from left to right
+		const bool fits = compare(test.compare, value, T(test.value));
+		result = how == 1 ? result && fits : how == 2 ? result || fits : fits;
+		how = test.then;
+	}
+	return result;
+}
+
 ConversationRunner::Result ConversationRunner::Step(const Node& node, float seconds) {
 	const bool first = !entered;
 	entered = true;
@@ -106,6 +130,19 @@ ConversationRunner::Result ConversationRunner::Step(const Node& node, float seco
 		const uint32_t mask = function.returns == Function::Bool ? 0xFF : ~0u;
 		return Choose(node, [&](auto& exit) { return (exit.value & mask) == (result & mask); }) ? DoneAtOnce : Ended;
 	}
+	case Node::SmartScript: // 0x6CB5D0. If no exit fits, any of them is taken
+		if (!node.variable || (node.variableType != Node::Bool && node.variableType != Node::Int)) {
+			host.Missing("a SmartScript that is not a bool or int variable");
+			return Ended;
+		}
+		if (node.variableType == Node::Bool) {
+			const uint32_t value = host.GetBool(node.variable);
+			Choose(node, [&](auto& exit) { return passes(exit.tests, value); });
+		} else {
+			const int32_t value = host.GetInt(node.variable);
+			Choose(node, [&](auto& exit) { return passes(exit.tests, value); });
+		}
+		return DoneAtOnce;
 	default:
 		host.Missing(node.name.c_str());
 		return Ended;

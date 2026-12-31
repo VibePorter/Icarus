@@ -134,6 +134,8 @@ public:
 		return player && player->objectiveManager ? int32_t(player->objectiveManager->getObjectiveState(id)) : 0;
 	}
 
+	bool GetBool(uint32_t variable) override { return SEQUENCER_Host().GetBool(variable); }
+	int32_t GetInt(uint32_t variable) override { return SEQUENCER_Host().GetInt(variable); }
 	std::unique_ptr<SequencerScript> CreateScript(uint32_t type) override { return SEQUENCER_Host().CreateScript(type); }
 	uint32_t Call(SequencerScript& script, uint16_t function) override { return SEQUENCER_Host().Call(script, function, {}); }
 

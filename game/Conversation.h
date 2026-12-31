@@ -21,6 +21,8 @@ public:
 	virtual void StopSpeaking() = 0;
 	virtual uint32_t Random(uint32_t count) = 0; // less than count
 	virtual int32_t ObjectiveState(uint32_t id) = 0;
+	virtual bool GetBool(uint32_t variable) = 0;
+	virtual int32_t GetInt(uint32_t variable) = 0;
 	virtual std::unique_ptr<SequencerScript> CreateScript(uint32_t type) = 0;
 	virtual uint32_t Call(SequencerScript& script, uint16_t function) = 0; // what it returned
 	// It can use the functions of Briefings, except Update and Reset

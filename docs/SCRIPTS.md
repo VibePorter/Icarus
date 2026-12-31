@@ -7,8 +7,9 @@ What runs of the game's scripts, and what is missing. The newest section is firs
 A briefing is somebody speaking over the radio, or a comment by the developers of the game. It has the same data as a conversation: a graph of lines and other steps. `cdcResource/ConversationData.cpp` reads it on both widths, `game/Conversation.cpp` runs it without knowing the game, and `game/BriefingUpdate.cpp` connects it. Traced from the PC executable, addresses are in the code.
 
 * Works: `briefing` natives 1, 2 and 4 to 7 (offer the next one, play, is this one playing, is any, was it heard, stop), `actorplayer` 44, and action 19 of sequencer graphs. One plays after the other. Lines have a sound and a text, wait for their delay and last at least as long. A line without a sound is only a pause, and its text is not shown, like in retail.
-* Steps that work: lines, delays, random choices, questions about objectives, functions of the briefing's own script, and starting or stopping graphs, variables and other briefings.
-* Reported once and not done: the steps "Choice" and "SmartScript", other questions and functions with arguments end the briefing. The objective on the screen and loading units are skipped. `briefing` 3 is not registered.
+* Steps that work: lines, delays, random choices, questions about objectives, functions of the briefing's own script, "SmartScript", and starting or stopping graphs, variables and other briefings.
+* Reported once and not done: the step "Choice", other questions and functions with arguments end the briefing. The objective on the screen and loading units are skipped. `briefing` 3 is not registered.
+* A "SmartScript" step runs no script. It compares a bool or int variable of the game with the numbers of each exit (0x6CB5D0). If none fits, any exit is taken. Each of the 23 in briefings reads a shared variable. The 180 in other conversations are read the same way. Floats are reported, retail has none here.
 * Commentary only plays with the option on. A volume then says that there is some, and F (`actor` 93, action `Trigger_Commentary`) plays or stops it. `actor` 93 is false for every other action.
 * Differs from retail: no movie shows who speaks, so all texts are subtitles, and a briefing does not wait for what the player is doing (0x6BD491).
 
@@ -16,11 +17,13 @@ Two errors showed up on the way. The player ran the script of the spawn point, w
 
 All 803 conversations and briefings of the installed game are read on both widths. 439 are briefings, of which 279 are commentary. All briefings of the opening level are commentary, so they do not lead to the first mission. In `det_sarifhq_rail_tutorial`, with the option on, walking to `(3082,20079)` with a simulated key press gave the same on x64 and Win32: the offered briefing `0x7CC5` begins, its first line plays for 77 s with text 4995, which then goes away, and after the 18 s that its data asks for the second one follows. The commentary of the volume, `0x7CBD`, comes after it; it was only reached with the silent device, which ends some sounds at once. With the option off nothing is said.
 
-A temporary probe also started the radio message `0x2EE` from the title, on both widths and before loading three different levels. It went on during the loading, and five of its eight lines played with their texts. Then it came to a "SmartScript" step and ended, so the rest is missing. No script or graph has started a radio message in a run yet. Nobody has listened to any of this or pressed the key by hand.
+A temporary probe also started the radio message `0x2EE` from the title, on both widths and before loading three different levels. It went on during the loading, and five of its eight lines played with their texts. Then it came to a "SmartScript" step and ended, so the rest was missing. These steps have been added since, but `0x2EE` was not played again. No script or graph has started a radio message in a run yet. Nobody has listened to any of this or pressed the key by hand.
 
 Tests: `conversation` (reader, malformed data and runner), and more in `sequencer`, `natives`, `values` and `dtp`. CTest: 41/41 x64 and 43/43 Win32 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off). AddressSanitizer: 38/38 and 40/40. `tools/level_runs.py`, one cycle: 82 of 94 on both widths, the other 12 have an empty picture as before. Eight menu modes passed on both. Not run: Rust, other platforms, FMOD, two load cycles, and a comparison with retail.
 
-Conversations with people are not done. They have 15 kinds of steps that nothing runs yet, such as animations, cameras, moods and choices of the player, and several chains of steps run at the same time.
+After the "SmartScript" steps and the merge with videos: CTest 42/42 x64 and 44/44 Win32, AddressSanitizer 39/39 and 41/41, and all 803 conversations are still read on both widths. The game itself was not run with these steps.
+
+Conversations with people are not done. They have 14 kinds of steps that nothing runs yet, such as animations, cameras, moods and choices of the player, and several chains of steps run at the same time.
 
 ## First New Game level trace (2026-12-31)
 

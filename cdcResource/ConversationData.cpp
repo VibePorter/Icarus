@@ -92,6 +92,12 @@ struct Reader : GraphReader {
 			node.function = block.raw(4);
 			node.numArguments = block.raw(0x10);
 			return node.function == Conversation::none || node.function < out.functions.size(); // two in retail have none
+		case Node::SmartScript:
+			if (!open(block, address, 1, 0x20))
+				return false;
+			node.variableType = block.raw(0);
+			node.variable = uint8_t(block.raw(0x1C)) ? 0 : id(block, 0xC); // the record of a smartscript, see NativeInit.h
+			return true;
 		default:
 			return true;
 		}
@@ -111,7 +117,13 @@ struct Reader : GraphReader {
 			exit.value = value.raw(0);
 			exit.second = node.type == Node::Query ? value.raw(4) : 0;
 		}
-		node.exits.push_back(exit);
+		if (node.type == Node::SmartScript && (!open(value, address, 1, 8) ||
+			!list(value, 0, value.raw(4), 16, [&](const SharedBlock& block, uint32_t at) {
+				exit.tests.push_back({block.raw(at), block.raw(at + 8), block.raw(at + 12)});
+				return true;
+			})))
+			return false;
+		node.exits.push_back(std::move(exit));
 		return true;
 	}
 
@@ -119,6 +131,7 @@ struct Reader : GraphReader {
 		static constexpr struct { const char *name; Node::Type type; } types[] {
 			{"Line", Node::Line}, {"Delay", Node::Delay}, {"Random", Node::Random},
 			{"Query", Node::Query}, {"Actions", Node::Actions}, {"Call Function", Node::Call},
+			{"SmartScript", Node::SmartScript},
 		};
 		Node node;
 		uintptr_t address;

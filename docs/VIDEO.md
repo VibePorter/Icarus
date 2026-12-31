@@ -9,8 +9,8 @@ Video events are delivered to the sequencer; a missing or unsupported asset is
 reported and counts as started and over at once, so that graphs go on.
 
 Like retail, a skipped video sends "skipped" (`0x814A81`) and then "ended", which
-retail sends for every video that goes away (`0x813D46`). Of the 40 graphs that
-wait for videos, 38 wait for "ended" and only two for "skipped".
+retail sends for every video that goes away (`0x813D46`). All 39 graphs that
+wait for videos wait for "ended", two of them also for "skipped".
 
 The picture follows the sound while some is queued, else the time of the game
 (`VideoClock`). In four of the 63 installed videos the sound ends about a second

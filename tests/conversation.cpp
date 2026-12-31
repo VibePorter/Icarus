@@ -19,6 +19,10 @@ static uint32_t bits(float value) { return std::bit_cast<uint32_t>(value); }
 struct Writer {
     enum : uint32_t { HEAD = 0x10, FIRST = HEAD + 0x50, GRAPH = HEAD + 0x60, SIZE = HEAD + 0x78 };
     Part part{7, 1, std::vector<char>(SIZE)};
+    struct List { uint32_t node, exit, at; };
+    std::vector<List> lists; // of tests, the value of an exit points to it
+    std::vector<uint32_t> values; // offsets of those of the exits, by node
+    std::vector<uint32_t> firstValue;
     std::vector<uint32_t> nodes; // offsets of the name, data and exits
     uint32_t add(size_t bytes) {
         const auto at = uint32_t(part.bytes.size());
@@ -34,14 +38,17 @@ struct Writer {
     void node(const char* type, uint32_t data, const std::vector<Exit>& exits) {
         const uint32_t name = add(std::strlen(type) + 1), list = add(exits.size() * 4 + 4);
         std::strcpy(&part.bytes[name], type);
+        firstValue.push_back(uint32_t(values.size()));
         for (uint32_t i = 0; i < exits.size(); ++i) {
             const uint32_t value = words({exits[i].value, exits[i].second}), exit = words({uint32_t(nodes.size() / 4), exits[i].target, 0, 0, 0});
             part.local(exit + 0x10, value);
+            values.push_back(value);
             part.local(list + i * 4, exit);
         }
         nodes.insert(nodes.end(), {name, data, uint32_t(exits.size()), list});
     }
     Part finish() {
+        for (auto& l : lists) part.local(values[firstValue[l.node] + l.exit], l.at);
         part.put(4, 3);
         part.local(8, HEAD);
         const uint32_t at = add(nodes.size() / 4 * 0x2C);
@@ -93,6 +100,9 @@ static Part sample() {
     w.node("Delay", w.words({bits(2.f)}), {});
     w.node("Random", 0, {{0}, {1}});
     w.node("Choice", 0, {{0}});
+    const uint32_t tests = w.words({2, 1, 5, 2, 4, 1, 9, 0});
+    w.node("SmartScript", w.words({1, 0, 4, 0x45E, 0, 0, 0, 0}), {{0, 0, 2}, {1, 0, 0}});
+    w.lists.push_back({7, 0, tests});
     return w.finish();
 }
 
@@ -100,7 +110,7 @@ static void layout() {
     Conversation c;
     const Part part = sample();
     CHECK(read(part, c));
-    CHECK(c.kind == Conversation::Briefing && c.number == 0x213D && c.script == 0x5F1 && c.first == 1 && c.nodes.size() == 7);
+    CHECK(c.kind == Conversation::Briefing && c.number == 0x213D && c.script == 0x5F1 && c.first == 1 && c.nodes.size() == 8);
     CHECK(c.functions.size() == 2 && c.functions[1].name == 0x24F && c.functions[1].returns == Conversation::Function::Bool);
     const auto& line = c.nodes[0].line;
     CHECK(c.nodes[0].type == Node::Line && line.speaker == 0x2DE && line.delay == .5f && line.sound == 0x1234 && line.text == 0x1E);
@@ -111,6 +121,10 @@ static void layout() {
     CHECK(actions.size() == 5 && actions[0].args[2] == 0x1111 && actions[1].args[2] == 1 && actions[3].args[0] == 0x7CC5 && actions[4].kind == 7);
     CHECK(c.nodes[2].exits[1].value == 1 && c.nodes[3].type == Node::Call && c.nodes[3].function == 1 && c.nodes[3].exits[1].target == Conversation::none);
     CHECK(c.nodes[4].delay == 2.f && c.nodes[5].type == Node::Random && c.nodes[6].type == Node::Unknown && c.nodes[6].name == "Choice");
+    const auto& smart = c.nodes[7];
+    CHECK(smart.type == Node::SmartScript && smart.variable == 0x45E && smart.variableType == Node::Int && smart.exits.size() == 2 && smart.exits[1].tests.empty());
+    const auto& tests = smart.exits[0].tests;
+    CHECK(tests.size() == 2 && tests[0].compare == 2 && tests[0].value == 5 && tests[0].then == 2 && tests[1].compare == 4 && tests[1].value == 9);
 
     for (uint32_t field : {uint32_t(Writer::HEAD + 0x14), uint32_t(Writer::GRAPH)})
         for (uint32_t count : {0x4000u, 0x20000001u, UINT32_MAX}) {
@@ -149,7 +163,7 @@ static void layout() {
 // The game
 struct Game : ConversationHost {
     std::map<uint32_t, std::shared_ptr<Conversation>> all;
-    std::map<uint32_t, int32_t> objectives;
+    std::map<uint32_t, int32_t> objectives, variables;
     std::string log;
     bool commentary = false, speaks = false;
     uint32_t random = 0, result = 0;
@@ -164,6 +178,8 @@ struct Game : ConversationHost {
     void StopSpeaking() override { log += "quiet "; speaks = false; }
     uint32_t Random(uint32_t count) override { return std::min(random, count - 1); }
     int32_t ObjectiveState(uint32_t id) override { return objectives[id]; }
+    bool GetBool(uint32_t id) override { return variables[id] != 0; }
+    int32_t GetInt(uint32_t id) override { return variables[id]; }
     std::unique_ptr<SequencerScript> CreateScript(uint32_t type) override { return type == 1 ? std::make_unique<Script>() : nullptr; }
     uint32_t Call(SequencerScript&, uint16_t function) override { log += "call" + std::to_string(function) + " "; return result; }
     void Act(const A& a) override { log += "act" + std::to_string(a.args[0]) + " "; if (onAct) onAct(a); }
@@ -234,6 +250,25 @@ static void running() {
     CHECK(ask({yes}) == "1 " && ask({no}) == "2 " && ask({}) == "1 ");
     CHECK(ask({with(yes, 1), no}) == "2 " && ask({with(no, 2), yes}) == "1 " && ask({with(no, 1), yes}) == "2 ");
     CHECK(ask({{4}}) == "(a question about people or items) ");
+
+    using T = Conversation::Test;
+    auto smart = [&](uint32_t type, int32_t value, std::vector<T> tests, std::vector<T> others = {}) {
+        Node n = make(Node::SmartScript, {{1}, {2}});
+        n.variable = 30, n.variableType = type, n.exits[0].tests = std::move(tests), n.exits[1].tests = std::move(others);
+        game.variables[30] = value, game.random = 1;
+        game.add(5, {n, line(1), line(2)}), b.Play(5);
+        auto said = frames(2);
+        b.Reset(), game.speaks = false, game.take();
+        return said;
+    };
+    // -1, 0 and 1 against 0 for each comparison. The second exit is the random one if none fits
+    const char* expected[] {"1 2 2 ", "1 1 2 ", "2 1 2 ", "1 2 1 ", "2 2 1 ", "2 1 1 ", "2 2 2 "};
+    for (uint32_t how = 0; how < 7; ++how)
+        CHECK(smart(Node::Int, -1, {{how, 0}}) + smart(Node::Int, 0, {{how, 0}}) + smart(Node::Int, 1, {{how, 0}}) == expected[how]);
+    CHECK(smart(Node::Bool, 7, {{T::Equal, 1}}) == "1 " && smart(Node::Bool, 0, {{T::Equal, 1}}, {{T::Equal, 0}}) == "2 ");
+    CHECK(smart(Node::Int, 2, {{T::Equal, 1, 2}, {T::Equal, 2}}) == "1 " && smart(Node::Int, 2, {{T::Equal, 1, 1}, {T::Equal, 2}}) == "2 ");
+    CHECK(smart(Node::Int, 1, {{T::Equal, 1, 2}, {T::Equal, 9, 1}, {T::Equal, 3}}) == "2 "); // from left to right
+    CHECK(smart(Node::Float, 1, {{T::Equal, 1}}) == "(a SmartScript that is not a bool or int variable) ");
 
     Node act = make(Node::Actions, {{2, 1}, {1, 0}});
     act.actions = {{A::Comment, {1}}, {A::Briefing, {8}}};

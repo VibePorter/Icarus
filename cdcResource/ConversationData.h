@@ -40,12 +40,19 @@ struct Conversation {
 		uint16_t name = 0; // symbol
 		uint32_t returns = Void;
 	};
+	struct Test { // of the variable of a SmartScript
+		enum Compare : uint32_t { Less, LessOrEqual, Equal, NotEqual, Greater, GreaterOrEqual };
+		uint32_t compare = Equal, value = 0;
+		uint32_t then = 0; // how the next one is added, like in Query
+	};
 	struct Exit {
 		uint32_t target = none; // node
 		uint32_t value = 0, second = 0; // what it is for, depends on the node
+		std::vector<Test> tests; // only of a SmartScript
 	};
 	struct Node {
-		enum Type : uint8_t { Unknown, Line, Delay, Random, Query, Actions, Call };
+		enum Type : uint8_t { Unknown, Line, Delay, Random, Query, Actions, Call, SmartScript };
+		enum Value : uint32_t { Float, Int, Bool };
 		Type type = Unknown;
 		std::string name; // of its type
 		std::vector<Exit> exits;
@@ -55,6 +62,8 @@ struct Conversation {
 		std::vector<Action> actions;
 		uint32_t function = 0; // index of `functions`
 		uint32_t numArguments = 0; // which are not read
+		uint32_t variable = 0; // id, or 0 if a SmartScript has a value of its own, which none in retail does
+		uint32_t variableType = Float; // Value
 	};
 
 	uint32_t kind = 0;
