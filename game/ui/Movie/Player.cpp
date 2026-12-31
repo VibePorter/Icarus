@@ -8,8 +8,8 @@
 
 namespace icarus::movie {
 namespace {
-// Menus keep whole pages beside the stage, most of what they place. Neither renderer
-// can show any of that, so it is dropped before they spend a draw call on it.
+// Most of the animated background of the menus, debris and light beams, is beside the stage.
+// Neither renderer can show that, so it is dropped before they spend a draw call on it.
 void dropOffstage(const std::array<int32_t,4>& stage,const Dictionary& dictionary,StaticFrame& frame){
     std::map<uint16_t,std::array<double,4>> boxes; // left, right, top, bottom
     auto offstage=[&](const DrawCommand& command){
