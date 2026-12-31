@@ -21,6 +21,7 @@
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Object.h"
 #include "game/script/game/AnimConditions.h"
+#include "game/Actor/Occupations.h"
 
 namespace cdc {
 
@@ -62,7 +63,7 @@ void AnimComponentV2::Init(dtp::Model *model) {
 			const dtp::NpcMovement *movement = AnimGraph_Movement(*object->dtpData);
 			const AnimGraphChoice standing = movement ? MovementStanding(*movement, actorAiState) : AnimGraphChoice {};
 			if (game)
-				game->standing = standing;
+				game->standing = standing, game->occupation = OCCUPATION_Of(*instance);
 			const AnimGraphChoice choice = AnimGraph_Choose(*object->dtpData, &AnimConditionOfActor, standing);
 			const dtp::AnimLibrary *library = AnimGraph_Library(*object->dtpData);
 			auto find = [&](int32_t number, uint32_t list) -> const dtp::AnimEntry* {

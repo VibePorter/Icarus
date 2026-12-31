@@ -26,10 +26,12 @@ Both parts are FaceFX archives, little endian. A string is a 32-bit length and i
 
 * In a cinematic the face goes over the pose of the file instead, without a fade (0x45EC30). See [SCRIPTS](SCRIPTS.md).
 
+* The same event goes on with the next sound of the line that was begun. At the end the last sound is repeated until the interval of the line is over, then there is a new choice (0x690370, 0x68FAA0). Before, this was assumed for `PlayerInteract` only, and never ended.
+
 ### Assumed
 
 * The event of the player talking to somebody is number 277, found by its name `PlayerInteract` in the global database.
-* The reach of 250 units, that Use does this only if there is nothing else to use, and that a talk goes on with the next sound of the same line.
+* The reach of 250 units, that Use does this only if there is nothing else to use.
 * Conditions that ask whether the player has drawn a weapon, is cloaked or unconscious are false. Lines with any other unknown condition are left out, and the condition is reported once.
 
 ### Missing
@@ -44,6 +46,31 @@ The gestures of conversations, gestures, blinking of silent people, and lines th
 * `tools/level_runs.py`: all 94 units loaded, unloaded and exited with 0 on both widths, with the same pictures. 82 drew something, as before. Two cycles of the hangar, Sarif HQ and det_city_sarif and eight menu modes passed too.
 * Temporary code addressed all 67 people in Sarif HQ, with the same results on both widths: all have a face, 64 have lines, 43 answered and 38 faces moved. The 21 silent ones have only empty lines in the files. Two answers were looked at in pictures: the face follows the sound and comes to rest after it.
 * Not run: comparison with retail at run time, pressing Use by hand, a level script that calls actornpc 30.
+
+## Occupations (2026-12-31)
+
+What people do while nothing happens: Megan waits, others talk, write or stand at a window. A level names it in the data of a person (+0x50), as a graph in a section of its own whose animations are all of one `occupation_*` object. These objects are loaded with the level.
+
+`OccupationData` reads the graph, `AnimOccupationNode` plays it over the usual way to stand, `Occupations.cpp` finds it for a person. Walking, looking, speaking, cinematics and falling work as before.
+
+### From retail
+
+* The graph and its states, the choice by weight, states that pass on at once, and that the end state is never chosen by itself (0x64F280, 0x650420, 0x650550, 0x650020).
+* A state can have a second animation for the other sex (0x64ED10). The flag is in the tune data of the person at +0x14 (0x650257, 0x77E0B0). It is 1 for Megan and 0 for David Sarif.
+
+### Assumed
+
+* A blend begins when an animation has ended, and takes the frames of the transition.
+* With several occupations one is chosen by weight for good. No list of the opening level has more than one.
+
+### Missing
+
+* People who belong to a chair, a bench, a railing or another anchor stand still where the level puts them, as before, and the console says so once. They start 120 to 760 units away from it, so they have to walk there first.
+* Retail runs occupations through the graph of the person, and ends them when something alarms them.
+
+### Checks
+
+tests/anim_graphs.h covers the graph from serialized data, also malformed, and playing it: blends, weights, both sexes, dead ends, circles, missing animations and walking. tests/intro.cpp covers the data of a person, tests/health.cpp the flag. The seven graphs that people of the opening level use without an anchor were followed offline: all lead on without end, and the first animations of five of their objects (up to eight each) leave the root bone in place. MSVC 19.44, RelWithDebInfo, Rust off: 47/47 x64 and 49/49 Win32 CTests, 43/43 and 45/45 under AddressSanitizer. The game was not started.
 
 ## Graphs run
 

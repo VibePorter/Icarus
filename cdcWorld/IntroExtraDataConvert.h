@@ -32,6 +32,9 @@ struct NativeIntroExtraData {
 	dtp::IntroDataPlayer player {};
 	dtp::IntroDataNpc npc {};
 	dtp::NpcVoice voice {};
+	std::vector<dtp::NpcBehaviour> behaviours;
+	std::vector<dtp::NpcOccupations> occupations;
+	std::vector<std::vector<dtp::NpcOccupation>> occupationEntries;
 	std::vector<dtp::InitialItem> initialItems;
 	std::vector<dtp::InitialAugmentation> augmentations;
 	std::vector<std::vector<uint32_t>> upgrades;

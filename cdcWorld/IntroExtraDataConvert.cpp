@@ -145,6 +145,48 @@ bool playerData(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 	return true;
 }
 
+// What a person does while nothing happens
+bool behaviours(const SectionRecord& record, const Block& npc, NativeIntroExtraData& native) {
+	const uint32_t count = npc.word(0x54);
+	uintptr_t address;
+	Block list;
+	if (!npc.pointer(0x50, address) || (count && !list.find(record, address, count, 0x10)))
+		return false;
+	native.behaviours.resize(count);
+	native.occupations.resize(count);
+	native.occupationEntries.resize(count);
+	for (uint32_t i = 0; i < count; i++) {
+		auto& behaviour = native.behaviours[i];
+		uintptr_t at;
+		Block set, entries;
+		if (!list.pointer(i * 0x10 + 4, at))
+			return false;
+		behaviour = {list.word(i * 0x10), nullptr, {list.word(i * 0x10 + 8), list.word(i * 0x10 + 12)}};
+		if (behaviour.kind != dtp::NpcBehaviour::Here || !at)
+			continue;
+		if (!set.find(record, at, 1, 0x10) || !set.pointer(0xC, at))
+			return false;
+		auto& out = native.occupations[i];
+		out = {{set.word(0), set.word(4)}, set.word(8), nullptr};
+		if (out.count && !entries.find(record, at, out.count, 0x20))
+			return false;
+		auto& converted = native.occupationEntries[i];
+		converted.resize(out.count);
+		for (uint32_t k = 0; k < out.count; k++) {
+			uint32_t words[8];
+			for (uint32_t w = 0; w < 8; w++)
+				words[w] = entries.word(k * 0x20 + w * 4);
+			static_assert(sizeof words == sizeof(dtp::NpcOccupation));
+			std::memcpy(&converted[k], words, sizeof words);
+		}
+		out.entries = converted.data();
+		behaviour.here = &out;
+	}
+	native.npc.behaviours = native.behaviours.data();
+	native.npc.numBehaviours = count;
+	return true;
+}
+
 bool npcData(const SectionRecord& record, uintptr_t address, NativeIntroExtraData& native) {
 	Block block, voice;
 	if (!block.find(record, address, 1, 4))
@@ -158,14 +200,15 @@ bool npcData(const SectionRecord& record, uintptr_t address, NativeIntroExtraDat
 	if (!block.find(record, address, 1, 0x64) || !block.pointer(0x3C, voiceAt))
 		return false;
 	COPY_WORDS(dtp::IntroDataNpc, unknown4, unknown4, 0x04, 0x3C);
-	COPY_WORDS(dtp::IntroDataNpc, unknown40, health, 0x40, 0x64);
+	COPY_WORDS(dtp::IntroDataNpc, unknown40, unknown4C, 0x40, 0x50);
+	COPY_WORDS(dtp::IntroDataNpc, unknown58, health, 0x58, 0x64);
 	if (voiceAt) {
 		if (!voice.find(record, voiceAt, 1, 8))
 			return false;
 		native.voice = {voice.word(0), static_cast<uint16_t>(voice.word(4))};
 		out.voice = &native.voice;
 	}
-	return true;
+	return behaviours(record, block, native);
 }
 
 }

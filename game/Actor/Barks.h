@@ -43,7 +43,7 @@ struct BarkTable {
 
 // When something was said last, by anybody
 struct BarkHistory {
-	std::unordered_map<uint32_t, float> lines; // by the first sound
+	std::unordered_map<uint32_t, float> lines; // by the first sound, when that was said
 	std::unordered_map<uint32_t, float> events;
 };
 
@@ -51,11 +51,13 @@ struct BarkHistory {
 class BarkChooser {
 	std::unordered_map<uint32_t, float> events; // when
 	uint32_t lastEvent = ~0u, lastNode = 0, lastSound = 0;
+
+	struct Search;
+	bool GoesOn(const Search& search, const BarkHistory& history, float now) const;
 public:
 	struct Speaker {
 		int32_t voice = -1, city = -1; // -1 fits everything
 		const BarkTable::Bark *speaking = nullptr; // the bark that is still heard
-		bool goesOn = false; // whether the same event continues a list that was begun
 	};
 	using Fits = std::function<bool(const BarkTable::Condition&)>;
 	using Random = std::function<uint32_t(uint32_t)>; // a number below the argument

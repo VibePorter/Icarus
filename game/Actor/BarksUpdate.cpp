@@ -155,8 +155,7 @@ bool BARK_Say(Instance *person, uint32_t event) {
 	auto& state = stateOf(id);
 	if (state->line)
 		return false;
-	BarkChooser::Speaker speaker {voiceOf(*person), cityOf(*person), state->IsSpeaking() ? state->bark : nullptr,
-		event == globalDatabase->barkPlayerInteract};
+	BarkChooser::Speaker speaker {voiceOf(*person), cityOf(*person), state->IsSpeaking() ? state->bark : nullptr};
 	const BarkTable::Bark *bark = nullptr;
 	const uint32_t soundId = state->chooser.Choose(person->object->character->barks, event, speaker, history, now, fits, random, bark);
 	auto *plex = soundId ? static_cast<dtp::SoundPlex*>(g_resolveSections[7]->GetBasePointer(soundId)) : nullptr;

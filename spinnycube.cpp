@@ -1376,8 +1376,9 @@ int spinnyCube(HWND window,
 	uint32_t sceneryDrawn = 0;
 	StreamUnit *startupUnit = nullptr;
 	// A level that is loaded directly has no story behind it. The chooser of the developers fills
-	// it, with the first chapter unless ICARUS_CHAPTER says otherwise (0 for none). New Game is left
-	// alone, and so are automatic runs.
+	// it, with the first chapter unless ICARUS_CHAPTER says otherwise (0 for none). New Game has no
+	// chapter, but needs the master unit too: scripts of a level use objects in it. Automatic runs
+	// are left alone.
 	int chapter = 0, chapterTries = 0;
 	StreamUnit *masterUnit = nullptr;
 	unsigned smokeFrames = 0;
@@ -1511,12 +1512,13 @@ int spinnyCube(HWND window,
 			startupUnit = STREAM_LevelLoadAndInit(sceneName);
 			const char *wanted = std::getenv("ICARUS_CHAPTER");
 			chapter = sceneName != startScene ? 0 : wanted ? std::atoi(wanted) : automatic ? 0 : 1;
-			if (const char *master = chapter ? STREAM_GetMasterUnitName(startupUnit) : nullptr; !master)
+			// Before a checkpoint is restored, which has the state of its objects
+			if (const char *master = chapter || !automatic ? STREAM_GetMasterUnitName(startupUnit) : nullptr; !master)
 				chapter = 0;
 			else if ((masterUnit = STREAM_LevelLoadAndInit(master)))
-				chapterTries = 30;
+				chapterTries = chapter ? 30 : 0;
 			else
-				chapter = 0, std::fprintf(stderr, "Could not load %s, so no chapter is chosen\n", master);
+				chapter = 0, std::fprintf(stderr, "Could not load %s, so scripts miss its objects and no chapter is chosen\n", master);
 			if (!startupUnit || !startupUnit->level) {
 				std::fprintf(stderr, "Could not load scene %s\n", sceneName);
 				exitCode = 1;

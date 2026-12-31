@@ -247,30 +247,39 @@ static void choices() {
     const BarkTable::Bark* bark = nullptr;
     BarkHistory history;
     auto say = [&](BarkChooser& c, uint32_t event, BarkChooser::Speaker who, float now) { return c.Choose(t, event, who, history, now, fits, random, bark); };
-    BarkChooser::Speaker any, other, talks;
+    auto first = [&](uint32_t event, BarkChooser::Speaker who, float now) { BarkChooser c; return say(c, event, who, now); }; // of somebody else
+    BarkChooser::Speaker any, other;
     other.voice = 1, other.city = 1;
-    talks.goesOn = true;
 
     { // who fits, by weight. All others are 3 + 1 + 1 + 1
-        BarkChooser c;
-        CHECK(!say(c, 9, any, 0) && !bark);
-        CHECK(say(c, 1, any, 0) == 10 && limit == 6 && bark == &t.barks[0]);
+        CHECK(!first(9, any, 0) && !bark);
+        CHECK(first(1, any, 0) == 10 && limit == 6 && bark == &t.barks[0]);
         rolled = 3;
-        CHECK(say(c, 1, any, 0) == 40 && limit == 3); // the first line was just heard: 20, 30, 40
+        CHECK(first(1, any, 0) == 40 && limit == 3); // the first line was just heard: 20, 30, 40
         rolled = 0;
-        CHECK(say(c, 1, any, 0) == 20);
-        CHECK(say(c, 1, other, 1) == 10); // neither 30 nor 40, and both others were heard. The first of the oldest
-        CHECK(say(c, 1, other, 2) == 20 && say(c, 1, other, 3) == 10);
+        CHECK(first(1, any, 0) == 20);
+        CHECK(first(1, other, 1) == 10); // neither 30 nor 40, and both others were heard. The first of the oldest
+        CHECK(first(1, other, 2) == 20 && first(1, other, 3) == 10);
         conditions = false;
-        CHECK(say(c, 1, other, 4) == 10 && limit == 100);
+        CHECK(first(1, other, 4) == 10 && limit == 100);
         conditions = true;
-        CHECK(say(c, 1, other, 100) == 10 && limit == 4);
+        CHECK(first(1, other, 100) == 10 && limit == 4);
     }
-    { // a talk goes on with the same line, up to its last sound
+    { // The same event goes on with the line. Its last sound is repeated until it may be said from the start
         history = {};
         BarkChooser c;
-        CHECK(say(c, 1, talks, 0) == 10 && say(c, 1, talks, 1) == 11 && say(c, 1, talks, 2) == 11 && say(c, 1, talks, 200) == 11);
-        CHECK(say(c, 3, talks, 201) == 60 && say(c, 1, talks, 300) == 10);
+        CHECK(say(c, 1, any, 0) == 10 && say(c, 1, any, 1) == 11 && say(c, 1, any, 2) == 11 && say(c, 1, any, 59) == 11);
+        CHECK(limit == 100 && say(c, 1, any, 60) == 10 && limit == 6 && say(c, 1, any, 200) == 11);
+        CHECK(say(c, 3, any, 201) == 60 && say(c, 1, any, 300) == 10);
+        CHECK(first(1, any, 301) != 10); // only its first sound counts as the use of a line
+
+        BarkChooser d;
+        history = {};
+        t.nodes[1].firstCondition = 0, t.nodes[1].numConditions = 1, conditions = true, rolled = 0;
+        CHECK(say(d, 1, any, 0) == 10);
+        conditions = false;
+        CHECK(say(d, 1, any, 1) == 30); // it does not go on if its condition ended
+        conditions = true, t.nodes[1].numConditions = 0;
     }
     { // intervals, chance and importance
         history = {};

@@ -98,7 +98,9 @@ tests/natives.cpp covers upgrades and equipment, tests/intro.cpp, tests/dtp.cpp 
 
 In normal play the story starts them: triggers, conversations and level scripts, and a scenario stays active from one level to the next. That needs level progression, which does not exist here. So a level that is loaded directly had almost none of its people.
 
-The developers left a tool for this. The master unit of each region (det_city__masterunit and others, named among the neighbors of a level at UnitData +0x68) holds `scenario_chooser` objects and a conversation with four options. An option sends a named message (`choseOption1` to `choseOption4`) to the chooser, whose script then starts the scenarios of that part of the story. `--scene` now loads the master unit and chooses option 1 in all its choosers (game/script/game/StoryChapter.cpp). `ICARUS_CHAPTER` sets another option, 0 none. New Game and automatic runs are left alone.
+The developers left a tool for this. The master unit of each region (det_city__masterunit and others, named among the neighbors of a level at UnitData +0x68) holds `scenario_chooser` objects and a conversation with four options. An option sends a named message (`choseOption1` to `choseOption4`) to the chooser, whose script then starts the scenarios of that part of the story. `--scene` now loads the master unit and chooses option 1 in all its choosers (game/script/game/StoryChapter.cpp). `ICARUS_CHAPTER` sets another option, 0 none. New Game chooses none, and automatic runs are left alone.
+
+New Game and every change of the level load the master unit too, because it also holds objects that scripts of the level use. Without it Megan never spoke in the opening level: trigger volume `0x5098` around the start starts graph `0x7ba5` of dispatcher `0x501e`, which is in `det_sarifhq__masterunit`. The graph waits 10 s and then lets her say something every 25 s, until the player has talked to her. It is loaded before a checkpoint is restored, which has the state of its objects. Found in the files; the game was not started.
 
 What was needed:
 

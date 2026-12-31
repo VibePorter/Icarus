@@ -162,6 +162,21 @@ static void readers() {
     read(false, [](Part& p) { p.put(AT + 8, 0xBF800000); });
     read(false, [](Part& p) { p.bytes.resize(SIZE - 4); });
     read(false, [](Part& p) { p.put(SIZE - 8, 0x53 << 16), p.put(SIZE - 4, 0xB00B); }, {}, SIZE - 8); // ends too early
+
+    // The flag of the sex, which is in the same data
+    for (int kind = 0; kind < 6; ++kind) {
+        Part p{0, 1, std::vector<char>(kind == 5 ? 0x14 : 0x20)};
+        p.put(0, (kind == 1 ? 3 : 0x53) << 16 | 1), p.put(4, kind == 2 ? 7 : 0x1234B00B);
+        if (kind < 5) p.put(0x14, kind == 3 ? 0 : kind == 4 ? 2 : 1);
+        GenericSection generic;
+        ResolveSection* handlers[16] = {&generic};
+        auto file = build({p});
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        SectionRecord record;
+        CHECK(record.load<SectionRecord::Storage::NativeTable>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        CHECK(readSex(record, reinterpret_cast<uintptr_t>(record.get(0)->base())) == (kind == 0));
+    }
 }
 
 int main() {

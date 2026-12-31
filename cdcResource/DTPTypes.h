@@ -24,6 +24,7 @@ struct NativeSmartInit;
 struct NativeAction;
 struct SequencerGraph;
 struct Conversation;
+struct Occupation;
 
 #ifdef ICARUS_NATIVE_RESOURCES
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, LogicInputBlob*);
@@ -43,6 +44,7 @@ std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, NativeSmartIni
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, NativeAction*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, SequencerGraph*); // in SequencerData.cpp
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, Conversation*); // in ConversationData.cpp
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, Occupation*); // in OccupationData.cpp
 #endif
 
 template<class T>

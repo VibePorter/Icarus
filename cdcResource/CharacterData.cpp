@@ -23,6 +23,11 @@ bool readFace(const SectionRecord& record, uintptr_t base, FaceActor& out) { // 
 	return true;
 }
 
+bool readSex(const SectionRecord& record, uintptr_t tuneData) {
+	SharedBlock head;
+	return head.open(record, tuneData, 1, 0x18) && head.raw(0) >> 16 == 0x53 && (head.raw(4) & 0xFFFF) == 0xB00B && head.raw(0x14) == 1;
+}
+
 bool readHealth(const SectionRecord& record, uintptr_t base, uintptr_t tuneData, HealthData& out) { // 0x666560
 	out = {};
 	SharedBlock head, block, object, table;

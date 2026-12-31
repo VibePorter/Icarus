@@ -14,6 +14,7 @@ target_sources(dxhr PRIVATE
 	EmptySection.cpp
 	GenericSection.cpp
 	MaterialSection.cpp
+	OccupationData.cpp
 	ObjectSection.cpp
 	RenderResourceSection.cpp
 	ScriptSection.cpp
