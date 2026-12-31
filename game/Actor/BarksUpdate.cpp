@@ -246,16 +246,20 @@ bool BARK_TalkTo(const Instance *player, VectorArg eyes, VectorArg direction) {
 	return (usual && BARK_Say(person, globalDatabase->barkPlayerInteract)) || handled;
 }
 
-void BARK_Speak(Instance *person, const std::shared_ptr<Speech>& speech) {
+void BARK_Speak(Instance *person, const std::shared_ptr<Speech>& speech, FacePlayer *player) {
 	speech->SetPosition(headOf(*person));
 	auto face = std::make_shared<FaceAnimation>();
-	if (speech->face.empty() || !person->animComponentV2)
+	if (speech->face.empty() || (!person->animComponentV2 && !player))
 		return;
 	if (!face->Parse(speech->face.data(), speech->face.size())) {
 		fprintf(stderr, "Bark: malformed movement of a face\n");
 		return;
 	}
-	person->animComponentV2->Speak(std::move(face), std::make_shared<SpeechClock>(speech));
+	auto clock = std::make_shared<SpeechClock>(speech);
+	if (person->animComponentV2)
+		person->animComponentV2->Speak(std::move(face), std::move(clock));
+	else
+		player->Start(std::move(face), std::move(clock));
 }
 
 void BARK_Follow(const Instance *person, Speech& speech) { speech.SetPosition(headOf(*person)); }

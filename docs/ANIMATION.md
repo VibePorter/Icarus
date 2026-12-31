@@ -24,6 +24,8 @@ Both parts are FaceFX archives, little endian. A string is a 32-bit length and i
 * The FaceFx node (0x46E1E0) lays the face over the pose of the body. Its setting is the length of the fade in frames of 1/30 s, always 10 here. Its other inputs are a weight and a bone set, which leaves the head itself out. So people can look at the player while they speak.
 * What people say is in the tune data of their object: a tree of lines for each event, by voice and city, with conditions, weights and shortest times between two lines. The script function actornpc 30 (0x835860) asks for a line too.
 
+* In a cinematic the face goes over the pose of the file instead, without a fade (0x45EC30). See [SCRIPTS](SCRIPTS.md).
+
 ### Assumed
 
 * The event of the player talking to somebody is number 277, found by its name `PlayerInteract` in the global database.

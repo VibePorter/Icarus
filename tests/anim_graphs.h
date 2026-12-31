@@ -10,6 +10,7 @@
 #include "cdcAnim/AnimStateGraph.h"
 #include "cdcAnim/AnimTransition.h"
 #include "cdcKit/Animation/anitracker.h"
+#include "cdcMath/MathUtil.h"
 #include "cdcMath/VectorInlines.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Object.h"
@@ -1239,6 +1240,70 @@ static void faces() {
     });
 }
 
+// A face that speaks over finished matrices
+static void lips() {
+    FaceActor actor;
+    actor.firstSegment = 2;
+    actor.bones.resize(12);
+    for (auto& bone : actor.bones) bone.weight = 1;
+    Segment segments[17] {};
+    segments[0].parent = ~0u;
+    for (uint32_t i = 1; i < 14; ++i) segments[i].parent = i < 4 ? i - 1 : 3; // 3 is the head
+    segments[14].parent = 11, segments[15].parent = 14, segments[16].parent = 1; // two on a bone of the lips, one on the body
+    const float quarter = 1.5707963f;
+    auto pose = [](Vector turn, float x, float y, float z) {
+        Matrix m;
+        const Quat q {turn};
+        MathUtil::QuatLogToMatrix(&m, &q);
+        m.m[3][0] = x, m.m[3][1] = y, m.m[3][2] = z, m.m[3][3] = 1;
+        return m;
+    };
+    const Vector none {}, z {0, 0, quarter, 0}, x {quarter, 0, 0, 0};
+    std::vector<Matrix> rest(17);
+    rest[0] = pose(z, 100, 0, 0);
+    for (uint32_t i = 1; i < 17; ++i) rest[i] = rest[segments[i].parent] * pose(i == 3 ? x : none, float(i), 1, 0);
+    std::vector<FaceBonePose> face(12);
+    for (uint32_t i = 0; i < 12; ++i) face[i] = {z, {0, 0, 50.f + float(i), 0}};
+    auto same = [](const Matrix& a, const Matrix& b) {
+        for (int i = 0; i < 16; ++i) if (std::fabs(a.m[i / 4][i % 4] - b.m[i / 4][i % 4]) > 1e-3f) return false;
+        return true;
+    };
+    auto check = [&](const BoneSet* bones, std::initializer_list<uint32_t> replaced, uint32_t count = 17) {
+        auto m = rest;
+        FaceActor_Replace(actor, face, bones, segments, count, m.data());
+        auto want = rest;
+        for (uint32_t i = 1; i < count; ++i) {
+            const bool is = std::find(replaced.begin(), replaced.end(), i) != replaced.end();
+            want[i] = want[segments[i].parent] * (is ? pose(z, 0, 0, 48.f + float(i)) : pose(i == 3 ? x : none, float(i), 1, 0));
+        }
+        for (uint32_t i = 0; i < 17; ++i) CHECK(same(m[i], want[i]));
+    };
+    const BoneSet two[] {{0, 0, 5}, {1, 6, 6}, {0, 7, 10}, {1, 11, 11}, {0, 12, 16}, {0, -1, -1}}, head[] {{0, 0, 2}, {1, 3, 3}, {0, 4, 16}, {0, -1, -1}};
+    check(two, {6, 11});
+    check(head, {3}); // everything on it comes along
+    check(nullptr, {4, 11, 12, 13}); // the usual ones: 2 and from 9 on of the face
+    check(nullptr, {4}, 5); // a short model
+    check(two, {}, 1);
+    check(two, {}, 0);
+    face.resize(5); // and a short face
+    check(two, {6});
+    face.clear();
+    check(nullptr, {});
+    face.resize(12, {z, {0, 0, 50, 0}});
+    actor.firstSegment = ~0u;
+    check(nullptr, {});
+
+    Object object {};
+    const BoneSet* sets[BoneSets::count] {};
+    CHECK(!FaceActor_Lips(object));
+    object.boneSets = sets;
+    CHECK(!FaceActor_Lips(object));
+    sets[20] = two;
+    CHECK(FaceActor_Lips(object) == two);
+    sets[23] = head;
+    CHECK(FaceActor_Lips(object) == head);
+}
+
 // The component of an instance: sections of uber objects, objects without a graph, and native 4
 static void component() {
     Clip a(FIRST, 10, 10), b(FIRST + 1, 10, 20);
@@ -1299,8 +1364,8 @@ static void component() {
 
 static void checks() {
     // The first round makes the reports, which stay
-    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, speeds, games, unloading, looks, faces, component}) test();
-    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, speeds, games, unloading, looks, faces, component}) balanced(test);
+    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, speeds, games, unloading, looks, faces, lips, component}) test();
+    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, speeds, games, unloading, looks, faces, lips, component}) balanced(test);
     std::printf("animation graphs ran\n");
 }
 }

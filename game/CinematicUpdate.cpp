@@ -16,6 +16,8 @@
 #include "cdcResource/DTPDataSection.h"
 #include "cdcResource/ResolveSection.h"
 #include "cdcAnim/AnimComponentV2.h"
+#include "cdcAnim/FaceFx.h"
+#include "cdcResource/CharacterData.h"
 #include "cdcSound/CinematicCues.h"
 #include "cdcSound/CinematicSound.h"
 #include "cdcSound/SoundOwner.h"
@@ -29,6 +31,7 @@
 #include "cdcWorld/InstncG2.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Intro.h"
+#include "cdcWorld/Object.h"
 #include "cdcWorld/stream.h"
 #include "cdcWorld/StreamUnit.h"
 #include "game/script/game/GameValues.h"
@@ -52,6 +55,11 @@ CinematicPlace placeOf(const dtp::Intro& intro) {
 
 InstanceDrawable *drawableOf(Instance *instance) { return dynamic_cast<InstanceDrawable*>(instance->instanceDrawable); }
 
+const FaceActor *faceOf(const Instance& instance) {
+	const Object *object = instance.object;
+	return object && object->character && !object->character->face.bones.empty() ? &object->character->face : nullptr;
+}
+
 // Somebody or something that a cinematic moves
 struct Body {
 	const CinematicStream::Actor *actor;
@@ -63,6 +71,7 @@ struct Body {
 	Euler rotation;
 	dtp::Model *model = nullptr; // that `bones` are for
 	std::vector<CinematicBone> bones;
+	std::shared_ptr<FacePlayer> face {}; // null until they speak, and for those with an animation component
 
 	void MapBones(dtp::Model *to) { // 0x47DC60
 		model = to;
@@ -93,23 +102,44 @@ class Cue {
 		uint32_t object = 0; // whose face moves, 0 for nobody
 		uint32_t text = 0;
 		std::weak_ptr<Speech> speech;
+		std::shared_ptr<FacePlayer> face; // of somebody without an animation component, else null
+		uint32_t start = 0; // of the face by this voice, 0 without
 
 		void Speaks(std::shared_ptr<Speech> next) override {
 			speech = next;
 			text = subtitleIndex; // the sound has just shown it
-			if (Instance *instance = object ? Instance::Find(object) : nullptr)
-				BARK_Speak(instance, next);
+			Instance *instance = object ? Instance::Find(object) : nullptr;
+			if (!instance)
+				return;
+			FacePlayer *player = face && faceOf(*instance) == &face->actor ? face.get() : nullptr;
+			const uint32_t before = player ? player->starts : 0;
+			BARK_Speak(instance, next, player);
+			if (player && player->starts != before)
+				start = player->starts;
+		}
+		void MoveFace() {
+			const auto playing = speech.lock();
+			if (start && playing && playing->IsPlaying())
+				face->Update(0.f); // by the time of the voice
+			else
+				StopFace();
+		}
+		void StopFace() {
+			if (start && face->starts == start) // else another voice has it
+				face->Stop();
+			start = 0;
 		}
 	};
 	dtp::SoundPlex *source; // of the resource of the cinematic
 	SoundHandle sound;
 	std::shared_ptr<Voice> voice = std::make_shared<Voice>();
 public:
-	explicit Cue(const CinematicCue& cue, const Instance *instance) : source(cue.sound), sound(SOUND_StartPaused(cue.sound, 0.f)) { // TODO: it starts at once
+	explicit Cue(const CinematicCue& cue, const Instance *instance, std::shared_ptr<FacePlayer> face) : source(cue.sound), sound(SOUND_StartPaused(cue.sound, 0.f)) { // TODO: it starts at once
 		if (!sound.isSet() || !*sound)
 			return;
 		if (instance && cue.isInPlace) {
 			voice->object = cue.object;
+			voice->face = std::move(face);
 			sound->SetPosition(instance->position);
 			sound->controls3d.playbackType = 0x101; // 3D
 		}
@@ -118,6 +148,7 @@ public:
 	Cue(const Cue&) = delete;
 	~Cue() {
 		StopSource();
+		voice->StopFace();
 		const auto speech = voice->speech.lock();
 		if (!speech || !speech->IsPlaying())
 			return;
@@ -142,6 +173,7 @@ public:
 			speech->Hold(held);
 	}
 	void Follow() {
+		voice->MoveFace();
 		const Instance *instance = voice->object ? Instance::Find(voice->object) : nullptr;
 		if (!instance)
 			return;
@@ -168,6 +200,8 @@ struct Playing final : CinematicSource {
 	uint32_t frame = 0; // the last one that was announced
 	float fraction = 0.f; // of the way to the next frame
 	bool placed = false, reported = false;
+	std::vector<float> shapes; // of the last face, kept for their memory
+	std::vector<FaceBonePose> face;
 	bool bound = false, posing = false, keep = false, skipped = false;
 
 	~Playing() {
@@ -224,8 +258,22 @@ struct Playing final : CinematicSource {
 			// Not from retail: a sound without a place is also heard if its object is missing. These are
 			// the lines of the player and of people on the radio.
 			if (instance || !cue->isInPlace)
-				started.push_back(std::make_unique<Cue>(*cue, instance));
+				started.push_back(std::make_unique<Cue>(*cue, instance, instance ? FaceOf(*instance) : nullptr));
 		}
+	}
+
+	// Not from retail, whose voices move only faces of people with an animation component. Most people that
+	// exist for a cinematic have none, although they have a face and their voices have its movement.
+	std::shared_ptr<FacePlayer> FaceOf(const Instance& instance) {
+		const FaceActor *actor = instance.animComponentV2 ? nullptr : faceOf(instance);
+		if (actor)
+			for (Body& body : bodies)
+				if (body.id == uint32_t(instance.introUniqueID)) {
+					if (!body.face || &body.face->actor != actor)
+						body.face = std::make_shared<FacePlayer>(*actor);
+					return body.face;
+				}
+		return nullptr;
 	}
 
 	// In the coordinates of the file until the object of the level is there, like retail
@@ -306,6 +354,7 @@ struct Playing final : CinematicSource {
 				body.MapBones(model);
 			if (!stream.Pose(*body.actor, fraction, body.bones, matrices))
 				return false;
+			Speak(body, *instance, *model, matrices);
 			for (int i = 0; i < 3; i++) {
 				instance->position.vec128[i] = matrices[0].m[3][i];
 				if (!instance->GetTransformComponent().GetNotAnimated())
@@ -316,6 +365,17 @@ struct Playing final : CinematicSource {
 			return true;
 		}
 		return false;
+	}
+
+	// The files move the head and the eyes of people who speak, but not their lips. 0x60DD3A
+	void Speak(const Body& body, const Instance& instance, dtp::Model& model, Matrix *matrices) {
+		const FaceActor *actor = faceOf(instance);
+		const FacePlayer *player = instance.animComponentV2 ? instance.animComponentV2->GetFace() : body.face.get();
+		if (!actor || !player || !player->IsPlaying() || &player->actor != actor)
+			return;
+		player->GetValues(shapes);
+		FaceActor_GetPose(*actor, shapes, face);
+		FaceActor_Replace(*actor, face, FaceActor_Lips(*instance.object), model.GetSegmentList(), model.GetNumSegments(), matrices);
 	}
 
 	void Show() {
