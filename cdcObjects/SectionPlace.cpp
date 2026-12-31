@@ -58,17 +58,27 @@ static Matrix segmentAsBuilt(const dtp::Model& model, uint32_t segment) {
 	return result;
 }
 
-Matrix SECTION_Point(dtp::Model *model, uint32_t kind, int32_t point, const Matrix *pose) {
+static int32_t findPoint(dtp::Model *model, uint32_t kind, int32_t point, const HMarker *&marker) {
 	int32_t segment = 0;
-	const HMarker *marker = nullptr;
 	if (kind == Section::AtSegment)
 		segment = int16_t(point);
 	else if (const uint32_t number = InstanceMarkers::Find(model, uint32_t(point)); number != InstanceMarkers::none)
 		marker = InstanceMarkers().Get(&model, 1, 0, number, segment);
+	if (!model || !model->oldSegmentList || segment < 0 || uint32_t(segment) >= model->oldNumSegments)
+		segment = 0, marker = nullptr;
+	return segment;
+}
+
+int32_t SECTION_PointSegment(dtp::Model *model, uint32_t kind, int32_t point) {
+	const HMarker *marker = nullptr;
+	return findPoint(model, kind, point, marker);
+}
+
+Matrix SECTION_Point(dtp::Model *model, uint32_t kind, int32_t point, const Matrix *pose) {
+	const HMarker *marker = nullptr;
+	const int32_t segment = findPoint(model, kind, point, marker);
 	if (!model || !model->oldSegmentList || !model->oldNumSegments)
 		return pose ? pose[0] : identity4x4;
-	if (segment < 0 || uint32_t(segment) >= model->oldNumSegments)
-		segment = 0, marker = nullptr;
 	const Matrix base = pose ? pose[segment] : segmentAsBuilt(*model, uint32_t(segment));
 	return marker ? base * makePlace(marker->position, marker->rotation) : base;
 }

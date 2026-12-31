@@ -159,6 +159,9 @@ Instance *UberObjectComposite::CreateSectionInstance(Instance *instance, dtp::Ub
 		cdc::G2Instance_SetTransformsToIdentity(child);
 		if (child->animComponentV2) {
 			child->animComponentV2->SetSectionAnimation(info->animation, info->choosesLoop ? info->loop != 0 : -1); // 0x4F4AA7
+			if (SECTION_IsAttached(*info, index, numSections))
+				child->animComponentV2->heldSegment = SECTION_PointSegment(
+					child->GetMeshComponent().GetBaseModel(), info->ownPointKind, info->ownPoint);
 			// Without a graph it repeats the first animation. A door would keep opening, so hold its
 			// first frame until something plays.
 			if (!child->animComponentV2->HasGraph() && animatedByState(*info))

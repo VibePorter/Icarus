@@ -667,6 +667,9 @@ static void attached() {
     CHECK(close(SECTION_Point(model.get(), Prop::AtSegment, 5, nullptr), cdc::identity4x4));
     CHECK(close(SECTION_Point(nullptr, Prop::AtMarker, 1, nullptr), cdc::identity4x4));
 
+    CHECK(SECTION_PointSegment(model.get(), Prop::AtSegment, 1) == 1 && SECTION_PointSegment(model.get(), Prop::AtSegment, 5) == 0);
+    CHECK(SECTION_PointSegment(model.get(), Prop::AtMarker, 1) == 0 && SECTION_PointSegment(nullptr, Prop::AtSegment, 1) == 0);
+
     // Any rotation comes back from its matrix
     for (float x : {-3.f, -1.f, 0.f, 1.57f, 2.5f}) for (float y : {-1.5707963f, -1.2f, 0.f, 0.7f, 1.5707963f}) for (float z : {-3.14f, 0.f, 0.4f, 2.f}) {
         cdc::Euler angles {};

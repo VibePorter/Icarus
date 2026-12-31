@@ -328,6 +328,28 @@ void AnimComponentV2::BuildSegTransforms() {
 	}
 	if (parent0 == -1)
 		matrices[parent0] = placed; // else the offset would add up with each frame
+	HoldSegment(placed);
+}
+
+void AnimComponentV2::HoldSegment(const Matrix& placed) {
+	const uint32_t numSegments = model->oldNumSegments;
+	if (heldSegment < 0 || uint32_t(heldSegment) >= numSegments || fall)
+		return;
+	const Segment *segments = model->GetSegmentList();
+	Matrix built = placed; // where the instance was placed for: its model as it was built
+	Vector3 offset {0.f, 0.f, 0.f, 0.f};
+	uint32_t segment = uint32_t(heldSegment);
+	for (uint32_t depth = 0; segment < numSegments && segments[segment].parent != ~0u && depth < numSegments; depth++) {
+		offset += Vector3{segments[segment].pivot};
+		segment = segments[segment].parent;
+	}
+	for (uint32_t i = 0; i < 3; i++)
+		built.m[3][i] += placed.m[0][i] * offset.x + placed.m[1][i] * offset.y + placed.m[2][i] * offset.z;
+	Matrix inverse;
+	OrthonormalInverse3x4(&inverse, matrices[heldSegment]);
+	const Matrix back = built * inverse;
+	for (uint32_t i = 0; i < uint32_t(model->GetNumSegments()); i++)
+		matrices[i] = back * matrices[i];
 }
 
 }

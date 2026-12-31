@@ -49,6 +49,9 @@ public:
 	Instance *instance; // 24
 	Matrix *matrices = nullptr; // 2C, assigned by G2Instance_RebuildTransforms
 	float mTimeScale = 1.0f; // 4C
+	// Of something that is attached: the segment that has the point it is held by, -1 if it is free.
+	// Animations move all the rest around that point, so none of them moves the point itself. 0x60D5C0
+	int32_t heldSegment = -1;
 	IAnimGraphNode *firstNode = nullptr; // 54
 
 	AnimComponentV2(Instance *instance);
@@ -80,6 +83,7 @@ public:
 	void PlayWithoutGraph(uint16_t animation); // for the inspector, repeats it from now on
 	void BuildSegTransformForRoot(Matrix&, Matrix&);
 	void BuildSegTransforms();
+	void HoldSegment(const Matrix& placed);
 };
 
 }

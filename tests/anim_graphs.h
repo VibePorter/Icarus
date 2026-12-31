@@ -1355,7 +1355,28 @@ static void component() {
             button.BuildTransforms();
             CHECK(near(matrices[1].m[3][0], 20) && near(matrices[1].m[3][1], 5) && near(matrices[0].m[3][0], 0) && near(matrices[0].m[3][1], 5));
         }
+        // On a wall it is held by that bone, so it stays where it is, however it is turned
+        button.heldSegment = 0;
+        const Matrix wall {{{0, 1, 0, 0}, {-1, 0, 0, 0}, {0, 0, 1, 0}, {7, 5, 3, 1}}};
+        for (const Matrix& place : {identity4x4, wall}) {
+            matrices[0] = place;
+            button.BuildTransforms();
+            for (int r = 0; r < 4; ++r) for (int c = 0; c < 3; ++c)
+                CHECK(near(matrices[1].m[r][c], place.m[r][c]) && near(matrices[0].m[r][c], place.m[r][c]));
+        }
+        button.heldSegment = 1; // the model has no such bone
+        button.BuildTransforms();
+        CHECK(near(matrices[1].m[3][1], 25));
         w.model.oldNumSegments = segments;
+        // Held by the second bone: that one is where the model has it, and the first one gives way
+        matrices[0] = identity4x4;
+        button.heldSegment = -1;
+        button.BuildTransforms();
+        const float root = matrices[1].m[3][0], tip = matrices[2].m[3][0], built = w.model.GetSegmentList()[1].pivot.x;
+        CHECK(!near(tip, built));
+        button.heldSegment = 1;
+        button.BuildTransforms();
+        CHECK(near(matrices[2].m[3][0], built) && near(matrices[1].m[3][0], root - tip + built));
     }
     { // The player and objects without a graph repeat an animation
         World w(&g.graph, 3);

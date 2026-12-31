@@ -17,6 +17,9 @@ bool SECTION_IsAttached(const dtp::UberObjectProp::SectionProp& section, uint32_
 // The origin if there is no such point.
 cdc::Matrix SECTION_Point(dtp::Model *model, uint32_t kind, int32_t point, const cdc::Matrix *pose);
 
+// The segment that has the point
+int32_t SECTION_PointSegment(dtp::Model *model, uint32_t kind, int32_t point);
+
 // Moves a place along one of its own axes
 void SECTION_Shift(cdc::Matrix& place, uint32_t axis, float distance);
 
