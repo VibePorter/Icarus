@@ -96,7 +96,6 @@ void HackFileSystem::processRequest() {
 	HackFileRequest *req = requests.front();
 	requests.erase(requests.begin());
 
-	printf("processing request file %p, %d+%d -> %p\n", req->f->f, req->offset, req->size, req->receiver);
 	if (req->completionStatus == 4) {
 		req->receiver->requestFailed(req);
 		req->decrRefCount();
