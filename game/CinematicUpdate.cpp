@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -15,9 +16,13 @@
 #include "cdcResource/Resolve.h"
 #include "cdcResource/DTPDataSection.h"
 #include "cdcResource/ResolveSection.h"
+#include "cdcResource/ScriptSection.h"
 #include "cdcAnim/AnimComponentV2.h"
 #include "cdcAnim/FaceFx.h"
 #include "cdcResource/CharacterData.h"
+#include "cdcScript/ScriptObject.h"
+#include "cdcScript/ScriptType.h"
+#include "cdcNative/game/NsInstance.h"
 #include "cdcSound/CinematicCues.h"
 #include "cdcSound/CinematicSound.h"
 #include "cdcSound/SoundOwner.h"
@@ -237,12 +242,40 @@ struct Playing final : CinematicSource {
 			return Report("has no usable list of sounds, so nobody speaks in it");
 		hasCues = true;
 		uint32_t late = 0; // rather than all at once
-		for (const uint32_t recent = frame > 15 ? frame - 15 : 0; recent && cues.Next(recent);)
-			late++;
+		const uint32_t recent = frame > 15 ? frame - 15 : 0;
+		while (const CinematicCue *cue = recent ? cues.Next(recent) : nullptr)
+			if (cue->sound)
+				late++;
+			else
+				Call(*cue);
 		if (late)
 			fprintf(stderr, "Cinematic: the resource of %s came too late for %u sounds\n", path.c_str(), late);
 		if (cues.others)
 			fprintf(stderr, "Cinematic: %u effects of %s are not implemented and skipped\n", cues.others, path.c_str());
+	}
+
+	// Not checked in retail: what a skipped cinematic would still have called, so a door that it opens is open afterwards
+	void CallRest() {
+		while (const CinematicCue *cue = hasCues ? cues.Next(UINT32_MAX) : nullptr)
+			if (!cue->sound)
+				Call(*cue);
+	}
+
+	void Call(const CinematicCue& cue) { // 0x773D20
+		const ScriptType *type = static_cast<ScriptSection*>(g_resolveSections[8])->FindScript(cue.script);
+		const char *name = type && type->blob ? type->blob->m_nativeScriptName : nullptr;
+		if (!name || std::strcmp(name, "smartfunction_callfunction")) {
+			// TODO: smartfunction_actor_movement_teleport takes the player along to where the cinematic is
+			fprintf(stderr, "Cinematic: %s in %s is not implemented and skipped\n", name ? name : "a call of an unknown script", path.c_str());
+			return;
+		}
+		Instance *instance = cue.object ? Instance::Find(cue.object) : nullptr;
+		GCPtr<ScriptObject> object(instance ? instance->m_scriptObject.Get() : nullptr); // the script can drop it
+		Function *function = object ? object->FindFunction(cue.function) : nullptr;
+		if (function && !function->prototype->GetNumArgs())
+			object->CallFunction(function, 0, nullptr, nullptr);
+		else
+			fprintf(stderr, "Cinematic: object %x has no function %x that %s could call\n", cue.object, cue.function, path.c_str());
 	}
 
 	void PlayCues() { // 0x604D70
@@ -250,6 +283,10 @@ struct Playing final : CinematicSource {
 		for (auto& cue : started)
 			cue->Follow();
 		while (const CinematicCue *cue = hasCues ? cues.Next(frame) : nullptr) {
+			if (!cue->sound) {
+				Call(*cue);
+				continue;
+			}
 			const Instance *instance = Instance::Find(cue->object);
 			// Not from retail: a sound without a place is also heard if its object is missing. These are
 			// the lines of the player and of people on the radio.
@@ -521,8 +558,10 @@ class Host final : public CinematicHost {
 		if (Playing *p = find(id)) {
 			if (event == SequencerGraph::CinematicFrame)
 				p->frame = frame;
-			else if (event == SequencerGraph::CinematicSkipped)
+			else if (event == SequencerGraph::CinematicSkipped) {
 				p->skipped = true;
+				p->CallRest();
+			}
 		}
 		SEQUENCER_Cinematic(id.index, id.unit, event, frame);
 	}

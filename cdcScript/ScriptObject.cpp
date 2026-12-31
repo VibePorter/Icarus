@@ -37,6 +37,15 @@ Function *ScriptObject::GetFunction(int32_t state, int32_t vtIndex) {
 	return scriptType->GetVFunction(state, vtIndex);
 }
 
+Function *ScriptObject::FindFunction(uint16_t name) {
+	for (ScriptType *type = scriptType; type; type = type->getParentType())
+		if (auto& functions = type->blob->m_functions)
+			for (auto& function : functions)
+				if (function.prototype && function.prototype->id8 == name)
+					return GetFunction(GetState(), function.prototype->vtIndex);
+	return nullptr;
+}
+
 bool ScriptObject::CallFunction(Function *func, int32_t numArgs, DataValue *args, void *retVal) {
 	if (!func || !m_instance)
 		return false;

@@ -138,15 +138,7 @@ public:
 
 	uint32_t Call(SequencerScript& script, uint16_t name, const std::vector<Graph::Argument>& values) override { // 0x6BADA0
 		GCPtr<ScriptObject> object = static_cast<Script&>(script).object;
-		Prototype *prototype = nullptr;
-		for (ScriptType *type = object->GetType(); type && !prototype; type = type->getParentType())
-			if (auto& functions = type->blob->m_functions)
-				for (auto& function : functions)
-					if (function.prototype && function.prototype->id8 == name) {
-						prototype = function.prototype;
-						break;
-					}
-		Function *function = prototype ? object->GetFunction(object->GetState(), prototype->vtIndex) : nullptr;
+		Function *function = object->FindFunction(name);
 		if (!function || function->prototype->GetNumArgs() != values.size()) {
 			fprintf(stderr, "Sequencer: function %x of a graph's script is not there\n", name);
 			return 0;

@@ -28,6 +28,7 @@ public:
 	void DestructInstance();
 
 	Function* GetFunction(int32_t state, int32_t vtIndex);
+	Function *FindFunction(uint16_t name); // by its symbol, in the current state, or null
 	// Returns false after an error or if there is nothing to call, see ScriptExec.h
 	// Sequences run until they have to wait, Process continues them.
 	bool CallFunction(Function *func, int32_t numArgs, DataValue *args, void *retVal);

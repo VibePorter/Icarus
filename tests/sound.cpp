@@ -346,8 +346,8 @@ static void cues() {
         std::memcpy(&p.bytes[TEXTNAME], "vo/a", 5);
         return p;
     };
+    static SectionRecord record; // used by the sounds
     auto read = [&](CinematicCues& c, Part p, uint32_t size = SIZE) {
-        static SectionRecord record; // used by the sounds
         record.clear();
         CHECK(load(record, {p}));
         return c.Read(record, payload(record, 0), size);
@@ -365,6 +365,54 @@ static void cues() {
         events.clear();
         CHECK(playing<SoundPlexStream>(SOUND_StartPaused(cue->sound, 0)) && heard({"stream vo/a"}));
         SOUND_Update(0);
+    }
+    {   // An effect that calls a function of an object: a call, a resource with another call, and one with the native script
+        enum : uint32_t { CALL = 0xC0, INNER = 104, NATIVE = 105, NAMED = 0x20, AT = 0x30 };
+        auto parts = [&] {
+            Part p = list(), inner{7, INNER, std::vector<char>(0x60)}, last{7, NATIVE, std::vector<char>(0x40)};
+            p.bytes.resize(CALL + 0x50);
+            p.put(0x30, 0x72'0048);
+            p.local(0x34, CALL);
+            p.put(CALL, 0x01020EEF), p.local(CALL + 4, CALL + 0x10);
+            p.byId(CALL + 0x10, 7, INNER), p.local(CALL + 0x14, CALL + 0x20);
+            p.put(CALL + 0x20, 0x09080DE8), p.local(CALL + 0x24, CALL + 0x30);
+            p.put(CALL + 0x30, 0x220F), p.local(CALL + 0x34, CALL + 0x40);
+            p.put(CALL + 0x40, 0x5174);
+            inner.put(0x1C, 0x01020538), inner.local(NAMED, AT);
+            inner.byId(AT, 7, NATIVE), inner.put(AT + 8, 1), inner.local(AT + 12, 0x48);
+            inner.put(0x48, 0x08050546), inner.local(0x4C, 0x58);
+            inner.put(0x58, 0x1A6);
+            last.put(0x1C, 0x02020538), last.local(NAMED, AT);
+            last.put(AT, 0x1003);
+            return std::vector<Part>{p, inner, last};
+        };
+        auto called = [](const std::vector<Part>& all, CinematicCues& c) {
+            record.clear();
+            CHECK(load(record, all));
+            const bool good = c.Read(record, payload(record, 0), uint32_t(all[0].bytes.size()));
+            return good && c.Count() == 3 && c.others == 1;
+        };
+        CinematicCues c;
+        CHECK(called(parts(), c));
+        const CinematicCue* cue = c.Next(5);
+        CHECK(cue && cue->frame == 5 && !cue->sound && cue->object == 0x5174 && cue->script == 0x1003 && cue->function == 0x1A6);
+        CHECK(!c.Next(29) && c.Next(30)->sound);
+        // Anything else stays an effect that is reported, and the sounds are still there
+        auto skipped = [&](auto change) {
+            auto all = parts();
+            change(all);
+            return !called(all, c) && c.Count() == 2 && c.others == 2;
+        };
+        CHECK(skipped([](auto& a) { a[0].put(0x30, 0x72004B); }));                   // of another type
+        CHECK(skipped([](auto& a) { a[0].put(CALL, 0x05020EEF); }));                 // no call
+        CHECK(skipped([](auto& a) { move(a[0], 0x34, CALL + 0x4C); }));              // outside
+        CHECK(skipped([](auto& a) { move(a[0], CALL + 0x34, CALL + 0x50); }));
+        CHECK(skipped([](auto& a) { a[1].put(AT + 8, 0x10000); }));
+        CHECK(skipped([](auto& a) { a[1].put(AT, 9999); }));                         // not loaded
+        CHECK(skipped([](auto& a) { a[2].put(0x1C, 0x01020538), a[2].byId(AT, 7, NATIVE); })); // endless
+        if (native) // x86 uses the payload unchecked
+            CHECK(skipped([](auto& a) { a[2].bytes.resize(0x20), a[2].fixups[0].clear(); }));
+        CHECK(called(parts(), c)); // frees the last one
     }
     auto empty = list();
     empty.put(0x10, 0xFFFF);
