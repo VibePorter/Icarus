@@ -1,5 +1,38 @@
 # Weapons
 
+## The arms move while walking, and shots flash (2026-12-31)
+
+`game/Weapon/ArmsMovement.cpp` mixes the poses for standing, walking, running, sprinting, being in the air and landing. It knows only speeds and times. `game/Weapon/MuzzleFlash.cpp` draws the flash. Both use what the game has, there are no new shaders.
+
+From the installed files:
+
+* **Poses** are complete animations of `weapon_pistol_equip`: walking 60 (1.33 s), running 58 (0.67 s), sprinting 61 (0.53 s), in the air 63, landing 62 (0.4 s). The movement of shooting, reloading and so on is added to them. The eyes bob in them, and stay at the camera here, so the arms bob instead.
+* **Light** of the flash: `fx_pistol_muzzle_a_light_a` (data 7631), with its color and radius, for the 0.1 s that `muzzle_firstperson` gives. It is read like a light of a level.
+* **Particles**: materials 7351, 7659 and 7658 of `fx_pistol_muzzle_a` (data 7663). It has a block of 0x244 bytes for each kind.
+
+Assumed:
+
+* Walking belongs to the speed of a crouched player and running to the normal one, and in between they are mixed. Poses change with a time constant of 0.15 s. Less than 0.2 s in the air counts as a step.
+* The arms do not sprint while the hands shoot, reload, draw or holster.
+* The meaning of the numbers of the particles: size, first color, 2 x 2 pictures, and a life of 3 frames of 1/30 s. They fit each other and the light, but the code of retail was not read. The numbers are constants here.
+* Each particle is one square that faces the camera, turned differently for each shot, and fades to black.
+* The flash is at the end of the barrel as measured on the model, as the pistol has no marker.
+
+Missing:
+
+* Smoke, the displaced flame and one particle without a material. There is no particle system.
+* The poses for crouching, which hold the right hand at the same place, and for jumping off.
+* The first picture of the very first flash is not drawn, probably because its textures are created then.
+* Neither the flash nor the movement was compared with retail side by side.
+
+### Checks
+
+Tests: `weapon` has the mixing of the poses, `intro_layout` the light of an effect. On macOS, in a copy as below, 41 of 43 tests pass, the other two were not built.
+
+In the game, on macOS: `ICARUS_WEAPON_SMOKE=1` also fails if a part of the flash is missing. It passed in `det_sarifhq_rail_tutorial` and `det_city_sarif`. Pictures of all poses and of three shots in `det_city_sarif` were looked at. In a temporary run the player walked, sprinted and jumped by the code of the game, and the poses followed. The six menu modes and the run of the first level passed.
+
+Not run: Windows, Linux and 32-bit builds.
+
 ## The arms and the pistol are seen (2026-12-31)
 
 The arms of the player hold the pistol in front of the camera. It is taken out, shoots, reloads and is put away with the animations of the game. `game/Weapon/WeaponMotion.cpp` decides which movement is shown and knows only times. `game/Weapon/WeaponModel.cpp` makes the poses and draws. `cdcAnim/PoseMatrices.cpp` turns a pose into matrices without an instance. The instance of the player stays hidden.
@@ -21,8 +54,7 @@ Assumed:
 
 Missing:
 
-* The animations for walking, running, sprinting, jumping and crouching exist but are not used, so the arms do not sway.
-* Muzzle flash, cartridges, magazine on the floor, iron sights and cover.
+* Cartridges, magazine on the floor, iron sights and cover.
 * Close to a wall the pistol may go into it.
 * The ends of two rods of the slide stay behind the pistol while it is back. The animation moves them that far, but this was not compared with retail.
 
@@ -64,7 +96,7 @@ Not from retail:
 
 Missing:
 
-* Muzzle flash, recoil of the view, bullet holes, blood, pushing bodies.
+* Recoil of the view, bullet holes, blood, pushing bodies.
 * All other weapons, upgrades, the silencer, iron sights, and spread from walking and crouching.
 * Nobody hears or notices a shot, and nobody shoots back. People keep standing until they fall.
 * Sounds have no place in the world, and a sound that is not loaded yet is left out.

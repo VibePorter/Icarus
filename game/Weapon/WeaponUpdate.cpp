@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include "MuzzleFlash.h"
 #include "WeaponModel.h"
 #include "WeaponUpdate.h"
 #include "cdcObjects/ObjectManager.h"
@@ -39,6 +40,9 @@ float reloadTime = 0.f; // since it began
 float dryFireLeft = 0.f; // until the second sound
 uint32_t requestedObject = 0;
 WeaponMotion motion;
+ArmsMovement movement;
+float sinceShot = 1000.f;
+uint32_t shots = 0;
 float motionClock = 0.f;
 bool isShown = false; // the model, in the last picture
 
@@ -106,6 +110,7 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 	}
 	if (!requestedObject && (requestedObject = objectIdByName(pistolObject)))
 		requestObjectNormal(requestedObject); // stays loaded
+	FLASH_Request();
 	if (!weapon.IsLoaded())
 		weapon.Load(settings->magazine);
 
@@ -151,22 +156,27 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 	if ((keys.reload || (settings->flags & 1 && !weapon.Loaded())) && weapon.Reload(*settings, reserve(), reloadSeconds))
 		reloadTime = 0.f;
 
+	sinceShot = fired ? 0.f : sinceShot + seconds;
+	shots += fired;
 	motionClock = std::fmod(motionClock + seconds, 3600.f);
 	if (WeaponMotion::Lengths lengths; !WEAPON_GetMotionLengths(objectInHands(), lengths))
 		motion.Hide();
 	else if (motion.Update(lengths, weapon.drawn, fired, weapon.IsReloading(), seconds))
 		weapon.Wait(lengths.draw);
+	movement.Update(WEAPON_GetMovementLengths(objectInHands()), view.moves, motion.Now() != WeaponMotion::Idle, seconds);
 }
 
 void WEAPON_Draw(const Matrix& view, const Vector& eyes) {
 	DX3Player *player = getPlayer();
 	isShown = false;
 	if (const Object *object = objectInHands(); object && player && player->instance)
-		isShown = WEAPON_DrawModel({object, motion.Now(), motion.Seconds(), motionClock, !player->pistol.Loaded()}, view, eyes);
+		isShown = WEAPON_DrawModel({object, motion.Now(), motion.Seconds(), motionClock, !player->pistol.Loaded(), movement, sinceShot, shots}, view, eyes);
 }
 
 void WEAPON_LeaveLevel() {
 	motion.Hide();
+	movement.Reset();
+	sinceShot = 1000.f;
 	WEAPON_ReleaseModel();
 }
 

@@ -38,6 +38,8 @@ target_sources(dxhr PRIVATE
 	SequencerUpdate.cpp
 	Subtitles.cpp
 	Weapon/Weapon.cpp
+	Weapon/ArmsMovement.cpp
+	Weapon/MuzzleFlash.cpp
 	Weapon/WeaponModel.cpp
 	Weapon/WeaponMotion.cpp
 	Weapon/WeaponSmoke.cpp

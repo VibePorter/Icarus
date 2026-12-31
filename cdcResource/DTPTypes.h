@@ -3,6 +3,7 @@
 #include <type_traits>
 
 struct LogicInputBlob;
+struct DeferredRenderingExtraData;
 namespace dtp {
 struct Pickup;
 struct Objective;
@@ -47,6 +48,7 @@ std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Augmentat
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::NpcSettings*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::WeaponSettings*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, NativeSmartInit*); // of a game variable
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, DeferredRenderingExtraData*); // of an effect, in IntroExtraDataConvert.cpp
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, NativeAction*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, SequencerGraph*); // in SequencerData.cpp
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, Conversation*); // in ConversationData.cpp
@@ -56,9 +58,10 @@ std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, Occupation*); 
 template<class T>
 T *getDtp(uint32_t id) {
 #ifdef ICARUS_NATIVE_RESOURCES
-	// Meshes and pickups can refer to runtime objects supplied by the
+	// Meshes, pickups and lights can refer to runtime objects supplied by the
 	// particular DRM that established the relocation.
-	constexpr bool borrowsRuntimeObjects = std::is_same_v<T, dtp::IntermediateMesh> || std::is_same_v<T, dtp::Pickup>;
+	constexpr bool borrowsRuntimeObjects = std::is_same_v<T, dtp::IntermediateMesh> || std::is_same_v<T, dtp::Pickup> ||
+		std::is_same_v<T, DeferredRenderingExtraData>;
 	return static_cast<T*>(DTPDataSection::getConverted(id,
 		[](const SectionRecord& record, uintptr_t address) {
 			return convertDtp(record, address, static_cast<T*>(nullptr));

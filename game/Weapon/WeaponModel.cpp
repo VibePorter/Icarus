@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <vector>
+#include "MuzzleFlash.h"
 #include "WeaponModel.h"
 #include "cdc/dtp/animation.h"
 #include "cdcAnim/AnimData.h"
@@ -29,7 +30,8 @@ namespace {
 // through the graphs that this object lends to the player.
 enum PistolAnimation : uint16_t {
 	WeaponIdle = 1, WeaponDraw = 2, WeaponFire = 3, WeaponReload = 4, WeaponEmpty = 260, WeaponReloadLoaded = 296,
-	Stand = 86, // the only complete pose, the others are added to it
+	// Complete poses, the others are added to them
+	ArmsStand = 86, ArmsWalk = 60, ArmsRun = 58, ArmsSprint = 61, ArmsAir = 63, ArmsLand = 62,
 	ArmsDraw = 89, ArmsFire = 91, ArmsHolster = 93, ArmsIdle = 94, ArmsReload = 95
 };
 // Bones of the player, by their ids
@@ -73,8 +75,16 @@ class Shown {
 	dtp::Model *model = nullptr;
 	std::unique_ptr<RenderModelInstance> instance;
 	std::unique_ptr<IMatrixState> state;
-	AnimPose pose;
+	AnimPose pose, part;
 	std::vector<Matrix> matrices; // the first one is before the root
+
+	void evaluate(Clip *clip, AnimPose& into) {
+		BoneSet all {1.f, 0, 249};
+		AnimContextData data {.instance = nullptr, .model = model, .boneSet = &all, .weight = 1.f, .pose = &into};
+		clip->PrePhysics(&data);
+		into.KeepBindOffsets(model->GetSegmentList(), model->oldNumSegments);
+		into.clearedByFragment = true; // the next one adds
+	}
 public:
 	bool Set(dtp::Model *newModel) {
 		if (model == newModel)
@@ -98,14 +108,18 @@ public:
 		pose.AllocSegs(model->oldNumSegments, nullptr, 1);
 		pose.ClearSegValues(1.f);
 	}
-	void Add(Clip *clip) { // a complete one first
+	void Mix(Clip *clip, float weight) { // complete ones, that are 1 together
+		if (!clip || weight <= 0.f)
+			return;
+		part.AllocSegs(model->oldNumSegments, nullptr, 1);
+		part.ClearSegValues(1.f);
+		evaluate(clip, part);
+		pose.Mix(part, weight, part, 0.f);
+	}
+	void Add(Clip *clip) { // what is only movement
 		if (!clip)
 			return;
-		BoneSet all {1.f, 0, 249};
-		AnimContextData data {.instance = nullptr, .model = model, .boneSet = &all, .weight = 1.f, .pose = &pose};
-		clip->PrePhysics(&data);
-		pose.KeepBindOffsets(model->GetSegmentList(), model->oldNumSegments);
-		pose.clearedByFragment = true; // the next one adds
+		evaluate(clip, pose);
 	}
 	void HoldRoot() { // the first bone is where it is placed
 		if (pose.buffer->numSegments)
@@ -162,18 +176,22 @@ dtp::Model *firstModel(const Object *object) {
 }
 
 bool WEAPON_GetMotionLengths(const Object *object, WeaponMotion::Lengths& lengths) {
-	if (!findFragment(object, Stand) || !firstModel(object))
+	if (!findFragment(object, ArmsStand) || !firstModel(object))
 		return false;
 	lengths = {lengthOf(findFragment(object, ArmsDraw)), lengthOf(findFragment(object, ArmsFire)), lengthOf(findFragment(object, ArmsHolster))};
 	return true;
+}
+
+ArmsMovement::Lengths WEAPON_GetMovementLengths(const Object *object) {
+	return {lengthOf(findFragment(object, ArmsWalk)), lengthOf(findFragment(object, ArmsRun)),
+		lengthOf(findFragment(object, ArmsSprint)), lengthOf(findFragment(object, ArmsLand))};
 }
 
 bool WEAPON_DrawModel(const WeaponPicture& picture, const Matrix& view, const Vector& eyes) {
 	if (picture.motion == WeaponMotion::Hidden)
 		return false;
 	DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
-	Clip *stand = findClip(picture.object, Stand);
-	if (!player || !player->instance || !stand || !arms.Set(firstModel(player->instance->object)) || !pistol.Set(firstModel(picture.object)))
+	if (!player || !player->instance || !findClip(picture.object, ArmsStand) || !arms.Set(firstModel(player->instance->object)) || !pistol.Set(firstModel(picture.object)))
 		return false;
 
 	uint16_t armsNow = ArmsIdle, weaponNow = picture.empty ? WeaponEmpty : WeaponIdle;
@@ -191,9 +209,27 @@ bool WEAPON_DrawModel(const WeaponPicture& picture, const Matrix& view, const Ve
 	default: break;
 	}
 
-	stand->At(0.f, false);
 	arms.Begin();
-	arms.Add(stand);
+	const ArmsMovement& movement = picture.movement;
+	const ArmsMovement::Lengths lengths = WEAPON_GetMovementLengths(picture.object);
+	float standing = movement.Weight(ArmsMovement::Stand);
+	auto mix = [&](ArmsMovement::Pose pose, uint16_t number, float at, bool repeats) {
+		Clip *clip = findClip(picture.object, number);
+		if (!clip) {
+			standing += movement.Weight(pose);
+			return;
+		}
+		clip->At(at, repeats);
+		arms.Mix(clip, movement.Weight(pose));
+	};
+	mix(ArmsMovement::Walk, ArmsWalk, movement.Step() * lengths.walk, true);
+	mix(ArmsMovement::Run, ArmsRun, movement.Step() * lengths.run, true);
+	mix(ArmsMovement::Sprint, ArmsSprint, movement.Step() * lengths.sprint, true);
+	mix(ArmsMovement::Air, ArmsAir, movement.AirSeconds(), true);
+	mix(ArmsMovement::Land, ArmsLand, movement.LandSeconds(), false);
+	Clip *stand = findClip(picture.object, ArmsStand);
+	stand->At(0.f, false);
+	arms.Mix(stand, standing);
 	if (Clip *clip = findClip(picture.object, armsNow)) {
 		clip->At(seconds, repeats);
 		arms.Add(clip);
@@ -227,11 +263,12 @@ bool WEAPON_DrawModel(const WeaponPicture& picture, const Matrix& view, const Ve
 		return false;
 	arms.Draw(armsGroup);
 	pistol.Draw(pistolGroup);
-	return true;
+	return FLASH_Draw(*hand, view, picture.sinceShot, picture.shots);
 }
 
 void WEAPON_ReleaseModel() {
 	clips.clear();
 	arms.Clear();
 	pistol.Clear();
+	FLASH_Release();
 }

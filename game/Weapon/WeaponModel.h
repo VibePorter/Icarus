@@ -1,4 +1,6 @@
 #pragma once
+#include <cstdint>
+#include "ArmsMovement.h"
 #include "WeaponMotion.h"
 #include "cdcMath/Math.h"
 
@@ -8,6 +10,7 @@ namespace cdc { struct Object; }
 
 // `object` is that of the pistol in the hands. False as long as it is not loaded.
 bool WEAPON_GetMotionLengths(const cdc::Object *object, WeaponMotion::Lengths& lengths);
+ArmsMovement::Lengths WEAPON_GetMovementLengths(const cdc::Object *object);
 
 struct WeaponPicture {
 	const cdc::Object *object; // the same
@@ -15,6 +18,9 @@ struct WeaponPicture {
 	float seconds; // since that began
 	float clock; // for what goes on and on
 	bool empty; // the slide stays back
+	const ArmsMovement& movement;
+	float sinceShot; // seconds
+	uint32_t shots;
 };
 
 // While a scene is recorded. The matrix goes from the world to the camera. Returns whether there is something to see.

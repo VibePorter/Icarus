@@ -604,6 +604,7 @@ struct HackCamera : private cdc::ICamera {
 	bool walks = false; // otherwise it flies through everything
 	bool crouches = false;
 	cdc::Walker walker;
+	bool sprints = false;
 	CollisionWalkSpace walkSpace;
 	FallHeight fallHeight;
 	float fell = 0.f; // the height, in the frame of the landing
@@ -650,6 +651,12 @@ struct HackCamera : private cdc::ICamera {
 		return {cameraPosition.x, cameraPosition.y, cameraPosition.z - cdc::walkStanding.eyes};
 	}
 
+	ArmsMovement::Player getMovement() const {
+		if (!walks) // flies
+			return {};
+		return {std::hypot(walker.velocity.x, walker.velocity.y), sprints, walker.grounded};
+	}
+
 	// Values from -1 to 1, relative to where the camera looks
 	void walk(float forward, float sideways, bool sprint, bool jump, float seconds) {
 		// Something else has moved the camera
@@ -662,7 +669,7 @@ struct HackCamera : private cdc::ICamera {
 		cdc::WalkInput input;
 		const float c = cosf(cameraRotation.z), s = sinf(cameraRotation.z); // as in getMatrix, without looking up or down
 		input.direction = {s * forward - c * sideways, -c * forward - s * sideways, 0.f, 0.f};
-		input.sprint = sprint;
+		input.sprint = sprints = sprint;
 		input.crouch = crouches;
 		input.jump = jump;
 		walker.update(walkSpace, input, seconds);
@@ -2021,7 +2028,7 @@ int spinnyCube(HWND window,
                 static const bool weaponSmoke=std::getenv("ICARUS_WEAPON_SMOKE");
                 const bool armed=!typing&&mouseLook&&!CINEMATIC_GetView()&&!GAME_IsPlayerLocked();
                 const auto axis=[&](int i){return cdc::Vector{viewMatrix.m[0][i],viewMatrix.m[1][i],viewMatrix.m[2][i],0.f};};
-                WEAPON_Update(gameTrackerX.seconds,{camera.cameraPosition,direction,axis(0),axis(1),std::tan(renderViewport.fov*.5f)},
+                WEAPON_Update(gameTrackerX.seconds,{camera.cameraPosition,direction,axis(0),axis(1),std::tan(renderViewport.fov*.5f),camera.getMovement()},
                     {armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponFire),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponReload),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponHolster)});
                 if(weaponSmoke&&icarus::video::active())icarus::video::skip();
                 else if(weaponSmoke&&!videoInput){

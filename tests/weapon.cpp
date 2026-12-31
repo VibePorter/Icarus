@@ -4,6 +4,8 @@
 #include "cdcWorld/cdcWorldTypes.h"
 #include "cdcAnim/AnimFragment.h"
 #include "cdcAnim/PoseMatrices.h"
+#include "cdcCollide/Walk.h"
+#include "game/Weapon/ArmsMovement.h"
 #include "game/Weapon/Weapon.h"
 #include "game/Weapon/WeaponMotion.h"
 #include "game/dtp/objecttypes/globaldatabase.h"
@@ -87,6 +89,40 @@ static void motion() {
     CHECK(!w.CanShoot());
     w.Update(s, 0, .2f);
     CHECK(w.Trigger(s) == Weapon::Fired);
+}
+
+static void movement() {
+    using A = ArmsMovement;
+    const A::Lengths lengths{1.2f, .6f, .5f, .4f};
+    A arms;
+    auto sum = [&] { float all = 0; for (int i = 0; i < A::numPoses; i++) { CHECK(arms.Weight(A::Pose(i)) >= 0); all += arms.Weight(A::Pose(i)); } return all; };
+    auto go = [&](A::Player player, bool busy, int frames) { while (frames--) { arms.Update(lengths, player, busy, .02f); CHECK(near(sum(), 1) && arms.Step() >= 0 && arms.Step() < 1); } };
+    CHECK(arms.Weight(A::Stand) == 1);
+    go({}, false, 10);
+    CHECK(near(arms.Weight(A::Stand), 1) && arms.Step() == 0);
+    go({cdc::walkSpeedCrouched}, false, 100);
+    CHECK(near(arms.Weight(A::Walk), 1));
+    float before = arms.Step();
+    go({cdc::walkSpeedCrouched}, false, 1);
+    CHECK(near(std::fmod(arms.Step() - before + 1, 1.f), .02f / 1.2f)); // one step takes as long as its animation
+    go({(cdc::walkSpeedCrouched + cdc::walkSpeed) / 2}, false, 100);
+    CHECK(near(arms.Weight(A::Walk), .5f) && near(arms.Weight(A::Run), .5f));
+    go({cdc::walkSpeedSprint, true}, false, 100);
+    CHECK(near(arms.Weight(A::Sprint), 1));
+    go({cdc::walkSpeedSprint, true}, true, 100); // the hands have to shoot
+    CHECK(near(arms.Weight(A::Run), 1));
+    go({cdc::walkSpeed, false, false}, false, 5), go({cdc::walkSpeed}, false, 5); // a step down
+    CHECK(near(arms.Weight(A::Run), 1) && arms.Weight(A::Air) == 0 && arms.Weight(A::Land) == 0);
+    go({0, false, false}, false, 100);
+    CHECK(near(arms.Weight(A::Air), 1) && near(arms.AirSeconds(), 2));
+    go({}, false, 15);
+    CHECK(arms.Weight(A::Land) > .8f && arms.AirSeconds() == 0 && near(arms.LandSeconds(), .28f));
+    go({}, false, 100);
+    CHECK(near(arms.Weight(A::Stand), 1));
+    arms.Update({}, {1000}, false, 5); // no animations are loaded, and a long frame
+    CHECK(near(sum(), 1) && arms.Step() == 0);
+    arms.Reset();
+    CHECK(arms.Weight(A::Stand) == 1 && arms.Weight(A::Run) == 0);
 }
 
 static void matrices() {
@@ -199,6 +235,7 @@ static void reader() {
 int main() {
     rounds();
     motion();
+    movement();
     matrices();
     spread();
     parts();

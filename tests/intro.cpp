@@ -82,6 +82,15 @@ static void run(const Part& p, uint32_t family, bool valid, const std::function<
     const auto* bytes = static_cast<const char*>(record.get(0)->base());
     const auto address = reinterpret_cast<uintptr_t>(bytes);
     auto extra = convertIntroExtraData(record, address + (family == Extra::Deferred ? DEFERRED : LENS), family);
+    if (family == Extra::Deferred) { // the same thing as the light of an effect
+        const auto light = convertDtp(record, address + DEFERRED, static_cast<DeferredRenderingExtraData*>(nullptr));
+        CHECK(!!light == valid);
+        if (light && extra) {
+            const auto& d = *static_cast<const DeferredRenderingExtraData*>(light.get());
+            CHECK(d.material == extra->deferred.material && d.numBillboards == extra->deferred.numBillboards && !d.billboards == !extra->deferred.billboards);
+            CHECK(!std::memcmp(d.params, extra->deferred.params, sizeof(d.params)) && !std::memcmp(d.scale, extra->deferred.scale, sizeof(d.scale)));
+        }
+    }
     CHECK(!!extra == valid && (!native || !std::memcmp(bytes, p.bytes.data(), SIZE)));
     if (extra && expect) expect(*extra, bytes, static_cast<const char*>(record.get(1)->base()));
     CHECK(!convertIntroExtraData(record, 0, Extra::LensFlare) && !convertIntroExtraData(record, address + SIZE - 0x40, Extra::Deferred));

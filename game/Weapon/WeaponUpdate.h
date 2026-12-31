@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "ArmsMovement.h"
 #include "cdcMath/Math.h"
 
 // Connects the pistol of the player to the level, the items and the sounds. Called once per frame, not while the
@@ -7,6 +8,7 @@
 struct WeaponView {
 	cdc::Vector position, forward, right, up;
 	float edge; // tangent of the angle between the middle and the upper edge of the picture
+	ArmsMovement::Player moves {};
 };
 struct WeaponKeys { bool fire = false, reload = false, holster = false; }; // pressed in this frame
 
