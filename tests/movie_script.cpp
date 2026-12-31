@@ -5,6 +5,7 @@
 #include <chrono>
 #include "game/ui/Movie/PauseSession.h"
 #include "game/ui/Movie/ScalingGrid.h"
+#include "game/ui/Movie/ComputerScreens.h"
 #include "movie_actions.h"
 #include <algorithm>
 #include <cmath>
@@ -204,6 +205,56 @@ static void pictures() {
 	Lines traces = report.traces;
 	std::sort(traces.begin(), traces.end());
 	CHECK(traces == Lines({"_level0.gone", "_level0.shown"}) && report.missingMovies == Lines{"img://unknown"});
+}
+
+// With its third argument, hitTest asks for what is drawn and not only for the box. Without it a corner counts
+static void hitShapes() {
+	Script probe, code;
+	for (bool drawn : {true, false}) {
+		probe.boolean(drawn); probe.variable("y"); probe.variable("x"); probe.method("shown", "hitTest", 3); probe.trace();
+	}
+	code.function("probe", {"x", "y"}, probe);
+	code.instance("MovieClipLoader", 2);
+	code.number(1); code.str("shown"); code.method("_root", "createEmptyMovieClip", 2); code.pop();
+	code.variable("shown"); code.str("img://picture"); code.number(2); code.reg(2); code.str("loadClip"); code.op(0x52); code.pop();
+	Shape triangle; // of 10 by 10 pixels, without the upper right half
+	triangle.id = 900;
+	triangle.bounds = triangle.edgeBounds = {0, 200, 0, 200};
+	triangle.fills.push_back({});
+	const Point corners[]{{0, 0}, {200, 200}, {0, 200}};
+	for (int i = 0; i < 3; ++i) {
+		Edge edge;
+		edge.start = edge.control = corners[i];
+		edge.end = corners[(i + 1) % 3];
+		edge.fillRight = 1;
+		triangle.edges.push_back(edge);
+	}
+	MovieRuntime runtime;
+	StartupReport report;
+	std::string error;
+	size_t seen = 0;
+	CHECK(runtime.load(movieOf(code), error) && runtime.addPicture("picture", 900, triangle, error));
+	CHECK(runtime.start(report) && runtime.advance(0.01, report));
+	take(report, seen);
+	auto at = [&](double x, double y) {
+		MovieValue ignored;
+		CHECK(runtime.invokeMethod("_root.probe", {MovieValue(x), MovieValue(y)}, ignored, report));
+		return take(report, seen);
+	};
+	CHECK(at(2, 8) == Lines({"true", "true"}));
+	CHECK(at(8, 2) == Lines({"false", "true"}));
+	CHECK(at(12, 8) == Lines({"false", "false"}));
+}
+
+static void passwords() {
+	TypedPassword password;
+	for (unsigned key : {unsigned('A'), unsigned('B'), 0x61u, unsigned('9')}) CHECK(password.press(key));
+	CHECK(password.text == "ab19" && password.press(8) && password.text == "ab1");
+	CHECK(!password.press(13) && !password.press(27) && !password.press(0x10) && password.text == "ab1");
+	password.answered = true; // wrong, so the next key starts again
+	CHECK(password.press('X') && password.text == "x" && password.press(8) && !password.press(8));
+	for (int i = 0; i < 20; ++i) password.press('E');
+	CHECK(password.text.size() == 15);
 }
 
 // Parameters of a component are set as it is placed. Other events are only reported.
@@ -503,6 +554,8 @@ int main() {
 	loader();
 	argumentsAreAnArray();
 	pictures();
+	hitShapes();
+	passwords();
 	parameters();
 	clips();
 	scalingGrids();

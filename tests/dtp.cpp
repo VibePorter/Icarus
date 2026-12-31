@@ -55,9 +55,14 @@ static std::vector<Part> fixture() {
     mesh.byId(4, 0, 10);
     Part keycode{7, 6, std::vector<char>(8)};
     keycode.put(0, 1);
-    keycode.put(4, 49u << 16);
-    Part email{7, 7, std::vector<char>(20)};
+    keycode.put(4, 48 | 49u << 16);
+    Part email{7, 7, std::vector<char>(0x24)};
     email.put(4, 33 | 57u << 16);
+    email.put(0xC, 2);
+    email.byId(0x10, 7, 18);
+    email.bytes[0x14] = 1;
+    Part sender{7, 18, std::vector<char>(8)};
+    sender.put(4, 116);
     Part television{7, 8, std::vector<char>(20)};
     television.put(0, 1);
     television.put(4, 1);
@@ -109,7 +114,7 @@ static std::vector<Part> fixture() {
     Part book{7, 17, std::vector<char>(0x20)};
     book.put(0, 93u << 16);
     book.put(8, 94);
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book};
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book, sender};
 }
 
 int main() {
@@ -145,10 +150,12 @@ int main() {
         CHECK(getDtp<dtp::Mission>(4)->flags == 2);
         auto *mesh = getDtp<dtp::IntermediateMesh>(5);
         CHECK(mesh && mesh->m_type == 66 && mesh->pRenderModel == first.get(9)->wrapped());
-        CHECK(getDtp<dtp::Keycode>(6)->stridx_code == 49);
+        CHECK(getDtp<dtp::Keycode>(6)->stridx_code == 49 && getDtp<dtp::Keycode>(6)->stridx_username == 48);
         auto *screen = getDtp<dtp::ScaleformScreen>(15);
         CHECK(screen && screen->movie == 9622 && !std::strcmp(screen->path, "keypad"));
-        CHECK(getDtp<dtp::EMail>(7)->stridx_body == 57);
+        auto *mail = getDtp<dtp::EMail>(7);
+        CHECK(mail && mail->stridx_subject == 33 && mail->stridx_body == 57 && mail->type == 2 && mail->hasReaction == 1);
+        CHECK(DTPDataSection::getId(mail->picture) == 18 && getDtp<dtp::EMailPicture>(18)->texture == 116);
         CHECK(!std::strcmp(getDtp<NativeAction>(14)->name, "crouch"));
         CHECK(getDtp<dtp::TvProgram>(8)->entries[0].showDtpId == 9);
         auto *scenario = getDtp<dtp::Scenario>(11);

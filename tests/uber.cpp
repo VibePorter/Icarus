@@ -745,6 +745,43 @@ static void screens() {
     CHECK(SCREEN_GetKind("scaleform\\inworld\\keypad") == ObjectScreen::None && SCREEN_GetKind(nullptr) == ObjectScreen::None);
 }
 
+// A computer: it starts up, asks for the password and shows the mails, each as another screen of one section
+static void computers() {
+    const char *login = "scaleform\\inworld\\computers\\authentication\\computerauthentication", *os = "scaleform\\inworld\\computers\\os\\os";
+    const char *mailbox = "scaleform\\inworld\\computers\\mailbox\\computermailbox", *hacking = "scaleform\\inworld\\computers\\hacking\\computerhacking";
+    const char *hub = "scaleform\\inworld\\computers\\securityhub\\securityhub", *keypad = "scaleform\\inworld\\keypads\\keypad\\keypad";
+    CHECK(SCREEN_GetKind(login) == ObjectScreen::Login && SCREEN_GetKind(os) == ObjectScreen::StartUp);
+    CHECK(SCREEN_GetKind(mailbox) == ObjectScreen::Mailbox && SCREEN_GetKind(hacking) == ObjectScreen::None);
+    CHECK(SCREEN_ClosedTrigger(ObjectScreen::Login) == UberObjectState::ScreenClosed && SCREEN_ClosedTrigger(ObjectScreen::Mailbox) == UberObjectState::ScreenClosed);
+    CHECK(SCREEN_AreEnough({hacking, login, os, mailbox}) && SCREEN_AreEnough({keypad, hacking, nullptr}));
+    CHECK(!SCREEN_AreEnough({login, os, hub, hacking}) && !SCREEN_AreEnough({hacking}) && !SCREEN_AreEnough({nullptr}) && !SCREEN_AreEnough({}));
+
+    ObjectScreen screen {1, 0, 2, "computer", "neuralhub", ObjectScreen::Login};
+    CHECK(screen.IsComputer() && screen.IsOnDevice() && SCREEN_Accepts(screen, "neuralhub") && !screen.canBeHacked && screen.mails.empty());
+    screen.kind = ObjectScreen::EBook;
+    CHECK(!screen.IsComputer() && !screen.IsOnDevice());
+    screen.kind = ObjectScreen::Keypad;
+    CHECK(!screen.IsComputer() && screen.IsOnDevice());
+
+    CHECK(!SCREEN_WasRead(5) && SCREEN_MarkRead(5) && !SCREEN_MarkRead(5) && SCREEN_WasRead(5) && !SCREEN_WasRead(6));
+    SCREEN_ForgetMails();
+    CHECK(!SCREEN_WasRead(5));
+
+    constexpr uint32_t CLOSED = UberObjectState::ScreenClosed, VALID = UberObjectState::CodeValid;
+    Object o;
+    Section computer{{{{0}, {{0x25, {UINT32_MAX}}}}, {{1, 2}, {{0x25, {1}}}}, {{3}, {{0x25, {3}}}}}, {{0x13, 1}, {VALID, 2}, {CLOSED, 0}, {CLOSED, 0}}};
+    o.sections = {computer};
+    Run run(o);
+    auto& s = run.state;
+    s.Process(0.f), run.host.take();
+    s.Use(0, 0, 1), IS(0, 1);
+    LOG("a37");
+    s.SendTrigger(0, VALID), IS(0, 2);
+    LOG("a37");
+    s.SendTrigger(0, CLOSED), IS(0, 0);
+    LOG("a37");
+}
+
 static void newspapers() {
     constexpr uint32_t READ = UberObjectState::ReaderClosed;
     CHECK(SCREEN_ClosedTrigger(ObjectScreen::Newspaper) == READ && SCREEN_ClosedTrigger(ObjectScreen::EBook) == READ && SCREEN_ClosedTrigger(ObjectScreen::Keypad) == UberObjectState::ScreenClosed);
@@ -870,6 +907,6 @@ static void startEvents() {
 }
 
 int main() {
-    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), newspapers(), motions(), attached(), checkpoints(), startEvents();
+    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), computers(), newspapers(), motions(), attached(), checkpoints(), startEvents();
     std::puts("states, queries, commands, nesting, transitions, signals, uses, rays and malformed data checked");
 }

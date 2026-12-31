@@ -286,14 +286,34 @@ void UBEROBJECT_Use(const UberObjectTarget& target) {
 		composite->Use(target.section, target.transition);
 }
 
-static bool canShow(const dtp::UberObjectProp::Screen& screen) {
-	auto *description = screen.kind == 1 && screen.description ? cdc::getDtp<dtp::ScaleformScreen>(*screen.description) : nullptr;
-	return description && SCREEN_GetKind(description->path) != ObjectScreen::None;
+static bool needsMissingScreen(const dtp::UberObjectProp::SectionProp& section) {
+	std::vector<const char*> paths;
+	for (uint32_t i = 0; i < section.numScreens; i++) {
+		auto& screen = section.screens[i];
+		auto *description = screen.kind == 1 && screen.description ? cdc::getDtp<dtp::ScaleformScreen>(*screen.description) : nullptr;
+		paths.push_back(description ? description->path : nullptr);
+	}
+	return section.numScreens && !SCREEN_AreEnough(paths);
 }
 
-// A computer for example, which would wait forever for its screen to be closed. Not from retail
-static bool needsMissingScreen(const dtp::UberObjectProp::SectionProp& section) {
-	return section.numScreens && std::none_of(section.screens, section.screens + section.numScreens, canShow);
+// The e-mails of a computer
+static std::vector<ScreenMail> collectMails(const dtp::IntroDataUberObject& extra, uint32_t computer) {
+	std::vector<ScreenMail> mails;
+	for (uint32_t i = 0; i < extra.numEMail; i++) {
+		auto *mail = cdc::getDtp<dtp::EMail>(extra.email[i]);
+		if (!mail) {
+			fprintf(stderr, "Computer %x: e-mail %x is missing\n", computer, extra.email[i]);
+			continue;
+		}
+		const uint32_t record = mail->picture ? DTPDataSection::getId(mail->picture) : ~0u;
+		auto *picture = record != ~0u ? cdc::getDtp<dtp::EMailPicture>(record) : nullptr;
+		mails.push_back({extra.email[i], mail->stridx_from, mail->stridx_to, mail->stridx_subject, mail->stridx_body,
+			mail->type, picture ? picture->texture : 0, SCREEN_WasRead(extra.email[i]), mail->hasReaction != 0});
+	}
+	static bool reported = false;
+	if (extra.numConditionalEMail && !std::exchange(reported, true)) // TODO: 0x7E4EFE
+		fprintf(stderr, "Computer %x: e-mails with a condition are not implemented and left out, also on other computers\n", computer);
+	return mails;
 }
 
 // Retail also asks whether others are in the way (Transition::flags & 0x20) and whether the player
@@ -486,6 +506,13 @@ bool UberObjectComposite::OpenScreen(uint32_t index, int32_t screen) { // 0x708B
 			opened.book = {book->stridx_title, book->stridx_text};
 		else
 			fprintf(stderr, "E-book %x: reader record %x is missing\n", instance->introUniqueID, extra ? extra->ireader : 0);
+	}
+	if (opened.IsComputer() && extra) {
+		if (auto *keycode = extra->keycode ? cdc::getDtp<dtp::Keycode>(extra->keycode) : nullptr)
+			opened.username = keycode->localized ? keycode->stridx_username : 0;
+		opened.canBeHacked = extra->canBeHacked != 0;
+		if (kind == ObjectScreen::Mailbox)
+			opened.mails = collectMails(*extra, instance->introUniqueID);
 	}
 	SCREEN_Open(std::move(opened));
 	return true;

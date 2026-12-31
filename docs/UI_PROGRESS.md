@@ -806,8 +806,8 @@ console says so.
 
 Differs from retail: the camera takes 0.4 s, a made-up time, the mouse doesn't
 turn it, and bones that move the screen on its model aren't followed. Hacking is
-missing, and so are all other screens of devices, such as computers. A build
-without ImGui closes a screen at once.
+missing, and so are other screens of devices. Computers work since, see below. A
+build without ImGui closes a screen at once.
 
 Checks: `uber_objects`, `dtp_layout`, `device_screen`, `movie_startup` and `movie_script`
 have synthetic cases. The movie on the device has not been seen in the game yet:
@@ -816,6 +816,34 @@ CTest passed 48/48 on x64 and 50/50 on Win32, AddressSanitizer 44/44 and 46/46
 A temporary probe ran the installed movie: a wrong code was refused and
 0451 accepted, and 14 pictures of the main and pause menu are the same as
 before. For the game itself see [GAMEPLAY](GAMEPLAY.md).
+
+## Computers (2027-01-01)
+
+A computer (`computer_hacking_a`) is an uber object that shows one movie after
+the other on the same device: the start-up screen for 0.8 s, the login if it is
+locked, then the mailbox. They use the camera and the device screen of keypads.
+The main loop changes the movie when the object opens another screen and leaves
+the camera where it is. game/ui/Movie/ComputerScreens.cpp gives the movies their
+data, EngineMenu answers them.
+
+* Login (0x7F1710, 0x7F1DC0): the name and the password are the two string indices of the keycode record, + 4 and + 6. The right one sends trigger 0x15, Disconnect or Escape 0x14. The movie has an input text field, which our player lacks, so TypedPassword collects letters and digits and writes them into it. It takes them from the keys and not from characters, so the language of the keyboard doesn't matter.
+* Mailbox: sender, receiver, subject and text of every e-mail, and the sender's picture, which the movie loads as `img://` and the number of the texture. Which e-mails were read is kept until the return to the title.
+* The movie player got hitTest with the shape flag, and `goto` with a fraction as the frame.
+
+Missing, each named once on the console: hacking and the lockout after it,
+e-mails with a condition, and what happens after reading an e-mail (the word
+after EMail + 0x14, a variable or script; one of the four in the first level has
+it). Read e-mails are not part of checkpoints. A keycode without a localized
+text has no name here. The security hub and the shop can't be used, because
+their own screens are missing. SCREEN_AreEnough keeps an object unusable that
+would wait forever for such a screen. Retail has no such check.
+
+Checks: `uber_objects`, `dtp_layout`, `intro_layout`, `movie_startup` and
+`movie_script` have synthetic cases. CTest passed 48/48 on x64 and 50/50 on
+Win32, AddressSanitizer 44/44 and 46/46 (MSVC 19.44, RelWithDebInfo, Rust off).
+A temporary probe ran the three installed movies on x64 outside the engine: a wrong
+password was refused and the right one accepted, and the mailbox showed the four
+e-mails of the first level. No computer has been used in the game itself yet.
 
 ## Electronic newspapers (2026-12-31)
 

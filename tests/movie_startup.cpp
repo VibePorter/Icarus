@@ -229,8 +229,8 @@ static void labelChecks(){
 // Labels ignore case, but the exact one wins. A goto to nothing stays, and a clip is its path as text.
 static void keypadChecks(){
     auto label=[](MovieFile& movie,const char* name){Tag tag{};tag.code=43;tag.offset=movie.bytes.size();movie.bytes.insert(movie.bytes.end(),name,name+std::strlen(name)+1);tag.size=movie.bytes.size()-tag.offset;movie.tags.push_back(tag);tag={};tag.code=1;tag.offset=movie.bytes.size();movie.tags.push_back(tag);};
-    auto frameAfter=[&](const char* target){
-        Actions code;code.variable("_root");code.store(1);if(target)code.str(target);else code.variable("nothing");
+    auto frameAfter=[&](const char* target,double number=0){
+        Actions code;code.variable("_root");code.store(1);if(target)code.str(target);else if(number)code.real(number);else code.variable("nothing");
         code.number(1);code.reg(1);code.str("gotoAndStop");code.op(0x52);code.op(0x17);code.reg(1);code.op(0x26);code.op(0);
         auto movie=script(code.bytes);Tag show{};show.code=1;show.offset=movie.bytes.size();movie.tags.push_back(show);
         label(movie,"other");label(movie,"DENIED");label(movie,"Denied");movie.frameCount=4;movie.frameRate=30*256;
@@ -239,6 +239,7 @@ static void keypadChecks(){
         return runtime.scene()->get(1)->currentFrame;
     };
     CHECK(frameAfter("denied")==3&&frameAfter("Denied")==4&&frameAfter("OTHER")==2);
+    CHECK(frameAfter(nullptr,3.9)==3&&frameAfter(nullptr,.5)==frameAfter(nullptr)); // half a frame is none
 }
 int main(){
     keypadChecks();

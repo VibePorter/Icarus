@@ -4,9 +4,11 @@
 #include <cstdio>
 #include <cstring>
 #include <optional>
+#include <set>
 #include <utility>
 
 static std::optional<ObjectScreen> current;
+static std::set<uint32_t> readMails;
 
 void SCREEN_Open(ObjectScreen screen) { current = std::move(screen); }
 
@@ -27,12 +29,31 @@ ObjectScreen::Kind SCREEN_GetKind(const char *path) {
 		{"scaleform\\inworld\\keypads\\", ObjectScreen::Keypad},
 		{"scaleform\\inworld\\readables\\newsreader\\", ObjectScreen::Newspaper},
 		{"scaleform\\inworld\\readables\\ireader\\", ObjectScreen::EBook},
+		{"scaleform\\inworld\\computers\\authentication\\", ObjectScreen::Login},
+		{"scaleform\\inworld\\computers\\os\\", ObjectScreen::StartUp},
+		{"scaleform\\inworld\\computers\\mailbox\\", ObjectScreen::Mailbox},
 	};
 	for (auto& entry : kinds)
 		if (path && !std::strncmp(path, entry.folder, std::strlen(entry.folder)))
 			return entry.kind;
 	return ObjectScreen::None;
 }
+
+bool SCREEN_AreEnough(const std::vector<const char*>& paths) {
+	auto startsWith = [](const char *path, const char *folder) { return !std::strncmp(path, folder, std::strlen(folder)); };
+	bool any = false;
+	for (const char *path : paths) {
+		if (SCREEN_GetKind(path) != ObjectScreen::None)
+			any = true;
+		else if (path && startsWith(path, "scaleform\\inworld\\computers\\") && !startsWith(path, "scaleform\\inworld\\computers\\hacking\\"))
+			return false;
+	}
+	return any;
+}
+
+bool SCREEN_WasRead(uint32_t mail) { return readMails.count(mail) != 0; }
+bool SCREEN_MarkRead(uint32_t mail) { return readMails.insert(mail).second; }
+void SCREEN_ForgetMails() { readMails.clear(); }
 
 uint32_t SCREEN_ClosedTrigger(ObjectScreen::Kind kind) {
 	return kind == ObjectScreen::Newspaper || kind == ObjectScreen::EBook ? UberObjectState::ReaderClosed : UberObjectState::ScreenClosed;

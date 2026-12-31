@@ -260,7 +260,15 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 }
 
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::EMail*) {
-	return scalarDtp<dtp::EMail>(record, address, 4);
+	return convert<dtp::EMail>(record, address, sizeof(dtp::EMail), [](const auto& block, auto& out, Blocks&) {
+		copyWords(block, 0, sizeof(out), reinterpret_cast<char*>(&out));
+		out.picture = block.raw(0x10); // stays the id, although it is relocated
+		return true;
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::EMailPicture*) {
+	return scalarDtp<dtp::EMailPicture>(record, address, 4);
 }
 
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::IntermediateMesh*) {
@@ -277,6 +285,7 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 	return convert<dtp::Keycode>(record, address, 8, [&](const auto& block, auto& out, Blocks& storage) {
 		out.localized = block.word(0);
 		if (!out.localized) return storage.string(record, block, 4, out.code);
+		out.stridx_username = static_cast<uint16_t>(block.word(4));
 		out.stridx_code = static_cast<uint16_t>(block.word(4) >> 16);
 		return true;
 	});

@@ -1,6 +1,7 @@
 #pragma once
 #include "Player.h"
 #include "PauseSession.h"
+#include "ComputerScreens.h"
 #include <d3d11.h>
 #include <array>
 #include <functional>
@@ -22,7 +23,8 @@ class EngineMenu {
     std::unique_ptr<Dx11MovieRenderer> gpu;
 #endif
     std::string error;
-    bool ready=false,overlay=false,modal=false,healthHud=false,healthInitialized=false,subtitleHud=false,keypad=false,newspaper=false,ebook=false;
+    bool ready=false,overlay=false,modal=false,healthHud=false,healthInitialized=false,subtitleHud=false,keypad=false,newspaper=false,ebook=false,login=false,computer=false,mailbox=false;
+    TypedPassword password;
     std::string subtitle;
     double subtitleQuiet=1; // seconds since the last one was taken away
     std::array<double,3> lastHealth{};
@@ -60,6 +62,8 @@ private:
     void addNewsPictures(const ObjectScreen&);
     bool startNewspaper(const ObjectScreen&);
     bool startEBook(const ObjectScreen&);
+    void prepareComputer(const ObjectScreen&); // before the movie starts
+    bool startComputer(const ObjectScreen&);
     // Where the picture is in the window, and how large the stage is
     struct Placement{double x,y,width,height,stageWidth,stageHeight;};
     Placement placement(double width,double height)const;

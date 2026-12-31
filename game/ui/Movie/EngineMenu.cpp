@@ -43,7 +43,8 @@ static std::string keyName(const std::vector<MovieValue>& args){
 EngineMenu::EngineMenu()=default;
 EngineMenu::~EngineMenu(){if(view)view->Release();if(texture)texture->Release();if(context)context->Release();}
 bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32_t overlayMovie,MenuSettings* settings,const ObjectiveManager* objectives,const ObjectScreen* screen){
-    keypad=screen&&screen->kind==ObjectScreen::Keypad;newspaper=screen&&screen->kind==ObjectScreen::Newspaper;ebook=screen&&screen->kind==ObjectScreen::EBook;if(screen)overlayMovie=screen->movie;
+    keypad=screen&&screen->kind==ObjectScreen::Keypad;newspaper=screen&&screen->kind==ObjectScreen::Newspaper;ebook=screen&&screen->kind==ObjectScreen::EBook;
+    computer=screen&&screen->IsComputer();login=screen&&screen->kind==ObjectScreen::Login;mailbox=screen&&screen->kind==ObjectScreen::Mailbox;if(screen)overlayMovie=screen->movie;
     overlay=overlayMovie!=0;modal=pause;healthHud=overlayMovie==87489;subtitleHud=overlayMovie==87504;
     context=deviceContext;if(!context)return false;context->AddRef();
     auto file=[&](const char* path){auto* fs=cdc::getDefaultFileSystem();uint32_t size=fs->getSize(path);if(!size||size==UINT32_MAX||size>256*1024*1024){error=std::string("UI archive file missing or over budget: ")+path;return std::vector<char>{};}std::unique_ptr<char[]> bytes(cdc::FSHelper_ReadFile(path));if(!bytes){error=std::string("UI archive read failed: ")+path;return std::vector<char>{};}std::vector<char> data(bytes.get(),bytes.get()+size);if(!cdc::drm::unpack(data)){error="UI archive decompression failed";return std::vector<char>{};}return data;};
@@ -82,10 +83,12 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
         if(name=="IReader_StopInteracting"){screenTrigger=UberObjectState::ReaderClosed;return true;}
         return false;
     };
+    if(computer)prepareComputer(*screen);
     if(!player.start(error)){std::fprintf(stderr,"Movie menu startup: %s\n",error.c_str());return false;}
     if(keypad&&!startKeypad()){std::fprintf(stderr,"Keypad startup: %s\n",error.c_str());return false;}
     if(newspaper&&!startNewspaper(*screen)){std::fprintf(stderr,"Newspaper startup: %s\n",error.c_str());return false;}
     if(ebook&&!startEBook(*screen)){std::fprintf(stderr,"E-book startup: %s\n",error.c_str());return false;}
+    if(computer&&!startComputer(*screen)){std::fprintf(stderr,"Computer startup: %s\n",error.c_str());return false;}
     if(healthHud&&!player.runtime.setVariable("_root.mainHealthBar_mc.energyBar_mc._visible",MovieValue(false),error)){
         std::fprintf(stderr,"Health HUD energy placeholder: %s\n",error.c_str());return false;
     }
@@ -117,6 +120,44 @@ bool EngineMenu::startKeypad(){
     if(player.runtime.invokeMethod("_root.MainKeypad_mc.IScaleformInterface_onControllerReady",{},ignored,player.report)&&
         player.runtime.invoke("Keypad_IScaleformInterface_onControllerStatusChanged",{},ignored,player.report))return true;
     error=player.report.status;return false;
+}
+void EngineMenu::prepareComputer(const ObjectScreen& screen){ // 0x7F1710
+    player.host.service=[this,code=screen](const std::string& name,const std::vector<MovieValue>& args,MovieValue& result,std::string& failure){
+        auto notYet=[&](const char* text){if(reported.insert(text).second)std::fprintf(stderr,"Computer: %s\n",text);};
+        if(name=="GetVirtualKeyName"){result=MovieValue(keyName(args));return true;}
+        if(name=="ComputerAuthentication_ValidatePassword"){ // answered during the request
+            password.answered=true;
+            return ComputerScreens::answer(player,!args.empty()&&args[0].type==MovieValue::String&&SCREEN_Accepts(code,args[0].text),failure);
+        }
+        if(name=="ComputerAuthentication_OnLoginCompleted"){screenTrigger=UberObjectState::CodeValid;return true;}
+        if(name=="ComputerAuthentication_StopInteracting"||name=="ComputerEmails_Disconnect"){if(!screenTrigger)screenTrigger=UberObjectState::ScreenClosed;return true;}
+        if(name=="ComputerAuthentication_StartHacking"){if(code.canBeHacked)notYet("hacking is not implemented and skipped");return true;} // TODO
+        if(name=="ComputerEmails_OnEmailRead"){ // 0x7E4E90
+            const size_t index=args.empty()||args[0].type!=MovieValue::Number||!(args[0].number>=0)||args[0].number>=double(code.mails.size())?code.mails.size():size_t(args[0].number);
+            if(index<code.mails.size()&&SCREEN_MarkRead(code.mails[index].id)&&code.mails[index].hasReaction)notYet("what happens after reading some e-mails is not implemented and skipped"); // TODO
+            return true;
+        }
+        for(const char* ending:{"_SetCursorType","_PCBeginTextInput","_PCEndTextInput","_onASAPIReady"}) // the system's cursor and keys are used
+            if(name.size()>std::strlen(ending)&&!name.compare(name.size()-std::strlen(ending),std::string::npos,ending))return true;
+        return false;
+    };
+    // They stay loaded, as email_database.drm does
+    auto* textures=static_cast<cdc::RenderResourceSection*>(cdc::g_resolveSections[5]);
+    std::set<uint32_t> added;
+    for(const auto& mail:screen.mails)if(mail.picture&&added.insert(mail.picture).second){
+        TexturePixels pixels;std::string reason="not loaded";
+        const void* data=textures->GetSize(mail.picture)?textures->GetResolveBasePointer(mail.picture):nullptr;
+        if(!data||!decodeTexture(data,textures->GetSize(mail.picture),pixels,reason)||!player.addPicture(std::to_string(mail.picture),std::move(pixels),reason))
+            std::fprintf(stderr,"Computer: picture %x of a sender is missing: %s\n",mail.picture,reason.c_str());
+    }
+}
+bool EngineMenu::startComputer(const ObjectScreen& screen){
+    auto text=[](uint16_t id){const char* value=id?localstr_get(id):nullptr;return std::string(value?value:"");};
+    if(login)return ComputerScreens::openLogin(player,text(screen.username),error);
+    if(!mailbox)return true; // the start-up screen runs by itself, and its object goes on after a time
+    std::vector<ComputerScreens::Mail> mails;
+    for(const auto& mail:screen.mails)mails.push_back({text(mail.from),text(mail.to),text(mail.subject),text(mail.text),mail.picture,mail.type,mail.read});
+    return ComputerScreens::openMailbox(player,mails,error);
 }
 // They come with the level, whose textures keep their serialized data
 void EngineMenu::addNewsPictures(const ObjectScreen& screen){
@@ -154,7 +195,7 @@ bool EngineMenu::startEBook(const ObjectScreen& screen){ // 0x7F05F0. SetReadabl
 }
 EngineMenu::Placement EngineMenu::placement(double width,double height)const{
     double stageWidth=1280,stageHeight=720,part=1;
-    if(keypad){ // made for the device itself, so it is a square. Only used if that has no place for it, see DeviceScreen
+    if(keypad||computer){ // made for the device itself, a keypad's is a square. Only used if that has no place for it, see DeviceScreen
         const auto& bounds=player.file().bounds;
         if(bounds[1]>bounds[0]&&bounds[3]>bounds[2]){stageWidth=(double(bounds[1])-bounds[0])/20;stageHeight=(double(bounds[3])-bounds[2])/20;}
         part=.8;
@@ -167,7 +208,11 @@ void EngineMenu::message(uint32_t message,uintptr_t wparam,intptr_t lparam){
     if(!ready)return;if(message==WM_KILLFOCUS){if(pauseSession)pauseSession->releaseInput();return;}MovieInput input;
     if(message==WM_KEYDOWN||message==WM_SYSKEYDOWN||message==WM_KEYUP||message==WM_SYSKEYUP){input.kind=message==WM_KEYDOWN||message==WM_SYSKEYDOWN?MovieInput::KeyDown:MovieInput::KeyUp;input.code=unsigned(wparam);}
     else if(message==WM_MOUSEMOVE||message==WM_LBUTTONDOWN||message==WM_LBUTTONUP){input.kind=message==WM_MOUSEMOVE?MovieInput::MouseMove:message==WM_LBUTTONDOWN?MovieInput::MouseDown:MovieInput::MouseUp;auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);if(place.width<=0||place.height<=0)return;pointerX=(GET_X_LPARAM(lparam)-place.x)*place.stageWidth/place.width;pointerY=(GET_Y_LPARAM(lparam)-place.y)*place.stageHeight/place.height;if(worldPointer){float uv[2]{-1,-1};if(!worldPointer(GET_X_LPARAM(lparam)/viewport->Size.x,GET_Y_LPARAM(lparam)/viewport->Size.y,uv))uv[0]=uv[1]=-1;pointerX=uv[0]*place.stageWidth;pointerY=uv[1]*place.stageHeight;}input.x=pointerX;input.y=pointerY;}
-    else if(message==WM_MOUSEWHEEL){input.kind=MovieInput::MouseWheel;input.wheel=GET_WHEEL_DELTA_WPARAM(wparam)/WHEEL_DELTA;if(newspaper||ebook)input.wheel=-input.wheel; /* their movies take positive as down */ input.x=pointerX;input.y=pointerY;}else return;
+    else if(message==WM_MOUSEWHEEL){input.kind=MovieInput::MouseWheel;input.wheel=GET_WHEEL_DELTA_WPARAM(wparam)/WHEEL_DELTA;if(newspaper||ebook||computer)input.wheel=-input.wheel; /* their movies take positive as down */ input.x=pointerX;input.y=pointerY;}else return;
+    if(computer&&(input.kind==MovieInput::KeyDown||input.kind==MovieInput::KeyUp)){
+        if(login&&input.kind==MovieInput::KeyDown&&password.press(input.code)&&!ComputerScreens::showPassword(player,password.text,error)){std::fprintf(stderr,"Computer password: %s\n",error.c_str());ready=false;return;}
+        if((input.code>='A'&&input.code<='Z')||(login&&input.code!=13&&input.code!=27))return; // the movies take letters for buttons of a gamepad
+    }
     if(pauseSession&&pauseSession->showing()&&input.kind==MovieInput::KeyDown&&(input.code==13||input.code==65)&&(lparam&(intptr_t(1)<<30)))return;
     if(pauseSession&&!pauseSession->allowInput(input))return;
     bool wasModal=pauseSession&&pauseSession->showing();
@@ -201,7 +246,7 @@ void EngineMenu::draw(double seconds){
     }
     shown=presentation;
     if(!worldPointer){
-    auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);const ImVec2 start{viewport->Pos.x+float(place.x),viewport->Pos.y+float(place.y)};auto* drawList=modal?ImGui::GetForegroundDrawList():ImGui::GetBackgroundDrawList();if(!overlay||keypad)drawList->AddRectFilled(viewport->Pos,{viewport->Pos.x+viewport->Size.x,viewport->Pos.y+viewport->Size.y},keypad?IM_COL32(0,0,0,130):IM_COL32_BLACK);drawList->AddImage(FrameImages<ID3D11ShaderResourceView>::Get().Keep(presentation),start,{start.x+float(place.width),start.y+float(place.height)});
+    auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);const ImVec2 start{viewport->Pos.x+float(place.x),viewport->Pos.y+float(place.y)};auto* drawList=modal?ImGui::GetForegroundDrawList():ImGui::GetBackgroundDrawList();if(!overlay||keypad||computer)drawList->AddRectFilled(viewport->Pos,{viewport->Pos.x+viewport->Size.x,viewport->Pos.y+viewport->Size.y},keypad||computer?IM_COL32(0,0,0,130):IM_COL32_BLACK);drawList->AddImage(FrameImages<ID3D11ShaderResourceView>::Get().Keep(presentation),start,{start.x+float(place.width),start.y+float(place.height)});
     }
     // What the movie asks for and does not get, each named once.
     auto missing=[&](const char* what,const auto& names){for(const auto& name:names)if(reported.insert(what+name).second)std::fprintf(stderr,"Movie menu: %s %s\n",what,name.c_str());};

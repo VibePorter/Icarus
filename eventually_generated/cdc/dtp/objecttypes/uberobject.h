@@ -242,8 +242,15 @@ struct EMail {
 	uint16_t stridx_subject;
 	uint16_t stridx_body;
 	uint32_t dword8;
-	uint32_t dwordC;
-	uint32_t ptr10;
+	uint32_t type; // C, for the movie
+	uint32_t picture; // 10, of the sender. An EMailPicture, see DTPDataSection::getId
+	uint8_t hasReaction; // 14, the word after it is the variable or script to run once it is read
+	uint8_t pad15[3];
+};
+
+struct EMailPicture {
+	uint32_t dword0;
+	uint32_t texture; // 4, section id
 };
 
 struct ScaleformScreen { // for example DTP 9598
@@ -257,8 +264,8 @@ struct Keycode {
 	union {
 		const char *code;
 		struct {
-			uint16_t padding;
-			uint16_t stridx_code;
+			uint16_t stridx_username; // 4, of a computer
+			uint16_t stridx_code; // 6
 		};
 	};
 };
@@ -335,7 +342,9 @@ struct IntroDataUberObject {
 	// 30, two words. Ids of the lower and the upper door of an elevator, or for a button a byte that is
 	// set if it calls the elevator down, and the id of the elevator
 	uint32_t *elevatorIds;
-	uint8_t gap34[0x44-0x34];
+	uint8_t gap34[4]; // a float, seconds of the lockout of a computer, see 0x7F1AB0
+	uint8_t canBeHacked; // 38, only of computers
+	uint8_t gap39[0x44-0x39];
 	uint32_t numEMail; // 44
 	uint32_t *email; // 48, email_database.drm must be loaded separately to retrieve
 	uint32_t numConditionalEMail; // 4C

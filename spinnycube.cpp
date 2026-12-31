@@ -1341,6 +1341,7 @@ int spinnyCube(HWND window,
 	std::unique_ptr<icarus::movie::EngineMenu> hudSubtitles;
 	std::unique_ptr<icarus::movie::EngineMenu> keypadMovie; // open while the player uses a keypad or reads
 	std::pair<uint32_t, uint32_t> keypadOwner; // object and section
+	uint32_t keypadShows = 0; // the movie, a computer has several in turn
 	DeviceScreen deviceScreen; // the same keypad in the world
 	bool hudAttempted=false;
 	bool healthHudReported=false;
@@ -1496,7 +1497,7 @@ int spinnyCube(HWND window,
             sceneName=nullptr;mainMenuActive=true;gamePaused=false;camera.walks=false;
             titleFrames=0;menuWorldFrames=0;pauseTestFrames=0;++titleReturns;
             CHECKPOINT_Clear();fromCheckpoint=false;
-            objectiveManager.uninit();ResetStickyValues();RestoreGameVariables({});
+            objectiveManager.uninit();ResetStickyValues();RestoreGameVariables({});SCREEN_ForgetMails();
             if(auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr)player->TakeEquipment();
             mouseLook=false;mouseKeyboard->setCursorGrab(false);
 #if ENABLE_IMGUI
@@ -2846,15 +2847,17 @@ int spinnyCube(HWND window,
         if(keypadMovie&&(!screen||keypadOwner!=std::make_pair(screen->object,screen->section))){
             deviceScreen.Close();keypadMovie.reset();mouseKeyboard->setCursorGrab(mouseLook);
         }
+        const bool nextMovie=keypadMovie&&keypadShows!=screen->movie; // of the same device, the camera stays
+        if(nextMovie){deviceScreen.SetImage(nullptr);keypadMovie.reset();}
         if(screen&&!gamePaused){
             uint32_t trigger=0;
             const auto owner=std::make_pair(screen->object,screen->section);
 #ifdef _WIN32
             if(!keypadMovie){
-                keypadOwner=owner;keypadMovie=std::make_unique<icarus::movie::EngineMenu>();
+                keypadOwner=owner;keypadShows=screen->movie;keypadMovie=std::make_unique<icarus::movie::EngineMenu>();
                 if(keypadMovie->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings,nullptr,screen)){
                     mouseKeyboard->setCursorGrab(false);
-                    if(screen->kind==ObjectScreen::Keypad&&deviceScreen.Open(renderDevice,screen->object,screen->section,SCREEN_HorizontalFov(renderViewport.fov,renderViewport.aspect)))
+                    if((nextMovie&&deviceScreen.IsOpen())||(screen->IsOnDevice()&&deviceScreen.Open(renderDevice,screen->object,screen->section,SCREEN_HorizontalFov(renderViewport.fov,renderViewport.aspect))))
                         keypadMovie->showInWorld([&](float x,float y,float uv[2]){return deviceScreen.Point(renderViewport.aspect,x,y,uv);});
                 }
             }

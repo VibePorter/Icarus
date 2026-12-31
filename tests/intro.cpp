@@ -146,6 +146,7 @@ int main() {
         uber.put(0x154, 2), uber.put(0x158, 1), uber.put(0x160, 0x41000000), uber.bytes[0x164] = 1, uber.put(0x170, 0x40000000);
         uber.bytes[0x24] = 2, uber.local(0x18, 0x14C);
         uber.put(0x140, 3), uber.put(0x144, 0xABCD), uber.put(0x148, 4);
+        uber.bytes[0x38] = 1;
         uber.put(0x44, 1);
         uber.local(0x48, 0xE4);
         uber.bytes[0x57] = 5, uber.bytes[0x58] = 1, uber.bytes[0x59] = 6;
@@ -178,7 +179,7 @@ int main() {
         CHECK(!!converted == valid);
         if (converted) {
             const auto& d = converted->uber;
-            CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41 && d.byte58 == 1);
+            CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41 && d.byte58 == 1 && d.canBeHacked == 1);
             CHECK(d.ireader == 17);
             CHECK(d.numDefaultPrograms == 1 && d.defaultPrograms[0] == 59);
             CHECK(d.newspaper && d.newspaper->stridx_name == 81 && d.newspaper->mainArticles[0].stridx_text == 83 && d.newspaper->secondaryArticles[0].stridx_headline == 84);

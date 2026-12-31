@@ -13,6 +13,7 @@ struct ScaleformScreen;
 struct Newspaper;
 struct IReader;
 struct EMail;
+struct EMailPicture;
 struct TvProgram;
 struct TvShow;
 struct Scenario;
@@ -40,6 +41,7 @@ std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Scaleform
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Newspaper*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::IReader*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::EMail*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::EMailPicture*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::TvProgram*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::TvShow*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Scenario*);

@@ -68,7 +68,7 @@ Gaps:
 
 * Opened doors stayed open at this point. They close since actor sensors work, see above.
 * The box that use looks for stays where the closed door was. Objects could be used through walls at this point, see Collision in PLAYER.md.
-* Not checked: whether somebody is in the way, whether the player is busy, and the two extra visibility checks of Use. Use + 0x20 lists what the player may be doing without getting a prompt (0x7AF3D0, 77 for keypads and computers). It was mistaken for augmentations that the player needs, so no keypad could be used until 2026-12-31. It is not checked now. Computers still can't be used, because their screens are missing.
+* Not checked: whether somebody is in the way, whether the player is busy, and the two extra visibility checks of Use. Use + 0x20 lists what the player may be doing without getting a prompt (0x7AF3D0, 77 for keypads and computers). It was mistaken for augmentations that the player needs, so no keypad could be used until 2026-12-31. It is not checked now. Computers can be used since 2027-01-01, see [UI_PROGRESS](UI_PROGRESS.md).
 * Transition::input tells apart use (8), drawers and cases (10) and breakable walls (14). All of them use the same key.
 * Action 4 is missing. The animations go through the animation graph since then, as in retail, see [ANIMATION](ANIMATION.md).
 * Music changes at once instead of fading. music 1 (load for later) is missing, no shipped script that was scanned calls it.

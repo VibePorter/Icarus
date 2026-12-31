@@ -1,4 +1,5 @@
 #include "Startup.h"
+#include "Tessellation.h"
 #include <optional>
 #include <algorithm>
 #include <charconv>
@@ -181,6 +182,30 @@ struct Machine {
     size_t hoverClip=0,pressedClip=0,pointerRoot=0;
     bool mouseVisible=true;
     bool pointInClip(size_t id,double x,double y){Matrix world=worldMatrix(id);if(std::abs(world.a*world.d-world.b*world.c)<1e-12)return false;Matrix inv=inverse(world);double px=inv.a*x*20+inv.c*y*20+inv.x,py=inv.b*x*20+inv.d*y*20+inv.y;std::array<double,4> box;std::string error;bool valid=scene->bounds(*dictionary,id,box,error,false);need(valid,error);return px>=box[0]&&px<=box[1]&&py>=box[2]&&py<=box[3];}
+    std::map<uint16_t,std::shared_ptr<const ShapeMesh>> hitMeshes;
+    // Whether something visible is drawn there, for hitTest with the shape flag. Masks cut what is above them.
+    // Lines do not count, and a text field is its box.
+    bool pointInShapes(size_t id,double x,double y,unsigned depth=0){
+        need(depth<=64,"shape hit-test nesting budget");const auto* node=scene->get(id);if(!node)return false;
+        if(node->sprite){
+            int64_t cutUntil=-1; /* depths start at 0 */const auto children=node->children;
+            for(const auto& item:children){
+                const auto* child=scene->get(item.second);if(!child||int64_t(item.first)<=cutUntil)continue;
+                if(child->placement.clipDepth){if(!pointInShapes(item.second,x,y,depth+1))cutUntil=std::max(cutUntil,int64_t(child->placement.clipDepth));continue;}
+                if(child->placement.visible&&pointInShapes(item.second,x,y,depth+1))return true;
+            }
+            return false;
+        }
+        auto shape=dictionary->shapes.find(node->placement.character);
+        if((shape==dictionary->shapes.end()&&!node->textField)||!pointInClip(id,x,y))return false;
+        if(node->textField)return true;
+        auto& mesh=hitMeshes[shape->first];
+        if(!mesh){auto made=std::make_shared<ShapeMesh>();std::string error;bool valid=tessellate(shape->second,*made,error);need(valid,error);mesh=made;}
+        const Matrix inv=inverse(worldMatrix(id));const double px=inv.a*x*20+inv.c*y*20+inv.x,py=inv.b*x*20+inv.d*y*20+inv.y;
+        auto side=[&](const Vertex& a,const Vertex& b){return (b.x-a.x)*(py-a.y)-(b.y-a.y)*(px-a.x);};
+        for(const auto& fill:mesh->fills)for(const auto& tri:fill.triangles){const double a=side(tri[0],tri[1]),b=side(tri[1],tri[2]),c=side(tri[2],tri[0]);if((a>=0&&b>=0&&c>=0)||(a<=0&&b<=0&&c<=0))return true;}
+        return false;
+    }
     size_t pointerTarget(){
         std::function<size_t(size_t,unsigned)> find=[&](size_t id,unsigned depth)->size_t{need(depth<=64,"pointer hit-test nesting budget");const auto* node=scene->get(id);if(!node||!node->placement.visible)return 0;auto children=node->children;for(auto i=children.rbegin();i!=children.rend();++i){size_t hit=find(i->second,depth+1);if(hit)return hit;}if(!node->sprite)return 0;Value receiver=clipValue(id);Value enabled=get(receiver,"enabled");if(enabled.type!=Value::Undefined&&!truth(enabled))return 0;if(!callable(get(receiver,"onPress"))&&!callable(get(receiver,"onRelease"))&&!callable(get(receiver,"onRollOver")))return 0;return pointInClip(id,mouseX,mouseY)?id:0;};return find(pointerRoot&&scene->get(pointerRoot)?pointerRoot:scene->root(),0);
     }
@@ -240,7 +265,7 @@ struct Machine {
     const Timeline* clipTimeline(size_t id){const auto* node=scene?scene->get(id):nullptr;need(node,"dead MovieClip handle");if(id==scene->root())return &dictionary->root;auto found=dictionary->sprites.find(node->placement.character);return found==dictionary->sprites.end()?nullptr:&found->second;}
     // 0 for a label the clip does not have. Flash then stays where it is.
     unsigned frameNumber(size_t id,Value value){
-        if(value.type!=Value::String)return unsigned(count(value,65535));const Timeline* timeline=clipTimeline(id);unsigned frame=1,other=0;
+        if(value.type!=Value::String){const double n=number(value);return n>=1?unsigned(std::min(n,65535.)):0;}const Timeline* timeline=clipTimeline(id);unsigned frame=1,other=0;
         auto same=[](const std::string& a,const std::string& b){return a.size()==b.size()&&std::equal(a.begin(),a.end(),b.begin(),[](char x,char y){auto lower=[](char c){return c>='A'&&c<='Z'?char(c+32):c;};return lower(x)==lower(y);});};
         if(timeline)for(const auto& tag:timeline->tags){if(tag.code==1)++frame;else if(tag.code==43){Reader r{movie,tag.offset,tag.offset+tag.size};auto label=r.text();if(label==value.text)return frame;if(!other&&same(label,value.text))other=frame;}}
         if(other)return other; // labels ignore case
@@ -495,7 +520,7 @@ struct Machine {
         if(fn.native==Object::GetTimer)return Value::num(milliseconds);
         if(fn.native==Object::KeyCode)return Value::num(lastKey);if(fn.native==Object::KeyAscii)return Value::num(lastAscii);if(fn.native==Object::KeyIsDown){need(args.size()==1,"Key.isDown arguments");return Value::boolean(pressedKeys.count(unsigned(count(args[0],255)))!=0);}
         if(fn.native==Object::MouseShow||fn.native==Object::MouseHide){bool previous=mouseVisible;mouseVisible=fn.native==Object::MouseShow;return Value::num(previous?1:0);}
-        if(fn.native==Object::HitTest){need(args.size()==2||args.size()==3,"hitTest point arguments");if(args.size()==3)need(!truth(args[2]),"shape-accurate hitTest pending");size_t id=object(self).clip;need(id,"hitTest receiver");return Value::boolean(pointInClip(id,number(args[0]),number(args[1])));}
+        if(fn.native==Object::HitTest){need(args.size()==2||args.size()==3,"hitTest point arguments");size_t id=object(self).clip;need(id,"hitTest receiver");const double x=number(args[0]),y=number(args[1]);return Value::boolean(args.size()==3&&truth(args[2])?pointInShapes(id,x,y):pointInClip(id,x,y));}
         if(fn.native==Object::GetTextFormat){
             // The iReader asks only for size to count lines; other TextFormat fields are pending.
             need(args.size()<=2&&self.type==Value::Object,"getTextFormat arguments");
