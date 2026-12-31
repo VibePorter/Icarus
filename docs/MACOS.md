@@ -23,7 +23,7 @@ DXMT expects the macOS driver of Wine and finds it with `dlsym(RTLD_DEFAULT, "ma
 ## Differences from Windows
 
 * No D3DCompile. The menu uses the software renderer of the movie player instead of the GPU one.
-* No videos: the decoder uses Media Foundation.
+* Videos are decoded by pl_mpeg and heard through miniaudio, instead of Media Foundation and XAudio2. See [VIDEO](VIDEO.md).
 * No mouse buttons in the game, as in the Linux build.
 
 ## Checks
@@ -32,6 +32,7 @@ DXMT expects the macOS driver of Wine and finds it with `dlsym(RTLD_DEFAULT, "ma
 * `ICARUS_MENU_SMOKE` with `newgame`, `back`, `exit`, `pause`, `pause-mouse` and `objectives` exits with 0.
 * A normal run took Cocoa key and mouse events: walking, turning, the pause menu, moving through the main menu with the arrows, and a click on New Game, which opened the choice of difficulty. The options screen was not checked. About 120 frames per second in the level in a 1280x720 window.
 * Core Audio gets sound from miniaudio, 48 kHz stereo. Only the samples were measured. The main menu was silent until something in it was selected.
+* The AMD logo and the opening video play, with sound, and Escape skips. The numbers are in [VIDEO](VIDEO.md).
 * movie_startup, movie_script, movie_runtime, movie_parser and movie_render pass, compiled by hand, because tests/CMakeLists.txt stops outside of Windows.
 
 Not run: the other tests, other levels, macOS before 27, a comparison with pictures from Windows, and Windows builds after these changes. Cube maps are now created with six faces on every platform, so pictures with reflections are expected to differ from older ones on Windows too.

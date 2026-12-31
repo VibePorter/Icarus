@@ -18,7 +18,7 @@ In short: this is an engine you can start, choose New Game in and walk through a
 | Windows 32-bit | Works | The reference. Uses game data in place, FMOD or miniaudio. All 44 configured engine tests pass |
 | Linux 32-bit (DXVK) | Unknown | From the original project. Not built since the changes here |
 | Linux 64-bit, ARM64 | Missing | Some audio code and tests were compiled, never run |
-| macOS arm64 (DXMT) | Partly | The first level, menus, input and sound work without Wine. No videos, no mouse buttons in the game, see [MACOS](MACOS.md) |
+| macOS arm64 (DXMT) | Partly | The first level, menus, input, sound and videos work without Wine. No mouse buttons in the game, see [MACOS](MACOS.md) |
 | Nintendo Switch | Missing | Only considered in the design, see [PORTABILITY](PORTABILITY.md) |
 
 ## Loading and data
@@ -92,7 +92,7 @@ Details in [AUDIO](AUDIO.md).
 | Sound effects, music, streams | Partly | miniaudio matches FMOD in synthetic tests. Several sound node types do nothing, music does not fade |
 | Menu sounds | Partly | They start. Nobody has listened to them yet |
 | Level change | Partly | Scripts can load another level at a spawn point, hide the HUD, fade to black, and move or hold the player. Not tried in the game; the state of a level left is not kept ([SCRIPTS](SCRIPTS.md)) |
-| Cinematics | Partly | Those played in a level run their time, camera, people, objects and sound, and tell graphs and scripts about it: no faces, subtitles or player. None of this was tried in the game ([SCRIPTS](SCRIPTS.md)). Videos: boot AMD logo and opening sequencer USM play on DX11; ADX soundtrack channel 0 decodes and plays through XAudio2. Subtitles and other audio tracks are not implemented. See [VIDEO](VIDEO.md) |
+| Cinematics | Partly | Those played in a level run their time, camera, people, objects and sound, and tell graphs and scripts about it: no faces, subtitles or player. None of this was tried in the game ([SCRIPTS](SCRIPTS.md)). Videos: boot AMD logo and opening sequencer USM play on DX11; ADX soundtrack channel 0 decodes and plays through XAudio2 on Windows and miniaudio elsewhere. Subtitles and other audio tracks are not implemented. See [VIDEO](VIDEO.md) |
 
 ## Rust
 

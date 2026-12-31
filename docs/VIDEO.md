@@ -38,6 +38,37 @@ The output probe submits a two-second slice and checks that the voice consumes
 it. The synthetic test uses no installed assets. The probe reads local assets
 without writing any into the tree.
 
+## Outside of Windows
+
+`Mpeg2Decoder` uses `3rdParty/pl_mpeg` instead of Media Foundation, and `VideoAudio`
+miniaudio instead of XAudio2. Both are portable, so Linux gets the same code. Only
+macOS was tried.
+
+The videos are MPEG-1 by syntax: none of the 63 has the sequence extension of MPEG-2.
+They differ from the standard in one point. Their intra DC coefficients have 11 bits
+instead of 8. The encoder notes that in the user data, as `IDCPREC` with the value 3.
+A decoder that ignores it shows blocks with far too much contrast. The decoder of
+macOS (VideoToolbox) does that, so it is not used. What Media Foundation
+makes of it was not checked. The quantization matrices also change within
+some videos. `3rdParty/pl_mpeg/README.md` lists what was changed in the library.
+
+Checked on macOS arm64 on 2026-12-31:
+
+* All 63 videos decode completely: as many frames as packets, rising times, and all
+  declared samples of channel 0. One frame of each was looked at. Decoding takes about 1 ms
+  per 1280x720 frame.
+* Parts of five videos decode without reports from the address and undefined
+  behavior sanitizers.
+* `ICARUS_VIDEO_SMOKE=boot`: the logo ends at 6.067 seconds. `full`: the opening video
+  ends at 210.250 seconds. Both match Windows. With `ICARUS_VIDEO_AUDIO_SMOKE=1` the
+  audio clock ran.
+* In a normal run the opening video played for 20 seconds with its picture in the window and
+  sound samples reaching Core Audio. Other keys did nothing, Escape skipped it, and the level
+  went on.
+
+The hashes of the first frame differ from Windows, but they are of different frames,
+so the pictures were not compared.
+
 ## Checks
 
 Toolchain: MSVC 19.44, Ninja, `RelWithDebInfo`, x64 and x86, Rust disabled.
@@ -131,8 +162,8 @@ and the level runs. Synthetic tests cover the clock, cue points and mono sound.
 ## Gaps
 
 Embedded subtitles are detected but not displayed. Other audio channels and
-encrypted ADX are unsupported and explicitly excluded. Manual viewing and
-listening, real-time whole-video playback, and retail synchronization comparison
+encrypted ADX are unsupported and explicitly excluded. Listening, real-time whole-video playback, and retail synchronization comparison
 remain to be done. The DX11 readback checks
 the uploaded texture, not the presented backbuffer. Vulkan has only a
-standalone probe; this video path has no Vulkan or Switch implementation.
+standalone probe; this video path has no Vulkan or Switch implementation. Linux
+was not built with it.
