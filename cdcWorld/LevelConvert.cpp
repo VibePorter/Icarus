@@ -5,7 +5,6 @@
 #include "cdcResource/BlockCopy.h"
 #include "IntroExtraDataConvert.h"
 #include "postprocessing/ActiveSetConvert.h"
-#undef crc32 // miniz.h renames it, but it is a member of IMFRef
 
 namespace cdc {
 namespace {
