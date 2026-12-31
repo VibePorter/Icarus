@@ -146,6 +146,7 @@
 #include "cdcCollide/Walk.h"
 #include "cdcWorld/CollisionWorld.h"
 #include "game/Actor/MovementUpdate.h"
+#include "game/Subtitles.h"
 #include "cdcWorld/GameTracker.h"
 #include "cdcWorld/Inspector.h"
 #include "cdcWorld/Instance.h"
@@ -184,7 +185,6 @@ extern std::vector<uint32_t> pickupDatabase;
 cdc::MultiplexStream *neverAskedForThis = nullptr;
 cdc::MultiplexStream *wilhelmScream = nullptr;
 cdc::MultiplexStream *sha_tym_penthouse_music = nullptr;
-uint32_t subtitleIndex = 0;
 uint32_t coronasPass = 0;
 
 void howDoYouHandleAllOfThis() {
@@ -192,7 +192,7 @@ void howDoYouHandleAllOfThis() {
 		neverAskedForThis = cdc::MultiplexStream::CreateSoundStream("vo\\eng\\det1\\adam_jensen\\sq02\\det1_sq02_dia_adam_006b", 0);
 
 	neverAskedForThis->Play();
-	subtitleIndex = 7497;
+	Subtitles::Get().Show(7497, localstr_get(7497), 0, nullptr);
 }
 
 void chomp() {
@@ -259,6 +259,21 @@ public:
 };
 
 #if ENABLE_IMGUI
+// In case the movie of the subtitles is not available
+static void drawPlainSubtitle(const std::string& text) {
+	if (text.empty())
+		return;
+	const ImGuiViewport *view = ImGui::GetMainViewport();
+	const ImVec2 padding {18.f, 12.f};
+	const float wrap = std::max(1.f, view->WorkSize.x * .78f - 2.f * padding.x);
+	const ImVec2 size = ImGui::CalcTextSize(text.c_str(), nullptr, false, wrap);
+	const ImVec2 start {view->WorkPos.x + (view->WorkSize.x - size.x) * .5f,
+		view->WorkPos.y + view->WorkSize.y - std::max(24.f, view->WorkSize.y * .04f) - padding.y - size.y};
+	auto *list = ImGui::GetBackgroundDrawList();
+	list->AddRectFilled({start.x - padding.x, start.y - padding.y}, {start.x + size.x + padding.x, start.y + size.y + padding.y}, IM_COL32(0, 0, 0, 200), 4.f);
+	list->AddText(ImGui::GetFont(), ImGui::GetFontSize(), start, IM_COL32_WHITE, text.c_str(), nullptr, wrap);
+}
+
 
 const char * const sectionTypeNames[] = {
 	"Generic",
@@ -1314,6 +1329,7 @@ int spinnyCube(HWND window,
 	std::unique_ptr<icarus::movie::EngineMenu> objectivesMovie;
 	std::unique_ptr<icarus::movie::EngineMenu> hudReticle;
 	std::unique_ptr<icarus::movie::EngineMenu> hudHealth;
+	std::unique_ptr<icarus::movie::EngineMenu> hudSubtitles;
 	bool hudAttempted=false;
 	bool healthHudReported=false;
     bool objectivesOpen=false,objectivesFallback=false,objectivesPreviousMouseLook=true;
@@ -1419,6 +1435,7 @@ int spinnyCube(HWND window,
             renderTerrainInstances.clear();
             SEQUENCER_Destroy();
 			SCENARIO_Destroy();
+            Subtitles::Get().Clear();
             STREAM_DumpAllLevels(-1,false);
             STREAM_FreeResources();
             startupUnit=nullptr;masterUnit=nullptr;chapter=0;chapterTries=0;
@@ -1470,7 +1487,7 @@ int spinnyCube(HWND window,
             if(auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr)player->TakeEquipment();
             mouseLook=false;mouseKeyboard->setCursorGrab(false);
 #if ENABLE_IMGUI
-            pauseMovie.reset();objectivesMovie.reset();objectivesFallback=false;hudReticle.reset();hudHealth.reset();hudAttempted=false;healthHudReported=false;objectivesOpen=false;objectivesView.reset();
+            pauseMovie.reset();objectivesMovie.reset();objectivesFallback=false;hudReticle.reset();hudHealth.reset();hudSubtitles.reset();hudAttempted=false;healthHudReported=false;objectivesOpen=false;objectivesView.reset();
             selectedMission=nullptr;
             movieMenu=std::make_unique<icarus::movie::EngineMenu>();
             if(!movieMenu->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings)){exitCode=1;goto end;}
@@ -1990,6 +2007,7 @@ int spinnyCube(HWND window,
 			UpdateScriptSensors(player ? player->instance : nullptr, feet, gameTrackerX.seconds);
 			UpdateTriggerVolumes(player ? player->instance : nullptr, feet);
 			BARK_Update(gameTrackerX.seconds);
+			Subtitles::Get().Update(gameTrackerX.seconds);
 			UpdateLookAtPlayer(player ? player->instance : nullptr, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, camera.cameraPosition, gameTrackerX.seconds);
 			MOVEMENT_Update(player && player->instance, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, gameTrackerX.seconds);
 		}
@@ -2619,26 +2637,6 @@ int spinnyCube(HWND window,
 				IM_COL32(0, 0, 0, int(GAME_GetFade() * 255.f + .5f)));
 		}
 
-		if (subtitleIndex && settings.value("Subtitle")) {
-			ImGuiWindowFlags window_flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove;
-			const float PAD = 30.0f;
-			const ImGuiViewport* viewport = ImGui::GetMainViewport();
-			ImVec2 work_pos = viewport->WorkPos; // Use work area to avoid menu-bar/task-bar, if any!
-			ImVec2 work_size = viewport->WorkSize;
-			ImVec2 window_pos, window_pos_pivot;
-			window_pos.x = work_pos.x + work_size.x*0.5f;
-			window_pos.y = work_pos.y + work_size.y - PAD;
-			window_pos_pivot.x = 0.5f;
-			window_pos_pivot.y = 1.0f;
-			ImGui::SetNextWindowPos(window_pos, ImGuiCond_Always, window_pos_pivot);
-			ImGui::SetNextWindowBgAlpha(0.35f); // Transparent background
-			bool open = true;
-			if (ImGui::Begin("subtitlebox", &open, window_flags)) {
-				ImGui::Text("%s", localstr_get(subtitleIndex));
-			}
-			ImGui::End();
-		}
-
 		if (BriefingOption options[4]; !gamePaused && !mainMenuActive && BRIEFING_GetOptions(options)) {
 			const ImGuiViewport *view = ImGui::GetMainViewport();
 			ImGui::SetNextWindowPos({view->WorkPos.x + view->WorkSize.x * .5f, view->WorkPos.y + view->WorkSize.y * .7f}, ImGuiCond_Always, {.5f, .5f});
@@ -2780,6 +2778,8 @@ int spinnyCube(HWND window,
                 if(!hudReticle->initialize(renderDevice->getD3DDeviceContext(),false,87499,&settings))hudReticle.reset();
                 hudHealth=std::make_unique<icarus::movie::EngineMenu>();
                 if(!hudHealth->initialize(renderDevice->getD3DDeviceContext(),false,87489,&settings))hudHealth.reset();
+                hudSubtitles=std::make_unique<icarus::movie::EngineMenu>();
+                if(!hudSubtitles->initialize(renderDevice->getD3DDeviceContext(),false,87504,&settings))hudSubtitles.reset();
             }
             if(const auto* health=HEALTH_Of(PlayerPair::s_pair?PlayerPair::s_pair->getPlayer()->instance:nullptr);health&&!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()){
                 bool movieShown=false;
@@ -2798,6 +2798,12 @@ int spinnyCube(HWND window,
                 }
             }
             if(!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
+        }
+        // Also in cinematics and over a black picture
+        if(!mainMenuActive&&!gamePaused){
+            const std::string subtitle=settings.value("Subtitle")?Subtitles::Get().Text():std::string();
+            if(hudSubtitles&&hudSubtitles->setSubtitle(subtitle))hudSubtitles->draw(frameSeconds);
+            if(!hudSubtitles||!hudSubtitles->active())drawPlainSubtitle(subtitle);
         }
 		if(gamePaused&&objectivesOpen&&!objectivesFallback&&objectivesMovie){
             objectivesMovie->draw(menuSmoke?1./30:frameSeconds);

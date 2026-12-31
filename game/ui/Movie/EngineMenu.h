@@ -20,7 +20,9 @@ class EngineMenu {
     std::unique_ptr<Dx11MovieRenderer> gpu;
 #endif
     std::string error;
-    bool ready=false,overlay=false,modal=false,healthHud=false,healthInitialized=false;
+    bool ready=false,overlay=false,modal=false,healthHud=false,healthInitialized=false,subtitleHud=false;
+    std::string subtitle;
+    double subtitleQuiet=1; // seconds since the last one was taken away
     std::array<double,3> lastHealth{};
     std::set<std::string> reported; // missing services, functions and movies already named
     double pointerX=0,pointerY=0;
@@ -35,6 +37,7 @@ public:
     bool confirmationShowing()const{return pauseSession&&pauseSession->showing();}
     bool capturePreview(const std::string& path,std::string& error);
     bool setHealth(double base,double extra,double maxExtra);
+    bool setSubtitle(const std::string&); // empty for none. The movie fades and sizes them
     // Read-only diagnostics for the opt-in two-mission input smoke check.
     std::string missionDetailText();
     std::vector<std::string> missionRowTitles(); // top to bottom

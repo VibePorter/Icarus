@@ -25,7 +25,7 @@ namespace icarus::movie {
 EngineMenu::EngineMenu()=default;
 EngineMenu::~EngineMenu(){if(view)view->Release();if(texture)texture->Release();if(context)context->Release();}
 bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32_t overlayMovie,MenuSettings* settings,const ObjectiveManager* objectives){
-    overlay=overlayMovie!=0;modal=pause;healthHud=overlayMovie==87489;
+    overlay=overlayMovie!=0;modal=pause;healthHud=overlayMovie==87489;subtitleHud=overlayMovie==87504;
     context=deviceContext;if(!context)return false;context->AddRef();
     auto file=[&](const char* path){auto* fs=cdc::getDefaultFileSystem();uint32_t size=fs->getSize(path);if(!size||size==UINT32_MAX||size>256*1024*1024){error=std::string("UI archive file missing or over budget: ")+path;return std::vector<char>{};}std::unique_ptr<char[]> bytes(cdc::FSHelper_ReadFile(path));if(!bytes){error=std::string("UI archive read failed: ")+path;return std::vector<char>{};}std::vector<char> data(bytes.get(),bytes.get()+size);if(!cdc::drm::unpack(data)){error="UI archive decompression failed";return std::vector<char>{};}return data;};
     auto outer=file((pause||overlay)?"pc-w\\globalscaleformdatabase.drm":"pc-w\\globaloutershell.drm"),database=file("pc-w\\globaldatabase.drm"),locals=file("pc-w\\local\\locals.bin");
@@ -38,6 +38,8 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
     if(healthHud&&!player.runtime.setVariable("_root.mainHealthBar_mc.energyBar_mc._visible",MovieValue(false),error)){
         std::fprintf(stderr,"Health HUD energy placeholder: %s\n",error.c_str());return false;
     }
+    // It makes its list of lines in the first frame
+    if(subtitleHud)for(unsigned frame=0;frame<2;++frame)if(!player.advance(1./30,error)){std::fprintf(stderr,"Subtitles startup: %s\n",error.c_str());return false;}
     if(overlayMovie==87479){
         // The movie attaches its list and details panel in the first frame and connects
         // them itself. Missions sent before that are lost.
@@ -80,7 +82,9 @@ bool EngineMenu::pumpPause(){
     return true;
 }
 void EngineMenu::draw(double seconds){
-    if(!ready)return;if(!player.advance(std::min(seconds,0.25),error)){std::fprintf(stderr,"Movie menu advance: %s\n",error.c_str());ready=false;return;}
+    if(!ready)return;
+    if(subtitleHud&&subtitle.empty()&&(subtitleQuiet+=seconds)>.5)return; // faded out
+    if(!player.advance(std::min(seconds,0.25),error)){std::fprintf(stderr,"Movie menu advance: %s\n",error.c_str());ready=false;return;}
     if(!pumpPause())return;
     ID3D11ShaderResourceView* presentation=view;
 #if defined(_WIN32) && ENABLE_D3DCOMPILER
@@ -115,6 +119,16 @@ bool EngineMenu::setHealth(double base,double extra,double maxExtra){
     }
     lastHealth=values;
     healthInitialized=true;
+    return true;
+}
+bool EngineMenu::setSubtitle(const std::string& text){
+    if(!ready||!subtitleHud)return false;
+    if(text==subtitle)return true;
+    MovieValue ignored;
+    const bool called=text.empty()?player.runtime.invokeMethod("_root.MainSubtitles_mc.Clear",{},ignored,player.report):
+        player.runtime.invokeMethod("_root.MainSubtitles_mc.AddLine",{MovieValue(text)},ignored,player.report);
+    if(!called){error=player.report.status;std::fprintf(stderr,"Subtitles: %s\n",error.c_str());ready=false;return false;}
+    subtitle=text;subtitleQuiet=0;
     return true;
 }
 bool EngineMenu::capturePreview(const std::string& path,std::string& captureError){

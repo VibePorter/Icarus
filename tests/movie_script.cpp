@@ -304,6 +304,27 @@ static void sounds() {
 	put(8, 0xffffffff);
 	CHECK(!readMenuSounds(drm.data(), drm.size(), 77, ids, error));
 	put(8, 3);
+	// Placed twice, as the subtitles are, with room for a second list
+	const auto placedTwice = [&](uint32_t last) {
+		std::vector<char> two;
+		const auto add = [&](uint32_t value) { for (int i = 0; i < 4; ++i) two.push_back(char(value >> (8 * i))); };
+		const uint32_t half = base + 0xac, whole = half * 2, relocs = 20 + 2 * 8 + 2 * 4;
+		for (uint32_t value : {21u, 0u, 0u, 0u, 0u, 0u, 1u, 0u}) add(value);
+		for (uint32_t value : {whole, 7u, relocs << 8, 5u, 0xffffffffu}) add(value);
+		while (two.size() % 16) two.push_back(0);
+		for (uint32_t value : {2u, 0u, 2u, 0u, 0u, base + 0xcu, base + 0xa0u, half + base + 0xcu, half + base + 0xa0u,
+			7u << 25 | (base + 0x94u) / 4, 7u << 25 | (half + base + 0x94u) / 4}) add(value);
+		while (two.size() % 16) two.push_back(0);
+		const size_t start = two.size();
+		two.resize(start + whole);
+		for (uint32_t at : {0u, half})
+			for (auto [field, value] : {std::pair{8u, 3u}, {0x94u, 77u}, {0xa0u, 11u}, {0xa8u, at ? last : 33u}})
+				for (int i = 0; i < 4; ++i) two[start + at + base + field + i] = char(value >> (8 * i));
+		return two;
+	};
+	const auto same = placedTwice(33), different = placedTwice(34);
+	CHECK(readMenuSounds(same.data(), same.size(), 77, ids, error) && ids == std::vector<uint32_t>({11, 0, 33}));
+	CHECK(!readMenuSounds(different.data(), different.size(), 77, ids, error) && error == "ambiguous movie descriptor");
 	for (size_t length = 0; length < drm.size(); ++length)
 		CHECK(!readMenuSounds(std::vector<char>(drm.begin(), drm.begin() + length).data(), length, 77, ids, error));
 }

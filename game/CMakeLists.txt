@@ -34,6 +34,7 @@ target_sources(dxhr PRIVATE
 	Actor/PathFollower.cpp
 	Sequencer.cpp
 	SequencerUpdate.cpp
+	Subtitles.cpp
 	video/Usm.cpp
 	video/AdxDecoder.cpp
 	video/VideoAudio.cpp

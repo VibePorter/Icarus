@@ -730,3 +730,46 @@ on Win32. AddressSanitizer: 42/42 on x64 and 44/44 on Win32. Input by hand, the
 finished missions tab and updates while the screen is open were not checked.
 Adding a mission again for an existing id and calling controller-ready lost its
 details in an earlier probe, so refreshing needs more work.
+
+## Subtitles in the game's own movie (2026-12-31)
+
+Spoken lines are drawn by movie 87504 (`MainSubtitles`) of
+`globalscaleformdatabase.drm` instead of an ImGui window. The movie wraps and
+centres the text, sizes its box up to about three lines and fades. Longer texts
+are cut off by the movie itself. `EngineMenu::setSubtitle` calls its `AddLine`
+and `Clear`. If the movie fails, a plain box shows the text. The movie is placed
+twice in the bundle with the same tables, so the loader now accepts that.
+
+`game/Subtitles.cpp` chooses the text, as retail does (0x810750):
+
+* A sound names a text, a kind from 0 to 7, and whether it is shown at all
+  (byte 6). A lower kind is more important: it removes the others, and less
+  important lines are refused. Among equals the newest is shown, and the one
+  before comes back when it ends. A line ends with its voice.
+* `First.//(2.5)\Second.//(4)\Third.` is shown in pieces by the time of the
+  voice, so it stands still with it. 771 of the installed texts are like this
+  and used to show the marks. A few have malformed times, which are read as
+  `atof` does. Tags such as `@MD:` stay, as in retail.
+* A line is hidden while its voice is too far away: at a volume of 0.06 or less,
+  until it is 0.09 again. The volumes of the options do not count.
+
+Differs from retail: lines that a conversation movie would show appear here too,
+as that movie is missing. During a briefing retail refuses kinds above 1, which
+is not done. The order of the kinds is a list in the global database, which is
+0 to 7 in the installed game and taken as that. Subtitles inside videos are
+still missing.
+
+Fonts: the English font has only placeholder outlines for letters such as `ę`
+and `ś`. The table in 86845 has another font for Polish, Russian and Japanese,
+with styles that the reader does not support. It always takes the English row.
+This affects all movies.
+
+Checks: `subtitles` covers pieces, malformed times, importance, returning lines,
+the end and clock of voices, pauses and distance; `movie_script` a movie that is
+placed twice. A temporary probe ran the installed movie with short, long and
+two-line texts and cleared it. 14 pictures of the main menu, options and pause
+menu are the same as before (x64). MSVC 19.44, RelWithDebInfo, Ninja, Rust
+disabled: CTest 47/47 x64 and 49/49 Win32, AddressSanitizer 43/43 and 45/45. One
+x64 test crashed first because of an outdated object file and passed after
+compiling its files again. The game was not run, so drawing in the engine was
+only compiled.

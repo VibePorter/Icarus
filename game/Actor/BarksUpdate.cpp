@@ -35,7 +35,6 @@
 using namespace cdc;
 
 extern GlobalDatabase *globalDatabase;
-extern uint32_t subtitleIndex; // see SoundPlexStream.cpp
 
 namespace {
 
@@ -79,7 +78,6 @@ struct Person : Speaker { // referred to by the sounds that it starts
 	const BarkTable::Bark *bark = nullptr; // valid while the person exists
 	bool tellsEnd = false; // when it was said
 	bool line = false, stopped = false; // of a conversation, and before its stream started
-	uint32_t text = 0; // that the line shows
 	SoundHandle sound; // until its stream starts
 	std::weak_ptr<Speech> speech;
 
@@ -90,21 +88,10 @@ struct Person : Speaker { // referred to by the sounds that it starts
 		return playing && playing->IsPlaying();
 	}
 
-	void EndLine() {
-		if (text && subtitleIndex == text)
-			subtitleIndex = 0;
-		text = 0;
-		line = false;
-	}
-
 	void Speaks(std::shared_ptr<Speech> next) override {
 		speech = next;
-		if (stopped) {
-			subtitleIndex = 0;
+		if (stopped)
 			return next->Stop();
-		}
-		if (line)
-			text = subtitleIndex; // the sound has just shown it
 		Instance *person = findPerson(id);
 		if (!person)
 			return next->Stop();
@@ -235,7 +222,7 @@ void BARK_StopLine(uint32_t id) {
 		speech->Stop();
 	if (Instance *person = findPerson(int32_t(id)); person && person->animComponentV2)
 		person->animComponentV2->StopSpeaking();
-	state.EndLine();
+	state.line = false;
 }
 
 bool BARK_TalkTo(const Instance *player, VectorArg eyes, VectorArg direction) {
@@ -279,14 +266,14 @@ void BARK_Update(float seconds) {
 		if (!person) {
 			if (speech)
 				speech->Stop();
-			state.EndLine();
+			state.line = false;
 			it = people.erase(it);
 			continue;
 		}
 		if (speech && speech->IsPlaying())
 			speech->SetPosition(headOf(*person));
 		if (state.line && !state.IsSpeaking())
-			state.EndLine();
+			state.line = false;
 		if (state.tellsEnd && !state.IsSpeaking()) {
 			state.tellsEnd = false;
 			ended.emplace_back(uint32_t(state.id), state.bark->event);

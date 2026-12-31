@@ -7,10 +7,9 @@
 #include "SoundPlexStream.h"
 #include "Speech.h"
 #include "Voice.h"
+#include "cdcLocale/localstr.h"
 #include "cdcMath/Math.h"
-
-// HACK
-extern uint32_t subtitleIndex;
+#include "game/Subtitles.h"
 
 namespace cdc {
 namespace {
@@ -50,6 +49,11 @@ public:
 			}
 		});
 		return known;
+	}
+	float GetVolume() override {
+		float volume = 0.f;
+		forVoices([&](VoiceImpl& voice) { volume = std::max(volume, voice.m_volume3d); });
+		return volume;
 	}
 	void SetPosition(const Vector& position) override {
 		controls3d.playbackType = 0x101; // 3D
@@ -91,12 +95,14 @@ uint32_t SoundPlexStream::Init() {
 
 	if(!multiplexStream)return false;
 	if(dtpStream->stringIndex12)static_cast<MultiplexStreamImpl*>(multiplexStream)->GetSoundStreamHandler()->bus=AudioBus::Dialog;
-	subtitleIndex = dtpStream->stringIndex12;
 
 	// HACK
 	playing.erase(std::remove_if(playing.begin(), playing.end(), [](auto& speech) { return !speech->IsPlaying(); }), playing.end());
 	auto& speech = playing.emplace_back(std::make_shared<StreamSpeech>(multiplexStream));
 	speech->Play();
+	// TODO: with 2 in the low byte of dword8 a conversation shows the text in retail (0x5F7400)
+	if (dtpStream->stringIndex12 && dtpStream->byte6)
+		Subtitles::Get().Show(dtpStream->stringIndex12, localstr_get(dtpStream->stringIndex12), dtpStream->dwordC, speech);
 	if (m_owner && m_owner->speaker)
 		m_owner->speaker->Speaks(speech);
 

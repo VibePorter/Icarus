@@ -20,13 +20,12 @@
 #include "cdcWorld/stream.h"
 #include "cdcWorld/StreamUnit.h"
 #include "game/Actor/Barks.h"
+#include "game/Subtitles.h"
 
 // Not from retail: there is no movie that shows who speaks, so all texts are normal subtitles
 // and options a plain list, and briefings do not wait for what the player does (0x6BD491).
 
 using namespace cdc;
-
-extern uint32_t subtitleIndex; // see SoundPlexStream.cpp
 
 namespace {
 
@@ -43,14 +42,10 @@ struct Voice : Speaker {
 
 	void Speaks(std::shared_ptr<Speech> next) override {
 		speech = next;
-		if (stopped) {
-			subtitleIndex = 0;
+		if (stopped)
 			return next->Stop();
-		}
-		if (text) // the sound has just shown its own
-			subtitleIndex = text;
-		else
-			text = subtitleIndex;
+		if (text) // over that of the sound
+			Subtitles::Get().Show(text, localstr_get(text), 0, next);
 	}
 };
 
@@ -98,8 +93,6 @@ public:
 			return;
 		voice = std::make_shared<Voice>();
 		voice->text = line.text == 0xFFFF ? 0 : line.text;
-		if (voice->text)
-			subtitleIndex = voice->text;
 		auto *plex = static_cast<dtp::SoundPlex*>(g_resolveSections[7]->GetBasePointer(line.sound));
 		if (!plex)
 			return;
@@ -125,8 +118,6 @@ public:
 		voice->stopped = true;
 		if (const auto speech = voice->speech.lock())
 			speech->Stop();
-		if (voice->text && subtitleIndex == voice->text)
-			subtitleIndex = 0;
 		voice = nullptr;
 	}
 

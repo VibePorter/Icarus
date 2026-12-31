@@ -64,6 +64,7 @@ public:
 	bool m_bPreventVol0Virtual = false; // 25
 	bool m_bStoppedFMOD = false; // 26
 	bool m_held = false;
+	float m_volume3d = 1.f; // of the last update
 
 	friend class VoiceCollection;
 };

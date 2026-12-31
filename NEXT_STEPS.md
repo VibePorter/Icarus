@@ -7,6 +7,7 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 ## Open problems
 
 * FOV, mouse, volumes, subtitles and DX11 brightness/contrast now apply and persist. The brightness/contrast curve needs a retail comparison. Unsupported gameplay options still lack consumers. Load, Tutorials, Credits and key bindings open nothing. Nobody has listened to the menu sounds yet.
+* Subtitles use the game's own movie, checked without the engine only. The fonts are always those of English, so letters such as `ę` and `ś` show as boxes in Polish ([UI_PROGRESS](docs/UI_PROGRESS.md)).
 * U opens the authored missions movie with live assigned data. Up and Down go through the missions and the details follow, checked in the movie player without the engine. Live updates while open, the tab of finished missions and manual input checks remain. A debug journal is used if the movie fails to load.
 * Walking was tried by hand and found good, but only the hangar and Sarif HQ were ever loaded for it.
 * People now block the player, which a walk into everyone in Sarif HQ confirmed. Convex hulls and moving platforms only passed synthetic tests, and nobody has tried any of it by hand ([PLAYER](docs/PLAYER.md)).
