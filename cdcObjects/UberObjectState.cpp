@@ -323,6 +323,14 @@ void UberObjectState::Event(uint32_t index) { // 0x4F0090
 			Command(handler.commands[i]);
 }
 
+void UberObjectState::SendStartEvents(const uint32_t *events, uint32_t count) { // 0x4F25E9
+	if (sentStartEvents)
+		return;
+	sentStartEvents = true;
+	for (uint32_t i = 0; i < count; i++)
+		Event(events[i]);
+}
+
 void UberObjectState::Command(const Prop::Command& command) {
 	const uint32_t s = command.section;
 	Start(s);
@@ -417,6 +425,7 @@ void UberObjectState::Restore(const Saved& saved) {
 		return;
 	const auto shows = [](const Prop::Action& action) { return (action.kind >= 1 && action.kind <= 3) || action.kind == 0x21; };
 	reacted = saved.reacted;
+	sentStartEvents = saved.sentStartEvents;
 	for (uint32_t s = 0; s < sections.size(); s++) {
 		auto& section = sections[s];
 		auto& from = saved.sections[s];

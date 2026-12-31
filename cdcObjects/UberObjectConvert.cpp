@@ -103,8 +103,8 @@ class Converter {
 	bool use(const Block& block, uint32_t at, Prop::Use& out) {
 		static_assert(offsetof(Prop::Use, axis) == 0x1C);
 		copyWords(block, at, at + 0x20, reinterpret_cast<char*>(&out));
-		out.numAugmentations = block.raw(at + 0x24);
-		return array(block, at + 0x20, out.numAugmentations, 1, out.augmentations,
+		out.numPlayerActions = block.raw(at + 0x24);
+		return array(block, at + 0x20, out.numPlayerActions, 1, out.playerActions,
 			[](const Block& entry, uint8_t& id) { id = uint8_t(*entry.start); return true; });
 	}
 

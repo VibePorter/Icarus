@@ -47,8 +47,8 @@ struct UberObjectProp {
 		uint8_t needsFacing; // 18
 		uint8_t byte19;
 		uint32_t axis; // 1C, the side to face: X, Y, Z, -X, -Y, -Z
-		uint8_t *augmentations; // 20, that the player needs
-		uint32_t numAugmentations; // 24
+		uint8_t *playerActions; // 20, there is no prompt during these, 77 for a keypad
+		uint32_t numPlayerActions; // 24
 	};
 	struct Transition {
 		enum Flags : uint8_t { Animate = 1, WaitForAnimation = 2, Chance = 8, Sound = 0x10 };
@@ -272,7 +272,11 @@ struct IntroDataUberObject {
 	enum LinkedElevator : uint8_t { IsElevator = 1, IsElevatorButton = 2 };
 
 	uint32_t type; // 0
-	uint8_t gap4[0x2C-0x4];
+	uint8_t gap4[0x18-0x4];
+	uint32_t *startEvents; // 18, that the object gets once, for example to lock it
+	uint8_t gap1C[0x24-0x1C];
+	uint8_t numStartEvents; // 24
+	uint8_t gap25[0x2C-0x25];
 	uint8_t linkedElevator; // 2C, only in types with links
 	uint8_t gap2D[3];
 	// 30, two words. Ids of the lower and the upper door of an elevator, or for a button a byte that is
@@ -319,6 +323,7 @@ static_assert(sizeof(void*) != 4 || (offsetof(UberObjectProp::SectionProp, motio
 	offsetof(UberObjectProp::SectionProp, attachedTo) == 0xEC && offsetof(IntroDataUberObject, elevatorIds) == 0x30 &&
 	offsetof(IntroDataUberObject, motions) == 0x78 && offsetof(IntroDataUberObject, numMotions) == 0xDC));
 static_assert(sizeof(void*) != 4 || (offsetof(IntroDataUberObject, byte58) == 0x58 &&
+	offsetof(IntroDataUberObject, startEvents) == 0x18 && offsetof(IntroDataUberObject, numStartEvents) == 0x24 &&
 	offsetof(IntroDataUberObject, keycode) == 0x5C && offsetof(IntroDataUberObject, numDefaultPrograms) == 0xE0));
 
 }

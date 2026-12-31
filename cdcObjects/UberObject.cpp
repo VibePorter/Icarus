@@ -250,6 +250,8 @@ void UberObjectComposite::TriggerLinked(uint32_t object, uint32_t trigger) { // 
 }
 
 void UberObjectComposite::Process(float seconds) {
+	if (auto *extra = static_cast<dtp::IntroDataUberObject*>(instance->introData))
+		state->SendStartEvents(extra->startEvents, extra->numStartEvents);
 	state->Process(seconds);
 	MoveSections(seconds);
 	lastTarget = nullptr;
@@ -270,6 +272,16 @@ void UBEROBJECT_Use(const UberObjectTarget& target) {
 		composite->Use(target.section, target.transition);
 }
 
+static bool isKeypad(const dtp::UberObjectProp::Screen& screen) {
+	auto *description = screen.kind == 1 && screen.description ? cdc::getDtp<dtp::ScaleformScreen>(*screen.description) : nullptr;
+	return description && SCREEN_IsKeypad(description->path);
+}
+
+// A computer for example, which would wait forever for its screen to be closed. Not from retail
+static bool needsMissingScreen(const dtp::UberObjectProp::SectionProp& section) {
+	return section.numScreens && std::none_of(section.screens, section.screens + section.numScreens, isKeypad);
+}
+
 // Retail also asks whether others are in the way (Transition::flags & 0x20) and whether the player
 // is busy, which can't be known here.
 bool UberObjectComposite::FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target) { // 0x7095A0
@@ -281,7 +293,8 @@ bool UberObjectComposite::FindTarget(cdc::VectorArg position, cdc::VectorArg dir
 		Instance *section = transition >= 0 && use ? GetSection(i) : nullptr;
 		if (!section || !section->GetTransformComponent().m_matrix)
 			continue;
-		if (use->numAugmentations) // TODO: ask the player, who has none yet
+		// TODO: retail shows no prompt while the player does one of use->playerActions (0x7AF3D0)
+		if (use->numPlayerActions && needsMissingScreen(static_cast<dtp::UberObjectProp*>(instance->object->data)->sectionList[i]))
 			continue;
 		auto *drawable = static_cast<cdc::InstanceDrawable*>(section->instanceDrawable);
 		if (!drawable || drawable->QueryNoDraw())

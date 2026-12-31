@@ -795,4 +795,4 @@ devices, such as computers. A build without ImGui closes a screen at once.
 Checks: `uber_objects`, `dtp_layout`, `movie_startup` and `movie_script` have synthetic
 cases. A temporary probe ran the installed movie: a wrong code was refused and
 0451 accepted, and 14 pictures of the main and pause menu are the same as
-before. The game was not run.
+before. For the game itself see [GAMEPLAY](GAMEPLAY.md).

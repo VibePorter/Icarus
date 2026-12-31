@@ -78,7 +78,8 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 	Block block;
 	if (!block.find(record, address, 1, 0xE1)) return false;
 	auto& out = native.uber;
-	COPY_WORDS(dtp::IntroDataUberObject, type, gap2D, 0, 0x30);
+	COPY_WORDS(dtp::IntroDataUberObject, type, gap4, 0, 0x18);
+	COPY_WORDS(dtp::IntroDataUberObject, gap1C, gap2D, 0x1C, 0x30);
 	COPY_WORDS(dtp::IntroDataUberObject, gap34, numEMail, 0x34, 0x48);
 	out.numConditionalEMail = block.raw(0x4C);
 	out.byte58 = static_cast<uint8_t>(block.start[0x58]);
@@ -91,7 +92,7 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 			return true;
 		});
 	};
-	if (!copyIds(0x48, out.numEMail, native.email) ||
+	if (!copyIds(0x18, out.numStartEvents, native.startEvents) || !copyIds(0x48, out.numEMail, native.email) ||
 		!copyIds(0x88, out.numDefaultPrograms, native.programs)) return false;
 	if (out.HasLinks()) {
 		out.numLinks = static_cast<uint8_t>(block.start[0xD8]);
@@ -124,6 +125,7 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 		loot.items = items.empty() ? nullptr : items.data();
 		return true;
 	})) return false;
+	out.startEvents = native.startEvents.empty() ? nullptr : native.startEvents.data();
 	out.email = native.email.empty() ? nullptr : native.email.data();
 	out.defaultPrograms = native.programs.empty() ? nullptr : native.programs.data();
 	out.loot = native.loot.empty() ? nullptr : native.loot.data();

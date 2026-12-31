@@ -37,6 +37,7 @@ public:
 
 	void Process(float seconds); // the first one enters the initial states
 	void Event(uint32_t handler);
+	void SendStartEvents(const uint32_t *events, uint32_t count); // before the first update, later calls do nothing
 	bool Test(uint32_t query) const; // one of those for scripts
 	void Signal(uint32_t signal); // from Broadcast
 	enum ScreenTrigger : uint32_t { ScreenClosed = 0x14, CodeValid = 0x15, StartHacking = 0x1A };
@@ -77,8 +78,8 @@ private:
 
 public:
 	// For checkpoints. Restoring shows the states, but does not tell scripts and other objects about them again
-	struct Saved { std::vector<Section> sections; uint32_t reacted = 0; };
-	Saved Save() const { return {sections, reacted}; }
+	struct Saved { std::vector<Section> sections; uint32_t reacted = 0; bool sentStartEvents = false; };
+	Saved Save() const { return {sections, reacted, sentStartEvents}; }
 	void Restore(const Saved& saved); // of the same object
 
 private:
@@ -87,6 +88,7 @@ private:
 	UberObjectHost& host;
 	std::vector<Section> sections;
 	uint32_t reacted = 0; // bits of reactions that happen only once
+	bool sentStartEvents = false;
 
 	const Prop::State& StateOf(uint32_t s) const { return prop.sectionList[s].states[sections[s].state]; }
 	bool Holds(const Prop::Query *query) const;

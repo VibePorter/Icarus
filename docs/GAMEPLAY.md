@@ -68,7 +68,7 @@ Gaps:
 
 * Opened doors stayed open at this point. They close since actor sensors work, see above.
 * The box that use looks for stays where the closed door was. Objects could be used through walls at this point, see Collision in PLAYER.md.
-* Not checked: whether somebody is in the way, whether the player is busy, and the two extra visibility checks of Use. Objects that need an augmentation can't be used at all.
+* Not checked: whether somebody is in the way, whether the player is busy, and the two extra visibility checks of Use. Use + 0x20 lists what the player may be doing without getting a prompt (0x7AF3D0, 77 for keypads and computers). It was mistaken for augmentations that the player needs, so no keypad could be used until 2026-12-31. It is not checked now. Computers still can't be used, because their screens are missing.
 * Transition::input tells apart use (8), drawers and cases (10) and breakable walls (14). All of them use the same key.
 * Action 4 is missing. The animations go through the animation graph since then, as in retail, see [ANIMATION](ANIMATION.md).
 * Music changes at once instead of fading. music 1 (load for later) is missing, no shipped script that was scanned calls it.
@@ -116,6 +116,7 @@ Units and instances start their scripts since then, see SCRIPTS.md. Missing nati
 
 A section can move along an axis (SectionProp + 0xB4). cdcObjects/SectionMotion.cpp has the rule of retail (0x70E7A0): speed up, go on at full speed and slow down in time. Action 0x3A tells it where to go, and trigger 0x27 follows when it arrives. The level can change the way, speed and acceleration (IntroDataUberObject + 0x78). Sections that are attached to a moving one, such as the doors of a cabin, go with it, and so does the player who stands on it. Checkpoints keep all of this.
 
+* The level sends events to an object at its first update (IntroDataUberObject + 0x18, count at + 0x24, 0x4F25E9), once and not again after a checkpoint. That is what locks the call button next to a keypad until the code is accepted.
 * Actions 0x50 and 0x51 open and close the outer doors of an elevator (triggers 0x2C and 0x2D), and 0x4D of a button calls it (0x28 down, 0x29 up). The level says which belong together (IntroDataUberObject + 0x2C and + 0x30, converted on x64).
 * Which section another one is attached to (+ 0xE8, + 0xEC) comes from the data of the 113 sections that are attached. The retail code that reads it was not found.
 * Of the 58 shipped sections with motions, those of televisions, two bridges, a scanner and similar move single bones or along another axis. These still send their triggers but stay where they are, and are reported.
@@ -124,4 +125,6 @@ A section can move along an axis (SectionProp + 0xB4). cdcObjects/SectionMotion.
 
 The elevator to the office of Sarif (`0x507D`) needs the code 0451, which calls it up to the laboratory. A temporary program ran its real data through the state machine, with the answers of its script written by hand: the lower doors close, it goes up for 25.4 s, and the cabin and the upper doors open. It closes again after 3 s if nobody went in. With two people inside it stays below.
 
-Checks (MSVC 19.44, RelWithDebInfo, Ninja, Rust disabled): `uber_objects` covers the motion, its data and changes of the level, `intro_layout` the conversion. CTest 47/47 x64 and 49/49 Win32, AddressSanitizer 43/43 and 45/45. The game was not run, so moving the sections and carrying the player in it was only compiled.
+Checks (MSVC 19.44, RelWithDebInfo, Ninja, Rust disabled): `uber_objects` covers the motion, its data and changes of the level, `intro_layout` the conversion. CTest 47/47 x64 and 49/49 Win32, AddressSanitizer 43/43 and 45/45. The game was not run for these.
+
+Later the same day the player found the keypad dead, while the button beside it (`0x50F8`) called the elevator without a code. The two causes are above. An automatic run of the opening level with a temporary build then showed that the button starts locked (state 3), the keypad (`0x5097`) is found from the front at all angles tried, its screen opens, and the accepted code unlocks the button, brings the elevator and opens its doors. The digits were not typed there: the program sent the trigger for a right code. Riding was not tried. `uber_objects` and `intro_layout` cover the start events.

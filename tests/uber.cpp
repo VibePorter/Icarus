@@ -17,7 +17,7 @@ struct If { uint32_t bit; bool wanted; Act act; };
 struct Trans { uint32_t trigger = 0; int32_t target = 0; uint32_t value = 0; std::vector<std::pair<uint32_t, bool>> flags;
     uint32_t options = 0, animation = 0xFFFF; int32_t chance = 0; std::optional<Query> query; std::string message; };
 struct State { Words transitions; std::vector<Act> enter, leave; std::vector<If> enterIf, leaveIf; };
-struct Use { uint32_t kind = 0; float range = 0; uint32_t axis = 0; bool facing = false; std::vector<char> augmentations; };
+struct Use { uint32_t kind = 0; float range = 0; uint32_t axis = 0; bool facing = false; std::vector<char> playerActions; };
 struct Screen { uint32_t kind, index; std::optional<uint32_t> description; };
 struct Motion { uint32_t bone, axis; float from, to, speed, acceleration; };
 struct Section { std::vector<State> states; std::vector<Trans> transitions; uint32_t initial = 0; std::vector<char> flags; Use use; std::vector<Screen> screens; std::vector<Motion> motions; int32_t attachedTo = -1; };
@@ -64,7 +64,7 @@ struct Writer {
     void use(uint32_t at, const Use& u) {
         part.put(at, u.kind), part.put(at + 4, bits(u.range)), part.put(at + 0x1C, u.axis);
         part.bytes[at + 0x18] = u.facing;
-        array(at, 0x24, 0x20, 1, u.augmentations, [&](uint32_t a, char id) { part.bytes[a] = id; });
+        array(at, 0x24, 0x20, 1, u.playerActions, [&](uint32_t a, char id) { part.bytes[a] = id; });
     }
     void section(uint32_t at, const Section& s) {
         use(at + 0x120, s.use);
@@ -526,15 +526,15 @@ static void malformed() {
         CHECK(p.sectionList[0].states[0].transitions[1] == &p.sectionList[0].transitions[1]);
         CHECK(!p.sectionList[1].states && p.reactions[0].queries[0]->conditions[0].kind == 1);
         CHECK(!std::memcmp(p.sectionList[0].pad148 + 0x2EC - 0x148, "\xFE\xCA", 2));
-        CHECK(p.use.kind == 4 && p.use.range == 2.f && p.use.axis == 3 && p.use.needsFacing && p.use.numAugmentations == 2 && p.use.augmentations[1] == 7);
-        CHECK(p.sectionList[0].use.kind == 6 && !p.sectionList[1].use.kind && !p.sectionList[1].use.augmentations);
+        CHECK(p.use.kind == 4 && p.use.range == 2.f && p.use.axis == 3 && p.use.needsFacing && p.use.numPlayerActions == 2 && p.use.playerActions[1] == 7);
+        CHECK(p.sectionList[0].use.kind == 6 && !p.sectionList[1].use.kind && !p.sectionList[1].use.playerActions);
     }
     if (!native) return; // the 32-bit engine uses the data as it is
     auto refuse = [&](const Part& p) { CHECK(!Loaded(p).valid); };
     const auto& links = good.fixups[0];
     for (size_t i = 0; i < links.size(); i += 2) { // each pointer
         Part p = good;
-        p.fixups[0][i + 1] = uint32_t(good.bytes.size()) - 1; // too short for the flags and augmentations, unaligned for the others
+        p.fixups[0][i + 1] = uint32_t(good.bytes.size()) - 1; // too short for the flags and player actions, unaligned for the others
         refuse(p);
         p = good;
         p.fixups[0].erase(p.fixups[0].begin() + i, p.fixups[0].begin() + i + 2);
@@ -713,7 +713,32 @@ static void checkpoints() {
     CHECK(other.state.GetState(0) == 0 && other.host.take() == "a1");
 }
 
+// What the level sends to an object as it starts, here to lock the button of an elevator
+static void startEvents() {
+    Object o;
+    Section button{{{{0}}, {}, {{1}}}, {{0x13, 1}, {LOCAL, 0, 5}}};
+    o.sections = {button};
+    o.handlers = {{{{0, 1, 2}}}, {{{0, 4, 5}}}}; // lock, unlock
+    const uint32_t lock[] = {0, 77}; // there is no such event
+    Run run(o);
+    run.state.SendStartEvents(lock, 2);
+    run.state.Process(.1f), IS(0, 2);
+    CHECK(run.state.FindUse(0) == -1);
+    run.state.Event(1), IS(0, 0);
+    run.state.SendStartEvents(lock, 2), IS(0, 0); // only once
+    CHECK(run.state.GetState(0) == 0);
+
+    Run restored(o); // also after a checkpoint
+    restored.state.Restore(run.state.Save());
+    restored.state.SendStartEvents(lock, 2);
+    CHECK(restored.state.GetState(0) == 0);
+
+    Run open(o);
+    open.state.SendStartEvents(nullptr, 0);
+    open.state.Process(.1f), IS(0, 0);
+}
+
 int main() {
-    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), motions(), checkpoints();
+    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), motions(), checkpoints(), startEvents();
     std::puts("states, queries, commands, nesting, transitions, signals, uses, rays and malformed data checked");
 }
