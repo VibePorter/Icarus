@@ -37,6 +37,7 @@ UserDataComponent* UserDataComponent::CreateIfNeeded(Instance*) { std::abort(); 
 
 static std::string gameCalls; // see gamevalues.cpp for what they do
 static ScriptObject* gameGlobals;
+void MOVEMENT_Fall(Instance*) {}
 void GAME_HideHud() { gameCalls += "hide "; }
 void GAME_ShowHud() { gameCalls += "show "; }
 void GAME_ChangeLevel(const LevelChange& to) { gameCalls += "level" + std::to_string(to.unit) + ":" + std::to_string(to.spawnPoint) + " "; }

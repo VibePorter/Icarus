@@ -39,6 +39,7 @@ public:
 	// What a dynamic fragment plays, false without an answer. Message 0x7D2
 	virtual bool Animation(uint32_t slot, AnimAnswer& answer) = 0;
 	virtual AnimGraphChoice Standing() = 0; // see AnimGraph_Choose
+	virtual bool Walking(AnimAnswer& answer) { return false; } // whether they walk now, and with what
 };
 
 // A pipeline that is running, and the wires that its inputs lead to
@@ -84,6 +85,7 @@ public:
 	AnimStateGraph *root = nullptr; // null if the object has no usable graph
 	bool character = false; // see AnimPose::KeepBindOffsets
 	uint32_t step = 0; // of Update. Nodes with several outputs go on once in each
+	uint32_t movementStep = ~0u; // the last one in which the movement of a character was shown
 
 	void Capture(IAnimGraphNode& node, AnimPose& pose); // the pose of a node
 	bool CopyPose(AnimPose& pose); // the last one of the instance, false without

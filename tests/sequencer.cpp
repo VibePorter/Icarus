@@ -146,7 +146,7 @@ static void commands() {
         return read(w.finish(), g);
     };
     Graph g;
-    for (auto [kind, a, b] : {std::array<uint32_t, 3>{A::Person, 1, 1}, {A::Player, A::MoveTo, 1}, {A::Player, A::Input, 0}, {A::Player, A::ResetEffects, 500},
+    for (auto [kind, a, b] : {std::array<uint32_t, 3>{A::Person, 1, 1}, {A::Person, 0, 3}, {A::Player, A::MoveTo, 1}, {A::Player, A::Input, 0}, {A::Player, A::ResetEffects, 500},
                               {A::Screen, A::Hud, 1}, {A::Screen, A::Mute, 0}, {A::Screen, 77, 77}}) {
         CHECK(one(kind, a, b, g));
         const auto& action = g.nodes[0].actions[0];
@@ -155,6 +155,17 @@ static void commands() {
     Writer w;
     w.steps({{A::Screen, w.words({A::Fade, 1, bits(1.4f)})}}, {});
     CHECK(read(w.finish(), g) && g.nodes[0].actions[0].args[1] == 1 && g.nodes[0].actions[0].args[2] == bits(1.4f));
+    auto turn = [](uint32_t player, uint32_t index, bool linked, Graph& g) {
+        Writer w;
+        w.table(0x10, 0x14, 2, {0x5071, 0x5072});
+        const uint32_t data = w.words({1, 0, 0}), target = w.words({player, index});
+        if (linked) w.part.local(data + 8, target);
+        w.steps({{A::Person, data}}, {});
+        return read(w.finish(), g);
+    };
+    CHECK(turn(1, ~0u, true, g) && g.nodes[0].actions[0].args[0] == 1 && g.nodes[0].actions[0].args[2] == A::ThePlayer);
+    CHECK(turn(0, 1, true, g) && g.nodes[0].actions[0].args[2] == 1);
+    CHECK(!turn(0, 2, true, g));
     CHECK(!one(A::Person, 2, 1, g) && !one(A::Player, A::MoveTo, 2, g)); // no such instance
 }
 

@@ -52,9 +52,9 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Sensors and trigger volumes | Partly | See the player and objects, not enemies or bodies |
 | Object states and timed updates | Partly | Some object animation graphs run; many effects and actions are skipped and reported |
 | Body of the player | Missing | Hidden, no animation |
-| Characters | Partly | Calm animation graphs run so people stand and breathe, and they look at a player who comes near. Those who have lines answer when addressed with Use, with moving faces. They do not walk or fight |
+| Characters | Partly | Calm animation graphs run so people stand and breathe, and they look at a player who comes near. Those who have lines answer when addressed with Use, with moving faces. They can walk over the navigation mesh and turn, but only a debug button sends them; not tried in the game ([MOVEMENT](MOVEMENT.md)). They do not fight |
 | Conversations with people | Untested | Lines, texts and answers are written and pass synthetic tests, but none was started in the game yet. Animations, moods, cameras, shops and social steps are missing |
-| Health and damage | Partly | The player and people have health as in retail, and falls and scripts can hurt them. Death of the player starts the level again; people don't fall down. Not tried in the game ([HEALTH](HEALTH.md)) |
+| Health and damage | Partly | The player and people have health as in retail, and falls and scripts can hurt them. Death of the player starts the level again; people fall over stiffly, without a ragdoll. Not tried in the game ([HEALTH](HEALTH.md)) |
 | Weapons, augmentations, hacking | Missing | The player starts with items and upgrades, but they have no effect. Inventory and augmentations have debug windows only |
 | Briefings and commentary | Partly | Play with subtitles, F starts commentary if the option is on, arrow keys and Enter answer choices. Few steps are missing, and nobody has listened to them |
 | Objectives | Partly | Scripts can change them; U opens the authored missions movie with live assigned data and falls back to a debug journal on failure. Mouse selection switched details in a two-mission smoke check; keyboard selection is unfinished. No rewards, notifications or saved progression |

@@ -10,6 +10,7 @@
 #include "cdcAnim/AnimPoseNode.h"
 #include "cdcAnim/AnimStateGraph.h"
 #include "cdcAnim/AnimTransition.h"
+#include "cdcAnim/BodyFall.h"
 #include "cdcAnim/FaceFx.h"
 #include "cdcAnim/IAnimGraphNode.h" // for cdc::AnimContextData
 #include "cdcKit/Animation/anitracker.h"
@@ -106,6 +107,8 @@ void AnimComponentV2::Init(dtp::Model *model) {
 void AnimComponentV2::Update(float fFrameTime) {
 	if (fFrameTime < 0.0f)
 		fFrameTime = 1/30.f  * 30; // TODO
+	if (fall)
+		return fall->Update(fFrameTime / 30.f);
 	if (face && fFrameTime > 0.f)
 		face->Update(fFrameTime / 30.f);
 	if (game)
@@ -226,6 +229,34 @@ void AnimComponentV2::StopSpeaking() {
 		face->Stop();
 }
 
+bool AnimComponentV2::ShowsMovement() const {
+	return game && game->run.movementStep == game->run.step;
+}
+
+float AnimComponentV2::ChooseWalk() {
+	const Object *object = instance->object;
+	const dtp::NpcMovement *movement = game && object && object->dtpData ? AnimGraph_Movement(*object->dtpData) : nullptr;
+	if (!movement)
+		return 0.f;
+	const AnimGraphChoice choice = MovementWalking(*movement, actorAiState, AnimGraphRun::Random());
+	const dtp::AnimEntry *entry = game->run.Entry({choice.animation, choice.list});
+	const int32_t i = entry && entry->animID ? ANITRACKER_FindAnimation(entry->animID) : -1;
+	const float speed = i != -1 && aniTracker[i].animationData ? AnimFragment_Speed(*aniTracker[i].animationData, model) : 0.f;
+	if (speed > 0.f)
+		game->walk = {choice.animation, choice.list, 1};
+	return speed;
+}
+
+void AnimComponentV2::Walk(bool walks) {
+	if (game)
+		game->walks = walks;
+}
+
+void AnimComponentV2::Fall(float x, float y) {
+	if (!fall)
+		fall = std::make_unique<BodyFall>(x, y);
+}
+
 void AnimComponentV2::SetSectionAnimation(uint16_t animation, int8_t loop) {
 	if (game)
 		game->section = {animation == 0xFFFF ? -1 : int32_t(animation), 0, loop};
@@ -280,6 +311,10 @@ void AnimComponentV2::BuildSegTransforms() {
 		matrices[i].m[3][1] = animSegments[i].trans.y;
 		matrices[i].m[3][2] = animSegments[i].trans.z;
 		matrices[i] = matrices[modelSegments[i].parent] * matrices[i];
+	}
+	if (fall) {
+		const float *feet = matrices[parent0].m[3];
+		fall->Apply(matrices, numSegments, {feet[0], feet[1], feet[2], 0.f});
 	}
 	// HACK for as long as we don't have a proper cloth sim
 	for (int i=numSegments; i<numSegments2; i++) {

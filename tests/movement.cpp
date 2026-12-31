@@ -1,0 +1,264 @@
+#include "cdcAnim/BodyFall.h"
+#include "cdcCollide/NavMesh.h"
+#include "game/Actor/PathFollower.h"
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <random>
+#include <string>
+#include <vector>
+
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #x); std::abort(); } } while (0)
+
+// Ways over navigation meshes in the format of the game, people who follow them, and falling over.
+using namespace cdc;
+
+static bool near(float a, float b, float e = 0.01f) { return std::fabs(a - b) <= e; }
+static bool near(VectorArg a, float x, float y, float z, float e = 0.01f) { return near(a.x, x, e) && near(a.y, y, e) && near(a.z, z, e); }
+
+// A map of squares of 100 units. '#' is a wall, letters are higher floors. Areas next to each other are joined.
+using Map = std::vector<const char*>;
+struct Image {
+    std::vector<char> bytes;
+    void word(uint32_t v) { bytes.insert(bytes.end(), reinterpret_cast<char*>(&v), reinterpret_cast<char*>(&v) + 4); }
+    void real(float f) { uint32_t v; std::memcpy(&v, &f, 4); word(v); }
+    void put(size_t at, uint32_t v) { std::memcpy(bytes.data() + at, &v, 4); }
+    uint32_t get(size_t at) const { uint32_t v; std::memcpy(&v, bytes.data() + at, 4); return v; }
+
+    Image() {
+        for (uint32_t v : {~0u, 0u, 2u, 0u, 0u, 0u, 0u, 0x10000u, 0u, 0u, 0u, 0u, 0u}) word(v); // the first word is not part of it
+    }
+    static bool open(const Map& map, int x, int y) {
+        return y >= 0 && y < int(map.size()) && x >= 0 && x < int(std::strlen(map[y])) && map[y][x] != '#';
+    }
+    // `height` gives that of a corner
+    void graph(uint32_t layer, float radius, const Map& map, const std::function<float(int, int)>& height = [](int, int) { return 0.f; }) {
+        const size_t start = bytes.size();
+        for (uint32_t v : {0x1Cu, layer, 0u, 0u}) word(v);
+        real(400), real(30), real(radius);
+        while (bytes.size() < start + 0x13C) word(0);
+        std::vector<uint32_t> offsets;
+        uint32_t next = 0x13C;
+        for (int y = 0; y < int(map.size()); y++) for (int x = 0; x < int(std::strlen(map[y])); x++) offsets.push_back(open(map, x, y) ? (next += 0x94) - 0x94 : 0);
+        const int width = int(std::strlen(map[0]));
+        for (int y = 0; y < int(map.size()); y++) for (int x = 0; x < width; x++) {
+            if (!open(map, x, y)) continue;
+            for (int i = 0; i < 4; i++) word(0);
+            real(x * 100 + 50.f), real(y * 100 + 50.f), real((height(x, y) + height(x + 1, y) + height(x, y + 1) + height(x + 1, y + 1)) / 4);
+            real(71);
+            for (uint32_t v : {~0u, 0u, 0xABCD0084u, 0u, 0u}) word(v);
+            const int corners[4][2] {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, sides[4][2] {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+            for (int i = 0; i < 4; i++) {
+                const int nx = x + sides[i][0], ny = y + sides[i][1], cx = x + corners[i][0], cy = y + corners[i][1];
+                word(open(map, nx, ny) ? offsets[ny * width + nx] : 0);
+                real(cx * 100.f), real(cy * 100.f), real(height(cx, cy));
+                word(0), word(0);
+            }
+        }
+        put(start + 8, uint32_t(bytes.size() - start - 0x13C));
+        for (int i = 0; i < 5; i++) word(0xCDCDCDCD); // the tree
+        put(start + 12, uint32_t(bytes.size() - start));
+        put(4 + 8, uint32_t(bytes.size() - 4 - 0x18));
+        put(4 + 0x2C, get(4 + 0x2C) + 1);
+    }
+    bool read(NavMesh& mesh, uint32_t layer = NavMesh::People) const { return NavMesh::Read(bytes.data(), bytes.size(), layer, mesh); }
+};
+
+static float length(const std::vector<Vector>& path) {
+    float sum = 0;
+    for (size_t i = 1; i < path.size(); i++) sum += std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+    return sum;
+}
+
+static void reading() {
+    Image image;
+    image.graph(4, 948, {"."});
+    image.graph(1, 95, {"..", ".#"});
+    image.graph(3, 185, {"..."});
+    NavMesh mesh;
+    CHECK(image.read(mesh) && mesh.layer == 1 && mesh.radius == 95 && mesh.areas.size() == 3 && mesh.edges.size() == 12);
+    CHECK(mesh.edges[1].neighbour == 1 && mesh.edges[2].neighbour == 2 && mesh.edges[0].neighbour == -1);
+    CHECK(image.read(mesh, 4) && mesh.areas.size() == 1);
+    CHECK(image.read(mesh, 6) && mesh.layer == 1); // for the smallest ones instead
+    CHECK(!NavMesh::Read(nullptr, 1000, 1, mesh) && mesh.areas.empty());
+    for (size_t size = 0; size < image.bytes.size(); size++) { // on the heap, for AddressSanitizer
+        const std::vector<char> part(image.bytes.begin(), image.bytes.begin() + size);
+        CHECK(!NavMesh::Read(part.data(), size, 1, mesh) && mesh.areas.empty());
+    }
+    const size_t first = 4 + 0x30, area = first + 0x13C;
+    Image one;
+    one.graph(1, 95, {".."});
+    for (auto [at, value] : {std::pair<size_t, uint32_t>{4, 1}, {8, 3}, {12, 0x7FFFFFFF}, {first, 0x1B}, {first + 8, 0x7FFFFFF0}, {first + 8, 0x90},
+                             {first + 12, 0x7FFFFFFF}, {first + 12, 8}, {first + 0x18, 0x7FC00000}, {area + 0x10, 0x7F800000}, {area + 0x28, 2}, {area + 0x28, 0x7F},
+                             {area + 0x34 + 24, 0x140}, {area + 0x38, 0x7FC00000}}) {
+        Image bad = one;
+        bad.put(at, value);
+        CHECK(!bad.read(mesh) && mesh.areas.empty());
+    }
+    std::mt19937 rng(3); // whatever is in it, nothing outside of it is read
+    for (int i = 0; i < 20000; i++) {
+        Image bad = image;
+        for (int k = 0; k < 3; k++) bad.put(rng() % (bad.bytes.size() / 4) * 4, rng() % 2 ? rng() : rng() % 1000);
+        std::vector<Vector> path;
+        if (bad.read(mesh)) mesh.FindPath({50, 50, 0, 0}, {50, 150, 0, 0}, 1000, path);
+    }
+}
+
+static void paths() {
+    NavMesh mesh;
+    std::vector<Vector> path;
+    {
+        Image image;
+        image.graph(1, 95, {"....", ".##.", ".##.", "...."});
+        CHECK(image.read(mesh));
+        CHECK(mesh.Find({50, 50, 0, 0}, 0) == 0 && mesh.Find({150, 150, 0, 0}, 40) == -1);
+        Vector on;
+        CHECK(mesh.Find({150, 120, 10, 0}, 60, &on) == 1 && near(on, 150, 100, 0));
+        CHECK(mesh.Find({50, 50, 470, 0}, 0) == 0 && mesh.Find({50, 50, 480, 0}, 0) == -1 && mesh.Find({50, 50, -320, 0}, 0) == -1);
+        CHECK(mesh.FindPath({20, 20, 0, 0}, {30, 40, 0, 0}, 0, path) && path.size() == 2 && near(path[1], 30, 40, 0));
+        CHECK(mesh.FindPath({20, 20, 0, 0}, {20, 20, 0, 0}, 0, path) && path.size() == 1); // there already
+        // Straight on, and around the corner of the walls
+        CHECK(mesh.FindPath({10, 50, 0, 0}, {390, 60, 0, 0}, 0, path) && near(length(path), std::hypot(380.f, 10.f), .1f));
+        CHECK(mesh.FindPath({50, 350, 0, 0}, {350, 50, 0, 0}, 0, path));
+        const float around = 2 * std::hypot(50.f, 250.f);
+        CHECK(near(length(path), around, .1f) && near(path.front(), 50, 350, 0) && near(path.back(), 350, 50, 0));
+        bool corner = false;
+        for (const Vector& p : path) corner |= near(p, 100, 100, 0) || near(p, 300, 300, 0);
+        CHECK(corner);
+        CHECK(!mesh.FindPath({150, 150, 0, 0}, {50, 50, 0, 0}, 10, path) && path.empty()); // it is in the wall
+    }
+    {
+        Image image;
+        image.graph(1, 95, {".#.", ".#.", ".#."});
+        CHECK(image.read(mesh) && !mesh.FindPath({50, 50, 0, 0}, {250, 50, 0, 0}, 0, path) && path.empty());
+    }
+    { // The floor rises in the middle: the way follows it
+        Image image;
+        image.graph(1, 95, {"..."}, [](int x, int) { return x >= 2 ? 80.f : 0.f; });
+        CHECK(image.read(mesh) && mesh.FindPath({50, 50, 0, 0}, {250, 50, 80, 0}, 0, path));
+        CHECK(path.size() == 4 && near(path[1], 100, 50, 0) && near(path[2], 200, 50, 80) && near(path[3], 250, 50, 80));
+        Vector on;
+        CHECK(mesh.Find({150, 50, 30, 0}, 0, &on) == 1 && near(on, 150, 50, 40));
+    }
+    // On random maps: a way exists if a flood finds one, stays on the floor and is no longer than the way from square to square
+    std::mt19937 rng(11);
+    int found = 0;
+    for (int round = 0; round < 400; round++) {
+        std::vector<std::string> rows(8, std::string(8, '.'));
+        for (auto& row : rows) for (char& c : row) if (rng() % 10 < 3) c = '#';
+        rows[0][0] = rows[7][7] = '.';
+        Map map;
+        for (const auto& row : rows) map.push_back(row.c_str());
+        std::vector<int> steps(64, -1), queue {0};
+        steps[0] = 0;
+        for (size_t i = 0; i < queue.size(); i++) {
+            const int x = queue[i] % 8, y = queue[i] / 8;
+            for (auto [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}})
+                if (x + dx < 8 && y + dy < 8 && Image::open(map, x + dx, y + dy) && steps[(y + dy) * 8 + x + dx] < 0)
+                    steps[(y + dy) * 8 + x + dx] = steps[queue[i]] + 1, queue.push_back((y + dy) * 8 + x + dx);
+        }
+        Image image;
+        image.graph(1, 95, map);
+        CHECK(image.read(mesh));
+        const bool there = mesh.FindPath({50, 50, 0, 0}, {750, 750, 0, 0}, 0, path);
+        CHECK(there == (steps[63] >= 0));
+        if (!there) continue;
+        found++;
+        CHECK(near(path.front(), 50, 50, 0) && near(path.back(), 750, 750, 0) && length(path) <= steps[63] * 100 + .1f);
+        for (size_t i = 1; i < path.size(); i++)
+            for (int k = 0; k <= 50; k++) {
+                const float t = k / 50.f;
+                CHECK(mesh.Find({path[i - 1].x + (path[i].x - path[i - 1].x) * t, path[i - 1].y + (path[i].y - path[i - 1].y) * t, 0, 0}, .1f) >= 0);
+            }
+    }
+    CHECK(found > 50 && found < 390);
+}
+
+static void following() {
+    PathFollower p;
+    CHECK(near(PathFollower::YawTo({0, -5, 0, 0}, 9), 0) && near(PathFollower::YawTo({5, 0, 0, 0}, 9), 1.5708f) && PathFollower::YawTo({0, 0, 5, 0}, 9) == 9);
+    p.Update(1, false);
+    CHECK(!p.IsBusy() && near(p.position, 0, 0, 0));
+    // Behind: turns before it walks
+    p.Walk({{0, 0, 0, 0}, {0, 300, 0, 0}, {300, 300, 30, 0}}, 400);
+    p.Update(.1f, false);
+    CHECK(p.IsBusy() && !p.IsWalking() && near(p.position, 0, 0, 0) && near(std::fabs(p.yaw), .35f));
+    float time = 0, before = p.yaw;
+    while (p.IsBusy() && time < 10) {
+        const Vector at = p.position;
+        p.Update(1 / 30.f, false), time += 1 / 30.f;
+        CHECK(std::hypot(p.position.x - at.x, p.position.y - at.y) <= 400 / 30.f + .01f);
+        CHECK(std::fabs(std::remainder(p.yaw - before, 6.2831853f)) <= PathFollower::turnRate / 30 + .001f);
+        before = p.yaw;
+    }
+    CHECK(near(p.position, 300, 300, 30) && !p.IsWalking() && time > 1.5f && time < 4);
+    // Somebody in the way
+    p.Walk({{300, 300, 30, 0}, {600, 300, 30, 0}}, 400);
+    for (int i = 0; i < 60; i++) p.Update(1 / 30.f, true);
+    CHECK(p.IsBusy() && !p.IsWalking() && near(p.position, 300, 300, 30) && near(p.Ahead(), 1, 0, 0));
+    p.Update(0, false);
+    CHECK(near(p.position, 300, 300, 30));
+    p.Update(5, false);
+    CHECK(!p.IsBusy() && near(p.position, 600, 300, 30));
+    // On the spot, the short way
+    p.yaw = 3;
+    p.Turn(-3);
+    p.Update(.01f, false);
+    CHECK(p.IsBusy() && p.yaw > 3);
+    p.Update(1, false);
+    CHECK(!p.IsBusy() && near(p.yaw, -3) && near(p.position, 600, 300, 30));
+    p.Walk({{0, 0, 0, 0}}, 1), p.Stop();
+    CHECK(!p.IsBusy() && near(p.Ahead(), 0, 0, 0));
+}
+
+static Matrix at(float x, float y, float z) {
+    Matrix m {};
+    m.m[0][0] = m.m[1][1] = m.m[2][2] = m.m[3][3] = 1;
+    m.m[3][0] = x, m.m[3][1] = y, m.m[3][2] = z;
+    return m;
+}
+
+static void falling() {
+    const Vector feet {100, 200, 300, 0};
+    for (float direction : {0.f, 1.f, 2.5f, 4.f}) {
+        const float x = std::cos(direction), y = std::sin(direction);
+        BodyFall fall(x * 3, y * 3);
+        float last = 0, time = 0;
+        for (; !fall.IsOver() && time < 5; time += 1 / 30.f) {
+            fall.Update(1 / 30.f);
+            CHECK(fall.Angle() >= last && fall.Angle() <= BodyFall::flat);
+            last = fall.Angle();
+            Matrix bones[] {at(100, 200, 300), at(100, 200, 850)};
+            fall.Apply(bones, 2, feet);
+            CHECK(bones[0].m[3][2] >= 300 && bones[1].m[3][2] >= 300);
+        }
+        CHECK(time > .4f && time < 1.5f);
+        Matrix bones[] {at(100, 200, 300), at(100, 200, 850), at(100 + 30 * x, 200 + 30 * y, 700)};
+        fall.Apply(bones, 3, feet);
+        const float *head = bones[1].m[3], *chest = bones[2].m[3];
+        CHECK(near(head[0], 100 + 550 * x, .1f) && near(head[1], 200 + 550 * y, .1f));
+        CHECK(near(chest[2], 300 + BodyFall::thickness, .1f) && head[2] > chest[2]); // it lies on what was in front
+        for (int i = 0; i < 3; i++) { // the axes stay of length one
+            const float *v = bones[1].m[i];
+            CHECK(near(v[0] * v[0] + v[1] * v[1] + v[2] * v[2], 1));
+        }
+        CHECK(near(bones[1].m[2][0], x) && near(bones[1].m[2][1], y)); // up is where it fell
+    }
+    BodyFall lies(1, 0); // somebody who is down already
+    Matrix bones[] {at(100, 200, 310), at(200, 200, 330)};
+    lies.Apply(bones, 2, feet);
+    CHECK(lies.IsOver());
+    lies.Update(1);
+    lies.Apply(bones, 2, feet);
+    CHECK(bones[1].m[3][0] == 200 && bones[1].m[3][2] == 330);
+}
+
+int main() {
+    reading();
+    paths();
+    following();
+    falling();
+    std::puts("movement passed");
+}

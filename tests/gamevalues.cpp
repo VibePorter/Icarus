@@ -55,6 +55,8 @@
 
 static std::map<uint32_t, Instance*> instances;
 static Instance* animationTarget;
+static Instance* fallen;
+void MOVEMENT_Fall(Instance* instance) { fallen = instance; }
 static int32_t animationTrigger;
 static Instance* barkSpeaker;
 static uint32_t barkEvent;
@@ -692,9 +694,9 @@ int main() {
             InstanceManager::s_instances.push_back(&person);
             HEALTH_Damage(&person, 30, 0);
             HEALTH_Update(1);
-            CHECK(HEALTH_Of(&person)->Total() == 70);
+            CHECK(HEALTH_Of(&person)->Total() == 70 && !fallen);
             HEALTH_Kill(&person, 7);
-            CHECK(HEALTH_Of(&person)->IsUnconscious() && !HEALTH_Of(nullptr));
+            CHECK(HEALTH_Of(&person)->IsUnconscious() && !HEALTH_Of(nullptr) && fallen == &person);
             InstanceManager::s_instances.pop_back();
             delete person.userDataComponent;
             person.userDataComponent = nullptr;

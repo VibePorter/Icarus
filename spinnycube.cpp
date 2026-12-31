@@ -142,6 +142,7 @@
 #include "cdcSound/srmusic.h"
 #include "cdcCollide/Walk.h"
 #include "cdcWorld/CollisionWorld.h"
+#include "game/Actor/MovementUpdate.h"
 #include "cdcWorld/GameTracker.h"
 #include "cdcWorld/Inspector.h"
 #include "cdcWorld/Instance.h"
@@ -1949,6 +1950,7 @@ int spinnyCube(HWND window,
 			UpdateTriggerVolumes(player ? player->instance : nullptr, feet);
 			BARK_Update(gameTrackerX.seconds);
 			UpdateLookAtPlayer(player ? player->instance : nullptr, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, camera.cameraPosition, gameTrackerX.seconds);
+			MOVEMENT_Update(player && player->instance, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, gameTrackerX.seconds);
 		}
 
 		cdc::G2Instance_UpdateAllAnimComponents(gameTrackerX.seconds * 30.f);
@@ -3142,6 +3144,15 @@ int spinnyCube(HWND window,
 				if (ImGui::Button("Heal")) health->Heal(25.f);
 				ImGui::SameLine();
 				if (ImGui::Button("Kill")) HEALTH_Kill(uiact.selectedInstance, HealthSystem::PlainKill);
+			}
+			if (uiact.selectedInstance->objectFamilyId == 0x53) {
+				const cdc::Vector3 feet = camera.getFeet();
+				const cdc::Vector here {feet.x, feet.y, feet.z, 0.f};
+				if (ImGui::Button("Walk to me")) MOVEMENT_WalkTo(uiact.selectedInstance, here);
+				ImGui::SameLine();
+				if (ImGui::Button("Turn to me")) MOVEMENT_TurnTo(uiact.selectedInstance, here);
+				ImGui::SameLine();
+				if (ImGui::Button("Stop")) MOVEMENT_Stop(uiact.selectedInstance);
 			}
 			buildUI(uiact, uiact.selectedInstance);
 			ImGui::End();

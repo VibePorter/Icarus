@@ -59,4 +59,7 @@ static_assert(sizeof(void*) != 4 || sizeof(AnimFragment) == 0x60);
 
 BoneMap *GenerateIDMaps(AnimFragment *fragment, dtp::Model *model);
 
+// How fast the root bone goes over the floor, in units per second. 0 if the animation does not move it
+float AnimFragment_Speed(const AnimFragment& fragment, dtp::Model *model);
+
 }

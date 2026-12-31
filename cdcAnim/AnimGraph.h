@@ -41,6 +41,9 @@ const dtp::NpcMovement *AnimGraph_Movement(const dtp::ObjectBaseData& data);
 // and to have not moved.
 AnimGraphChoice MovementStanding(const dtp::NpcMovement& movement, uint32_t aiState);
 
+// One that they walk with, of the calm mode. `random` is from 0 to 1. None if there is no such animation
+AnimGraphChoice MovementWalking(const dtp::NpcMovement& movement, uint32_t aiState, float random);
+
 // A bone set of an object, null for all bones: for number 0xFFFF and if the object has no such set. 0x45D980
 const BoneSet *AnimGraph_BoneSet(const Object& object, uint16_t number);
 

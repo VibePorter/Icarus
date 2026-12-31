@@ -29,6 +29,8 @@ target_sources(dxhr PRIVATE
 	GameState.cpp
 	Actor/HealthSystem.cpp
 	Actor/HealthUpdate.cpp
+	Actor/MovementUpdate.cpp
+	Actor/PathFollower.cpp
 	Sequencer.cpp
 	SequencerUpdate.cpp
 	video/Usm.cpp

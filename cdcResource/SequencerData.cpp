@@ -95,7 +95,17 @@ struct Reader : GraphReader {
 			action.args[0] = action.args[3];
 			action.args[1] = action.args[2] = action.args[3] = 0;
 			return true;
-		case A::Line: case A::Bark: case A::Instance: case A::Person:
+		case A::Person:
+			if (action.args[1] == 0) { // 0x6DA8D7
+				SharedBlock target;
+				if (!block.follow(8, address) || !open(target, address, 2, 4))
+					return false;
+				action.args[2] = target.start[0] ? A::ThePlayer : target.raw(4);
+				if (action.args[2] != A::ThePlayer && !known(action.args[2]))
+					return false;
+			}
+			return known(action.args[0]);
+		case A::Line: case A::Bark: case A::Instance:
 			return known(action.args[0]);
 		case A::Player:
 			return action.args[0] != A::MoveTo || known(action.args[1]);

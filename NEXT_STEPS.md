@@ -19,6 +19,7 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 * People answer when addressed with Use. Nobody has tried it by hand ([ANIMATION](docs/ANIMATION.md)).
 * Conversations with people have lines, texts and answers, but only passed synthetic tests: none has been started in the game yet ([SCRIPTS](docs/SCRIPTS.md)).
 * Health, falls, and death with a restart of the level only passed synthetic tests ([HEALTH](docs/HEALTH.md)).
+* People can walk, turn and fall over, but nobody has seen it in the game. Try the buttons in the Instance window in Sarif HQ ([MOVEMENT](docs/MOVEMENT.md)).
 * The same run reported what is still missing there: `actorplayer` 40 and 45, ending the effects and actions of the player (graphs), pickups in the second store, and action 1c of uber object `50fa`.
 * Not run lately: Rust, GNU, Linux, and any comparison with retail at run time.
 
@@ -27,7 +28,7 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 1. Cinematics of the opening level: trying the camera, the people and the sound in the game ([SCRIPTS](docs/SCRIPTS.md)). Then follow graph `0x7ce7` through the exit to `det_sarif_industries`, which is written but untested in the game. Fades to black are written and need a look as well.
 2. Conversations with people: try one in a level, then add animations, moods, cameras, shops and social steps one at a time. Then follow the navigable level route to the first objective and exit. More native functions also remain: controller 3 and 5, and applying installed upgrades to objects ([SCRIPTS](docs/SCRIPTS.md)).
 3. Animation graphs now run for objects and calm NPCs, who look at a near player and answer with moving faces. Next remaining blends and the player's body ([ANIMATION](docs/ANIMATION.md)).
-4. Weapons, now that people can be hurt: aiming, shooting, hits on a part of the body, ammunition. People also need to fall when they die ([HEALTH](docs/HEALTH.md)).
+4. Weapons, now that people can be hurt: aiming, shooting, hits on a part of the body, ammunition ([HEALTH](docs/HEALTH.md)). Then a first enemy who sees the player, walks over and shoots ([MOVEMENT](docs/MOVEMENT.md)).
 5. Process functions of more object families. Only uber objects have one. Moving objects can carry or push the player, but have no general physics or collisions with each other.
 
 ## Next for the UI

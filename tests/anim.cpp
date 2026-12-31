@@ -608,6 +608,35 @@ static void checks() {
             if (there) CHECK(!m->settings);
 #endif
         });
+    { // Loops for walking: some that are chosen by weight, or one for each direction
+        Part p = fixture();
+        const uint32_t at = uint32_t(p.bytes.size()), set = SETS + SET;
+        p.bytes.resize(at + 2 * 16 + 6 * 8 + 4);
+        p.put(at + 80, 21 | 22 << 16);
+        for (uint32_t i = 0; i < 2; ++i) {
+            const uint32_t loop = at + i * 16;
+            p.put(loop, 1), p.put(loop + 4, 1), p.local(loop + 8, at + 80 + i * 2), real(p, loop + 12, i ? 1.f : 3.f);
+        }
+        for (uint32_t i = 0; i < 6; ++i) p.put(at + 32 + i * 8, 0), p.local(at + 36 + i * 8, at + 80 + (i ? 0 : 2));
+        p.put(set + 0x68, 2), p.put(set + 0x6C, 2), p.local(set + 0x70, at);
+        check(p, [](const dtp::NpcMovement* m) {
+            CHECK(m && MovementWalking(*m, 0, 0).animation == 21 && MovementWalking(*m, 0, .74f).animation == 21 && MovementWalking(*m, 0, .76f).animation == 22);
+            CHECK(MovementWalking(*m, 0, 1).animation == 22 && MovementWalking(*m, 0, 0).list == 1);
+            CHECK(MovementWalking(*m, 3, 0).animation == -1 && MovementStanding(*m, 0).animation == 32); // the other set has none
+        });
+        Part directions = p;
+        unlink(directions, set + 0x70);
+        directions.put(set + 0x68, 1), directions.local(set + 0x70, at + 32);
+        check(directions, [](const dtp::NpcMovement* m) { CHECK(m && MovementWalking(*m, 0, 0).animation == 22 && !MovementWalking(*m, 0, 0).list); });
+        unlink(directions, at + 36);
+        check(directions, [](const dtp::NpcMovement* m) { CHECK(m && MovementWalking(*m, 0, 0).animation == -1); });
+        p.put(set + 0x68, 0);
+        check(p, [](const dtp::NpcMovement* m) { CHECK(m && MovementWalking(*m, 0, 0).animation == -1); });
+        if (native) for (uint32_t count : {0u, 7u, 0x10000001u}) { // malformed ones cost only the walking
+            p.put(set + 0x68, 2), p.put(set + 0x6C, count);
+            check(p, [](const dtp::NpcMovement* m) { CHECK(m && MovementWalking(*m, 0, 0).animation == -1 && MovementStanding(*m, 0).animation == 32); });
+        }
+    }
     // What does not look like it is left alone
     if (!native) return;
     for (auto change : std::initializer_list<std::function<void(Part&)>>{

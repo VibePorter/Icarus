@@ -36,12 +36,30 @@ struct MovementAnim {
 	const uint16_t *animation; // the number in that list
 };
 
+// One of several loops for walking
+struct MovementLoop {
+	uint32_t unknown0; // 1 in all that were seen
+	MovementAnim anim;
+	float weight; // how often it is chosen
+};
+
 struct MovementSet {
+	// How the set moves somebody. 0x740250
+	enum LoopKind : uint32_t {
+		NoLoops,
+		Directions, // `loops` is six MovementAnim, the first one for straight on
+		Weighted, // `numLoops` of MovementLoop
+	};
+
 	uint8_t unknown0[0x40];
 	// Of a kind that is not known, of another one, and of the AI state
 	MovementCriterion criteria[3]; // 40
 	uint8_t enabled; // 64
-	uint8_t unknown65[0x27];
+	uint8_t unknown65[3];
+	uint32_t loopKind; // 68
+	uint32_t numLoops; // 6C
+	const void *loops; // 70
+	uint8_t unknown74[0x18];
 	MovementAnim start; // 8C, the pose that standing begins with, one frame
 	uint8_t unknown94[8];
 	MovementAnim idle; // 9C, what is played while standing
@@ -63,7 +81,7 @@ struct NpcMovement {
 #endif
 };
 
-static_assert(sizeof(void*) != 4 || (sizeof(MovementSet) == 0xC0 && offsetof(MovementSet, start) == 0x8C && offsetof(MovementSet, idle) == 0x9C));
+static_assert(sizeof(void*) != 4 || (sizeof(MovementSet) == 0xC0 && offsetof(MovementSet, loops) == 0x70 && offsetof(MovementSet, start) == 0x8C && offsetof(MovementSet, idle) == 0x9C));
 static_assert(sizeof(void*) != 4 || (offsetof(NpcMovement, slots) == 0x484 && offsetof(NpcMovement, sets) == 0x540));
 #ifndef ICARUS_NATIVE_RESOURCES
 static_assert(offsetof(NpcMovement, settings) == 0x6F0);

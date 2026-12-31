@@ -347,6 +347,41 @@ bool AnimGraphStorage::condition(const SectionRecord& record, uintptr_t address,
 	return true;
 }
 
+// A set does without its loops if they are malformed
+void AnimGraphStorage::loops(const SectionRecord& record, const SectionBlock& set, dtp::MovementSet& out) {
+	using Set = dtp::MovementSet;
+	const uint32_t kind = set.raw(0x68), count = kind == Set::Directions ? 6 : set.raw(0x6C);
+	if ((kind != Set::Directions && kind != Set::Weighted) || !count || count > 64)
+		return;
+	const bool weighted = kind == Set::Weighted;
+	const uint32_t stride = weighted ? 16 : 8;
+	SectionBlock list;
+	const uintptr_t address = set.address(0x70);
+	if (!address || !list.find(record, address, count, stride))
+		return;
+	std::vector<dtp::MovementLoop> all(count);
+	for (uint32_t i = 0; i < count; ++i) {
+		const uint32_t at = i * stride + (weighted ? 4 : 0);
+		SectionBlock number;
+		all[i].unknown0 = weighted ? list.raw(i * stride) : 0;
+		all[i].anim.list = list.raw(at);
+		if (number.find(record, list.address(at + 4), 1, 2, 2))
+			all[i].anim.animation = reinterpret_cast<const uint16_t*>(number.start);
+		if (weighted)
+			std::memcpy(&all[i].weight, list.start + i * stride + 12, 4);
+	}
+	out.loopKind = kind;
+	out.numLoops = count;
+	if (weighted) {
+		out.loops = movementLoops.emplace_back(std::move(all)).data();
+		return;
+	}
+	std::vector<dtp::MovementAnim> directions;
+	for (const auto& loop : all)
+		directions.push_back(loop.anim);
+	out.loops = movementDirections.emplace_back(std::move(directions)).data();
+}
+
 const dtp::NpcMovement *AnimGraphStorage::movement(const SectionRecord& record, uintptr_t address) {
 	SectionBlock block, list;
 	uintptr_t sets;
@@ -384,6 +419,7 @@ const dtp::NpcMovement *AnimGraphStorage::movement(const SectionRecord& record, 
 		};
 		read(0x8C, out[i].start);
 		read(0x9C, out[i].idle);
+		loops(record, set, out[i]);
 	}
 	auto& native = movements.emplace_back(std::make_unique<dtp::NpcMovement>());
 	native->numSets = count;
