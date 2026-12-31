@@ -563,8 +563,9 @@ The transformation is an explicit Icarus approximation in normalized display
 RGB: `(source - 0.5) * (Contrast / 0.5) + 0.5 + Brightness - 0.05`, clamped to
 `[0, 1]`. Alpha is preserved. The retail transfer curve and color space have
 not been measured. The pass supports single-sample BGRA8/RGBA8 DX11 targets;
-unsupported targets report an error. On other builds, nondefault values are
-reported as unavailable. The UI slider and persistence code already existed.
+unsupported targets report an error. macOS uses the same pass with compiled
+shaders ([MACOS](MACOS.md)). On other builds, nondefault values are reported as
+unavailable. The UI slider and persistence code already existed.
 
 The work started from `057898b` in a separate `ui-brightness-contrast` worktree,
 then the branch advanced to `1ed263b` after the main repository gained the
