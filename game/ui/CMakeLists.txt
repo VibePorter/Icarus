@@ -18,6 +18,6 @@ if (ENABLE_IMGUI)
 		FakeScaleform/mainmenu.cpp
 		FakeScaleform/popups.cpp)
 endif()
-if (CMAKE_HOST_WIN32 AND ENABLE_IMGUI AND ENABLE_D3DCOMPILER)
+if (ENABLE_IMGUI AND (APPLE OR (CMAKE_HOST_WIN32 AND ENABLE_D3DCOMPILER)))
     target_sources(dxhr PRIVATE Movie/Dx11MovieRenderer.cpp)
 endif()

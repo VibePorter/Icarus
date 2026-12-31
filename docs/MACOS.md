@@ -22,7 +22,7 @@ DXMT expects the macOS driver of Wine and finds it with `dlsym(RTLD_DEFAULT, "ma
 
 ## Differences from Windows
 
-* No D3DCompile. The menu uses the software renderer of the movie player instead of the GPU one.
+* No D3DCompile. The shaders of the GPU menu renderer come compiled, in `game/ui/Movie/Dx11MovieShaders.h`. They were made with vkd3d 2.2 from the HLSL in `Dx11MovieRenderer.cpp` and have to be made again when that changes. vkd3d is not needed to build.
 * Videos are decoded by pl_mpeg and heard through miniaudio, instead of Media Foundation and XAudio2. See [VIDEO](VIDEO.md).
 * No mouse buttons in the game, as in the Linux build.
 
@@ -30,6 +30,7 @@ DXMT expects the macOS driver of Wine and finds it with `dlsym(RTLD_DEFAULT, "ma
 
 * `det_sarifhq_rail_tutorial` loads, draws with its scenery from the spawn point and unloads, exit code 0 (`ICARUS_SCENE_SMOKE`, `ICARUS_SCENE_CYCLES=1`, `ICARUS_SCENE_SCENERY=1`, `ICARUS_SCENE_VIEW=spawn`). The Metal validation layer (`MTL_DEBUG_LAYER=1`) reports nothing.
 * `ICARUS_MENU_SMOKE` with `newgame`, `back`, `exit`, `pause`, `pause-mouse` and `objectives` exits with 0.
+* The main menu runs at 120 fps on a 120 Hz display, 10 with the software renderer. On 12 of its screens at most 0.01% of the pixels differ from the software renderer by more than 4 of 255. The original fixtures of `tools/movie_menu_dx11.cpp` pass.
 * A normal run took Cocoa key and mouse events: walking, turning, the pause menu, moving through the main menu with the arrows, and a click on New Game, which opened the choice of difficulty. The options screen was not checked. About 120 frames per second in the level in a 1280x720 window.
 * Core Audio gets sound from miniaudio, 48 kHz stereo. Only the samples were measured. The main menu was silent until something in it was selected.
 * The AMD logo and the opening video play, with sound, and Escape skips. The numbers are in [VIDEO](VIDEO.md).

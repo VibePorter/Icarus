@@ -1,6 +1,6 @@
 #define NOMINMAX
 #include "EngineMenu.h"
-#if defined(_WIN32) && ENABLE_D3DCOMPILER
+#if ICARUS_GPU_MENU
 #include "Dx11MovieRenderer.h"
 #endif
 #include "cdcFile/FileHelpers.h"
@@ -54,7 +54,7 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
             if(!scene->setColor(info,color,error))return false;
         }
     }
-#if defined(_WIN32) && ENABLE_D3DCOMPILER
+#if ICARUS_GPU_MENU
     gpu=std::make_unique<Dx11MovieRenderer>();if(!gpu->initialize(context,player.file(),player.boundAssets(),error)){std::fprintf(stderr,"Movie menu GPU initialization: %s\n",error.c_str());gpu.reset();return false;}ready=true;return true;
 #endif
     ID3D11Device* device=nullptr;context->GetDevice(&device);D3D11_TEXTURE2D_DESC desc{};desc.Width=1280;desc.Height=720;desc.MipLevels=desc.ArraySize=1;desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_DYNAMIC;desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;desc.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
@@ -84,7 +84,7 @@ void EngineMenu::draw(double seconds){
     if(!ready)return;if(!player.advance(std::min(seconds,0.25),error)){std::fprintf(stderr,"Movie menu advance: %s\n",error.c_str());ready=false;return;}
     if(!pumpPause())return;
     ID3D11ShaderResourceView* presentation=view;
-#if defined(_WIN32) && ENABLE_D3DCOMPILER
+#if ICARUS_GPU_MENU
     if(gpu){Dictionary dictionary;StaticFrame frame;if(!player.frame(dictionary,frame,error)||!gpu->render(dictionary,frame,error)){std::fprintf(stderr,"Movie menu GPU render: %s\n",error.c_str());ready=false;return;}presentation=gpu->image();}
     else
 #endif
