@@ -51,11 +51,13 @@ The gestures of conversations, gestures, blinking of silent people, and lines th
 
 What people do while nothing happens: Megan waits, others talk, write or stand at a window. A level names it in the data of a person (+0x50), as a graph in a section of its own whose animations are all of one `occupation_*` object. These objects are not placed in the level: `objlist.dat` names them among the objects of its unit (a count and object numbers per unit), and `ObjectStreamingCallback` in `stream.cpp` loads all of those with the unit. Without that nobody was animated.
 
-`OccupationData` reads the graph, `AnimOccupationNode` plays it over the usual way to stand, `Occupations.cpp` finds it for a person. Walking, looking, speaking, cinematics and falling work as before.
+`OccupationData` reads the graph, `AnimOccupationNode` plays it over the usual way to stand, `Occupations.cpp` finds it for a person. Somebody who belongs to a chair, a bench, a railing or a wall names an `anchor_*` object with it. `OCCUPATION_Update` puts them there once the anchor exists, and the occupation begins then. Walking, looking, speaking, cinematics and falling work as before.
 
 ### From retail
 
 * The graph and its states, the choice by weight, states that pass on at once, and that the end state is never chosen by itself (0x64F280, 0x650420, 0x650550, 0x650020).
+* The place at an anchor is a marker on the model of its section. The section has two marker ids: where a person arrives (+0xE0) and where they are once seated or leaning (+0xE4, 0x651D20). When the level starts retail uses the second one, so nobody walks there (0x7A7F30), and passes over the start state of the graph, which is how they sit down (0x650057).
+* People look along the y axis of the marker (0x7A80AB). This agrees with the clips (hands in front at a railing, back behind at a wall) and with how the level turned most of them already.
 * A state can have a second animation for the other sex (0x64ED10). The flag is in the tune data of the person at +0x14 (0x650257, 0x77E0B0). It is 1 for Megan and 0 for David Sarif.
 
 ### Assumed
@@ -65,10 +67,14 @@ What people do while nothing happens: Megan waits, others talk, write or stand a
 
 ### Missing
 
-* People who belong to a chair, a bench, a railing or another anchor stand still where the level puts them, as before, and the console says so once. They start 120 to 760 units away from it, so they have to walk there first.
+* Nobody walks to their anchor. Who is moved away from it by a cinematic, script or graph stands in the usual way and does not go back.
+* A person more than 30 m from their anchor stays where they are (ours). In the opening level that is `57d3`, which names the chair of `57c0` on another floor.
+* Bit 0x10000 of the object number in graphs for anchors is ignored. Its meaning is not known.
 * Retail runs occupations through the graph of the person, and ends them when something alarms them.
 
 ### Checks
+
+Anchors (2027-01-01): tests/movement.cpp covers the place from a marker, tests/anim_graphs.h who is away, arrived or there already, tests/intro.cpp and tests/uber.cpp the data, also malformed. MSVC 19.44, RelWithDebInfo, Rust off: 48/48 x64 and 50/50 Win32 CTests, 44/44 and 46/46 under AddressSanitizer. A temporary probe converted all 73 people of the opening level: 20 are at an anchor, none malformed. Their places were computed offline: 19 move by 0 to 2.4 m, and the walkable floor ends right in front of the railing and the wall that is cleaned, and behind those who lean. Not seen in the game.
 
 tests/anim_graphs.h covers the graph from serialized data, also malformed, and playing it: blends, weights, both sexes, dead ends, circles, missing animations and walking. tests/intro.cpp covers the data of a person, tests/health.cpp the flag. The seven graphs that people of the opening level use without an anchor were followed offline: all lead on without end, and the first animations of five of their objects (up to eight each) leave the root bone in place. MSVC 19.44, RelWithDebInfo, Rust off: 47/47 x64 and 49/49 Win32 CTests, 43/43 and 45/45 under AddressSanitizer. tests/level.cpp covers the objects that come with a unit. In an automatic x64 New Game run of 50 s all seven objects loaded, people went on from state to state, and Megan and a person near her changed their pose between two pictures.
 

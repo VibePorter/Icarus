@@ -1,5 +1,6 @@
 #include "cdcAnim/BodyFall.h"
 #include "cdcCollide/NavMesh.h"
+#include "game/Actor/OccupationPlace.h"
 #include "game/Actor/PathFollower.h"
 #include <cmath>
 #include <cstdio>
@@ -255,7 +256,25 @@ static void falling() {
     CHECK(bones[1].m[3][0] == 200 && bones[1].m[3][2] == 330);
 }
 
+// People at chairs and railings look along the y axis of a marker there
+static void places() {
+    constexpr float right = 1.5707964f;
+    const auto check = [](Vector3 anchor, float yaw, HMarker marker, float x, float y, float z, float ahead, float aside) {
+        const OccupationPlace at = OCCUPATION_PlaceAt(anchor, Euler{0.f, 0.f, yaw}, marker);
+        CHECK(near(at.position, x, y, z, .05f) && near(std::sin(at.yaw), ahead, 1e-3f) && near(-std::cos(at.yaw), aside, 1e-3f));
+    };
+    const HMarker rail{0, 1, 1, {140, 0, 5}, {0, 0, right}}; // in front of the anchor, looks back at it
+    check({1000, 2000, 300, 0}, 0, rail, 1140, 2000, 305, -1, 0);
+    check({1000, 2000, 300, 0}, -right, rail, 1000, 1860, 305, 0, 1);
+    check({1000, 2000, 300, 0}, 2 * right, rail, 860, 2000, 305, 1, 0);
+    const HMarker seat{0, 1, 1, {0, 0, 0}, {0, 0, -right}}; // on it, looks away
+    check({10, 20, 30, 0}, 0, seat, 10, 20, 30, 1, 0);
+    check({10, 20, 30, 0}, right, seat, 10, 20, 30, 0, 1);
+    check({0, 0, 0, 0}, .5f, {0, 0, 0, {-100, -190, 0}, {0, 0, 0}}, -100 * std::cos(.5f) + 190 * std::sin(.5f), -100 * std::sin(.5f) - 190 * std::cos(.5f), 0, -std::sin(.5f), std::cos(.5f));
+}
+
 int main() {
+    places();
     reading();
     paths();
     following();

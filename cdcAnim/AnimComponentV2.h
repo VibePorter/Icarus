@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include "cdc/dtp/lookat.h"
+#include "cdcAnim/AnimGraphRun.h"
 #include "cdcAnim/AnimPose.h"
 
 namespace dtp { struct Model; }
@@ -70,6 +71,7 @@ public:
 	void SetSectionAnimation(uint16_t animation, int8_t loop);
 	// Of people. Whether their graph shows how they stand or walk, and not something else like sitting
 	bool ShowsMovement() const;
+	void SetPlace(AnimGraphHost::Place place); // of people, for their occupation
 	float ChooseWalk(); // an animation for it. Its speed in units per second, 0 without one
 	void Walk(bool walks);
 	// Falls over from the pose it has and stays there, nothing moves it afterwards

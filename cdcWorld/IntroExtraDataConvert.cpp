@@ -184,12 +184,22 @@ bool behaviours(const SectionRecord& record, const Block& npc, NativeIntroExtraD
 		Block set, entries;
 		if (!list.pointer(i * 0x10 + 4, at))
 			return false;
-		behaviour = {list.word(i * 0x10), nullptr, {list.word(i * 0x10 + 8), list.word(i * 0x10 + 12)}};
-		if (behaviour.kind != dtp::NpcBehaviour::Here || !at)
+		behaviour = {list.word(i * 0x10), {nullptr}, {list.word(i * 0x10 + 8), list.word(i * 0x10 + 12)}};
+		const bool atAnchor = behaviour.kind == dtp::NpcBehaviour::AtAnchor;
+		if ((behaviour.kind != dtp::NpcBehaviour::Here && !atAnchor) || !at)
 			continue;
+		dtp::NpcAtAnchor& place = native.occupations[i];
+		if (atAnchor) {
+			Block anchor;
+			if (!anchor.find(record, at, 1, 0x18))
+				return false;
+			place.anchor = anchor.word(0);
+			place.section = anchor.word(4);
+			at += 8;
+		}
 		if (!set.find(record, at, 1, 0x10) || !set.pointer(0xC, at))
 			return false;
-		auto& out = native.occupations[i];
+		auto& out = place.list;
 		out = {{set.word(0), set.word(4)}, set.word(8), nullptr};
 		if (out.count && !entries.find(record, at, out.count, 0x20))
 			return false;
@@ -203,7 +213,10 @@ bool behaviours(const SectionRecord& record, const Block& npc, NativeIntroExtraD
 			std::memcpy(&converted[k], words, sizeof words);
 		}
 		out.entries = converted.data();
-		behaviour.here = &out;
+		if (atAnchor)
+			behaviour.atAnchor = &place;
+		else
+			behaviour.here = &out;
 	}
 	native.npc.behaviours = native.behaviours.data();
 	native.npc.numBehaviours = count;

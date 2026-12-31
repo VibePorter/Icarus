@@ -120,7 +120,9 @@ struct UberObjectProp {
 		uint8_t pad50[0xB4-0x50];
 		uint32_t numMotions; // B4
 		Motion *motions; // B8
-		uint8_t padBC[0xE8-0xBC];
+		uint8_t padBC[0xE0-0xBC];
+		int32_t arrivalMarker; // E0, id of the marker where a person comes to it
+		int32_t occupiedMarker; // E4, and of the one where they are at a chair or a railing, less than 0 for the same. 0x651D20
 		uint32_t isAttached; // E8, it moves with another section. Known from shipped objects only
 		uint32_t attachedTo; // EC
 		uint8_t padF0[0x110-0xF0]; // the bone seems to be at F4

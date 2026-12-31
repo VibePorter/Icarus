@@ -1378,6 +1378,8 @@ static void occupations() {
     struct Person : Host {
         Occupation occupation;
         bool other = false, walks = false;
+        Place place = Place::Arrived;
+        Place AtPlace() override { return place; }
         const Occupation* Occupied(bool& sex) override { sex = other; return &occupation; }
         const Object* Loaded(uint32_t object) override { return OCCUPATION_Object(object); }
         bool Walking(AnimAnswer& out) override { out = {1, 0, 1}; return walks; }
@@ -1472,6 +1474,28 @@ static void occupations() {
         s.step(100);
         CHECK(near(s.x(), 10));
     }
+    { // who is there already did not arrive, and who is away does nothing
+        Person p;
+        p.state(A, 0, {{1, 1, 5}}), p.state(A, 1, {{1, 1, 0}});
+        p.place = AnimGraphHost::Place::Away;
+        Shown s(g.finish(), p);
+        for (int i = 0; i < 40; ++i) { CHECK(near(s.x(), 10)); s.step(1); }
+        p.place = AnimGraphHost::Place::There;
+        s.step(1);
+        CHECK(near(s.x(), 30)); // at once, without a blend
+        s.step(11);
+        CHECK(near(s.x(), 30));
+        p.place = AnimGraphHost::Place::Away;
+        s.step(1);
+        CHECK(near(s.x(), 10));
+        p.place = AnimGraphHost::Place::Arrived;
+        s.step(1);
+        CHECK(near(s.x(), 20));
+        p.occupation.exits.clear(), p.occupation.states = {{A, 0, 0xFFFF, 0, 0}}; // it has nothing else
+        p.place = AnimGraphHost::Place::There;
+        Shown alone(g.finish(), p);
+        for (int i = 0; i < 40; ++i) { CHECK(near(alone.x(), 10)); alone.step(1); }
+    }
     { // a single frame does not stop it
         Person p;
         p.state(A, 3, {{1, 1, 0}}), p.state(A, 0, {{1, 1, 0}});
@@ -1511,7 +1535,7 @@ static void occupationData() {
     auto read = [&](bool valid, const std::function<void(Part&)>& change, const std::function<void(const Occupation&)>& expect = {}) {
         Part p{0, 1, std::vector<char>(END)};
         auto real = [&](uint32_t at, float v) { std::memcpy(&p.bytes[at], &v, 4); };
-        p.put(0, 0x11E), p.put(0x1C, 3), p.local(0x20, STATES), p.put(0x24, 4), p.local(0x28, EXITS), p.put(0x2C, 1), p.put(0x30, 2);
+        p.put(0, 0x1011E), p.put(0x1C, 3), p.local(0x20, STATES), p.put(0x24, 4), p.local(0x28, EXITS), p.put(0x2C, 1), p.put(0x30, 2);
         p.put(STATES, 0), p.put(STATES + 4, 6 << 16), p.put(STATES + 8, 0xBEEB0007);
         p.put(STATES + 0x48, 1), p.put(STATES + 0x90, 1);
         const uint32_t counts[] {3, 1, 0};

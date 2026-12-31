@@ -45,6 +45,10 @@ public:
 	virtual AnimGraphChoice Standing() = 0; // see AnimGraph_Choose
 	// What a character does while nothing happens, null without. It stays as it is
 	virtual const Occupation *Occupied(bool& otherSex) { return nullptr; }
+	// Whether somebody is where their occupation belongs. It begins with how people arrive (sit down), except
+	// for those who are there already. Those who are away stand in the usual way.
+	enum class Place { Away, Arrived, There };
+	virtual Place AtPlace() { return Place::Arrived; }
 	virtual const Object *Loaded(uint32_t object) { return nullptr; } // see AnimAnswer
 	virtual bool Walking(AnimAnswer& answer) { return false; } // whether they walk now, and with what
 };

@@ -12,7 +12,7 @@ bool readOccupation(const SectionRecord& record, uintptr_t address, uint32_t siz
 	if (!reader.open(head, address, 1, 0x40))
 		return false;
 	Occupation graph;
-	graph.object = head.raw(0);
+	graph.object = head.raw(0) & 0xFFFF; // those for anchors have another bit, whose meaning is not known
 	graph.start = head.raw(0x2C);
 	graph.end = head.raw(0x30);
 	const uint32_t numStates = head.raw(0x1C);

@@ -34,7 +34,8 @@ void AnimOccupationNode::Enter(uint32_t index, float blend) { // 0x650420
 	// States without an animation pass on at once. In a circle there is none to find
 	for (size_t i = 0; i <= occupation.states.size(); i++) {
 		const Occupation::State& next = occupation.states[index];
-		if (next.kind == Occupation::Animation) {
+		const bool skipped = index == occupation.start && run.host.AtPlace() == AnimGraphHost::Place::There; // 0x650057
+		if (next.kind == Occupation::Animation && !skipped) {
 			const uint16_t animation = other && next.otherAnimation != 0xFFFF ? next.otherAnimation : next.animation;
 			if (animation == 0xFFFF)
 				break;
@@ -50,7 +51,7 @@ void AnimOccupationNode::Enter(uint32_t index, float blend) { // 0x650420
 				AnimGraphRun::Report("the animations of an occupation are not loaded");
 			return;
 		}
-		const Occupation::Exit *exit = next.kind == Occupation::Through || next.kind == Occupation::Together ? Exit(index) : nullptr;
+		const Occupation::Exit *exit = skipped || next.kind == Occupation::Through || next.kind == Occupation::Together ? Exit(index) : nullptr;
 		if (!exit)
 			break;
 		index = exit->target;
@@ -64,7 +65,9 @@ void AnimOccupationNode::Activate(Instance *instance, float time) {
 	AnimPipelineNode::Activate(instance, time);
 	over = false;
 	Stop();
-	Enter(occupation.start, 0.f);
+	wait = 0.f;
+	if (run.host.AtPlace() != AnimGraphHost::Place::Away)
+		Enter(occupation.start, 0.f);
 }
 
 float AnimOccupationNode::GetNextSyncPoint(AnimSyncInfoData *sync) {
@@ -77,6 +80,12 @@ void AnimOccupationNode::Update(AnimUpdateData *data) {
 		return;
 	updated = run.step;
 	AnimPipelineNode::Update(data);
+	if (run.host.AtPlace() == AnimGraphHost::Place::Away) { // it starts again once they are
+		Stop();
+		over = false;
+		wait = 0.f;
+		return;
+	}
 	if (over)
 		return;
 	if (!Shows()) { // the animations are not there yet, or not any more

@@ -35,7 +35,7 @@ struct NativeIntroExtraData {
 	dtp::IntroDataNpc npc {};
 	dtp::NpcVoice voice {};
 	std::vector<dtp::NpcBehaviour> behaviours;
-	std::vector<dtp::NpcOccupations> occupations;
+	std::vector<dtp::NpcAtAnchor> occupations; // the anchor is only used by behaviours at one
 	std::vector<std::vector<dtp::NpcOccupation>> occupationEntries;
 	std::vector<dtp::InitialItem> initialItems;
 	std::vector<dtp::InitialAugmentation> augmentations;

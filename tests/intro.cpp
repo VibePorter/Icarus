@@ -325,9 +325,21 @@ int main() {
         CHECK(here.entries[0].unknown10[2] == UINT32_MAX && here.entries[1].graph == 0x365 && here.entries[1].weight == 70);
     });
     person(true, [&](Part& p) { p.put(0x54, 0); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.numBehaviours); });
-    person(true, [&](Part& p) { p.put(LIST, 1); }, [](const dtp::IntroDataNpc& npc) { // at an anchor
-        CHECK(npc.numBehaviours == 1 && npc.behaviours[0].kind == dtp::NpcBehaviour::AtAnchor && !npc.behaviours[0].here);
+    auto anchor = [&](Part& p) { // the list comes after the id of the anchor and the section
+        const uint32_t at = uint32_t(p.bytes.size());
+        p.bytes.resize(at + 0x18);
+        p.put(LIST, 1), move(p, LIST + 4, at), p.put(at, 0x50B8), p.put(at + 4, 3), p.put(at + 8, 100), p.put(at + 0x10, 2), p.local(at + 0x14, ENTRIES);
+        return at;
+    };
+    person(true, [&](Part& p) { anchor(p); }, [](const dtp::IntroDataNpc& npc) {
+        CHECK(npc.numBehaviours == 1 && npc.behaviours[0].kind == dtp::NpcBehaviour::AtAnchor);
+        const auto& at = *npc.behaviours[0].atAnchor;
+        CHECK(at.anchor == 0x50B8 && at.section == 3 && at.list.count == 2 && at.list.unknown0[0] == 100 && at.list.entries[1].graph == 0x365);
     });
+    person(false, [&](Part& p) { const uint32_t at = anchor(p); p.put(at + 0x10, 3); });
+    person(false, [&](Part& p) { const uint32_t at = anchor(p); unlink(p, at + 0x14); });
+    person(false, [&](Part& p) { anchor(p), move(p, LIST + 4, uint32_t(p.bytes.size()) - 0x10); });
+    person(true, [&](Part& p) { p.put(LIST, 2); }, [](const dtp::IntroDataNpc& npc) { CHECK(npc.behaviours[0].kind == 2 && !npc.behaviours[0].here); });
     person(true, [&](Part& p) { p.put(HERE + 8, 0); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.behaviours[0].here->count); });
     for (uint32_t count : {7u, 0x10000001u, UINT32_MAX}) person(false, [&](Part& p) { p.put(0x54, count); });
     for (uint32_t count : {3u, 0x8000000u, UINT32_MAX}) person(false, [&](Part& p) { p.put(HERE + 8, count); });

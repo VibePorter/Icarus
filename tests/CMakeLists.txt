@@ -181,7 +181,7 @@ if(ICARUS_TESTS)
     add_executable(collide_checks collide.cpp ../cdcCollide/Collide.cpp ../cdcCollide/Walk.cpp)
     add_test(NAME collision COMMAND collide_checks)
     # Finding a way, following it, and falling over
-    add_executable(movement_checks movement.cpp ../cdcCollide/NavMesh.cpp ../game/Actor/PathFollower.cpp ../cdcAnim/BodyFall.cpp ../cdcMath/Math.cpp)
+    add_executable(movement_checks movement.cpp ../cdcCollide/NavMesh.cpp ../game/Actor/PathFollower.cpp ../game/Actor/OccupationPlace.cpp ../cdcAnim/BodyFall.cpp ../cdcMath/Math.cpp)
     add_test(NAME movement COMMAND movement_checks)
     # The same with people, corpses, convex hulls and moving instances
     add_executable(collision_world_checks collisionworld.cpp ../3rdParty/miniz/miniz.c ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp

@@ -148,6 +148,7 @@
 #include "cdcCollide/Walk.h"
 #include "cdcWorld/CollisionWorld.h"
 #include "game/Actor/MovementUpdate.h"
+#include "game/Actor/Occupations.h"
 #include "game/Subtitles.h"
 #include "cdcWorld/GameTracker.h"
 #include "cdcWorld/Inspector.h"
@@ -2032,6 +2033,7 @@ int spinnyCube(HWND window,
 			BARK_Update(gameTrackerX.seconds);
 			Subtitles::Get().Update(gameTrackerX.seconds);
 			UpdateLookAtPlayer(player ? player->instance : nullptr, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, camera.cameraPosition, gameTrackerX.seconds);
+			OCCUPATION_Update();
 			MOVEMENT_Update(player && player->instance, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, gameTrackerX.seconds);
 		}
 

@@ -25,10 +25,20 @@ struct NpcOccupations {
 	const NpcOccupation *entries; // C
 };
 
+// At a chair, a railing or another place that is an uber object of its own
+struct NpcAtAnchor {
+	uint32_t anchor; // intro id
+	uint32_t section;
+	NpcOccupations list; // 8
+};
+
 struct NpcBehaviour {
 	enum Kind : uint32_t { Here = 0, AtAnchor = 1 };
 	uint32_t kind;
-	const NpcOccupations *here; // null for other kinds, except on x86. At an anchor its list comes after the id of the anchor
+	union { // by kind. Null for other kinds, except on x86
+		const NpcOccupations *here;
+		const NpcAtAnchor *atAnchor;
+	};
 	uint32_t unknown8[2];
 };
 
@@ -49,7 +59,7 @@ struct IntroDataNpc {
 	float health; // 60
 };
 
-static_assert(sizeof(NpcOccupation) == 0x20 && (sizeof(void*) != 4 || (sizeof(NpcOccupations) == 0x10 && sizeof(NpcBehaviour) == 0x10)));
+static_assert(sizeof(NpcOccupation) == 0x20 && (sizeof(void*) != 4 || (sizeof(NpcOccupations) == 0x10 && sizeof(NpcAtAnchor) == 0x18 && sizeof(NpcBehaviour) == 0x10)));
 static_assert(sizeof(void*) != 4 || (offsetof(IntroDataNpc, voice) == 0x3C && offsetof(IntroDataNpc, behaviours) == 0x50 && offsetof(IntroDataNpc, flags) == 0x5C && sizeof(IntroDataNpc) == 0x64));
 
 }
