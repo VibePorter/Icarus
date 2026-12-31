@@ -282,6 +282,42 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 	});
 }
 
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::ScaleformScreen*) {
+	return convert<dtp::ScaleformScreen>(record, address, 0x98, [&](const auto& block, auto& out, Blocks& storage) {
+		out.movie = block.word(0x94);
+		return storage.string(record, block, 0, out.path);
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::Newspaper*) {
+	return convert<dtp::Newspaper>(record, address, 0x1C, [&](const auto& block, auto& out, Blocks& storage) {
+		auto images = [&](const SectionBlock& owner, uint32_t offset, uint32_t count, dtp::NewsImage *&result) {
+			return array(record, owner, offset, count, 8, storage, result, [&](const SectionBlock& image, dtp::NewsImage& dst) {
+				dst.texture = image.word(4);
+				return storage.string(record, image, 0, dst.name);
+			});
+		};
+		auto article = [](const SectionBlock& entry, dtp::NewsArticle& dst) {
+			dst.stridx_headline = uint16_t(entry.word(0));
+			dst.stridx_text = uint16_t(entry.word(0) >> 16);
+			dst.hasCondition = uint8_t(entry.start[4]);
+			dst.conditionType = entry.word(8);
+			return true;
+		};
+		out.stridx_name = uint16_t(block.word(0));
+		out.numMainArticles = block.raw(8);
+		out.numSecondaryArticles = block.raw(0x10);
+		out.numAds = block.raw(0x14);
+		return array(record, block, 4, out.numMainArticles, 0x1C, storage, out.mainArticles,
+				[&](const SectionBlock& entry, dtp::NewsMainArticle& dst) {
+					dst.numImages = entry.raw(0x14);
+					return article(entry, dst) && images(entry, 0x18, dst.numImages, dst.images);
+				}) &&
+			array(record, block, 0xC, out.numSecondaryArticles, 0x14, storage, out.secondaryArticles, article) &&
+			images(block, 0x18, out.numAds, out.ads);
+	});
+}
+
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::TvProgram*) {
 	return convert<dtp::TvProgram>(record, address, 0xC, [&](const auto& block, auto& out, Blocks& storage) {
 		out.one = block.word(0);

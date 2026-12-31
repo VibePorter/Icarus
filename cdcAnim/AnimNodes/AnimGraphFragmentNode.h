@@ -32,7 +32,7 @@ class AnimGraphFragmentNode : public AnimFragmentNode {
 	bool IsStill() const { return fragment->mKeyCount == 1; }
 public:
 	AnimGraphFragmentNode(AnimGraphRun& run, const dtp::FragmentNode& settings, const dtp::AnimGraphRootRef& ref, bool dynamic);
-	AnimGraphFragmentNode(AnimGraphRun& run, const AnimAnswer& answer, float speed); // repeats it
+	AnimGraphFragmentNode(AnimGraphRun& run, const AnimAnswer& answer, float speed); // repeats it, unless the answer says otherwise
 	~AnimGraphFragmentNode() override;
 
 	void Activate(Instance*, float) override;
@@ -42,6 +42,7 @@ public:
 	void PrePhysics(AnimContextData*) override;
 	bool HasPose() override;
 	bool HasAnimation() { return IsLoaded(); }
+	bool HasEnded() const { return ended || (fragment && IsStill()); }
 	bool IsMovement() { return IsLoaded() && fragment->mHasSubtractedFrame; } // it belongs on a pose
 };
 

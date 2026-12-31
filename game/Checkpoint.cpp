@@ -9,6 +9,7 @@
 #include "Cinematic.h"
 #include "DX3Player.h"
 #include "GameState.h"
+#include "cdcObjects/ObjectScreen.h"
 #include "ObjectiveManager.h"
 #include "SequencerUpdate.h"
 #include "cdcObjects/UberObject.h"
@@ -39,6 +40,7 @@ struct SavedInstance {
 	bool hidden;
 	std::optional<HealthSystem> health;
 	std::optional<UberObjectState::Saved> uber;
+	std::vector<std::vector<SectionMotion>> motions; // of its sections
 };
 
 struct SavedLevel {
@@ -105,11 +107,13 @@ SavedLevel saveLevel(const DX3Player& player, const CheckpointPlace& place) {
 		if (instance == player.instance || !placed.count(instance->introUniqueID))
 			continue;
 		const auto *drawable = drawableOf(*instance);
-		SavedInstance saved {instance->position, instance->rotation, drawable && drawable->QueryNoDraw(), {}, {}};
+		SavedInstance saved {instance->position, instance->rotation, drawable && drawable->QueryNoDraw(), {}, {}, {}};
 		if (const HealthSystem *health = HEALTH_Of(instance))
 			saved.health = *health;
-		if (auto *composite = UberObjectComposite::Get(instance))
+		if (auto *composite = UberObjectComposite::Get(instance)) {
 			saved.uber = composite->GetState()->Save();
+			saved.motions = composite->GetMotions();
+		}
 		to.instances.emplace(instance->introUniqueID, std::move(saved));
 	}
 	to.volumes = SaveTriggerVolumes();
@@ -120,8 +124,10 @@ SavedLevel saveLevel(const DX3Player& player, const CheckpointPlace& place) {
 
 void restore(Instance& instance, const SavedInstance& from) {
 	if (auto *composite = UberObjectComposite::Get(&instance)) {
-		if (from.uber)
+		if (from.uber) {
 			composite->GetState()->Restore(*from.uber);
+			composite->RestoreMotions(from.motions);
+		}
 		return; // it is not drawn itself, and stays where it is
 	}
 	const Vector3 &a = instance.position, &b = from.position;
@@ -155,7 +161,7 @@ void restoreInstances(const SavedLevel& from, const DX3Player& player) {
 // What a checkpoint could not bring back. Retail waits for videos and cinematics (0x73C590), and keeps the rest
 bool isBusy() {
 	return icarus::video::active() || (g_cinematics && g_cinematics->IsAnyPlaying()) || BRIEFING_IsAnyPlaying() || !SEQUENCER_CanSave() ||
-		GAME_IsFading() || GAME_GetFade() > 0.f || GAME_IsPlayerLocked() || GAME_IsMovePending() || STREAM_IsLoading();
+		GAME_IsFading() || GAME_GetFade() > 0.f || GAME_IsPlayerLocked() || GAME_IsMovePending() || SCREEN_Get() || STREAM_IsLoading();
 }
 
 }

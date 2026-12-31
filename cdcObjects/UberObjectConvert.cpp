@@ -103,23 +103,35 @@ class Converter {
 	bool use(const Block& block, uint32_t at, Prop::Use& out) {
 		static_assert(offsetof(Prop::Use, axis) == 0x1C);
 		copyWords(block, at, at + 0x20, reinterpret_cast<char*>(&out));
-		out.numAugmentations = block.raw(at + 0x24);
-		return array(block, at + 0x20, out.numAugmentations, 1, out.augmentations,
+		out.numPlayerActions = block.raw(at + 0x24);
+		return array(block, at + 0x20, out.numPlayerActions, 1, out.playerActions,
 			[](const Block& entry, uint8_t& id) { id = uint8_t(*entry.start); return true; });
+	}
+
+	bool screen(const Block& block, Prop::Screen& out) {
+		COPY_WORDS(Prop::Screen, kind, index, 0, 8);
+		return !block.address(8) ? !block.slot(8) && !block.raw(8) : words(block, 8, 1, out.description);
 	}
 
 	bool section(const Block& block, Prop::SectionProp& out) {
 		COPY_WORDS(Prop::SectionProp, dword0, numStates, 0, 0x10);
 		out.numTransitions = block.raw(0x14);
 		COPY_WORDS(Prop::SectionProp, initialState, numFlags, 0x1C, 0x24);
-		COPY_WORDS(Prop::SectionProp, modelIndex, pad29, 0x28, 0x120);
+		COPY_WORDS(Prop::SectionProp, modelIndex, pad29, 0x28, 0x48);
+		out.numScreens = block.raw(0x4C);
+		COPY_WORDS(Prop::SectionProp, pad50, pad50, 0x50, 0xB4);
+		out.numMotions = block.raw(0xB4);
+		COPY_WORDS(Prop::SectionProp, padBC, pad11C, 0xBC, 0x120);
 		COPY_WORDS(Prop::SectionProp, pad148, pad148, 0x148, 0x2F0);
 		return use(block, 0x120, out.use) && array(block, 0x18, out.numTransitions, 0x40, out.transitions,
 				[&](const Block& entry, Prop::Transition& t) { return transition(entry, t); }) &&
 			array(block, 0x10, out.numStates, 0x34, out.states,
 				[&](const Block& entry, Prop::State& s) { return state(entry, s, out, block.address(0x18)); }) &&
 			array(block, 0x24, out.numFlags, 1, out.flags,
-				[](const Block& entry, uint8_t& flag) { flag = uint8_t(*entry.start); return true; });
+				[](const Block& entry, uint8_t& flag) { flag = uint8_t(*entry.start); return true; }) &&
+			array(block, 0x48, out.numScreens, 0xC, out.screens,
+				[&](const Block& entry, Prop::Screen& s) { return screen(entry, s); }) &&
+			words(block, 0xB8, out.numMotions, out.motions);
 	}
 
 	bool handler(const Block& block, Prop::Handler& out) {

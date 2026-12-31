@@ -4,6 +4,7 @@ target_sources(dxhr PRIVATE
 	AnimDecoder.cpp
 	AnimGraph.cpp
 	AnimNodes/AnimMovementNode.cpp
+	AnimNodes/AnimOccupationNode.cpp
 	BodyFall.cpp
 	AnimGraphGame.cpp
 	AnimGraphRun.cpp

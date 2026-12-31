@@ -39,7 +39,6 @@
 using namespace cdc;
 
 extern char pathPrefix[36];
-extern uint32_t subtitleIndex; // see SoundPlexStream.cpp
 
 namespace {
 
@@ -100,14 +99,12 @@ struct Body {
 class Cue {
 	struct Voice : Speaker {
 		uint32_t object = 0; // whose face moves, 0 for nobody
-		uint32_t text = 0;
 		std::weak_ptr<Speech> speech;
 		std::shared_ptr<FacePlayer> face; // of somebody without an animation component, else null
 		uint32_t start = 0; // of the face by this voice, 0 without
 
 		void Speaks(std::shared_ptr<Speech> next) override {
 			speech = next;
-			text = subtitleIndex; // the sound has just shown it
 			Instance *instance = object ? Instance::Find(object) : nullptr;
 			if (!instance)
 				return;
@@ -167,7 +164,6 @@ public:
 		return speech && speech->IsPlaying();
 	}
 	bool IsOver() const { return !(sound.isSet() && *sound) && !IsSpeaking(); }
-	uint32_t Text() const { return IsSpeaking() ? voice->text : 0; }
 	void Hold(bool held) {
 		if (const auto speech = voice->speech.lock())
 			speech->Hold(held);
@@ -471,25 +467,6 @@ void dropOver() {
 	});
 }
 
-// Of the voice that began last. When it ends before another one, the text of that one comes back
-void showText() {
-	static uint32_t shown = 0;
-	uint32_t text = 0;
-	for (auto& tail : tails)
-		for (auto& cue : tail.cues)
-			if (cue->Text())
-				text = cue->Text();
-	for (auto& p : playing)
-		for (auto& cue : p->started)
-			if (cue->Text())
-				text = cue->Text();
-	if (text)
-		subtitleIndex = text;
-	else if (shown && subtitleIndex == shown)
-		subtitleIndex = 0;
-	shown = text;
-}
-
 class Host final : public CinematicHost {
 	bool Open(CinematicId id, uint32_t& frames) override {
 		const char *name = nameOf(id);
@@ -607,7 +584,6 @@ void CINEMATIC_Update(float seconds) {
 			hasView = true;
 		}
 	}
-	showText();
 }
 
 const CinematicView *CINEMATIC_GetView() { return hasView ? &view : nullptr; }
@@ -629,7 +605,6 @@ void CINEMATIC_Destroy() {
 	cinematics.Reset();
 	playing.clear();
 	tails.clear();
-	showText();
 	hasView = false;
 }
 

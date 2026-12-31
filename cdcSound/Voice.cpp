@@ -47,7 +47,7 @@ Voice::UpdateCode VoiceImpl::Update() { // 498
 	if (m_bStoppedFMOD)
 		return kNormal;
 	float directOcclusion, reverbOcclusion;
-	float volume3d = Update3D(directOcclusion, reverbOcclusion);
+	float volume3d = m_volume3d = Update3D(directOcclusion, reverbOcclusion);
 	// TODO
 	m_channel->SetVolume(audioMuted?0.f:volume3d*AudioBusGain(bus));
 	m_channel->SetOcclusion(directOcclusion, reverbOcclusion);

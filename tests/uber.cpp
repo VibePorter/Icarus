@@ -1,4 +1,6 @@
 #include "render.h"
+#include "cdcObjects/ObjectScreen.h"
+#include "cdcObjects/SectionMotion.h"
 #include "cdcObjects/UberObjectConvert.h"
 #include "cdcObjects/UberObjectState.h"
 #include "cdcObjects/UberObjectUse.h"
@@ -15,8 +17,10 @@ struct If { uint32_t bit; bool wanted; Act act; };
 struct Trans { uint32_t trigger = 0; int32_t target = 0; uint32_t value = 0; std::vector<std::pair<uint32_t, bool>> flags;
     uint32_t options = 0, animation = 0xFFFF; int32_t chance = 0; std::optional<Query> query; std::string message; };
 struct State { Words transitions; std::vector<Act> enter, leave; std::vector<If> enterIf, leaveIf; };
-struct Use { uint32_t kind = 0; float range = 0; uint32_t axis = 0; bool facing = false; std::vector<char> augmentations; };
-struct Section { std::vector<State> states; std::vector<Trans> transitions; uint32_t initial = 0; std::vector<char> flags; Use use; };
+struct Use { uint32_t kind = 0; float range = 0; uint32_t axis = 0; bool facing = false; std::vector<char> playerActions; };
+struct Screen { uint32_t kind, index; std::optional<uint32_t> description; };
+struct Motion { uint32_t bone, axis; float from, to, speed, acceleration; };
+struct Section { std::vector<State> states; std::vector<Trans> transitions; uint32_t initial = 0; std::vector<char> flags; Use use; std::vector<Screen> screens; std::vector<Motion> motions; int32_t attachedTo = -1; };
 struct Command { int32_t section; uint32_t kind; uint32_t arg = 0; uint32_t value = 0; Words more; };
 struct Handler { std::vector<Command> commands; std::vector<std::optional<Query>> queries; };
 struct Reaction { uint32_t kind; int32_t section, subject; uint32_t bit = 0, value = 0; bool once = false; uint32_t object = 0; std::vector<std::optional<Query>> queries; };
@@ -60,7 +64,7 @@ struct Writer {
     void use(uint32_t at, const Use& u) {
         part.put(at, u.kind), part.put(at + 4, bits(u.range)), part.put(at + 0x1C, u.axis);
         part.bytes[at + 0x18] = u.facing;
-        array(at, 0x24, 0x20, 1, u.augmentations, [&](uint32_t a, char id) { part.bytes[a] = id; });
+        array(at, 0x24, 0x20, 1, u.playerActions, [&](uint32_t a, char id) { part.bytes[a] = id; });
     }
     void section(uint32_t at, const Section& s) {
         use(at + 0x120, s.use);
@@ -92,6 +96,18 @@ struct Writer {
         part.put(at + 0x1C, s.initial);
         array(at, 0x20, 0x24, 1, s.flags, [&](uint32_t f, char v) { part.bytes[f] = v; });
         part.bytes[at + 0x28] = 3;
+        array(at, 0x4C, 0x48, 0xC, s.screens, [&](uint32_t e, const Screen& screen) {
+            part.put(e, screen.kind), part.put(e + 4, screen.index);
+            if (!screen.description) return;
+            const auto word = reserve(4);
+            part.local(e + 8, word), part.put(word, *screen.description);
+        });
+        array(at, 0xB4, 0xB8, 0x18, s.motions, [&](uint32_t m, const Motion& motion) {
+            part.put(m, motion.bone), part.put(m + 4, motion.axis), part.put(m + 8, bits(motion.from)), part.put(m + 0xC, bits(motion.to));
+            part.put(m + 0x10, bits(motion.speed)), part.put(m + 0x14, bits(motion.acceleration));
+        });
+        if (s.attachedTo >= 0) part.put(at + 0xE8, 1), part.put(at + 0xEC, uint32_t(s.attachedTo));
+        part.put(at + 0x110, 7), part.put(at + 0x114, 8), part.put(at + 0x118, 9);
         part.put(at + 0x2EC, 0xCAFE);
     }
     void queries(uint32_t at, const std::vector<std::optional<Query>>& list) {
@@ -501,6 +517,7 @@ static void malformed() {
     o.queries = {{{{0, 1, 0, 0}}}};
     o.use = {4, 2.f, 3, true, {5, 7}};
     o.sections[0].use = {6, 1.f};
+    o.sections[0].motions = {{0, 2, 0.f, 1.f, 1.f, 0.f}};
     const Part good = Writer(o).part;
     {
         Loaded l(good);
@@ -510,27 +527,182 @@ static void malformed() {
         CHECK(p.sectionList[0].states[0].transitions[1] == &p.sectionList[0].transitions[1]);
         CHECK(!p.sectionList[1].states && p.reactions[0].queries[0]->conditions[0].kind == 1);
         CHECK(!std::memcmp(p.sectionList[0].pad148 + 0x2EC - 0x148, "\xFE\xCA", 2));
-        CHECK(p.use.kind == 4 && p.use.range == 2.f && p.use.axis == 3 && p.use.needsFacing && p.use.numAugmentations == 2 && p.use.augmentations[1] == 7);
-        CHECK(p.sectionList[0].use.kind == 6 && !p.sectionList[1].use.kind && !p.sectionList[1].use.augmentations);
+        CHECK(p.use.kind == 4 && p.use.range == 2.f && p.use.axis == 3 && p.use.needsFacing && p.use.numPlayerActions == 2 && p.use.playerActions[1] == 7);
+        CHECK(p.sectionList[0].use.kind == 6 && !p.sectionList[1].use.kind && !p.sectionList[1].use.playerActions);
     }
     if (!native) return; // the 32-bit engine uses the data as it is
     auto refuse = [&](const Part& p) { CHECK(!Loaded(p).valid); };
     const auto& links = good.fixups[0];
     for (size_t i = 0; i < links.size(); i += 2) { // each pointer
         Part p = good;
-        p.fixups[0][i + 1] = uint32_t(good.bytes.size()) - 1; // too short for the flags and augmentations, unaligned for the others
+        p.fixups[0][i + 1] = uint32_t(good.bytes.size()) - 1; // too short for the flags and player actions, unaligned for the others
         refuse(p);
         p = good;
         p.fixups[0].erase(p.fixups[0].begin() + i, p.fixups[0].begin() + i + 2);
         p.put(links[i], 0x1234); // not a pointer
         refuse(p);
     }
-    for (uint32_t at : {8u, 0x18u, 0x20u, 0x30u, 0x84u + 0x24, 0xACu + 0xC, 0xACu + 0x14, 0xACu + 0x20, 0xACu + 0x120 + 0x24})
+    for (uint32_t at : {8u, 0x18u, 0x20u, 0x30u, 0x84u + 0x24, 0xACu + 0xC, 0xACu + 0x14, 0xACu + 0x20, 0xACu + 0x4C, 0xACu + 0xB4, 0xACu + 0x120 + 0x24})
         for (uint32_t count : {0x10000u, 0x20000000u, UINT32_MAX}) { Part p = good; p.put(at, count); refuse(p); }
     Part cut = good;
     cut.bytes.resize(0x34);
     for (auto& f : cut.fixups) f.clear();
     refuse(cut);
+}
+
+static float ride(SectionMotion& motion, const MotionPath& path, float step, float& fastest) {
+    float time = 0.f, before = motion.Offset(path);
+    fastest = 0.f;
+    for (bool arrives = false; !arrives;) {
+        arrives = motion.Update(path, step);
+        time += step;
+        const float now = motion.Offset(path);
+        CHECK(now >= std::min(path.from, path.to) && now <= std::max(path.from, path.to) && time < 100.f);
+        fastest = std::max(fastest, std::fabs(now - before) / step);
+        before = now;
+    }
+    CHECK(!motion.IsMoving() && !motion.Update(path, step));
+    return time;
+}
+
+// Parts that move, for example the cabin of an elevator
+static void motions() {
+    Object o;
+    o.sections = {{}, {}};
+    o.sections[0].motions = {{0, 2, 0.f, 100.f, 20.f, 10.f}, {3, 1, 5.f, -5.f, 2.f, 0.f}};
+    o.sections[1].attachedTo = 0;
+    Loaded l(Writer(o).part);
+    CHECK(l.valid);
+    auto& section = l.prop->sectionList[0];
+    CHECK(section.numMotions == 2 && section.motions[1].bone == 3 && section.motions[1].axis == 1 && !section.isAttached);
+    CHECK(l.prop->sectionList[1].isAttached && !l.prop->sectionList[1].attachedTo && !l.prop->sectionList[1].numMotions);
+
+    CHECK(section.cameraBone == 7 && section.fovBone == 8 && section.fovOriginBone == 9);
+
+    auto lift = MotionPath::Make(section, 0, 0, nullptr);
+    CHECK(lift.from == 0.f && lift.to == 100.f && lift.speed == 20.f && lift.acceleration == 10.f && lift.deceleration == 10.f);
+    float fastest;
+    for (float step : {0.001f, 1 / 60.f, 0.1f}) { // 2 s to speed up, 3 s at full speed, 2 s to slow down
+        SectionMotion motion;
+        CHECK(motion.Offset(lift) == 0.f && !motion.IsMoving() && !motion.Update(lift, step));
+        motion.Set(SectionMotion::ToEnd);
+        CHECK(motion.IsMoving() && !motion.Update(lift, 0.f) && motion.Offset(lift) == 0.f); // paused
+        CHECK(std::fabs(ride(motion, lift, step, fastest) - 7.f) < 0.3f && std::fabs(fastest - 20.f) < 0.5f);
+        CHECK(motion.mode == SectionMotion::AtEnd && motion.Offset(lift) == 100.f);
+        motion.Set(SectionMotion::ToStart);
+        CHECK(motion.Offset(lift) == 100.f);
+        CHECK(std::fabs(ride(motion, lift, step, fastest) - 7.f) < 0.3f && motion.mode == SectionMotion::AtStart && motion.Offset(lift) == 0.f);
+    }
+    lift.to = 40.f; // too short for the full speed, 2 s each to the middle and to the end
+    lift.speed = 50.f;
+    SectionMotion motion;
+    motion.Set(SectionMotion::ToEnd);
+    CHECK(std::fabs(ride(motion, lift, 0.01f, fastest) - 4.f) < 0.2f && std::fabs(fastest - 20.f) < 0.5f);
+
+    const auto down = MotionPath::Make(section, 0, 1, nullptr); // at once at full speed
+    motion.Set(SectionMotion::ToEnd);
+    CHECK(motion.Offset(down) == 5.f && !motion.Update(down, 1.f) && motion.Offset(down) == 3.f);
+    motion.Set(7); // unknown
+    CHECK(motion.Offset(down) == 3.f && motion.Update(down, 100.f) && motion.Offset(down) == -5.f);
+    motion.Set(SectionMotion::ToStart);
+    CHECK(!motion.Update(down, 1.f) && motion.Offset(down) == -3.f);
+    motion.Set(SectionMotion::AtStart);
+    CHECK(motion.Offset(down) == 5.f);
+
+    lift.speed = 0.f; // would never arrive
+    motion.Set(SectionMotion::ToEnd);
+    CHECK(motion.Update(lift, 0.1f) && motion.mode == SectionMotion::AtEnd);
+
+    // What the level changes
+    dtp::UberObjectMotionChange changes[] = {{1, 0, 1.f, 2.f, 1, 3.f, 1, 4.f}, {0, 0, 10.f, 200.f, 1, 5.f, 0, 6.f}, {0, 1, 7.f, 8.f, 0, 9.f, 1, 11.f}};
+    dtp::IntroDataUberObject extra {};
+    extra.type = 0x11;
+    extra.numMotions = 3;
+    extra.motions = changes;
+    lift = MotionPath::Make(section, 0, 0, &extra);
+    CHECK(lift.from == 10.f && lift.to == 200.f && lift.speed == 5.f && lift.acceleration == 10.f);
+    lift = MotionPath::Make(section, 0, 1, &extra);
+    CHECK(lift.from == 7.f && lift.to == 8.f && lift.speed == 2.f && lift.acceleration == 11.f && lift.deceleration == 11.f);
+    extra.type = 0; // without this part
+    CHECK(MotionPath::Make(section, 0, 0, &extra).to == 100.f);
+}
+
+// What happens on the screen of an object goes to the states that wait for it
+static void screens() {
+    constexpr uint32_t CLOSED = UberObjectState::ScreenClosed, VALID = UberObjectState::CodeValid;
+    CHECK(CLOSED == 0x14 && VALID == 0x15 && UberObjectState::StartHacking == 0x1A);
+    Object o;
+    Section keypad{{{{0}}, {{1, 2}, {{0x25, {0}}}, {{0x25, {UINT32_MAX}}}}, {}}, {{0x13, 1}, {VALID, 2}, {CLOSED, 0}}};
+    keypad.screens = {{1, 0, 77}, {0, 5, {}}};
+    o.sections = {keypad};
+    Run run(o);
+    auto& info = run.loaded.prop->sectionList[0];
+    CHECK(info.numScreens == 2 && info.screens[0].kind == 1 && *info.screens[0].description == 77);
+    CHECK(info.screens[1].kind == 0 && info.screens[1].index == 5 && !info.screens[1].description);
+    auto& s = run.state;
+    s.SendTrigger(0, CLOSED); // it has not started
+    s.Process(0.f), IS(0, 0);
+    s.SendTrigger(0, VALID), IS(0, 0); // nobody uses it
+    s.Use(0, 0, 1), IS(0, 1);
+    LOG("a37");
+    s.SendTrigger(1, CLOSED), IS(0, 1); // there is no such section
+    s.SendTrigger(0, CLOSED), IS(0, 0);
+    LOG("a37");
+    s.Use(0, 0, 1), s.SendTrigger(0, VALID), IS(0, 2);
+    run.host.take();
+
+    CHECK(!SCREEN_Get());
+    SCREEN_Open({5, 1, 9, "keypad", "0451"});
+    const ObjectScreen *screen = SCREEN_Get();
+    CHECK(screen && screen->object == 5 && screen->movie == 9 && screen->file == "keypad");
+    CHECK(SCREEN_Accepts(*screen, "0451") && !SCREEN_Accepts(*screen, "451") && !SCREEN_Accepts(*screen, "04510") && !SCREEN_Accepts(*screen, ""));
+    CHECK(!SCREEN_Accepts({5, 1, 9, "keypad", ""}, "")); // no code opens it
+    SCREEN_Close(5, 0), SCREEN_Close(4, 1), SCREEN_CloseAll(4);
+    CHECK(SCREEN_Get());
+    SCREEN_Close(5, 1);
+    CHECK(!SCREEN_Get());
+    SCREEN_Open({5, 1, 9, "keypad", "1"}), SCREEN_Open({6, 0, 9, "keypad", "2"}); // instead of the other
+    SCREEN_CloseAll(5);
+    CHECK(SCREEN_Get() && SCREEN_Get()->object == 6);
+    SCREEN_CloseAll(6);
+    CHECK(!SCREEN_Get());
+    CHECK(SCREEN_GetKind("scaleform\\inworld\\keypads\\keypad\\keypad") == ObjectScreen::Keypad);
+    CHECK(SCREEN_GetKind("scaleform\\inworld\\keypad") == ObjectScreen::None && SCREEN_GetKind(nullptr) == ObjectScreen::None);
+}
+
+static void newspapers() {
+    constexpr uint32_t READ = UberObjectState::ReaderClosed;
+    CHECK(SCREEN_ClosedTrigger(ObjectScreen::Newspaper) == READ && SCREEN_ClosedTrigger(ObjectScreen::Keypad) == UberObjectState::ScreenClosed);
+    Object o;
+    Section reader{{{{0}}, {{1}, {{0x26, {0, 1}}}, {{0x27, {0}}}}}, {{0x13, 1}, {READ, 0}}};
+    o.sections = {reader};
+    Run run(o);
+    auto& s = run.state;
+    s.Process(0.f), s.Use(0, 0, 1), IS(0, 1);
+    LOG("a38");
+    s.SendTrigger(0, UberObjectState::ScreenClosed), IS(0, 1); // would leave the player in it
+    s.SendTrigger(0, READ), IS(0, 0);
+    LOG("a39");
+
+    dtp::NewsImage images[] = {{"first", 71}, {"", 72}, {nullptr, 73}, {"none", 0}, {"last", 74}};
+    dtp::NewsMainArticle main[2] {};
+    main[0].hasCondition = 1, main[0].stridx_headline = 1;
+    main[1].stridx_headline = 2, main[1].stridx_text = 3, main[1].numImages = 5, main[1].images = images;
+    dtp::NewsArticle secondary[1] {};
+    secondary[0].stridx_headline = 4, secondary[0].stridx_text = 5;
+    dtp::Newspaper paper {};
+    paper.stridx_name = 6;
+    paper.numMainArticles = 2, paper.mainArticles = main;
+    paper.numSecondaryArticles = 1, paper.secondaryArticles = secondary;
+    paper.numAds = 1, paper.ads = images;
+    NewsPage page;
+    CHECK(SCREEN_ChooseNews(paper, page));
+    CHECK(page.name == 6 && page.headline == 2 && page.text == 3 && page.secondHeadline == 4 && page.secondText == 5);
+    CHECK(page.pictures.size() == 2 && page.pictures[0].name == "first" && page.pictures[1].texture == 74 && page.ads.size() == 1);
+    paper.numMainArticles = 1; // only the one with a condition
+    CHECK(!SCREEN_ChooseNews(paper, page));
+    paper.numMainArticles = 2, paper.numSecondaryArticles = 0;
+    CHECK(!SCREEN_ChooseNews(paper, page));
 }
 
 // The states come back without telling anybody
@@ -580,7 +752,32 @@ static void checkpoints() {
     CHECK(other.state.GetState(0) == 0 && other.host.take() == "a1");
 }
 
+// What the level sends to an object as it starts, here to lock the button of an elevator
+static void startEvents() {
+    Object o;
+    Section button{{{{0}}, {}, {{1}}}, {{0x13, 1}, {LOCAL, 0, 5}}};
+    o.sections = {button};
+    o.handlers = {{{{0, 1, 2}}}, {{{0, 4, 5}}}}; // lock, unlock
+    const uint32_t lock[] = {0, 77}; // there is no such event
+    Run run(o);
+    run.state.SendStartEvents(lock, 2);
+    run.state.Process(.1f), IS(0, 2);
+    CHECK(run.state.FindUse(0) == -1);
+    run.state.Event(1), IS(0, 0);
+    run.state.SendStartEvents(lock, 2), IS(0, 0); // only once
+    CHECK(run.state.GetState(0) == 0);
+
+    Run restored(o); // also after a checkpoint
+    restored.state.Restore(run.state.Save());
+    restored.state.SendStartEvents(lock, 2);
+    CHECK(restored.state.GetState(0) == 0);
+
+    Run open(o);
+    open.state.SendStartEvents(nullptr, 0);
+    open.state.Process(.1f), IS(0, 0);
+}
+
 int main() {
-    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), checkpoints();
+    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), newspapers(), motions(), checkpoints(), startEvents();
     std::puts("states, queries, commands, nesting, transitions, signals, uses, rays and malformed data checked");
 }

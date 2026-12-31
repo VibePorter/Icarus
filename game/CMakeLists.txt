@@ -2,6 +2,7 @@ target_sources(dxhr PRIVATE
 	Actor/AugmentationSystem.cpp
 	Actor/Barks.cpp
 	Actor/BarksUpdate.cpp
+	Actor/Occupations.cpp
 	Actor/InventoryPlayer.cpp
 	Actor/LookAtPlayer.cpp
 	Actor/LookAtPlayerUpdate.cpp
@@ -34,6 +35,7 @@ target_sources(dxhr PRIVATE
 	Actor/PathFollower.cpp
 	Sequencer.cpp
 	SequencerUpdate.cpp
+	Subtitles.cpp
 	video/Usm.cpp
 	video/AdxDecoder.cpp
 	video/VideoAudio.cpp

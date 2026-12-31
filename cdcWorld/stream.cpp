@@ -1,8 +1,11 @@
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <functional>
 #include <iterator>
+#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 #include "config.h"
 #include "SceneLayer.h" // for StreamingCallback
 #include "Scenario.h"
@@ -697,6 +700,33 @@ StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName) { // line 2855
 }
 
 class ObjectStreamingCallback : public StreamingCallback { // line 4088
+	// What was requested because objlist.dat names it for the unit. Not only what is placed there: people
+	// need the animations of their occupations, which are objects of their own.
+	std::unordered_map<StreamUnit*, std::vector<uint16_t>> listed;
+
+	void RequestListed(StreamUnit *unit) {
+		for (uint32_t i = 0; objList && i < objList->count; i++) {
+			const ObjListEntry& entry = objList->entries[i];
+			if (!entry.name[0] || !SameUnitName(entry.name, (const char*)unit->name))
+				continue;
+			const auto *ids = reinterpret_cast<const uint16_t*>(reinterpret_cast<const char*>(objList) + entry.dataOffset);
+			for (uint32_t k = 1; k <= ids[0]; k++) {
+				if (!ids[k] || ids[k] > g_objectManager->objectList->count || !g_objectManager->objectList->entries[ids[k] - 1].name)
+					continue;
+				requestObjectNormal(ids[k]);
+				if (const ObjectTracker *tracker = getByObjectListIndex(ids[k]); tracker && tracker->resolveObject)
+					listed[unit].push_back(ids[k]);
+			}
+			return;
+		}
+	}
+
+	static bool SameUnitName(const char *a, const char *b) { // 0x61D2C0
+		for (; *a && *b; a++, b++)
+			if (std::tolower(uint8_t(*a)) != std::tolower(uint8_t(*b)) && !(*a == '\\' && *b == '_'))
+				return false;
+		return *a == *b;
+	}
 public:
 	void UnitLoaded(StreamUnit *unit) override {
 		// TODO
@@ -714,6 +744,7 @@ public:
 			requestObjectNormal(intro->objectListIndex);
 			intro->field3C |= 0x40;
 		}
+		RequestListed(unit);
 	}
 	void UnitDumped(StreamUnit *unit) override {
 		// called from STREAM_DumpUnit via SceneLayer::StreamOut
@@ -726,6 +757,11 @@ public:
 				releaseObject(intro->objectListIndex);
 				intro->field3C &= ~0x40;
 			}
+		}
+		if (const auto it = listed.find(unit); it != listed.end()) {
+			for (uint16_t id : it->second)
+				releaseObject(id);
+			listed.erase(it);
 		}
 	}
 	void StreamGroupLoaded(cdc::CellStreamGroupData*) override {

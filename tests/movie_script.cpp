@@ -6,6 +6,7 @@
 #include "game/ui/Movie/PauseSession.h"
 #include "game/ui/Movie/ScalingGrid.h"
 #include "movie_actions.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -168,6 +169,80 @@ static void loader() {
 	CHECK(report.traces == Lines({"URLNotFound", "URLNotFound"}) && report.missingMovies == Lines{"other.swf"});
 }
 
+// Pictures of the host by name
+static void pictures() {
+	Script told, code;
+	told.variable("target"); told.op(0x45); told.trace();
+	code.instance("Object", 1);
+	code.function("told", {"target"}, told);
+	for (const char *event : {"onLoadInit", "onLoadError"}) { code.reg(1); code.str(event); code.variable("told"); code.op(0x4f); }
+	code.instance("MovieClipLoader", 2);
+	code.reg(1); code.number(1); code.reg(2); code.str("addListener"); code.op(0x52); code.pop();
+	for (int i = 0; i < 2; ++i) {
+		const std::string name = i ? "gone" : "shown";
+		code.number(1 + i); code.str(name); code.method("_root", "createEmptyMovieClip", 2); code.pop();
+		code.variable(name); code.str(i ? "img://unknown" : "img://picture"); code.number(2); code.reg(2); code.str("loadClip"); code.op(0x52); code.pop();
+	}
+	Shape shape;
+	shape.id = 900;
+	shape.bounds = shape.edgeBounds = {0, 200, 0, 100};
+	MovieRuntime runtime;
+	StartupReport report;
+	std::string error;
+	CHECK(!runtime.addPicture("picture", 900, shape, error)); // nothing is loaded
+	CHECK(runtime.load(movieOf(code), error));
+	CHECK(runtime.addPicture("picture", 900, shape, error));
+	CHECK(!runtime.addPicture("picture", 901, shape, error) && !runtime.addPicture("other", 900, shape, error) && !runtime.addPicture("", 902, shape, error));
+	CHECK(runtime.start(report) && report.traces.empty());
+	CHECK(!runtime.addPicture("late", 903, shape, error));
+	CHECK(runtime.advance(0.01, report));
+	Lines traces = report.traces;
+	std::sort(traces.begin(), traces.end());
+	CHECK(traces == Lines({"_level0.gone", "_level0.shown"}) && report.missingMovies == Lines{"img://unknown"});
+}
+
+// Parameters of a component are set as it is placed. Other events are only reported.
+static void parameters() {
+	const auto movieWith = [](uint32_t event, size_t cut) {
+		Script set, late;
+		set.str("label"); set.str("Close"); set.op(0x1d);
+		set.variable("label"); set.trace();
+		std::vector<uint8_t> placed{0x82 | 0x20}, sprite;
+		const auto dword = [&](size_t value) { Actions::word(placed, value & 0xffff); Actions::word(placed, value >> 16); };
+		Actions::word(placed, 1); Actions::word(placed, 5);
+		Actions::text(placed, "button");
+		Actions::word(placed, 0); dword(event); dword(event); dword(set.bytes.size());
+		placed.insert(placed.end(), set.bytes.begin(), set.bytes.end());
+		dword(0);
+		placed.resize(placed.size() - cut);
+		Actions::word(sprite, 5); Actions::word(sprite, 1); Actions::word(sprite, 1 << 6); Actions::word(sprite, 0);
+		late.variable("button"); late.member("label"); late.trace();
+		MovieFile movie;
+		movie.version = 8;
+		movie.frameCount = 1;
+		for (const auto &[tag, body] : {std::pair<uint16_t, std::vector<uint8_t>>{39, sprite}, {26, placed}, {12, late.bytes}}) {
+			movie.tags.push_back({tag, movie.bytes.size(), body.size(), 0});
+			movie.bytes.insert(movie.bytes.end(), body.begin(), body.end());
+			if (tag == 39) { // what it contains
+				movie.tags.push_back({1, movie.bytes.size() - 2, 0, 1});
+				movie.tags.push_back({0, movie.bytes.size(), 0, 1});
+			}
+		}
+		return movie;
+	};
+	std::string error;
+	for (bool construct : {true, false}) {
+		MovieRuntime runtime;
+		StartupReport report;
+		CHECK(runtime.load(movieWith(construct ? 0x40000 : 0x200, 0), error) && runtime.start(report));
+		CHECK(report.traces == (construct ? Lines{"Close", "Close"} : Lines{"undefined"}));
+	}
+	for (size_t cut : {1, 4, 5, 12, 30}) {
+		MovieRuntime runtime;
+		CHECK(!runtime.load(movieWith(0x40000, cut), error));
+	}
+}
+
 static void clips() {
 	Script code;
 	const auto create = [&](const char *name, int depth) {
@@ -262,6 +337,17 @@ static void settings() {
 	CHECK(!settings.call("SetFOV", {}, value, error) && !error.empty());
 }
 
+// The arguments of a call are an array. Listeners made by a proxy add to them.
+static void argumentsAreAnArray() {
+	Script joined, code;
+	joined.str("extra"); joined.number(1); joined.variable("arguments"); joined.str("concat"); joined.op(0x52); joined.trace();
+	joined.variable("arguments"); joined.member("length"); joined.trace();
+	joined.variable("arguments"); joined.variable("Array"); joined.op(0x54); joined.trace();
+	code.function("joined", {}, joined);
+	code.str("b"); code.str("a"); code.call("joined", 2); code.pop();
+	CHECK(run(code).traces == Lines({"a,b,extra", "2", "true"}));
+}
+
 static void host() {
 	Script list, code;
 	list.variable("arguments"); list.member("length"); list.trace();
@@ -304,6 +390,27 @@ static void sounds() {
 	put(8, 0xffffffff);
 	CHECK(!readMenuSounds(drm.data(), drm.size(), 77, ids, error));
 	put(8, 3);
+	// Placed twice, as the subtitles are, with room for a second list
+	const auto placedTwice = [&](uint32_t last) {
+		std::vector<char> two;
+		const auto add = [&](uint32_t value) { for (int i = 0; i < 4; ++i) two.push_back(char(value >> (8 * i))); };
+		const uint32_t half = base + 0xac, whole = half * 2, relocs = 20 + 2 * 8 + 2 * 4;
+		for (uint32_t value : {21u, 0u, 0u, 0u, 0u, 0u, 1u, 0u}) add(value);
+		for (uint32_t value : {whole, 7u, relocs << 8, 5u, 0xffffffffu}) add(value);
+		while (two.size() % 16) two.push_back(0);
+		for (uint32_t value : {2u, 0u, 2u, 0u, 0u, base + 0xcu, base + 0xa0u, half + base + 0xcu, half + base + 0xa0u,
+			7u << 25 | (base + 0x94u) / 4, 7u << 25 | (half + base + 0x94u) / 4}) add(value);
+		while (two.size() % 16) two.push_back(0);
+		const size_t start = two.size();
+		two.resize(start + whole);
+		for (uint32_t at : {0u, half})
+			for (auto [field, value] : {std::pair{8u, 3u}, {0x94u, 77u}, {0xa0u, 11u}, {0xa8u, at ? last : 33u}})
+				for (int i = 0; i < 4; ++i) two[start + at + base + field + i] = char(value >> (8 * i));
+		return two;
+	};
+	const auto same = placedTwice(33), different = placedTwice(34);
+	CHECK(readMenuSounds(same.data(), same.size(), 77, ids, error) && ids == std::vector<uint32_t>({11, 0, 33}));
+	CHECK(!readMenuSounds(different.data(), different.size(), 77, ids, error) && error == "ambiguous movie descriptor");
 	for (size_t length = 0; length < drm.size(); ++length)
 		CHECK(!readMenuSounds(std::vector<char>(drm.begin(), drm.begin() + length).data(), length, 77, ids, error));
 }
@@ -389,6 +496,9 @@ int main() {
 	errors();
 	timers();
 	loader();
+	argumentsAreAnArray();
+	pictures();
+	parameters();
 	clips();
 	scalingGrids();
 	settings();

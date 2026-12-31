@@ -1,5 +1,6 @@
 #include "IntroExtraDataConvert.h"
 #include "cdcResource/BlockCopy.h"
+#include "cdcResource/DTPTypes.h"
 
 namespace cdc {
 namespace {
@@ -78,10 +79,20 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 	Block block;
 	if (!block.find(record, address, 1, 0xE1)) return false;
 	auto& out = native.uber;
-	COPY_WORDS(dtp::IntroDataUberObject, type, numEMail, 0, 0x48);
+	COPY_WORDS(dtp::IntroDataUberObject, type, gap4, 0, 0x18);
+	COPY_WORDS(dtp::IntroDataUberObject, gap1C, gap2D, 0x1C, 0x30);
+	COPY_WORDS(dtp::IntroDataUberObject, gap34, numEMail, 0x34, 0x48);
 	out.numConditionalEMail = block.raw(0x4C);
 	out.byte58 = static_cast<uint8_t>(block.start[0x58]);
 	out.keycode = block.word(0x5C);
+#ifdef ICARUS_NATIVE_RESOURCES
+	// A pointer to the DTP record, unlike the keycode
+	if (const uintptr_t paper = block.address(0x64))
+		native.newspaper = convertDtp(record, paper, static_cast<dtp::Newspaper*>(nullptr));
+	out.newspaper = static_cast<dtp::Newspaper*>(native.newspaper.get());
+#else
+	out.newspaper = reinterpret_cast<dtp::Newspaper*>(block.address(0x64));
+#endif
 	out.numLoot = static_cast<uint8_t>(block.start[0xD9]);
 	out.numDefaultPrograms = static_cast<uint8_t>(block.start[0xE0]);
 	auto copyIds = [&](uint32_t slot, uint32_t count, std::vector<uint32_t>& ids) {
@@ -90,7 +101,7 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 			return true;
 		});
 	};
-	if (!copyIds(0x48, out.numEMail, native.email) ||
+	if (!copyIds(0x18, out.numStartEvents, native.startEvents) || !copyIds(0x48, out.numEMail, native.email) ||
 		!copyIds(0x88, out.numDefaultPrograms, native.programs)) return false;
 	if (out.HasLinks()) {
 		out.numLinks = static_cast<uint8_t>(block.start[0xD8]);
@@ -99,6 +110,16 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 			return true;
 		})) return false;
 		out.links = native.links.empty() ? nullptr : native.links.data();
+		out.numMotions = static_cast<uint8_t>(block.start[0xDC]);
+		if (!forEach(record, block, 0x78, out.numMotions, 0x20, [&](const Block& entry, uint32_t) {
+			copyWords(entry, 0, 0x20, reinterpret_cast<char*>(&native.motions.emplace_back()));
+			return true;
+		})) return false;
+		out.motions = native.motions.empty() ? nullptr : native.motions.data();
+		if ((out.linkedElevator == out.IsElevator || out.linkedElevator == out.IsElevatorButton) && block.address(0x30)) {
+			if (!copyIds(0x30, 2, native.elevatorIds)) return false;
+			out.elevatorIds = native.elevatorIds.data();
+		}
 	}
 	native.items.resize(out.numLoot);
 	if (!forEach(record, block, 0x6C, out.numLoot, 0xC, [&](const Block& entry, uint32_t index) {
@@ -113,6 +134,7 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 		loot.items = items.empty() ? nullptr : items.data();
 		return true;
 	})) return false;
+	out.startEvents = native.startEvents.empty() ? nullptr : native.startEvents.data();
 	out.email = native.email.empty() ? nullptr : native.email.data();
 	out.defaultPrograms = native.programs.empty() ? nullptr : native.programs.data();
 	out.loot = native.loot.empty() ? nullptr : native.loot.data();
@@ -145,6 +167,48 @@ bool playerData(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 	return true;
 }
 
+// What a person does while nothing happens
+bool behaviours(const SectionRecord& record, const Block& npc, NativeIntroExtraData& native) {
+	const uint32_t count = npc.word(0x54);
+	uintptr_t address;
+	Block list;
+	if (!npc.pointer(0x50, address) || (count && !list.find(record, address, count, 0x10)))
+		return false;
+	native.behaviours.resize(count);
+	native.occupations.resize(count);
+	native.occupationEntries.resize(count);
+	for (uint32_t i = 0; i < count; i++) {
+		auto& behaviour = native.behaviours[i];
+		uintptr_t at;
+		Block set, entries;
+		if (!list.pointer(i * 0x10 + 4, at))
+			return false;
+		behaviour = {list.word(i * 0x10), nullptr, {list.word(i * 0x10 + 8), list.word(i * 0x10 + 12)}};
+		if (behaviour.kind != dtp::NpcBehaviour::Here || !at)
+			continue;
+		if (!set.find(record, at, 1, 0x10) || !set.pointer(0xC, at))
+			return false;
+		auto& out = native.occupations[i];
+		out = {{set.word(0), set.word(4)}, set.word(8), nullptr};
+		if (out.count && !entries.find(record, at, out.count, 0x20))
+			return false;
+		auto& converted = native.occupationEntries[i];
+		converted.resize(out.count);
+		for (uint32_t k = 0; k < out.count; k++) {
+			uint32_t words[8];
+			for (uint32_t w = 0; w < 8; w++)
+				words[w] = entries.word(k * 0x20 + w * 4);
+			static_assert(sizeof words == sizeof(dtp::NpcOccupation));
+			std::memcpy(&converted[k], words, sizeof words);
+		}
+		out.entries = converted.data();
+		behaviour.here = &out;
+	}
+	native.npc.behaviours = native.behaviours.data();
+	native.npc.numBehaviours = count;
+	return true;
+}
+
 bool npcData(const SectionRecord& record, uintptr_t address, NativeIntroExtraData& native) {
 	Block block, voice;
 	if (!block.find(record, address, 1, 4))
@@ -158,14 +222,15 @@ bool npcData(const SectionRecord& record, uintptr_t address, NativeIntroExtraDat
 	if (!block.find(record, address, 1, 0x64) || !block.pointer(0x3C, voiceAt))
 		return false;
 	COPY_WORDS(dtp::IntroDataNpc, unknown4, unknown4, 0x04, 0x3C);
-	COPY_WORDS(dtp::IntroDataNpc, unknown40, health, 0x40, 0x64);
+	COPY_WORDS(dtp::IntroDataNpc, unknown40, unknown4C, 0x40, 0x50);
+	COPY_WORDS(dtp::IntroDataNpc, unknown58, health, 0x58, 0x64);
 	if (voiceAt) {
 		if (!voice.find(record, voiceAt, 1, 8))
 			return false;
 		native.voice = {voice.word(0), static_cast<uint16_t>(voice.word(4))};
 		out.voice = &native.voice;
 	}
-	return true;
+	return behaviours(record, block, native);
 }
 
 }

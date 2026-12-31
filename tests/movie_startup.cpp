@@ -226,7 +226,22 @@ static void labelChecks(){
     MovieRuntime runtime;std::string error;CHECK(runtime.load(script(code.bytes),error)&&runtime.start(report));
     CHECK(report.traces==std::vector<std::string>({"after"})&&report.missingLabels==std::vector<std::string>({"nowhere"})&&runtime.scene()->get(1)->currentFrame==1);
 }
+// Labels ignore case, but the exact one wins. A goto to nothing stays, and a clip is its path as text.
+static void keypadChecks(){
+    auto label=[](MovieFile& movie,const char* name){Tag tag{};tag.code=43;tag.offset=movie.bytes.size();movie.bytes.insert(movie.bytes.end(),name,name+std::strlen(name)+1);tag.size=movie.bytes.size()-tag.offset;movie.tags.push_back(tag);tag={};tag.code=1;tag.offset=movie.bytes.size();movie.tags.push_back(tag);};
+    auto frameAfter=[&](const char* target){
+        Actions code;code.variable("_root");code.store(1);if(target)code.str(target);else code.variable("nothing");
+        code.number(1);code.reg(1);code.str("gotoAndStop");code.op(0x52);code.op(0x17);code.reg(1);code.op(0x26);code.op(0);
+        auto movie=script(code.bytes);Tag show{};show.code=1;show.offset=movie.bytes.size();movie.tags.push_back(show);
+        label(movie,"other");label(movie,"DENIED");label(movie,"Denied");movie.frameCount=4;movie.frameRate=30*256;
+        MovieRuntime runtime;std::string error;StartupReport report;CHECK(runtime.load(movie,error)&&runtime.start(report));
+        CHECK(!report.traces.empty()&&report.traces[0]=="_level0");CHECK(runtime.advance(1./30,report));
+        return runtime.scene()->get(1)->currentFrame;
+    };
+    CHECK(frameAfter("denied")==3&&frameAfter("Denied")==4&&frameAfter("OTHER")==2);
+}
 int main(){
+    keypadChecks();
     constructionChecks();
     labelChecks();
     orderChecks();

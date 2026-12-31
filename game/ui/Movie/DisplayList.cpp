@@ -155,6 +155,7 @@ TextField textField(Reader r){
 ColorTransform compose(ColorTransform p,ColorTransform c) {
     ColorTransform out;for(unsigned i=0;i<4;++i) {out.multiply[i]=p.multiply[i]*c.multiply[i];out.add[i]=p.multiply[i]*c.add[i]+p.add[i];}return out;
 }
+uint32_t dword(Reader& r) { uint32_t a=r.word(); return a|(uint32_t(r.word())<<16); }
 void filters(Reader& r) {
     unsigned n=r.byte();
     for(unsigned i=0;i<n;++i)switch(r.byte()) {
@@ -201,9 +202,17 @@ std::map<uint16_t,Placement> frame(const MovieFile& movie,const Timeline& timeli
         if(extra&32)p.visible=r.byte()!=0;
         if(extra&64)color(r,true);
         if(flags&128) {
-            // Preserve event scripts as a known gap; do not execute or guess their contents.
+            // Only the construct event is known. The others are a gap that is reported, not guessed.
             need(version>=5,"clip actions in old movie");
-            p.eventScripts=true;
+            p.eventScripts=false;p.construct={};
+            auto events=[&]{return version>=6?dword(r):uint32_t(r.word());};
+            r.word();events();
+            for(;;){
+                const uint32_t event=events();if(!event)break;
+                size_t size=dword(r);need(size<=tag.size,"clip action size");
+                if(event==0x40000&&!p.construct[1])p.construct={tag.offset+r.bit/8,size};else p.eventScripts=true;
+                r.skip(size);
+            }
         } else need(r.done(),"trailing placement bytes");
         list[depth]=std::move(p);
     }
@@ -248,7 +257,7 @@ struct Flatten {
 bool buildDictionary(const MovieFile& movie,Dictionary& output,std::string& error,DisplayLimits limits) {
     error.clear();try {
         Dictionary d;d.version=movie.version;d.root.frames=movie.frameCount;
-        size_t edges=0,styleCount=0,records=0;std::set<uint16_t> ids;
+        size_t edges=0,styleCount=0,records=0;std::set<uint16_t> ids;std::map<uint16_t,std::string> imported;
         for(size_t i=0;i<movie.tags.size();++i) {
             const auto& tag=movie.tags[i];Reader r=reader(movie,tag);
             if(!tag.depth)d.root.tags.push_back(tag);
@@ -264,6 +273,8 @@ bool buildDictionary(const MovieFile& movie,Dictionary& output,std::string& erro
                 uint16_t id=r.word();d.grids[id]=rect(r);
             } else if(tag.code==37) {
                 auto text=textField(r);need(text.id&&ids.insert(text.id).second,"duplicate text ID");d.other[text.id]=37;d.texts.emplace(text.id,std::move(text));
+            } else if(tag.code==57 || tag.code==71) {
+                r.text();if(tag.code==71)r.word();for(unsigned count=r.word();count;--count){uint16_t id=r.word();imported[id]=r.text();}
             } else if(tag.code==1009) {
                 uint32_t id=r.word();id|=uint32_t(r.word())<<16;
                 need(id && id<=65535 && ids.insert(uint16_t(id)).second,"invalid external image ID");d.other[uint16_t(id)]=tag.code;
@@ -271,6 +282,7 @@ bool buildDictionary(const MovieFile& movie,Dictionary& output,std::string& erro
                 uint16_t id=r.word();need(id && ids.insert(id).second,"duplicate character ID");d.other[id]=tag.code;
             }
         }
+        for(auto& text:d.texts){auto name=imported.find(text.second.font);if(name!=imported.end())text.second.fontName=name->second;}
         output=std::move(d);return true;
     }catch(const Invalid& e){error=e.what();return false;}
 }

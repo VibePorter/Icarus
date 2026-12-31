@@ -13,6 +13,7 @@
 #include "AnimNodes/AnimFaceFxNode.h"
 #include "AnimNodes/AnimGraphFragmentNode.h"
 #include "AnimNodes/AnimMovementNode.h"
+#include "AnimNodes/AnimOccupationNode.h"
 #include "cdc/dtp/animation.h"
 #include "cdc/dtp/npcmovement.h"
 #include "cdc/dtp/objectbasedata.h"
@@ -209,8 +210,8 @@ const dtp::AnimEntry *AnimGraphRun::Entry(const AnimAnswer& answer) const {
 		const dtp::AnimLibrary *library = AnimGraph_Library(data);
 		return library && library->animations && number < library->count ? library->animations + number : nullptr;
 	}
-	const Object *object = component.instance->object;
-	return object->animations && int64_t(number) < int64_t(object->numAnims) ? object->animations + number : nullptr;
+	const Object *object = answer.object ? host.Loaded(answer.object) : component.instance->object;
+	return object && object->animations && int64_t(number) < int64_t(object->numAnims) ? object->animations + number : nullptr;
 }
 
 const uint8_t *AnimGraphRun::Setting(const dtp::AnimGraphRootRef& ref, uint32_t offset, uint32_t size) {
@@ -448,6 +449,9 @@ IAnimGraphNode *AnimGraphRun::Standing() {
 		auto *pose = Add(std::make_unique<AnimGraphFragmentNode>(*this, AnimAnswer {choice.pose, choice.poseList, 1}, 1.f));
 		standing = Add(std::make_unique<AnimStandingNode>(&component, pose, movement));
 	}
+	bool otherSex = false;
+	if (const Occupation *occupation = host.Occupied(otherSex))
+		standing = Add(std::make_unique<AnimOccupationNode>(*this, standing, *occupation, otherSex));
 	return Add(std::make_unique<AnimMovementNode>(*this, standing));
 }
 

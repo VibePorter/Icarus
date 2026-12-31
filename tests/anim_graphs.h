@@ -1362,10 +1362,212 @@ static void component() {
     }
 }
 
+// What people do while nothing happens, over the way they stand
+static void occupations() {
+    Clip stand(FIRST, 10, 10), walk(FIRST + 1, 10, 50), a(FIRST + 20, 10, 20), b(FIRST + 21, 10, 30), c(FIRST + 22, 10, 40), still(FIRST + 23, 1, 60),
+        moves(FIRST + 24, 10, 70, true);
+    dtp::AnimEntry list[6] {};
+    for (uint16_t i = 0; i < 6; ++i) list[i].animID = FIRST + 20 + i;
+    Object clips {};
+    clips.animations = list, clips.numAnims = 6;
+    loadedObject = &clips;
+    Pipeline pipe({node(AnimGraphNode::NodeTypeEnum_AnimNode, "dtp\\animnodes\\SmartMovement.dtp")}, {{0, 0, OUT, 0}});
+    States g;
+    g.add(PIPE, &pipe.graph), g.play(3);
+    g.edge(0, 1, 1), g.edge(1, 0, 2);
+    struct Person : Host {
+        Occupation occupation;
+        bool other = false, walks = false;
+        const Occupation* Occupied(bool& sex) override { sex = other; return &occupation; }
+        const Object* Loaded(uint32_t object) override { return OCCUPATION_Object(object); }
+        bool Walking(AnimAnswer& out) override { out = {1, 0, 1}; return walks; }
+        using Exit = Occupation::Exit;
+        uint32_t state(uint32_t kind, uint16_t animation, std::vector<Exit> exits, uint16_t second = 0xFFFF) {
+            occupation.states.push_back({kind, animation, second, uint32_t(occupation.exits.size()), uint32_t(exits.size())});
+            occupation.exits.insert(occupation.exits.end(), exits.begin(), exits.end());
+            return uint32_t(occupation.states.size() - 1);
+        }
+        Person() { occupation.object = 0x11E, occupation.end = 99, standing = {0, 0, 1}; }
+    };
+    struct Shown : World {
+        AnimComponentV2 component;
+        AnimGraphRun run;
+        AnimPose pose;
+        Shown(dtp::AnimStateGraph* graph, Person& host) : World(graph), component(instance), run((component.model = &model, component), data, host) {
+            run.character = true;
+            run.Start();
+        }
+        float x() { run.Capture(*run.root, pose); return pose.buffer->segments[1].trans.x; }
+        void step(float frames) { run.Update(frames, 1); }
+    };
+    constexpr auto A = Occupation::Animation, T = Occupation::Through;
+    { // one after the other, over a state without an animation, and with a blend
+        Person p;
+        p.state(T, 0, {{1, 1, 5}}), p.state(A, 0, {{2, 1, 0}}), p.state(T, 0, {{3, 1, 4}}), p.state(A, 1, {{1, 1, 0}});
+        Shown s(g.finish(), p);
+        CHECK(near(s.x(), 20));
+        s.step(9);
+        CHECK(near(s.x(), 20));
+        s.step(1);
+        CHECK(near(s.x(), 20)); // the blend begins
+        s.step(1);
+        CHECK(near(s.x(), 22.5f));
+        s.step(3);
+        CHECK(near(s.x(), 30));
+        s.step(7); // over the end of this one, too
+        CHECK(near(s.x(), 20));
+        p.walks = true;
+        for (int i = 0; i < 9; ++i) s.step(1);
+        CHECK(near(s.x(), 50)); // who walks has no time for it
+        p.walks = false;
+        for (int i = 0; i < 9; ++i) s.step(1);
+        CHECK(near(s.x(), 20) || near(s.x(), 30));
+        CHECK(s.run.Trigger(1) && s.run.Trigger(2) && near(s.x(), 20)); // from the start again
+    }
+    { // by weight, never by a way without one or to the end
+        Person p;
+        p.occupation.end = 3;
+        p.state(T, 0, {{1, 3, 0}, {2, 1, 0}, {3, 100, 0}, {4, 0, 0}, {4, -5, 0}}), p.state(A, 0, {{0, 1, 0}}), p.state(A, 1, {{0, 1, 0}});
+        p.state(A, 2, {}), p.state(A, 2, {});
+        Shown s(g.finish(), p);
+        int count[2] {};
+        for (int i = 0; i < 400; ++i) {
+            const float x = s.x();
+            CHECK(near(x, 20) || near(x, 30));
+            ++count[near(x, 30)];
+            s.step(10);
+        }
+        CHECK(count[0] > 240 && count[1] > 50);
+    }
+    for (bool other : {false, true}) { // two sexes, and what has no second animation
+        Person p;
+        p.other = other;
+        p.state(A, 0, {{1, 1, 0}}, 2), p.state(A, 1, {{0, 1, 0}});
+        Shown s(g.finish(), p);
+        CHECK(near(s.x(), other ? 40 : 20));
+        s.step(10);
+        CHECK(near(s.x(), 30));
+    }
+    { // the usual way to stand if it leads nowhere
+        const std::function<void(Person&)> ends[] {
+            [](Person& p) { p.state(T, 0, {}); },
+            [](Person& p) { p.state(T, 0, {{1, 1, 0}}), p.state(T, 0, {{0, 1, 0}}); }, // a circle
+            [](Person& p) { p.state(A, 0xFFFF, {}); },
+            [](Person& p) { p.state(Occupation::Interruption, 0, {{0, 1, 0}}); },
+            [](Person& p) { p.state(T, 0, {{0, 1, 0}}), p.occupation.end = 0; },
+        };
+        for (auto& make : ends) {
+            Person p;
+            make(p);
+            Shown s(g.finish(), p);
+            for (int i = 0; i < 40; ++i) s.step(1);
+            CHECK(near(s.x(), 10));
+        }
+        Person p; // after an animation
+        p.state(A, 0, {});
+        Shown s(g.finish(), p);
+        CHECK(near(s.x(), 20));
+        s.step(11);
+        CHECK(near(s.x(), 10));
+        s.step(100);
+        CHECK(near(s.x(), 10));
+    }
+    { // a single frame does not stop it
+        Person p;
+        p.state(A, 3, {{1, 1, 0}}), p.state(A, 0, {{1, 1, 0}});
+        Shown s(g.finish(), p);
+        CHECK(near(s.x(), 60));
+        s.step(1), s.step(1);
+        CHECK(near(s.x(), 20));
+    }
+    { // animations that are not there: not loaded, not in the list, or only movement. It tries again
+        for (uint16_t animation : {4, 5, 6}) {
+            Person p;
+            p.state(A, animation, {{0, 1, 0}});
+            Shown s(g.finish(), p);
+            for (int i = 0; i < 70; ++i) s.step(1);
+            CHECK(near(s.x(), 10));
+        }
+        Person p;
+        p.state(A, 0, {{0, 1, 0}});
+        loadedObject = nullptr;
+        Shown s(g.finish(), p);
+        CHECK(near(s.x(), 10));
+        loadedObject = &clips;
+        for (int i = 0; i < 31; ++i) s.step(1);
+        CHECK(near(s.x(), 20));
+        a.free(); // and it goes while it plays
+        CHECK(near(s.x(), 10));
+        s.step(1);
+        CHECK(near(s.x(), 10));
+    }
+    loadedObject = nullptr;
+}
+
+// The graph of an occupation as it is in the files
+static void occupationData() {
+    constexpr uint32_t STATES = 0x40, SEEN = STATES + 3 * 0x48, POINTERS = SEEN, EXITS = POINTERS + 16, END = EXITS + 4 * 0x20;
+    int malformed = 0;
+    auto read = [&](bool valid, const std::function<void(Part&)>& change, const std::function<void(const Occupation&)>& expect = {}) {
+        Part p{0, 1, std::vector<char>(END)};
+        auto real = [&](uint32_t at, float v) { std::memcpy(&p.bytes[at], &v, 4); };
+        p.put(0, 0x11E), p.put(0x1C, 3), p.local(0x20, STATES), p.put(0x24, 4), p.local(0x28, EXITS), p.put(0x2C, 1), p.put(0x30, 2);
+        p.put(STATES, 0), p.put(STATES + 4, 6 << 16), p.put(STATES + 8, 0xBEEB0007);
+        p.put(STATES + 0x48, 1), p.put(STATES + 0x90, 1);
+        const uint32_t counts[] {3, 1, 0};
+        for (uint32_t i = 0, n = 0; i < 3; n += counts[i++]) {
+            p.put(STATES + i * 0x48 + 0x40, counts[i]);
+            if (counts[i]) p.local(STATES + i * 0x48 + 0x44, POINTERS + n * 4);
+        }
+        for (uint32_t i = 0; i < 4; ++i) {
+            const uint32_t at = EXITS + i * 0x20;
+            p.local(POINTERS + i * 4, at);
+            p.put(at, i / 3), p.put(at + 4, i % 3), p.put(at + 0xC, i * 50), real(at + 0x14, float(i * 5));
+        }
+        p.put(EXITS + 0x14, 0xBEEBBEEB); // nobody set it
+        change(p);
+        GenericSection generic;
+        ResolveSection* handlers[16] = {&generic};
+        auto file = build({p});
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        SectionRecord record;
+        CHECK(record.load<SectionRecord::Storage::NativeTable>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        Occupation o;
+        o.object = 5;
+        CHECK(readOccupation(record, reinterpret_cast<uintptr_t>(record.get(0)->base()), uint32_t(p.bytes.size()), o) == valid);
+        if (!valid) { ++malformed; CHECK(!o.object && o.states.empty()); }
+        if (expect) expect(o);
+    };
+    read(true, [](Part&) {}, [](const Occupation& o) {
+        CHECK(o.object == 0x11E && o.start == 1 && o.end == 2 && o.states.size() == 3 && o.exits.size() == 4);
+        CHECK(o.states[0].kind == 0 && o.states[0].animation == 6 && o.states[0].otherAnimation == 7 && !o.states[0].firstExit && o.states[0].numExits == 3);
+        CHECK(o.states[1].kind == 1 && o.states[1].animation == 0xFFFF && o.states[1].firstExit == 3 && o.states[1].numExits == 1 && !o.states[2].numExits);
+        CHECK(o.exits[0].blend == 0 && o.exits[2].target == 2 && o.exits[2].weight == 100 && o.exits[2].blend == 10 && o.exits[3].target == 0 && o.exits[3].blend == 15);
+    });
+    auto unlink = [](Part& p, uint32_t site) {
+        auto& f = p.fixups[0];
+        for (size_t i = 0; i < f.size(); i += 2) if (f[i] == site) { p.put(site, f[i + 1]); f.erase(f.begin() + i, f.begin() + i + 2); return; }
+    };
+    auto move = [&](Part& p, uint32_t site, uint32_t to) { unlink(p, site), p.local(site, to); };
+    read(true, [](Part& p) { p.put(EXITS + 0x14, 0x7F800000), p.put(EXITS + 0x34, 0x7FC00000); }, [](const Occupation& o) { CHECK(o.exits[0].blend == 0 && o.exits[1].blend == 0); });
+    for (uint32_t count : {0u, 1u, 40u, UINT32_MAX}) read(false, [&](Part& p) { p.put(0x1C, count); });
+    for (uint32_t count : {40u, 0x4001u, UINT32_MAX}) read(false, [&](Part& p) { p.put(STATES + 0x40, count); });
+    read(false, [](Part& p) { p.put(0x2C, 3); });
+    read(false, [](Part& p) { p.put(EXITS + 4, 3); });
+    read(false, [&](Part& p) { move(p, 0x20, END - 0x48); });
+    read(false, [&](Part& p) { move(p, POINTERS, END - 0x1C); });
+    read(false, [&](Part& p) { move(p, STATES + 0x44, END - 8); });
+    read(false, [](Part& p) { p.bytes.resize(0x3C), p.fixups[0].clear(); });
+    for (uint32_t site : {0x20u, STATES + 0x44, POINTERS + 4}) read(false, [&](Part& p) { unlink(p, site); });
+    std::printf("%zu-bit occupations passed, %d malformed\n", sizeof(void*) * 8, malformed);
+}
+
 static void checks() {
+    occupationData();
     // The first round makes the reports, which stay
-    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, speeds, games, unloading, looks, faces, lips, component}) test();
-    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, speeds, games, unloading, looks, faces, lips, component}) balanced(test);
+    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, occupations, speeds, games, unloading, looks, faces, lips, component}) test();
+    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, occupations, speeds, games, unloading, looks, faces, lips, component}) balanced(test);
     std::printf("animation graphs ran\n");
 }
 }

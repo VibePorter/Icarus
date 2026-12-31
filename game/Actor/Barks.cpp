@@ -5,7 +5,14 @@ namespace {
 
 using Node = BarkTable::Node;
 
-struct Search {
+bool isOver(const std::unordered_map<uint32_t, float>& times, uint32_t key, float interval, float now) {
+	const auto it = times.find(key);
+	return it == times.end() || !(now - it->second < interval);
+}
+
+}
+
+struct BarkChooser::Search {
 	const BarkTable& table;
 	const BarkChooser::Speaker& speaker;
 	const BarkChooser::Fits& fits;
@@ -35,11 +42,18 @@ struct Search {
 	}
 };
 
-bool isOver(const std::unordered_map<uint32_t, float>& times, uint32_t key, float interval, float now) {
-	const auto it = times.find(key);
-	return it == times.end() || !(now - it->second < interval);
-}
-
+// Whether the list that was begun continues. At its end it repeats the last sound until the line may be
+// used again, then there is a new choice. 0x68FAA0
+bool BarkChooser::GoesOn(const Search& search, const BarkHistory& history, float now) const {
+	const BarkTable& table = search.table;
+	if (lastNode >= table.nodes.size() || table.nodes[lastNode].type != Node::List || !table.nodes[lastNode].numSounds)
+		return false;
+	const Node& node = table.nodes[lastNode];
+	const uint32_t *sounds = table.sounds.data() + node.firstSound;
+	uint32_t last = node.numSounds - 1;
+	while (last && !sounds[last])
+		last--;
+	return lastSound < last ? search.Usable(node) : !isOver(history.lines, sounds[0], node.interval, now);
 }
 
 uint32_t BarkChooser::Choose(const BarkTable& table, uint32_t event, const Speaker& speaker, BarkHistory& history, float now,
@@ -53,8 +67,7 @@ uint32_t BarkChooser::Choose(const BarkTable& table, uint32_t event, const Speak
 
 	Search search {table, speaker, fits, {}};
 	uint32_t chosen, sound = 0;
-	if (speaker.goesOn && lastEvent == event && lastNode < table.nodes.size() &&
-		table.nodes[lastNode].type == Node::List && search.Usable(table.nodes[lastNode])) {
+	if (lastEvent == event && GoesOn(search, history, now)) { // 0x690370
 		chosen = lastNode;
 		sound = lastSound + 1;
 	} else {
@@ -96,7 +109,9 @@ uint32_t BarkChooser::Choose(const BarkTable& table, uint32_t event, const Speak
 	lastEvent = event;
 	lastNode = chosen;
 	lastSound = sound;
-	events[event] = history.events[event] = history.lines[sounds[0]] = now;
+	events[event] = history.events[event] = now;
+	if (!sound) // 0x690130
+		history.lines[sounds[0]] = now;
 	bark = &*it;
 	return sounds[sound];
 }

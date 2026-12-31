@@ -47,8 +47,8 @@ struct UberObjectProp {
 		uint8_t needsFacing; // 18
 		uint8_t byte19;
 		uint32_t axis; // 1C, the side to face: X, Y, Z, -X, -Y, -Z
-		uint8_t *augmentations; // 20, that the player needs
-		uint32_t numAugmentations; // 24
+		uint8_t *playerActions; // 20, there is no prompt during these, 77 for a keypad
+		uint32_t numPlayerActions; // 24
 	};
 	struct Transition {
 		enum Flags : uint8_t { Animate = 1, WaitForAnimation = 2, Chance = 8, Sound = 0x10 };
@@ -85,6 +85,20 @@ struct UberObjectProp {
 		uint32_t numConditionalLeaveActions; // 2C
 		ConditionalAction *conditionalLeaveActions; // 30
 	};
+	struct Screen { // 0x72CB00 finds its description
+		uint32_t kind; // 0, 1 if it is given here
+		uint32_t index; // 4, else in a list that all share
+		uint32_t *description; // 8, DTP id of a ScaleformScreen, or null
+	};
+	// The section moves along an axis of a bone, see SectionMotion
+	struct Motion {
+		int16_t bone; // 0
+		int16_t word2;
+		uint32_t axis; // 4, x, y or z. A bridge has 4
+		float from, to; // 8
+		float speed; // 10
+		float acceleration; // 14
+	};
 	struct SectionProp {
 		uint32_t dword0;
 		int16_t animationTrigger; // 4, sent to the animation graph to play something else
@@ -100,7 +114,20 @@ struct UberObjectProp {
 		uint32_t numFlags; // 20
 		uint8_t *flags; // 24, initial values
 		uint8_t modelIndex; // 28
-		uint8_t pad29[0x120-0x29];
+		uint8_t pad29[0x48-0x29];
+		Screen *screens; // 48
+		uint32_t numScreens; // 4C
+		uint8_t pad50[0xB4-0x50];
+		uint32_t numMotions; // B4
+		Motion *motions; // B8
+		uint8_t padBC[0xE8-0xBC];
+		uint32_t isAttached; // E8, it moves with another section. Known from shipped objects only
+		uint32_t attachedTo; // EC
+		uint8_t padF0[0x110-0xF0]; // the bone seems to be at F4
+		uint32_t cameraBone; // 110, where the camera is while the player uses its screen. 0x6A1C50
+		uint32_t fovBone; // 114, how far it is from the next one along x tells the field of view
+		uint32_t fovOriginBone; // 118
+		uint8_t pad11C[0x120-0x11C];
 		Use use; // 120, that of the object counts if there is none
 		uint8_t pad148[0x2F0-0x148];
 	};
@@ -212,6 +239,12 @@ struct EMail {
 	uint32_t ptr10;
 };
 
+struct ScaleformScreen { // for example DTP 9598
+	const char *path; // 0, without the extension
+	uint8_t pad4[0x94-4];
+	uint32_t movie; // 94, section id
+};
+
 struct Keycode {
 	uint32_t localized;
 	union {
@@ -223,15 +256,70 @@ struct Keycode {
 	};
 };
 
+// Of an electronic newspaper
+struct NewsImage {
+	const char *name; // 0, by which the movie asks for it
+	uint32_t texture; // 4, section id
+};
+
+struct NewsArticle {
+	uint16_t stridx_headline; // 0
+	uint16_t stridx_text; // 2
+	uint8_t hasCondition; // 4
+	uint8_t pad5[3];
+	uint32_t conditionType; // 8
+	void *condition; // C. TODO: not converted
+	uint32_t dword10;
+};
+
+struct NewsMainArticle : NewsArticle {
+	uint32_t numImages; // 14
+	NewsImage *images; // 18
+};
+
+struct Newspaper { // for example DTP 7CE4
+	uint16_t stridx_name; // 0
+	uint16_t word2;
+	NewsMainArticle *mainArticles; // 4
+	uint32_t numMainArticles; // 8
+	NewsArticle *secondaryArticles; // C
+	uint32_t numSecondaryArticles; // 10
+	uint32_t numAds; // 14
+	NewsImage *ads; // 18
+};
+static_assert(sizeof(void*) != 4 || (sizeof(NewsArticle) == 0x14 && sizeof(NewsMainArticle) == 0x1C && sizeof(Newspaper) == 0x1C));
+
 struct UberObjectLink {
 	uint32_t output; // 0
 	uint32_t target; // 4, unique id of an intro
 	uint32_t event; // 8
 };
 
+// Changes a motion of the object
+struct UberObjectMotionChange {
+	uint32_t section, motion; // 0
+	float from, to; // 8
+	uint8_t hasSpeed; // 10
+	float speed; // 14
+	uint8_t hasAcceleration; // 18
+	float acceleration; // 1C
+};
+
 struct IntroDataUberObject {
+	enum LinkedElevator : uint8_t { IsElevator = 1, IsElevatorButton = 2 };
+
 	uint32_t type; // 0
-	uint8_t gap4[0x44-0x4];
+	uint8_t gap4[0x18-0x4];
+	uint32_t *startEvents; // 18, that the object gets once, for example to lock it
+	uint8_t gap1C[0x24-0x1C];
+	uint8_t numStartEvents; // 24
+	uint8_t gap25[0x2C-0x25];
+	uint8_t linkedElevator; // 2C, only in types with links
+	uint8_t gap2D[3];
+	// 30, two words. Ids of the lower and the upper door of an elevator, or for a button a byte that is
+	// set if it calls the elevator down, and the id of the elevator
+	uint32_t *elevatorIds;
+	uint8_t gap34[0x44-0x34];
 	uint32_t numEMail; // 44
 	uint32_t *email; // 48, email_database.drm must be loaded separately to retrieve
 	uint32_t numConditionalEMail; // 4C
@@ -240,15 +328,20 @@ struct IntroDataUberObject {
 	uint8_t byte58; // 58, a bool for scripts, see uberobjectbase 15. Only in types with links
 	uint8_t gap59[3];
 	uint32_t keycode; // 5C
-	uint8_t gap60[0x68-0x60];
+	uint8_t gap60[4];
+	Newspaper *newspaper; // 64
 	UberObjectLink *links; // 68
 	Loot *loot; // 6C
-	uint8_t gap70[0x88-0x70];
+	uint8_t gap70[0x78-0x70];
+	UberObjectMotionChange *motions; // 78
+	uint8_t gap7C[0x88-0x7C];
 	uint32_t *defaultPrograms; // 88
 	uint8_t gap8C[0xD8-0x8C];
 	uint8_t numLinks; // D8
 	uint8_t numLoot; // D9
-	uint8_t gapDA[0xE0-0xDA];
+	uint8_t gapDA[2];
+	uint8_t numMotions; // DC
+	uint8_t gapDD[3];
 	uint8_t numDefaultPrograms; // E0
 
 	bool HasLinks() const { return type == 0x11 || type == 0x41B; }
@@ -263,7 +356,12 @@ static_assert(sizeof(UberObjectProp::Condition) == 0x10 && sizeof(UberObjectProp
 	sizeof(UberObjectProp::ConditionalAction) == 0x44 && sizeof(UberObjectProp::Command) == 0x44 &&
 	sizeof(UberObjectProp::FlagCondition) == 8 && sizeof(UberObjectLink) == 0xC);
 static_assert(sizeof(void*) != 4 || sizeof(UberObjectProp::Reaction) == 0x24);
+static_assert(sizeof(UberObjectProp::Motion) == 0x18 && sizeof(UberObjectMotionChange) == 0x20);
+static_assert(sizeof(void*) != 4 || (offsetof(UberObjectProp::SectionProp, motions) == 0xB8 &&
+	offsetof(UberObjectProp::SectionProp, attachedTo) == 0xEC && offsetof(IntroDataUberObject, elevatorIds) == 0x30 &&
+	offsetof(IntroDataUberObject, motions) == 0x78 && offsetof(IntroDataUberObject, numMotions) == 0xDC));
 static_assert(sizeof(void*) != 4 || (offsetof(IntroDataUberObject, byte58) == 0x58 &&
+	offsetof(IntroDataUberObject, startEvents) == 0x18 && offsetof(IntroDataUberObject, numStartEvents) == 0x24 &&
 	offsetof(IntroDataUberObject, keycode) == 0x5C && offsetof(IntroDataUberObject, numDefaultPrograms) == 0xE0));
 
 }

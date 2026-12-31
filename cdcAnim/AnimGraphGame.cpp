@@ -1,7 +1,12 @@
 #include "AnimGraphGame.h"
 #include "cdc/dtp/animgamedata.h"
 #include "cdc/dtp/objectbasedata.h"
+#include "cdcAnim/AnimComponentV2.h"
 #include "cdcAnim/AnimStateGraph.h"
+#include "cdcResource/CharacterData.h"
+#include "cdcWorld/Instance.h"
+#include "cdcWorld/Object.h"
+#include "game/Actor/Occupations.h"
 #include "game/script/game/AnimConditions.h"
 
 namespace cdc {
@@ -42,6 +47,14 @@ void AnimGraphGame::Taken(const dtp::AnimStateGraph::Edge& edge) {
 	if (family == 0x5A) // 0x6E8460. TODO: it also plays the sounds of the transition
 		Delay(run.data, int32_t(edge.id));
 }
+
+const Occupation *AnimGraphGame::Occupied(bool& otherSex) {
+	const Object *object = run.component.instance->object;
+	otherSex = object && object->character && object->character->otherSex;
+	return occupation.get();
+}
+
+const Object *AnimGraphGame::Loaded(uint32_t object) { return OCCUPATION_Object(object); }
 
 bool AnimGraphGame::Animation(uint32_t slot, AnimAnswer& answer) {
 	if (family == 2 && slot == 0xB) { // 0x4EEE40

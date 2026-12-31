@@ -2,6 +2,8 @@
 #include "heap.h"
 #include "face_fixture.h"
 #include "cdcAnim/AnimNodes/AnimFaceFxNode.h"
+#include "cdcAnim/AnimNodes/AnimOccupationNode.h"
+#include "game/Actor/Occupations.h"
 #include "cdcResource/CharacterData.h"
 #include "cdcAnim/AnimConvert.h"
 #include "cdcAnim/AnimGraph.h"
@@ -27,6 +29,9 @@
 
 static int actorAnswer; // to conditions of the game
 int AnimConditionOfActor(const dtp::TransitionCondition&) { return actorAnswer; }
+static Object* loadedObject; // number 0x11E
+const Object* OCCUPATION_Object(uint32_t number) { return number == 0x11E ? loadedObject : nullptr; }
+std::shared_ptr<const Occupation> OCCUPATION_Of(const Instance&) { return nullptr; }
 
 constexpr uint32_t ANIMATION = 2, ID = 0x55;
 constexpr uint32_t BONES = 0x60, MASKS = 0x68, LENGTHS = 0x70, VALUES = 0xA0, BYTES = 0x100;

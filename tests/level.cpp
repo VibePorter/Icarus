@@ -819,15 +819,18 @@ static void checkStream() {
     playerInfo.numJensens = 2;
     playerInfo.jensens = jensens;
 
-    const std::string names = "4\r\n1,box\r\n2,jensen\r\n3,lamp\r\n18,player\r\n";
-    std::vector<char> units(4 + 3 * 132 + 6);
+    const std::string names = "6\r\n1,box\r\n2,jensen\r\n3,lamp\r\n4,chair\r\n5,gone\r\n18,player\r\n";
+    std::vector<char> units(4 + 3 * 132 + 2 * 8);
     drm::storeSlot(units.data(), 3);
     std::strcpy(units.data() + 4, "unit");
     std::strcpy(units.data() + 4 + 2 * 132, "last"); // the second name is unused
-    units[4 + 3 * 132] = 1; // one object, then none
+    // Objects that come with the unit: one that is only here, one that is placed too, then without a file,
+    // not in the list, and none
+    const uint16_t listed[] = {6, 4, 3, 5, 6, 5000, 0, 0};
+    std::memcpy(units.data() + 4 + 3 * 132, listed, sizeof listed);
     writeFile(path(pathPrefix, "objectlist.txt"), {names.begin(), names.end()});
     writeFile(path(pathPrefix, "objlist.dat"), units);
-    for (auto name : {"box", "jensen", "lamp", "player"}) {
+    for (auto name : {"box", "jensen", "lamp", "player", "chair"}) {
         writeFile(path(pathPrefix, (std::string(name) + ".drm").c_str()), build({Part{0, uint32_t(name[0]), std::vector<char>(4)}}));
     }
     {
@@ -894,6 +897,9 @@ static void checkStream() {
     CHECK((introduced == std::vector<std::string>{"100/1/33", "101/2/33", "102/3/33"}) && markersCreated == 1);
     auto* box = getByObjectListIndex(1);
     CHECK(box && box->resolveObject && box->resolveObject->m_ref == 1 && getByObjectListIndex(2) && getByObjectListIndex(3));
+    auto* chair = getByObjectListIndex(4);
+    CHECK(chair && chair->resolveObject && chair->resolveObject->m_ref == 1 && getByObjectListIndex(3)->resolveObject->m_ref == 2);
+    CHECK((!getByObjectListIndex(5) || !getByObjectListIndex(5)->resolveObject) && !getByObjectListIndex(6));
     Level* level = unit->level;
     Intro* intros = level->admdData->objects;
     CHECK(intros[0].field3C == 0x40 && intros[1].objectListIndex == 2 && !std::strcmp(level->unitData->name, "units\\box"));
@@ -904,7 +910,7 @@ static void checkStream() {
     checkExtraData(intros);
 
     STREAM_DumpAllLevels(0, false);
-    CHECK(unit->used == 4 && intros[0].field3C == 0 && !box->resolveObject);
+    CHECK(unit->used == 4 && intros[0].field3C == 0 && !box->resolveObject && !chair->resolveObject && !getByObjectListIndex(3)->resolveObject);
     CHECK(!unit->scriptObject.Get() && !script->m_unit && !script->HasSequences() && GarbageCollector::s_instance->NumObjects() == 1);
     STREAM_FreeResources();
     CHECK(!unit->used && !unit->level && !scriptHandler.FindScript(UNITSCRIPT));
@@ -916,6 +922,7 @@ static void checkStream() {
     CHECK(unit->scriptObject.Get() && unit->scriptObject->m_unit == unit);
     intros = unit->level->admdData->objects;
     CHECK(intros[1].objectListIndex == 2);
+    CHECK(getByObjectListIndex(4) && getByObjectListIndex(4)->resolveObject->m_ref == 1); // again
     checkExtraData(intros);
 
     CHECK(STREAM_LevelExists("other") && !STREAM_LevelExists("missing") && !STREAM_LevelExists("") && !STREAM_LevelExists(nullptr));
@@ -968,7 +975,7 @@ static void checkStream() {
     checkScenarios(manager);
     checkBackgrounds();
 
-    for (auto name : {"objectlist.txt", "objlist.dat", "box.drm", "jensen.drm", "lamp.drm", "player.drm", "unit.drm", "other.drm", "plain.drm", "named.drm", "first.drm"})
+    for (auto name : {"objectlist.txt", "objlist.dat", "box.drm", "jensen.drm", "lamp.drm", "player.drm", "chair.drm", "unit.drm", "other.drm", "plain.drm", "named.drm", "first.drm"})
         CHECK(DeleteFileA(path(pathPrefix, name).c_str()));
     if (native) CHECK(DeleteFileA(path(pathPrefix, "broken.drm").c_str()));
     CHECK(RemoveDirectoryA(buildType));

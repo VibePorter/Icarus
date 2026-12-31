@@ -7,6 +7,7 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 ## Open problems
 
 * FOV, mouse, volumes, subtitles and DX11 brightness/contrast now apply and persist. The brightness/contrast curve needs a retail comparison. Unsupported gameplay options still lack consumers. Load, Tutorials, Credits and key bindings open nothing. Nobody has listened to the menu sounds yet.
+* Subtitles use the game's own movie, checked without the engine only. The fonts are always those of English, so letters such as `ę` and `ś` show as boxes in Polish ([UI_PROGRESS](docs/UI_PROGRESS.md)).
 * U opens the authored missions movie with live assigned data. Up and Down go through the missions and the details follow, checked in the movie player without the engine. Live updates while open, the tab of finished missions and manual input checks remain. A debug journal is used if the movie fails to load.
 * Walking was tried by hand and found good, but only the hangar and Sarif HQ were ever loaded for it.
 * People now block the player, which a walk into everyone in Sarif HQ confirmed. Convex hulls and moving platforms only passed synthetic tests, and nobody has tried any of it by hand ([PLAYER](docs/PLAYER.md)).
@@ -16,11 +17,14 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 * The second Sarif HQ picture sometimes comes out differently, on both widths. The second hangar picture also did, but not in 16 runs on 2026-12-30. What it depends on is unknown.
 * Briefings and commentary play (F, with the option on), but nobody has listened to them. "SmartScript" and "Choice" steps (arrow keys and Enter) only passed synthetic tests, and one choice of 21, in `0x2064`, still ends its briefing; the radio message `0x2EE`, which used to stop at one after five of eight lines, was not played again ([SCRIPTS](docs/SCRIPTS.md)).
 * All levels load and draw, but effects such as smoke, sparks and dripping water show nothing ([SCENE_RUNS](docs/SCENE_RUNS.md)).
+* In the opening level people who belong to a chair or a railing still stand still ([ANIMATION](docs/ANIMATION.md)).
 * People answer when addressed with Use. Nobody has tried it by hand ([ANIMATION](docs/ANIMATION.md)).
 * Conversations with people have lines, texts and answers, but only passed synthetic tests: none has been started in the game yet ([SCRIPTS](docs/SCRIPTS.md)).
 * macOS runs the first level. Windows was not built since cube maps got six faces ([MACOS](docs/MACOS.md)).
 * Health, falls, death and going back to a checkpoint only passed synthetic tests ([HEALTH](docs/HEALTH.md), [CHECKPOINTS](docs/CHECKPOINTS.md)). Try the Kill button of the player in the Instance window, before and after the console says that a checkpoint was taken. Saves in files and Continue in the menu are missing.
-* Lab doors now open for people of cinematics, and the city and sky outside of the opening level are loaded and drawn. Neither was tried in the game. Look at the lab doors of the intro walk, the windows and the elevator, and at the frame rate there ([RENDERER](docs/RENDERER.md)). What opens the outer door of the elevator is unknown.
+* Lab doors now open for people of cinematics, and the city and sky outside of the opening level are loaded and drawn. Neither was tried in the game. Look at the lab doors of the intro walk, the windows and the elevator, and at the frame rate there ([RENDERER](docs/RENDERER.md)).
+* The keypad of Sarif HQ takes 0451 and calls the elevator, which arrives after 25 s and should carry the player. An automatic run showed it up to the open doors; try the code and the ride by hand. New and not seen in the game: the camera moves to the keypad and its keys are clicked on the device. Hacking and other screens of devices are missing ([GAMEPLAY](docs/GAMEPLAY.md), [UI_PROGRESS](docs/UI_PROGRESS.md)).
+* Electronic newspapers open with Use and show their articles. Check in the game that the headline picture changes every 5 seconds. E-books are missing ([UI_PROGRESS](docs/UI_PROGRESS.md)).
 * People can walk, turn and fall over, but nobody has seen it in the game. Try the buttons in the Instance window in Sarif HQ ([MOVEMENT](docs/MOVEMENT.md)).
 * The same run reported what is still missing there: `actorplayer` 40 and 45, ending the effects and actions of the player (graphs), pickups in the second store, and action 1c of uber object `50fa`.
 * Not run lately: Rust, GNU, Linux, and any comparison with retail at run time.

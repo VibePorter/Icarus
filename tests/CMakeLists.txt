@@ -175,7 +175,7 @@ if(ICARUS_TESTS)
         ../cdcSys/RCObject.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ${script_runtime}
         ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
     # States of uber objects from the serialized properties
-    add_executable(uber_checks uber.cpp $<TARGET_OBJECTS:libdeflate> ../cdcObjects/UberObjectState.cpp
+    add_executable(uber_checks uber.cpp $<TARGET_OBJECTS:libdeflate> ../cdcObjects/UberObjectState.cpp ../cdcObjects/ObjectScreen.cpp ../cdcObjects/SectionMotion.cpp
         ../cdcObjects/UberObjectConvert.cpp ../cdcResource/GenericSection.cpp)
     # Lines and moving bodies against meshes and shapes
     add_executable(process_checks process.cpp ../cdcWorld/InstanceProcess.cpp ../cdcWorld/InstanceManager.cpp ../cdcObjects/ObjectComponent.cpp
@@ -198,7 +198,7 @@ if(ICARUS_TESTS)
     add_executable(anim_checks anim.cpp $<TARGET_OBJECTS:libdeflate> ../cdcResource/AnimationSection.cpp
         ../cdcAnim/AnimConvert.cpp ../cdcAnim/AnimGraph.cpp ../cdcAnim/AnimNodes/AnimAdditiveNode.cpp ../cdcAnim/AnimDecoder.cpp ../cdcAnim/AnimFragment.cpp ../cdcAnim/AnimPipelineNode.cpp
         ../cdcAnim/AnimPose.cpp ../cdcAnim/AnimPoseNode.cpp ../cdcAnim/AnimNodes/AnimFragmentNode.cpp ../cdcAnim/AnimNodes/AnimGraphFragmentNode.cpp
-        ../cdcAnim/AnimComponentV2.cpp ../cdcMath/MathUtil.cpp ../cdcAnim/AnimGraphGame.cpp ../cdcAnim/AnimGraphRun.cpp ../cdcAnim/AnimInterpNode.cpp ../cdcAnim/AnimStateGraph.cpp ../cdcAnim/AnimNodes/AnimMovementNode.cpp ../cdcAnim/BodyFall.cpp ../game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp ../cdcAnim/FaceFx.cpp ../cdcAnim/AnimNodes/AnimFaceFxNode.cpp ../cdcResource/CharacterData.cpp ../game/Actor/Barks.cpp ../game/Actor/LookAtPlayer.cpp ../cdcKit/Animation/anitracker.cpp
+        ../cdcAnim/AnimComponentV2.cpp ../cdcMath/MathUtil.cpp ../cdcAnim/AnimGraphGame.cpp ../cdcAnim/AnimGraphRun.cpp ../cdcAnim/AnimInterpNode.cpp ../cdcAnim/AnimStateGraph.cpp ../cdcAnim/AnimNodes/AnimMovementNode.cpp ../cdcAnim/AnimNodes/AnimOccupationNode.cpp ../cdcResource/OccupationData.cpp ../cdcAnim/BodyFall.cpp ../game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp ../cdcAnim/FaceFx.cpp ../cdcAnim/AnimNodes/AnimFaceFxNode.cpp ../cdcResource/CharacterData.cpp ../game/Actor/Barks.cpp ../game/Actor/LookAtPlayer.cpp ../cdcKit/Animation/anitracker.cpp
         ../cdcMath/Math.cpp ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
     # Faces that speak, what they speak, and where both come from
     add_executable(face_checks faces.cpp $<TARGET_OBJECTS:libdeflate> ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
@@ -211,9 +211,14 @@ if(ICARUS_TESTS)
     # Conversations and briefings, the same way
     add_executable(conversation_checks conversation.cpp $<TARGET_OBJECTS:libdeflate> ../cdcResource/ConversationData.cpp ../game/Conversation.cpp
         ../cdcResource/GenericSection.cpp)
+    add_executable(subtitle_checks subtitles.cpp ../game/Subtitles.cpp)
     # The time of cinematics and what they tell
     add_executable(cinematic_checks cinematic.cpp ../game/Cinematic.cpp ../game/CinematicStream.cpp ../cdcMath/Math.cpp)
-    add_executable(intro_checks intro.cpp $<TARGET_OBJECTS:libdeflate> ../cdcWorld/IntroExtraDataConvert.cpp ../cdcResource/GenericSection.cpp)
+    # The camera in front of the screen of an object, and the mouse on it
+    add_executable(screen_checks screen.cpp ../cdcObjects/ScreenView.cpp ../cdcRender/MeshTriangles.cpp ../game/CinematicStream.cpp ../cdcMath/Math.cpp)
+    add_executable(intro_checks intro.cpp $<TARGET_OBJECTS:libdeflate> ../cdcWorld/IntroExtraDataConvert.cpp ../cdcResource/GenericSection.cpp
+        ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp ../cdcSound/SoundConvert.cpp)
+    target_compile_features(intro_checks PRIVATE cxx_std_20)
     # The engine's cell group searches what the converter builds.
     add_executable(scene_checks scene.cpp $<TARGET_OBJECTS:libdeflate> ../cdcScene/SceneConvert.cpp
         ../cdcScene/CookedBSP.cpp ../cdcScene/SceneCell.cpp ../cdcScene/SceneCellContainer.cpp
@@ -266,7 +271,7 @@ if(ICARUS_TESTS)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${fmod}/fmodex.dll" "$<TARGET_FILE_DIR:audio_fmod>")
         list(APPEND audio_targets audio_fmod)
     endif()
-    foreach(target process_checks collide_checks movement_checks collision_world_checks native_checks value_checks face_checks health_checks sequencer_checks conversation_checks cinematic_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
+    foreach(target process_checks collide_checks movement_checks collision_world_checks native_checks value_checks face_checks health_checks sequencer_checks conversation_checks cinematic_checks screen_checks subtitle_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
         target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/backend_config" .. ../3rdParty ../eventually_generated)
         target_compile_features(${target} PRIVATE cxx_std_17)
         if(CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -279,6 +284,8 @@ if(ICARUS_TESTS)
     target_compile_features(sequencer_checks PRIVATE cxx_std_20)
     target_compile_features(conversation_checks PRIVATE cxx_std_20)
     target_compile_features(cinematic_checks PRIVATE cxx_std_20)
+    target_compile_features(screen_checks PRIVATE cxx_std_20)
+    target_compile_features(subtitle_checks PRIVATE cxx_std_20)
     target_compile_features(value_checks PRIVATE cxx_std_20)
     target_compile_features(process_checks PRIVATE cxx_std_20)
     target_compile_features(collision_world_checks PRIVATE cxx_std_20)
@@ -315,6 +322,8 @@ if(ICARUS_TESTS)
     add_test(NAME sequencer COMMAND sequencer_checks)
     add_test(NAME conversation COMMAND conversation_checks)
     add_test(NAME cinematic COMMAND cinematic_checks)
+    add_test(NAME device_screen COMMAND screen_checks)
+    add_test(NAME subtitles COMMAND subtitle_checks)
     add_test(NAME intro_layout COMMAND intro_checks)
     add_test(NAME scene_layout COMMAND scene_checks)
     add_test(NAME sound_layout COMMAND sound_checks)

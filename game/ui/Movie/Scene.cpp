@@ -81,6 +81,13 @@ bool MovieScene::remove(size_t id,std::string& error){
     error.clear();if(!get(id)||id==root()){error="invalid clip removal";return false;}size_t parent=nodes[id-1].parent;nodes[parent-1].children.erase(nodes[id-1].placement.depth);
     std::vector<size_t> work{id};while(!work.empty()){size_t next=work.back();work.pop_back();for(auto item:nodes[next-1].children)work.push_back(item.second);stringBytes-=nodes[next-1].placement.name.size()+nodes[next-1].text.size();nodes.erase(next-1);}return true;
 }
+bool MovieScene::showShape(const Dictionary& dictionary,size_t id,uint16_t character,std::string& error){
+    error.clear();if(!get(id)||!get(id)->sprite||!dictionary.shapes.count(character)){error="invalid picture target";return false;}
+    std::vector<size_t> old;for(const auto& child:nodes[id-1].children)old.push_back(child.second);
+    for(size_t child:old)if(!remove(child,error))return false;
+    if(nodes.size()>=maxNodes||nextId==SIZE_MAX){error="scene instance budget";return false;}
+    ClipNode n;n.id=nextId++;n.parent=id;n.dynamic=true;n.placement.character=character;const size_t child=n.id;nodes.emplace(child-1,std::move(n));nodes[id-1].children[0]=child;return true;
+}
 bool MovieScene::swapDepths(size_t id,uint32_t depth,std::string& error){
     error.clear();if(!get(id)||id==root()){error="invalid depth swap";return false;}
     auto& node=nodes[id-1];const uint32_t previous=node.placement.depth;node.dynamic=true;if(previous==depth)return true;

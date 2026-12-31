@@ -1,8 +1,10 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <vector>
 #include "cdcMath/Math.h"
 #include "cdcObjects/Objects.h"
+#include "cdcObjects/SectionMotion.h"
 #include "cdcObjects/UberObjectState.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
 
@@ -34,6 +36,11 @@ struct UberObjectTarget {
 bool UBEROBJECT_FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target);
 void UBEROBJECT_Use(const UberObjectTarget& target);
 
+// From the screen of a section, which is closed. Triggers are those of UberObjectState::ScreenTrigger
+void UBEROBJECT_LeaveScreen(uint32_t object, uint32_t section, uint32_t trigger);
+// Null if it isn't there, else also the id of the section's instance
+const dtp::UberObjectProp::SectionProp *UBEROBJECT_GetSectionProp(uint32_t object, uint32_t section, uint32_t& instance);
+
 class UberObjectComposite : public ObjState, private UberObjectHost {
 	Instance *instance; // 54
 	bool createdSections = false; // 5D
@@ -43,6 +50,8 @@ class UberObjectComposite : public ObjState, private UberObjectHost {
 	UberObjectComposite *lastTarget = nullptr; // 84, only for comparison
 	uint32_t repeatedOutputs = 0; // 88
 	std::shared_ptr<UberObjectState> state; // the only strong reference
+	std::vector<std::vector<SectionMotion>> motions; // of each section
+	std::vector<cdc::Vector3> offsets; // that sections are moved by
 
 	bool HasScript() override;
 	void React(uint32_t reaction, uint32_t objectId, uint32_t user) override;
@@ -52,6 +61,11 @@ class UberObjectComposite : public ObjState, private UberObjectHost {
 	void PlayAnimation(uint32_t section, uint32_t animation) override;
 	void PlayAnimation(uint32_t section, uint32_t animation, bool loop);
 	bool ScriptAllowsUse();
+	bool OpenScreen(uint32_t section, int32_t screen);
+	bool StartMotion(uint32_t section, uint32_t motion, uint32_t mode);
+	void MoveSections(float seconds);
+	cdc::Vector3 OffsetOf(uint32_t section, uint32_t depth);
+	void TriggerLinked(uint32_t object, uint32_t trigger); // all of its sections
 	bool IsHidden(cdc::VectorArg position, cdc::VectorArg direction, float distance);
 	float AnimationLength(uint32_t section, uint32_t animation) override;
 	int32_t RandomPercent() override;
@@ -62,6 +76,8 @@ public:
 	static UberObjectComposite *Get(Instance *instance); // null if it is something else
 	std::shared_ptr<UberObjectState> const& GetState() { return state; }
 	Instance *GetSection(uint32_t index); // null if there is no such section
+	std::vector<std::vector<SectionMotion>> const& GetMotions() { return motions; }
+	void RestoreMotions(std::vector<std::vector<SectionMotion>> const& saved); // of the same object
 	void Process(float seconds);
 	bool FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target); // if it is closer
 	void Use(uint32_t section, int32_t transition);

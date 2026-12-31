@@ -21,6 +21,9 @@
 #include "cdc/dtp/objectbasedata.h"
 #include "game/DX3Player.h"
 #include "game/SequencerUpdate.h"
+#include "cdcLocale/localstr.h"
+#include "cdcResource/DTPTypes.h"
+#include "ObjectScreen.h"
 #include "UberObject.h"
 #include "UberObjectUse.h"
 
@@ -90,6 +93,11 @@ UberObjectComposite::UberObjectComposite(Instance *instance, bool deferSectionIn
 	for (uint32_t i=0; i<numSections; i++)
 		sectionList[i] = 0x7FFFFFFF;
 
+	motions.resize(numSections);
+	for (uint32_t i=0; i<numSections; i++)
+		motions[i].resize(prop->sectionList[i].numMotions);
+	offsets.assign(numSections, {0.f, 0.f, 0.f});
+
 	state = std::make_shared<UberObjectState>(*prop, static_cast<UberObjectHost&>(*this));
 	composites.push_back(this);
 
@@ -100,6 +108,7 @@ UberObjectComposite::UberObjectComposite(Instance *instance, bool deferSectionIn
 UberObjectComposite::~UberObjectComposite() {
 	composites.erase(std::remove(composites.begin(), composites.end(), this), composites.end());
 	delete[] sectionList;
+	SCREEN_CloseAll(instance->introUniqueID);
 }
 
 UberObjectComposite *UberObjectComposite::Get(Instance *instance) {
@@ -169,8 +178,82 @@ UberObjectSection::~UberObjectSection() {
 		s->RemoveSection(index);
 }
 
+// Only whole sections can move so far
+static bool isSupported(const dtp::UberObjectProp::Motion& motion) { return motion.bone == 0 && motion.axis < 3; }
+
+bool UberObjectComposite::StartMotion(uint32_t section, uint32_t motion, uint32_t mode) {
+	if (section >= motions.size() || motion >= motions[section].size())
+		return true;
+	motions[section][motion].Set(mode);
+	return isSupported(static_cast<dtp::UberObjectProp*>(instance->object->data)->sectionList[section].motions[motion]);
+}
+
+void UberObjectComposite::RestoreMotions(std::vector<std::vector<SectionMotion>> const& saved) {
+	if (saved.size() == motions.size())
+		motions = saved;
+}
+
+cdc::Vector3 UberObjectComposite::OffsetOf(uint32_t index, uint32_t depth) {
+	auto *prop = static_cast<dtp::UberObjectProp*>(instance->object->data);
+	auto& section = prop->sectionList[index];
+	cdc::Vector3 sum {0.f, 0.f, 0.f};
+	cdc::Matrix rotation;
+	if (!motions[index].empty())
+		rotation.Build_XYZOrder(instance->rotation.vec128);
+	for (uint32_t i=0; i<motions[index].size(); i++) {
+		if (!isSupported(section.motions[i]))
+			continue;
+		const float offset = motions[index][i].Offset(MotionPath::Make(section, index, i,
+			static_cast<dtp::IntroDataUberObject*>(instance->introData)));
+		auto& axis = rotation.m[section.motions[i].axis];
+		sum.x += axis[0] * offset;
+		sum.y += axis[1] * offset;
+		sum.z += axis[2] * offset;
+	}
+	if (section.isAttached && section.attachedTo < numSections && depth < numSections) {
+		const cdc::Vector3 other = OffsetOf(section.attachedTo, depth + 1);
+		sum.x += other.x;
+		sum.y += other.y;
+		sum.z += other.z;
+	}
+	return sum;
+}
+
+void UberObjectComposite::MoveSections(float seconds) { // 0x70E7A0
+	auto *prop = static_cast<dtp::UberObjectProp*>(instance->object->data);
+	const auto keep = state;
+	for (uint32_t i=0; i<numSections; i++)
+		for (uint32_t j=0; j<motions[i].size(); j++)
+			if (keep->HasSection(i) && motions[i][j].Update(MotionPath::Make(prop->sectionList[i], i, j,
+				static_cast<dtp::IntroDataUberObject*>(instance->introData)), seconds))
+				keep->SendTrigger(i, UberObjectState::MotionEnded);
+	for (uint32_t i=0; i<numSections; i++) {
+		const cdc::Vector3 offset = OffsetOf(i, 0);
+		Instance *section = GetSection(i);
+		if (!section || (offset.x == offsets[i].x && offset.y == offsets[i].y && offset.z == offsets[i].z))
+			continue;
+		offsets[i] = offset;
+		cdc::Vector3 position = instance->position;
+		position.x += offset.x;
+		position.y += offset.y;
+		position.z += offset.z;
+		cdc::G2Instance_Place(section, position, instance->rotation);
+	}
+}
+
+void UberObjectComposite::TriggerLinked(uint32_t object, uint32_t trigger) { // 0x704F40
+	if (auto *other = Get(Instance::Find(object))) {
+		const auto target = other->state; // scripts can delete the object
+		for (uint32_t i=0, count=other->numSections; i<count; i++)
+			target->SendTrigger(i, trigger);
+	}
+}
+
 void UberObjectComposite::Process(float seconds) {
+	if (auto *extra = static_cast<dtp::IntroDataUberObject*>(instance->introData))
+		state->SendStartEvents(extra->startEvents, extra->numStartEvents);
 	state->Process(seconds);
+	MoveSections(seconds);
 	lastTarget = nullptr;
 	repeatedOutputs = 0;
 	// TODO
@@ -189,6 +272,16 @@ void UBEROBJECT_Use(const UberObjectTarget& target) {
 		composite->Use(target.section, target.transition);
 }
 
+static bool canShow(const dtp::UberObjectProp::Screen& screen) {
+	auto *description = screen.kind == 1 && screen.description ? cdc::getDtp<dtp::ScaleformScreen>(*screen.description) : nullptr;
+	return description && SCREEN_GetKind(description->path) != ObjectScreen::None;
+}
+
+// A computer for example, which would wait forever for its screen to be closed. Not from retail
+static bool needsMissingScreen(const dtp::UberObjectProp::SectionProp& section) {
+	return section.numScreens && std::none_of(section.screens, section.screens + section.numScreens, canShow);
+}
+
 // Retail also asks whether others are in the way (Transition::flags & 0x20) and whether the player
 // is busy, which can't be known here.
 bool UberObjectComposite::FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target) { // 0x7095A0
@@ -200,7 +293,8 @@ bool UberObjectComposite::FindTarget(cdc::VectorArg position, cdc::VectorArg dir
 		Instance *section = transition >= 0 && use ? GetSection(i) : nullptr;
 		if (!section || !section->GetTransformComponent().m_matrix)
 			continue;
-		if (use->numAugmentations) // TODO: ask the player, who has none yet
+		// TODO: retail shows no prompt while the player does one of use->playerActions (0x7AF3D0)
+		if (use->numPlayerActions && needsMissingScreen(static_cast<dtp::UberObjectProp*>(instance->object->data)->sectionList[i]))
 			continue;
 		auto *drawable = static_cast<cdc::InstanceDrawable*>(section->instanceDrawable);
 		if (!drawable || drawable->QueryNoDraw())
@@ -315,6 +409,29 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 		static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->EnableNoDraw();
 		INSTANCE_PlainDeath(section);
 		return true;
+	case 0x25:
+		return OpenScreen(index, int32_t(action.args[0]));
+	case 0x26: // 0x711F6D, a movie over the picture. The game can also keep one from the last time
+		return OpenScreen(index, int32_t(action.args[0]));
+	case 0x27: // 0x71200B
+		SCREEN_Close(instance->introUniqueID, index);
+		return true;
+	case 0x3A:
+		return StartMotion(index, action.args[0], action.args[1]);
+	case 0x4D: // 0x704FB0
+	case 0x50: // 0x705050
+	case 0x51: {
+		auto *extra = static_cast<dtp::IntroDataUberObject*>(instance->introData);
+		const auto kind = action.kind == 0x4D ? dtp::IntroDataUberObject::IsElevatorButton : dtp::IntroDataUberObject::IsElevator;
+		if (!extra || !extra->HasLinks() || extra->linkedElevator != kind || !extra->elevatorIds)
+			return true;
+		if (action.kind == 0x4D)
+			TriggerLinked(extra->elevatorIds[1], uint8_t(extra->elevatorIds[0]) ? UberObjectState::CallDown : UberObjectState::CallUp);
+		else
+			TriggerLinked(extra->elevatorIds[uint8_t(action.args[0]) ? 0 : 1],
+				action.kind == 0x50 ? UberObjectState::OpenDoor : UberObjectState::CloseDoor);
+		return true;
+	}
 	case 0x21:
 		if (uint8_t(action.args[0]))
 			static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->DisableNoDraw();
@@ -323,6 +440,52 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 		return true;
 	}
 	return false;
+}
+
+bool UberObjectComposite::OpenScreen(uint32_t index, int32_t screen) { // 0x708BD0
+	if (screen == -1) {
+		SCREEN_Close(instance->introUniqueID, index);
+		return true;
+	}
+	auto& section = static_cast<dtp::UberObjectProp*>(instance->object->data)->sectionList[index];
+	if (screen < 0 || uint32_t(screen) >= section.numScreens)
+		return false;
+	auto& entry = section.screens[screen];
+	auto *description = entry.kind == 1 && entry.description ? cdc::getDtp<dtp::ScaleformScreen>(*entry.description) : nullptr;
+	const char *file = cdc::objectName(instance->object->dword14);
+	const auto kind = description ? SCREEN_GetKind(description->path) : ObjectScreen::None;
+	if (kind == ObjectScreen::None || !file)
+		return false;
+	std::string code;
+	auto *extra = static_cast<dtp::IntroDataUberObject*>(instance->introData);
+	if (auto *keycode = extra && extra->keycode ? cdc::getDtp<dtp::Keycode>(extra->keycode) : nullptr)
+		if (const char *text = keycode->localized ? localstr_get(keycode->stridx_code) : keycode->code)
+			code = text;
+	ObjectScreen opened {uint32_t(instance->introUniqueID), index, description->movie, file, code, kind};
+	if (kind == ObjectScreen::Newspaper) {
+		auto *paper = extra ? extra->newspaper : nullptr;
+		if (!paper || !SCREEN_ChooseNews(*paper, opened.news))
+			fprintf(stderr, "Newspaper %x: it has no articles\n", instance->introUniqueID);
+	}
+	SCREEN_Open(std::move(opened));
+	return true;
+}
+
+const dtp::UberObjectProp::SectionProp *UBEROBJECT_GetSectionProp(uint32_t object, uint32_t section, uint32_t& instance) {
+	auto *composite = UberObjectComposite::Get(Instance::Find(object));
+	Instance *part = composite ? composite->GetSection(section) : nullptr;
+	if (!part)
+		return nullptr;
+	instance = uint32_t(part->introUniqueID);
+	return &static_cast<dtp::UberObjectProp*>(Instance::Find(object)->object->data)->sectionList[section];
+}
+
+void UBEROBJECT_LeaveScreen(uint32_t object, uint32_t section, uint32_t trigger) {
+	SCREEN_Close(object, section);
+	if (auto *composite = UberObjectComposite::Get(Instance::Find(object))) {
+		const auto state = composite->GetState(); // scripts can delete the object
+		state->SendTrigger(section, trigger);
+	}
 }
 
 static cdc::AnimFragment *findAnimation(cdc::Object *object, uint32_t animation) {

@@ -302,7 +302,7 @@ Gaps:
 * Load is disabled, because there are no saved games. Tutorials, Credits, Making Of and the key bindings open nothing. Their movies or services are missing, and stderr names them.
 * Sounds start, but nobody listened to them. The default volume of sounds is still unknown, see [AUDIO.md](AUDIO.md).
 * Not drawn: blend modes 2 and 8, strokes, and turning in 3D (`_xrotation`). Edges are not smoothed.
-* Tutorials calls `concat` on something that is no array here. The effect is not visible, and the cause was not found.
+* Tutorials called `concat` on something that was no array here. That was `arguments`, which is an array since 2026-12-31.
 * Only this movie runs. The HUD, pause menu, computers and other movies were not tried, and the language is English.
 
 Not run: comparison with the retail menu side by side, real mouse and keyboard in the last build, a gamepad, other window sizes than 624x441 in this build, FMOD, Rust, GNU, Linux and Switch.
@@ -732,3 +732,133 @@ on Win32. AddressSanitizer: 42/42 on x64 and 44/44 on Win32. Input by hand, the
 finished missions tab and updates while the screen is open were not checked.
 Adding a mission again for an existing id and calling controller-ready lost its
 details in an earlier probe, so refreshing needs more work.
+
+## Subtitles in the game's own movie (2026-12-31)
+
+Spoken lines are drawn by movie 87504 (`MainSubtitles`) of
+`globalscaleformdatabase.drm` instead of an ImGui window. The movie wraps and
+centres the text, sizes its box up to about three lines and fades. Longer texts
+are cut off by the movie itself. `EngineMenu::setSubtitle` calls its `AddLine`
+and `Clear`. If the movie fails, a plain box shows the text. The movie is placed
+twice in the bundle with the same tables, so the loader now accepts that.
+
+`game/Subtitles.cpp` chooses the text, as retail does (0x810750):
+
+* A sound names a text, a kind from 0 to 7, and whether it is shown at all
+  (byte 6). A lower kind is more important: it removes the others, and less
+  important lines are refused. Among equals the newest is shown, and the one
+  before comes back when it ends. A line ends with its voice.
+* `First.//(2.5)\Second.//(4)\Third.` is shown in pieces by the time of the
+  voice, so it stands still with it. 771 of the installed texts are like this
+  and used to show the marks. A few have malformed times, which are read as
+  `atof` does. Tags such as `@MD:` stay, as in retail.
+* A line is hidden while its voice is too far away: at a volume of 0.06 or less,
+  until it is 0.09 again. The volumes of the options do not count.
+
+Differs from retail: lines that a conversation movie would show appear here too,
+as that movie is missing. During a briefing retail refuses kinds above 1, which
+is not done. The order of the kinds is a list in the global database, which is
+0 to 7 in the installed game and taken as that. Subtitles inside videos are
+still missing.
+
+Fonts: the English font has only placeholder outlines for letters such as `ę`
+and `ś`. The table in 86845 has another font for Polish, Russian and Japanese,
+with styles that the reader does not support. It always takes the English row.
+This affects all movies.
+
+Checks: `subtitles` covers pieces, malformed times, importance, returning lines,
+the end and clock of voices, pauses and distance; `movie_script` a movie that is
+placed twice. A temporary probe ran the installed movie with short, long and
+two-line texts and cleared it. 14 pictures of the main menu, options and pause
+menu are the same as before (x64). MSVC 19.44, RelWithDebInfo, Ninja, Rust
+disabled: CTest 47/47 x64 and 49/49 Win32, AddressSanitizer 43/43 and 45/45. One
+x64 test crashed first because of an outdated object file and passed after
+compiling its files again. The game was not run, so drawing in the engine was
+only compiled.
+
+## Keypads (2026-12-31)
+
+Using a keypad opens the game's own keypad movie, for example the one in Sarif
+HQ that takes 0451. cdcObjects/ObjectScreen.cpp keeps which screen is open and
+decides whether a code is right. EngineMenu shows the movie and takes the input:
+mouse, digits, and Escape to leave. The world goes on behind it. The object then
+gets a trigger: 0x14 if the player left, 0x15 for the right code, 0x1A to hack.
+The code is a DTP record that the level gives the object, which can also be a
+localized text.
+
+The movie player needed some fixes for it: frame labels ignore the case, a
+`goto` without a target does nothing, a clip as text is its path, fonts of
+imported libraries, and the face, letter spacing and kerning of HTML text.
+
+As in retail the movie is on the device itself and the camera moves in front of
+it (game/ui/DeviceScreen.cpp, 0x6A1C50). SectionProp says where: + 0x110 is the
+bone of the camera, which looks along its -y, and the distance between the bones
++ 0x114 and + 0x118 along x is the field of view, 1 cm for each degree (0x6A4CF0).
+For the keypad of Sarif HQ that is about a metre away with 50 degrees. The
+movie is instance texture 1 of the materials that ask for it. The mouse is a ray
+at the triangles with these materials, whose texture coordinates say what it
+points at (cdcObjects/ScreenView.cpp, cdcRender/MeshTriangles.cpp). If an object
+has no such bones or material, the movie is a square in the window and the
+console says so.
+
+Differs from retail: the camera takes 0.4 s, a made-up time, the mouse doesn't
+turn it, and bones that move the screen on its model aren't followed. Hacking is
+missing, and so are all other screens of devices, such as computers. A build
+without ImGui closes a screen at once.
+
+Checks: `uber_objects`, `dtp_layout`, `device_screen`, `movie_startup` and `movie_script`
+have synthetic cases. The movie on the device has not been seen in the game yet:
+CTest passed 48/48 on x64 and 50/50 on Win32, AddressSanitizer 44/44 and 46/46
+(MSVC 19.44, RelWithDebInfo, Rust off).
+A temporary probe ran the installed movie: a wrong code was refused and
+0451 accepted, and 14 pictures of the main and pause menu are the same as
+before. For the game itself see [GAMEPLAY](GAMEPLAY.md).
+
+## Electronic newspapers (2026-12-31)
+
+Using an electronic newspaper (`enewspaper_a`, for example `0x5020` in the first
+level) opens the game's own reader. Actions 0x26 and 0x27 of an object open and
+close it (0x711F6D, 0x71200B). Trigger 0x15 tells the object that the player
+left; 0x14, as for keypads, would leave it waiting. The movie takes the whole
+window, over the picture, and the camera stays.
+
+The level gives the object a pointer to a record (IntroDataUberObject + 0x64) with the name
+of the paper, main and secondary articles, and pictures. The first article of
+each kind is shown (0x7F7890). NewsReader.cpp hands them to the movie (0x7F7E70),
+which loads the pictures by name with MovieClipLoader; they are textures of the
+level.
+
+The movie player got for this: pictures of the host in `loadClip`, repeated
+paragraph attributes in HTML, and the construct event of a placed clip, which
+sets the parameters of a component, such as the label of a button. Other clip
+events are still only reported. Variables that a clip's own script sets now
+belong to that clip; they were global before.
+
+Differs from retail or is unknown:
+
+* Articles with a condition are skipped, with a line on the console.
+* Line breaks at the end of headlines are removed. Otherwise the dark box behind
+  the main headline covers two lines of the article. How Scaleform avoids that
+  was not looked up.
+* The movie takes a positive wheel as down, so the sign is changed for it. What
+  retail passes is unknown.
+* Filters are not drawn.
+* E-books (`ebook_a`) use another movie and still do nothing.
+
+Checks: `uber_objects`, `dtp_layout`, `intro_layout`, `movie_runtime` and
+`movie_script` have synthetic cases. CTest passed 48/48 on x64 and 50/50 on Win32,
+AddressSanitizer 44/44 and 46/46 (MSVC 19.44, RelWithDebInfo, Rust off). A
+temporary probe ran the installed movie with the texts and pictures of the first
+level: it scrolled with the wheel and closed with Escape and with its button.
+Seven pictures of other menus are the same as before. The first try in the game
+showed an empty reader and "it has no articles": the pointer was read as a section
+id, which made it zero. The engine's converters, run on the whole installed level
+file, now find both articles and decode the three pictures. The page was
+then seen in the game, but its headline picture never changed.
+
+The movie swaps the headline pictures every 5 seconds. Its helper for callbacks
+(`utils.Proxy`) calls `arguments.concat`, but `arguments` was a plain object here, so
+callbacks got no parameters: no picture was hidden after loading, and both timers
+moved the headline on. `arguments` is an array now (`movie_script` has a case). In
+the probe the two pictures take turns at 30, 60 and 144 frames a second, and seven
+pictures of other menus are unchanged. **The change has not been seen in the game.**

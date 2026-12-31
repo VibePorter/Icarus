@@ -477,6 +477,7 @@ bool ObjectSection::constructResolved(uint32_t domainId, const SectionRecord& re
 			fprintf(stderr, "Object %u: malformed barks\n", objects[domainId].objectListIndex);
 		if (!readHealth(record, data.base, data.tuneData, character.health))
 			fprintf(stderr, "Object %u: malformed health\n", objects[domainId].objectListIndex);
+		character.otherSex = readSex(record, data.tuneData);
 		if (!character.face.bones.empty() || !character.barks.barks.empty() || character.health.max > 0.f)
 			object->character = &character;
 	}

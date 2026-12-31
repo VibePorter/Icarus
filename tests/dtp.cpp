@@ -91,7 +91,22 @@ static std::vector<Part> fixture() {
     Part action{7, 14, std::vector<char>(12)}; // starts with its name
     action.local(0, 4);
     std::memcpy(&action.bytes[4], "crouch", 7);
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action};
+    Part screen{7, 15, std::vector<char>(0x98 + 8)}; // retail's are longer
+    screen.local(0, 0x98);
+    screen.put(0x94, 9622);
+    std::memcpy(&screen.bytes[0x98], "keypad", 7);
+    Part paper{7, 16, std::vector<char>(0x74)};
+    paper.put(0, 81);
+    paper.local(4, 0x1C), paper.put(8, 1);
+    paper.local(0xC, 0x38), paper.put(0x10, 1);
+    paper.put(0x14, 1), paper.local(0x18, 0x4C);
+    paper.put(0x1C, 82 | 83 << 16), paper.put(0x1C + 0x14, 2), paper.local(0x1C + 0x18, 0x54);
+    paper.put(0x38, 84 | 85 << 16), paper.bytes[0x38 + 4] = 1, paper.put(0x38 + 8, 3);
+    paper.local(0x4C, 0x64), paper.put(0x50, 90);
+    paper.local(0x54, 0x64), paper.put(0x58, 91);
+    paper.local(0x5C, 0x69), paper.put(0x60, 92);
+    std::memcpy(&paper.bytes[0x64], "news\0more", 10);
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper};
 }
 
 int main() {
@@ -128,6 +143,8 @@ int main() {
         auto *mesh = getDtp<dtp::IntermediateMesh>(5);
         CHECK(mesh && mesh->m_type == 66 && mesh->pRenderModel == first.get(9)->wrapped());
         CHECK(getDtp<dtp::Keycode>(6)->stridx_code == 49);
+        auto *screen = getDtp<dtp::ScaleformScreen>(15);
+        CHECK(screen && screen->movie == 9622 && !std::strcmp(screen->path, "keypad"));
         CHECK(getDtp<dtp::EMail>(7)->stridx_body == 57);
         CHECK(!std::strcmp(getDtp<NativeAction>(14)->name, "crouch"));
         CHECK(getDtp<dtp::TvProgram>(8)->entries[0].showDtpId == 9);
@@ -140,6 +157,12 @@ int main() {
         CHECK(augmentation->nodes[1].isUpgrade && augmentation->nodes[1].upgradeId == 13);
         CHECK(augmentation->numLinks == 1 && augmentation->links[0].from == 0 && augmentation->links[0].to == 1);
         CHECK(getDtp<dtp::AugmentationUpgrade>(13)->cost == 3500);
+        auto *paper = getDtp<dtp::Newspaper>(16);
+        CHECK(paper && paper->stridx_name == 81 && paper->numMainArticles == 1 && paper->numSecondaryArticles == 1 && paper->numAds == 1);
+        CHECK(paper->mainArticles[0].stridx_headline == 82 && paper->mainArticles[0].stridx_text == 83 && !paper->mainArticles[0].hasCondition);
+        CHECK(paper->mainArticles[0].numImages == 2 && paper->mainArticles[0].images[1].texture == 92 && !std::strcmp(paper->mainArticles[0].images[1].name, "more"));
+        CHECK(paper->secondaryArticles[0].stridx_headline == 84 && paper->secondaryArticles[0].hasCondition && paper->secondaryArticles[0].conditionType == 3);
+        CHECK(paper->ads[0].texture == 90 && !std::strcmp(paper->ads[0].name, "news"));
         first.clear();
         CHECK(getDtp<LogicInputBlob>(1) == logic);
 #ifdef ICARUS_NATIVE_RESOURCES
@@ -158,7 +181,9 @@ int main() {
         parts[1].bytes.resize(0x48);
         parts[2].put(0x2C, 500);
         parts[10].put(4, 3);
+        parts[15].put(0x14, 99); // more pictures than there are
         load(record, parts);
+        CHECK(!getDtp<dtp::Newspaper>(16));
         CHECK(!getDtp<LogicInputBlob>(1) && !getDtp<dtp::Pickup>(2) && !getDtp<dtp::Objective>(3) && !getDtp<dtp::Scenario>(11));
     }
 }

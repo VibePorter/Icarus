@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <unordered_map>
 #include "cdcAnim/AnimGraphRun.h"
 
@@ -18,6 +19,7 @@ public:
 	AnimGraphChoice standing; // of people
 	AnimAnswer walk; // of people, what they walk with
 	bool walks = false; // whether they do now
+	std::shared_ptr<const Occupation> occupation; // of people, null without
 	AnimGraphRun run;
 
 	AnimGraphGame(AnimComponentV2& component, const dtp::ObjectBaseData& data, uint32_t family);
@@ -26,6 +28,8 @@ public:
 	void Taken(const dtp::AnimStateGraph::Edge& edge) override;
 	bool Animation(uint32_t slot, AnimAnswer& answer) override;
 	AnimGraphChoice Standing() override { return standing; }
+	const Occupation *Occupied(bool& otherSex) override;
+	const Object *Loaded(uint32_t object) override;
 	bool Walking(AnimAnswer& answer) override { answer = walk; return walks && walk.animation >= 0; }
 };
 

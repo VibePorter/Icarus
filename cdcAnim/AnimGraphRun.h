@@ -16,6 +16,9 @@ struct FragmentNode;
 
 namespace cdc {
 
+struct Object;
+struct Occupation;
+
 class AnimComponentV2;
 class AnimPose;
 class AnimStateGraph;
@@ -26,6 +29,7 @@ struct AnimAnswer {
 	int32_t animation = -1; // none if negative
 	uint32_t list = 0; // 1 for the library of the object, else its own animations
 	int8_t loop = -1; // 0 or 1, else the node decides
+	uint32_t object = 0; // number of another one whose own animations they are, 0 for none
 };
 
 // The game behind a graph
@@ -39,6 +43,9 @@ public:
 	// What a dynamic fragment plays, false without an answer. Message 0x7D2
 	virtual bool Animation(uint32_t slot, AnimAnswer& answer) = 0;
 	virtual AnimGraphChoice Standing() = 0; // see AnimGraph_Choose
+	// What a character does while nothing happens, null without. It stays as it is
+	virtual const Occupation *Occupied(bool& otherSex) { return nullptr; }
+	virtual const Object *Loaded(uint32_t object) { return nullptr; } // see AnimAnswer
 	virtual bool Walking(AnimAnswer& answer) { return false; } // whether they walk now, and with what
 };
 

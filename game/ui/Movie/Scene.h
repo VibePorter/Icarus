@@ -45,6 +45,8 @@ public:
     bool createEmpty(size_t parent,const std::string&,uint32_t depth,size_t& id,std::string& error);
     bool attach(const MovieFile&,const Dictionary&,size_t parent,uint16_t character,const std::string&,uint32_t depth,size_t& id,std::string& error);
     bool remove(size_t,std::string& error);
+    // Replaces what is in a clip with a shape, as for a loaded picture.
+    bool showShape(const Dictionary&,size_t,uint16_t character,std::string& error);
     // Moves an instance to another depth and swaps with the one there. Both leave the timeline's control.
     bool swapDepths(size_t,uint32_t depth,std::string& error);
     bool snapshot(const Dictionary&,StaticFrame&,std::string& error) const;

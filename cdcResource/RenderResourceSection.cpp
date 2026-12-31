@@ -92,6 +92,11 @@ void* RenderResourceSection::GetResolveBasePointer(uint32_t sectionId) {
 	return (void*)res->resGetBuffer();
 }
 
+uint32_t RenderResourceSection::GetSize(uint32_t sectionId) const {
+	auto it = resources.find(sectionId);
+	return it != resources.end() ? it->second.size : 0;
+}
+
 uint32_t RenderResourceSection::FindResource(uint32_t sectionId) {
 	if (auto it = resources.find(sectionId); it != resources.end())
 		return sectionId;

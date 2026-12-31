@@ -39,7 +39,9 @@ public:
             for(const auto& item:menuStrings){table.elements.emplace_back(item.first);table.elements.emplace_back(item.second);}return runtime->setArray(args[0].text,table.elements,error);
         }
         if(name=="LocalizeString"){
-            if(args.size()!=2||args[0].type!=MovieValue::String||args[1].type!=MovieValue::String){error="LocalizeString requires an identifier and method path";return false;}MovieValue localized;std::string lookupError;if(!external("getGloballyLocalizedString",{args[0]},localized,lookupError)){error=lookupError;return false;}MovieValue ignored;StartupReport report;if(!runtime->invokeMethod(args[1].text,{localized},ignored,report)){error=report.status;return false;}return true;
+            if(args.size()!=2||args[1].type!=MovieValue::String){error="LocalizeString requires an identifier and method path";return false;}
+            if(args[0].type!=MovieValue::String){++invalidLocalizationRequests;return true;} // a button without a text
+            MovieValue localized;std::string lookupError;if(!external("getGloballyLocalizedString",{args[0]},localized,lookupError)){error=lookupError;return false;}MovieValue ignored;StartupReport report;if(!runtime->invokeMethod(args[1].text,{localized},ignored,report)){error=report.status;return false;}return true;
         }
         if(name=="getGloballyLocalizedString"){
             if(args.size()!=1){error="localized string argument count";return false;}if(args[0].type!=MovieValue::String){++invalidLocalizationRequests;return true;}auto key=args[0].text;if(!key.empty()&&key[0]=='$')key.erase(0,1);auto found=globalStrings.find(key);if(found!=globalStrings.end())result=MovieValue(found->second);else{auto local=menuStrings.find(key);result=MovieValue(local==menuStrings.end()?args[0].text:local->second);}return true;

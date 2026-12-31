@@ -1,7 +1,10 @@
 #include "render.h"
+#include "cdcFile/FileHelpers.h"
 #include "cdcResource/GenericSection.h"
 #include "cdcWorld/IntroExtraDataConvert.h"
 #include <functional>
+
+char *cdc::FSHelper_ReadFile(const char*) { return nullptr; }
 
 using Extra = NativeIntroExtraData;
 
@@ -134,28 +137,37 @@ int main() {
     run(fixture(), 4, false); // no conversion for this family
 
     for (bool valid : {true, false}) {
-        Part uber{0, 7, std::vector<char>(0x14C)};
+        Part uber{0, 7, std::vector<char>(0x174)};
         uber.put(0, 0x11);
         uber.local(0x68, 0x134);
         uber.bytes[0xD8] = 2;
+        uber.bytes[0x2C] = 1, uber.local(0x30, 0x14C), uber.put(0x14C, 71), uber.put(0x150, 73);
+        uber.bytes[0xDC] = 1, uber.local(0x78, 0x154);
+        uber.put(0x154, 2), uber.put(0x158, 1), uber.put(0x160, 0x41000000), uber.bytes[0x164] = 1, uber.put(0x170, 0x40000000);
+        uber.bytes[0x24] = 2, uber.local(0x18, 0x14C);
         uber.put(0x140, 3), uber.put(0x144, 0xABCD), uber.put(0x148, 4);
         uber.put(0x44, 1);
         uber.local(0x48, 0xE4);
         uber.bytes[0x57] = 5, uber.bytes[0x58] = 1, uber.bytes[0x59] = 6;
         uber.put(0x5C, 41);
+        uber.byId(0x64, 0, 0x7CE4); // a pointer, not an id
         uber.local(0x6C, 0xE8);
         uber.local(0x88, 0xF4);
         uber.bytes[0xD9] = 1;
         uber.bytes[0xE0] = 1;
         uber.put(0xE4, 53);
         uber.put(0xE8, 2);
-        uber.put(0xEC, valid ? 1 : 3);
+        uber.put(0xEC, valid ? 1 : 9);
         uber.local(0xF0, 0xFC);
         uber.put(0xF4, 59);
         uber.put(0xFC, 61);
         GenericSection generic;
         ResolveSection* handlers[16] = {&generic};
-        auto file = build({uber});
+        Part paper{0, 0x7CE4, std::vector<char>(0x60)};
+        paper.put(0, 81);
+        paper.local(4, 0x1C), paper.put(8, 1), paper.put(0x1C, 82 | 83 << 16);
+        paper.local(0xC, 0x38), paper.put(0x10, 1), paper.put(0x38, 84 | 85 << 16);
+        auto file = build({uber, paper});
         drm::Plan plan;
         CHECK(drm::decode(file.data(), file.size(), plan));
         SectionRecord record;
@@ -167,7 +179,12 @@ int main() {
             const auto& d = converted->uber;
             CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41 && d.byte58 == 1);
             CHECK(d.numDefaultPrograms == 1 && d.defaultPrograms[0] == 59);
+            CHECK(d.newspaper && d.newspaper->stridx_name == 81 && d.newspaper->mainArticles[0].stridx_text == 83 && d.newspaper->secondaryArticles[0].stridx_headline == 84);
             CHECK(d.HasLinks() && d.numLinks == 2 && d.links[1].output == 3 && d.links[1].target == 0xABCD && d.links[1].event == 4);
+            CHECK(d.numStartEvents == 2 && d.startEvents[0] == 71 && d.startEvents[1] == 73);
+            CHECK(d.linkedElevator == d.IsElevator && d.elevatorIds[0] == 71 && d.elevatorIds[1] == 73);
+            CHECK(d.numMotions == 1 && d.motions[0].section == 2 && d.motions[0].motion == 1 && d.motions[0].to == 8.f &&
+                d.motions[0].hasSpeed == 1 && !d.motions[0].hasAcceleration && d.motions[0].acceleration == 2.f);
             CHECK(d.numLoot == 1 && d.loot[0].sectionIndex == 2 && d.loot[0].items[0].pickupDtpIndex == 61);
         }
     }
@@ -273,5 +290,49 @@ int main() {
         if (kind != 4) CHECK(converted->npc.flags == 6 && converted->npc.health == 30);
         CHECK(kind == 1 ? converted->npc.voice->kind == 1 && converted->npc.voice->number == 76 : !converted->npc.voice);
     }
+    enum { INTRO = 0, LIST = 0x64, HERE = 0x74, ENTRIES = 0x84, END = 0xC4 };
+    auto person = [&](bool valid, const std::function<void(Part&)>& change, const std::function<void(const dtp::IntroDataNpc&)>& expect = {}) {
+        Part npc{0, 7, std::vector<char>(END)}; // with two occupations
+        npc.put(0, 0x409), npc.put(0x48, 0xFFFF), npc.put(0x54, 1), npc.put(0x58, 9), npc.put(0x60, 0x41F00000);
+        npc.local(0x50, LIST), npc.local(LIST + 4, HERE), npc.local(HERE + 0xC, ENTRIES);
+        npc.put(HERE, 100), npc.put(HERE + 8, 2);
+        npc.put(ENTRIES, 0x7CD5), npc.put(ENTRIES + 4, 30), npc.put(ENTRIES + 8, 0x41200000), npc.put(ENTRIES + 0x18, 0xFFFFFFFF);
+        npc.put(ENTRIES + 0x20, 0x365), npc.put(ENTRIES + 0x24, 70);
+        change(npc);
+        GenericSection generic;
+        ResolveSection* handlers[16] = {&generic};
+        auto file = build({npc});
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        SectionRecord record;
+        CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        auto converted = convertIntroExtraData(record, reinterpret_cast<uintptr_t>(record.get(0)->base()), Extra::Npc);
+        CHECK(!!converted == valid);
+        malformed += !valid;
+        if (converted && expect) expect(converted->npc);
+    };
+    auto unlink = [](Part& p, uint32_t site) {
+        auto& f = p.fixups[0];
+        for (size_t i = 0; i < f.size(); i += 2) if (f[i] == site) { p.put(site, f[i + 1]); f.erase(f.begin() + i, f.begin() + i + 2); return; }
+    };
+    auto move = [&](Part& p, uint32_t site, uint32_t to) { unlink(p, site), p.local(site, to); };
+    person(true, [](Part&) {}, [](const dtp::IntroDataNpc& npc) {
+        CHECK(npc.numBehaviours == 1 && npc.unknown58 == 9 && npc.health == 30 && npc.behaviours[0].kind == dtp::NpcBehaviour::Here);
+        const auto& here = *npc.behaviours[0].here;
+        CHECK(here.count == 2 && here.unknown0[0] == 100 && here.entries[0].graph == 0x7CD5 && here.entries[0].weight == 30 && here.entries[0].min == 10);
+        CHECK(here.entries[0].unknown10[2] == UINT32_MAX && here.entries[1].graph == 0x365 && here.entries[1].weight == 70);
+    });
+    person(true, [&](Part& p) { p.put(0x54, 0); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.numBehaviours); });
+    person(true, [&](Part& p) { p.put(LIST, 1); }, [](const dtp::IntroDataNpc& npc) { // at an anchor
+        CHECK(npc.numBehaviours == 1 && npc.behaviours[0].kind == dtp::NpcBehaviour::AtAnchor && !npc.behaviours[0].here);
+    });
+    person(true, [&](Part& p) { p.put(HERE + 8, 0); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.behaviours[0].here->count); });
+    for (uint32_t count : {7u, 0x10000001u, UINT32_MAX}) person(false, [&](Part& p) { p.put(0x54, count); });
+    for (uint32_t count : {3u, 0x8000000u, UINT32_MAX}) person(false, [&](Part& p) { p.put(HERE + 8, count); });
+    person(false, [&](Part& p) { move(p, 0x50, END - 8); });
+    person(false, [&](Part& p) { move(p, LIST + 4, END - 8); });
+    person(false, [&](Part& p) { move(p, HERE + 0xC, ENTRIES + 4); });
+    person(false, [&](Part& p) { move(p, HERE + 0xC, ENTRIES + 2); });
+    for (uint32_t site : {0x50u, LIST + 4u, HERE + 0xCu}) person(false, [&](Part& p) { unlink(p, site); });
     std::printf("%zu-bit intro data conversion passed, %d malformed\n", sizeof(void*) * 8, malformed);
 }
