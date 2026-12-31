@@ -7,11 +7,12 @@ What runs of the game's scripts, and what is missing. The newest section is firs
 A briefing is somebody speaking over the radio, or a comment by the developers of the game. It has the same data as a conversation: a graph of lines and other steps. `cdcResource/ConversationData.cpp` reads it on both widths, `game/Conversation.cpp` runs it without knowing the game, and `game/BriefingUpdate.cpp` connects it. Traced from the PC executable, addresses are in the code.
 
 * Works: `briefing` natives 1, 2 and 4 to 7 (offer the next one, play, is this one playing, is any, was it heard, stop), `actorplayer` 44, and action 19 of sequencer graphs. One plays after the other. Lines have a sound and a text, wait for their delay and last at least as long. A line without a sound is only a pause, and its text is not shown, like in retail.
-* Steps that work: lines, delays, random choices, questions about objectives, functions of the briefing's own script, "SmartScript", and starting or stopping graphs, variables and other briefings.
-* Reported once and not done: the step "Choice", other questions and functions with arguments end the briefing. The objective on the screen and loading units are skipped. `briefing` 3 is not registered.
+* Steps that work: lines, delays, random choices, questions about objectives, functions of the briefing's own script, "SmartScript", "Choice", and starting or stopping graphs, variables and other briefings.
+* Reported once and not done: choices whose options have conditions, other questions and functions with arguments end the briefing. The objective on the screen and loading units are skipped. `briefing` 3 is not registered.
 * A "SmartScript" step runs no script. It compares a bool or int variable of the game with the numbers of each exit (0x6CB5D0). If none fits, any exit is taken. Each of the 23 in briefings reads a shared variable. The 180 in other conversations are read the same way. Floats are reported, retail has none here.
+* A "Choice" step (0x6C9390) shows up to four options, at the right, top, left and bottom, and waits without a time limit until the player accepts one. The arrow keys choose, which do not move the player then, and Enter accepts. 20 of the 21 in briefings work; `0x2064` has options that ask functions of a script, and a screen of its own.
 * Commentary only plays with the option on. A volume then says that there is some, and F (`actor` 93, action `Trigger_Commentary`) plays or stops it. `actor` 93 is false for every other action.
-* Differs from retail: no movie shows who speaks, so all texts are subtitles, and a briefing does not wait for what the player is doing (0x6BD491).
+* Differs from retail: no movie shows who speaks, so all texts are subtitles and the options a plain list, an option without a text shows its name, and a briefing does not wait for what the player is doing (0x6BD491).
 
 Two errors showed up on the way. The player ran the script of the spawn point, which is empty, instead of its own, so scripts did not recognize it as `actorplayer`. And on x64 a script lost an action whose data is in a file that the level does not name; now its id is kept and looked up when it is needed.
 
@@ -21,9 +22,9 @@ A temporary probe also started the radio message `0x2EE` from the title, on both
 
 Tests: `conversation` (reader, malformed data and runner), and more in `sequencer`, `natives`, `values` and `dtp`. CTest: 41/41 x64 and 43/43 Win32 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off). AddressSanitizer: 38/38 and 40/40. `tools/level_runs.py`, one cycle: 82 of 94 on both widths, the other 12 have an empty picture as before. Eight menu modes passed on both. Not run: Rust, other platforms, FMOD, two load cycles, and a comparison with retail.
 
-After the "SmartScript" steps and the merge with videos: CTest 42/42 x64 and 44/44 Win32, AddressSanitizer 39/39 and 41/41, and all 803 conversations are still read on both widths. The game itself was not run with these steps.
+After the "SmartScript" and "Choice" steps and the merge with videos: CTest 42/42 x64 and 44/44 Win32, AddressSanitizer 39/39 and 41/41, and all 803 conversations are still read on both widths. The game itself was not run with these steps.
 
-Conversations with people are not done. They have 14 kinds of steps that nothing runs yet, such as animations, cameras, moods and choices of the player, and several chains of steps run at the same time.
+Conversations with people are not done. They have 13 kinds of steps that nothing runs yet, such as animations, cameras and moods, 225 of their options have conditions, and several chains of steps run at the same time.
 
 ## First New Game level trace (2026-12-31)
 

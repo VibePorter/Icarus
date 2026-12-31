@@ -54,7 +54,7 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Body of the player | Missing | Hidden, no animation |
 | Characters | Partly | Calm animation graphs run so people stand and breathe, and they look at a player who comes near. Those who have lines answer when addressed with Use, with moving faces. They do not walk, fight or hold conversations |
 | Weapons, health, augmentations, hacking | Missing | The player starts with items and upgrades, but they have no effect. Inventory and augmentations have debug windows only |
-| Briefings and commentary | Partly | Play with subtitles, F starts commentary if the option is on. Some steps are missing, and nobody has listened to them |
+| Briefings and commentary | Partly | Play with subtitles, F starts commentary if the option is on, arrow keys and Enter answer choices. Few steps are missing, and nobody has listened to them |
 | Objectives | Partly | Scripts can change them; U opens the authored missions movie with live assigned data and falls back to a debug journal on failure. Mouse selection switched details in a two-mission smoke check; keyboard selection is unfinished. No rewards, notifications or saved progression |
 
 ## Scripts

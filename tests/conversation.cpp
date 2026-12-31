@@ -34,13 +34,15 @@ struct Writer {
         for (uint32_t i = 0; i < values.size(); ++i) part.put(at + i * 4, values[i]);
         return at;
     }
-    struct Exit { uint32_t target, value = 0, second = 0; };
+    struct Exit { uint32_t target, value = 0, second = 0; std::vector<uint32_t> more; };
     void node(const char* type, uint32_t data, const std::vector<Exit>& exits) {
         const uint32_t name = add(std::strlen(type) + 1), list = add(exits.size() * 4 + 4);
         std::strcpy(&part.bytes[name], type);
         firstValue.push_back(uint32_t(values.size()));
         for (uint32_t i = 0; i < exits.size(); ++i) {
-            const uint32_t value = words({exits[i].value, exits[i].second}), exit = words({uint32_t(nodes.size() / 4), exits[i].target, 0, 0, 0});
+            std::vector<uint32_t> all{exits[i].value, exits[i].second};
+            all.insert(all.end(), exits[i].more.begin(), exits[i].more.end());
+            const uint32_t value = words(all), exit = words({uint32_t(nodes.size() / 4), exits[i].target, 0, 0, 0});
             part.local(exit + 0x10, value);
             values.push_back(value);
             part.local(list + i * 4, exit);
@@ -99,10 +101,12 @@ static Part sample() {
     w.node("Call Function", w.words({0, 1, 3, 0, 0}), {{0, 1}, {Conversation::none, 0}});
     w.node("Delay", w.words({bits(2.f)}), {});
     w.node("Random", 0, {{0}, {1}});
-    w.node("Choice", 0, {{0}});
+    w.node("Shop", 0, {{0}});
     const uint32_t tests = w.words({2, 1, 5, 2, 4, 1, 9, 0});
     w.node("SmartScript", w.words({1, 0, 4, 0x45E, 0, 0, 0, 0}), {{0, 0, 2}, {1, 0, 0}});
     w.lists.push_back({7, 0, tests});
+    w.node("Choice", w.words({0, 0, 0, 0, 1}), {{1, 0, 0x01BA01B9, {0, 602, 0, 0}}, {2, 2, 0x01BB, {0, 602, 5, 0}}});
+    w.part.local(w.values[w.firstValue[8]] + 8, w.words({0x534559})); // "YES"
     return w.finish();
 }
 
@@ -110,7 +114,7 @@ static void layout() {
     Conversation c;
     const Part part = sample();
     CHECK(read(part, c));
-    CHECK(c.kind == Conversation::Briefing && c.number == 0x213D && c.script == 0x5F1 && c.first == 1 && c.nodes.size() == 8);
+    CHECK(c.kind == Conversation::Briefing && c.number == 0x213D && c.script == 0x5F1 && c.first == 1 && c.nodes.size() == 9);
     CHECK(c.functions.size() == 2 && c.functions[1].name == 0x24F && c.functions[1].returns == Conversation::Function::Bool);
     const auto& line = c.nodes[0].line;
     CHECK(c.nodes[0].type == Node::Line && line.speaker == 0x2DE && line.delay == .5f && line.sound == 0x1234 && line.text == 0x1E);
@@ -120,11 +124,15 @@ static void layout() {
     const auto& actions = c.nodes[2].actions;
     CHECK(actions.size() == 5 && actions[0].args[2] == 0x1111 && actions[1].args[2] == 1 && actions[3].args[0] == 0x7CC5 && actions[4].kind == 7);
     CHECK(c.nodes[2].exits[1].value == 1 && c.nodes[3].type == Node::Call && c.nodes[3].function == 1 && c.nodes[3].exits[1].target == Conversation::none);
-    CHECK(c.nodes[4].delay == 2.f && c.nodes[5].type == Node::Random && c.nodes[6].type == Node::Unknown && c.nodes[6].name == "Choice");
+    CHECK(c.nodes[4].delay == 2.f && c.nodes[5].type == Node::Random && c.nodes[6].type == Node::Unknown && c.nodes[6].name == "Shop");
     const auto& smart = c.nodes[7];
     CHECK(smart.type == Node::SmartScript && smart.variable == 0x45E && smart.variableType == Node::Int && smart.exits.size() == 2 && smart.exits[1].tests.empty());
     const auto& tests = smart.exits[0].tests;
     CHECK(tests.size() == 2 && tests[0].compare == 2 && tests[0].value == 5 && tests[0].then == 2 && tests[1].compare == 4 && tests[1].value == 9);
+
+    const auto& yes = c.nodes[8].exits[0].option, &no = c.nodes[8].exits[1].option;
+    CHECK(c.nodes[8].type == Node::Choice && yes.place == 0 && yes.label == 0x1B9 && yes.text == 0x1BA && yes.name == "YES" && !yes.condition);
+    CHECK(no.place == 2 && no.label == 0x1BB && !no.text && no.name.empty() && no.condition == 5);
 
     for (uint32_t field : {uint32_t(Writer::HEAD + 0x14), uint32_t(Writer::GRAPH)})
         for (uint32_t count : {0x4000u, 0x20000001u, UINT32_MAX}) {
@@ -269,6 +277,41 @@ static void running() {
     CHECK(smart(Node::Int, 2, {{T::Equal, 1, 2}, {T::Equal, 2}}) == "1 " && smart(Node::Int, 2, {{T::Equal, 1, 1}, {T::Equal, 2}}) == "2 ");
     CHECK(smart(Node::Int, 1, {{T::Equal, 1, 2}, {T::Equal, 9, 1}, {T::Equal, 3}}) == "2 "); // from left to right
     CHECK(smart(Node::Float, 1, {{T::Equal, 1}}) == "(a SmartScript that is not a bool or int variable) ");
+
+    // A choice waits until the player accepts an option
+    auto offer = [&](std::vector<uint32_t> places, uint32_t condition = 0) {
+        Node n = make(Node::Choice, {{1}, {2}, {1}});
+        n.exits.resize(places.size());
+        for (size_t i = 0; i < places.size(); ++i) n.exits[i].option.place = places[i];
+        if (!places.empty()) n.exits.back().option.condition = condition;
+        b.Reset(), game.speaks = false, game.take();
+        game.add(5, {n, line(1), line(2)}), b.Play(5);
+        return frames(9);
+    };
+    CHECK(offer({0, 2}).empty() && b.IsPlaying(5) && b.Current()->Options() && b.Current()->ActiveOption() == Conversation::none);
+    b.Current()->Accept(); // nothing is active
+    CHECK(frames(3).empty() && b.Current()->Options());
+    b.Current()->Activate(1), b.Current()->Activate(7);
+    CHECK(b.Current()->ActiveOption() == Conversation::none);
+    b.Current()->Activate(0), b.Current()->Activate(2), b.Current()->Activate(3);
+    CHECK(b.Current()->ActiveOption() == 2 && frames(3).empty());
+    b.Current()->Accept();
+    CHECK(frames(2) == "2 " && !b.Current()->Options());
+    b.Current()->Activate(0), b.Current()->Accept(); // there is nothing to choose now
+    CHECK(b.Current()->ActiveOption() == 2);
+    offer({3, 3}), b.Current()->Activate(3), b.Current()->Accept(); // the first of the same place
+    CHECK(frames(2) == "1 ");
+    offer({0, 2}), b.Stop(5);
+    CHECK(!b.Current()->Options() && frames(1).empty() && !b.IsAnyPlaying() && !b.Current());
+    CHECK(offer({0, 2}, 5) == "(a choice whose options have conditions) " && !b.IsAnyPlaying());
+    CHECK(offer({0, 4}) == "(a choice whose options have conditions) " && offer({}).empty() && !b.IsAnyPlaying());
+    { // the same choice twice in a row starts afresh
+        Node n = make(Node::Choice, {{0}});
+        game.add(5, {n}), b.Play(5), frames(3);
+        b.Current()->Activate(0), b.Current()->Accept(), frames(2);
+        CHECK(b.Current()->Options() && b.Current()->ActiveOption() == Conversation::none);
+        b.Reset(), game.take();
+    }
 
     Node act = make(Node::Actions, {{2, 1}, {1, 0}});
     act.actions = {{A::Comment, {1}}, {A::Briefing, {8}}};

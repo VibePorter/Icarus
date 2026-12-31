@@ -12,5 +12,14 @@ bool BRIEFING_WasHeard(uint32_t id);
 void BRIEFING_UseCommentary(bool use); // by the developers, an option of the player
 void BRIEFING_Trigger(); // the player wants to hear or stop the commentary that is offered
 
+// What the player can answer. The places are those of Conversation::Option
+struct BriefingOption {
+	bool exists = false, active = false;
+	const char *label = "", *text = ""; // until the next BRIEFING_Update
+};
+bool BRIEFING_GetOptions(BriefingOption (&options)[4]); // false if there is nothing to choose
+void BRIEFING_ActivateOption(uint32_t place);
+void BRIEFING_AcceptOption(); // the active one
+
 void BRIEFING_Update(float seconds); // by SEQUENCER_Update
 void BRIEFING_Destroy();

@@ -39,6 +39,12 @@ public:
 	void End(); // takes effect with the next update, but its line stops at once
 	bool IsCommentary() const { return commentary; } // so far
 
+	// The Choice that waits for the player, or null. An option has to be active to be accepted
+	const Conversation::Node *Options() const { return choosing && !ended ? &conversation->nodes[current] : nullptr; }
+	uint32_t ActiveOption() const { return active; } // place, or none
+	void Activate(uint32_t place); // nothing changes if there is no such option
+	void Accept() { accepted = Options() && active != Conversation::none; }
+
 private:
 	enum Result { Running, Done, DoneAtOnce, Ended };
 
@@ -47,6 +53,8 @@ private:
 	std::unique_ptr<SequencerScript> script;
 	uint32_t current, chosen = Conversation::none; // nodes
 	bool entered = false, said = false, ended = false, commentary = false;
+	bool choosing = false, accepted = false;
+	uint32_t active = Conversation::none;
 	float left = 0.f;
 
 	Result Step(const Conversation::Node& node, float seconds);
@@ -66,6 +74,7 @@ public:
 	bool IsPlaying(uint32_t id) const { return runner && current == id; } // 0x6BC540
 	bool IsAnyPlaying() const { return runner != nullptr; } // 0x6BC570
 	bool WasHeard(uint32_t id) const { return heard.count(id) != 0; } // 0x6BC690
+	ConversationRunner *Current() const { return runner.get(); } // null if none is playing
 	uint32_t Offered() const { return offered; } // 0 if there is none
 	void Update(float seconds);
 	void Reset();

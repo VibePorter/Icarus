@@ -18,6 +18,13 @@ void ConversationRunner::End() {
 	ended = true;
 }
 
+void ConversationRunner::Activate(uint32_t place) {
+	if (const Node *node = Options())
+		for (auto& exit : node->exits)
+			if (exit.option.place == place)
+				active = place;
+}
+
 template<class Match> bool ConversationRunner::Choose(const Node& node, Match match) {
 	for (auto& exit : node.exits)
 		if (match(exit)) {
@@ -143,6 +150,25 @@ ConversationRunner::Result ConversationRunner::Step(const Node& node, float seco
 			Choose(node, [&](auto& exit) { return passes(exit.tests, value); });
 		}
 		return DoneAtOnce;
+	case Node::Choice: // 0x6C9390, without a time limit
+		if (first) {
+			active = Conversation::none;
+			accepted = false;
+			for (auto& exit : node.exits)
+				if (exit.option.condition || exit.option.place >= Conversation::Option::numPlaces) {
+					host.Missing("a choice whose options have conditions");
+					return Ended;
+				}
+			if (node.exits.empty()) // retail would wait for ever
+				return Ended;
+			choosing = true;
+			return Running;
+		}
+		if (!accepted)
+			return Running;
+		choosing = false;
+		Choose(node, [&](auto& exit) { return exit.option.place == active; });
+		return Done;
 	default:
 		host.Missing(node.name.c_str());
 		return Ended;

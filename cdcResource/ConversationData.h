@@ -45,13 +45,21 @@ struct Conversation {
 		uint32_t compare = Equal, value = 0;
 		uint32_t then = 0; // how the next one is added, like in Query
 	};
+	struct Option { // of a Choice
+		enum Place : uint32_t { Right, Up, Left, Down, numPlaces }; // 4 is for social augmentations
+		uint32_t place = Right;
+		uint16_t label = 0, text = 0; // short and long one, 0 if there is none
+		std::string name; // for the authors, but some have nothing else
+		uint32_t condition = 0; // why it is there, 0 if it always is
+	};
 	struct Exit {
 		uint32_t target = none; // node
 		uint32_t value = 0, second = 0; // what it is for, depends on the node
 		std::vector<Test> tests; // only of a SmartScript
+		Option option; // only of a Choice
 	};
 	struct Node {
-		enum Type : uint8_t { Unknown, Line, Delay, Random, Query, Actions, Call, SmartScript };
+		enum Type : uint8_t { Unknown, Line, Delay, Random, Query, Actions, Call, SmartScript, Choice };
 		enum Value : uint32_t { Float, Int, Bool };
 		Type type = Unknown;
 		std::string name; // of its type

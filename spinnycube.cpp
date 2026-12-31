@@ -1521,6 +1521,21 @@ int spinnyCube(HWND window,
 		else if (videoInput) videoInput = std::any_of(std::begin(mouseKeyboard->state.keys), std::end(mouseKeyboard->state.keys), [](char key) { return key != 0; });
 		if (videoInput) mouseKeyboard->state = cdc::InputState();
 #if ENABLE_IMGUI
+		BriefingOption briefingOptions[4];
+		if (mouseLook && !gamePaused && !mainMenuActive && !videoInput && !io.WantTextInput && BRIEFING_GetOptions(briefingOptions)) {
+			// The arrows choose an option instead of moving the player, Enter accepts it
+			static constexpr ImGuiKey places[] {ImGuiKey_RightArrow, ImGuiKey_UpArrow, ImGuiKey_LeftArrow, ImGuiKey_DownArrow};
+			for (uint32_t place = 0; place < 4; place++) {
+				if (ImGui::IsKeyPressed(places[place], false))
+					BRIEFING_ActivateOption(place);
+				if (ImGui::IsKeyDown(places[place]))
+					mouseKeyboard->state.keys[cdc::Input_MovementAD] = mouseKeyboard->state.keys[cdc::Input_MovementWS] = 0;
+			}
+			if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))
+				BRIEFING_AcceptOption();
+		}
+#endif
+#if ENABLE_IMGUI
         if(journalSmoke&&startupUnit&&!mainMenuActive){
             // In the opt-in second round, assign installed objectives; two rows can exercise selection.
             if(journalRounds==1&&!journalFixtureActivated){
@@ -2498,6 +2513,20 @@ int spinnyCube(HWND window,
 			bool open = true;
 			if (ImGui::Begin("subtitlebox", &open, window_flags)) {
 				ImGui::Text("%s", localstr_get(subtitleIndex));
+			}
+			ImGui::End();
+		}
+
+		if (BriefingOption options[4]; !gamePaused && !mainMenuActive && BRIEFING_GetOptions(options)) {
+			const ImGuiViewport *view = ImGui::GetMainViewport();
+			ImGui::SetNextWindowPos({view->WorkPos.x + view->WorkSize.x * .5f, view->WorkPos.y + view->WorkSize.y * .7f}, ImGuiCond_Always, {.5f, .5f});
+			ImGui::SetNextWindowBgAlpha(.6f);
+			if (ImGui::Begin("briefingoptions", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoInputs)) {
+				static constexpr const char *places[] {"Right", "Up", "Left", "Down"};
+				for (uint32_t place : {1u, 2u, 0u, 3u})
+					if (auto& option = options[place]; option.exists)
+						ImGui::TextColored(option.active ? ImVec4(1, .8f, .3f, 1) : ImVec4(1, 1, 1, 1), "[%s] %s", places[place], option.active ? option.text : option.label);
+				ImGui::TextDisabled("Choose with the arrow keys, then press Enter");
 			}
 			ImGui::End();
 		}

@@ -123,6 +123,17 @@ struct Reader : GraphReader {
 				return true;
 			})))
 			return false;
+		if (node.type == Node::Choice) {
+			if (!open(value, address, 1, 0x18))
+				return false;
+			auto& option = exit.option;
+			option.place = value.raw(0);
+			std::memcpy(&option.label, value.start + 4, 2);
+			std::memcpy(&option.text, value.start + 6, 2);
+			option.condition = value.raw(0x10);
+			if (!value.follow(8, address) || (address && !text(value, 8, option.name)))
+				return false;
+		}
 		node.exits.push_back(std::move(exit));
 		return true;
 	}
@@ -131,7 +142,7 @@ struct Reader : GraphReader {
 		static constexpr struct { const char *name; Node::Type type; } types[] {
 			{"Line", Node::Line}, {"Delay", Node::Delay}, {"Random", Node::Random},
 			{"Query", Node::Query}, {"Actions", Node::Actions}, {"Call Function", Node::Call},
-			{"SmartScript", Node::SmartScript},
+			{"SmartScript", Node::SmartScript}, {"Choice", Node::Choice},
 		};
 		Node node;
 		uintptr_t address;

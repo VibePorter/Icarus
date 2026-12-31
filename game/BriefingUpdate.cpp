@@ -16,7 +16,8 @@
 #include "cdcResource/SectionRecord.h"
 #include "cdcSound/SoundPlex.h"
 
-// Not from retail: there is no movie that shows who speaks, so all texts are normal subtitles, and
+// Not from retail: there is no movie that shows who speaks, so all texts are normal subtitles
+// and options a plain list, and
 // briefings do not wait for what the player does (0x6BD491).
 
 using namespace cdc;
@@ -189,5 +190,33 @@ bool BRIEFING_IsAnyPlaying() { return briefings.IsAnyPlaying(); }
 bool BRIEFING_WasHeard(uint32_t id) { return briefings.WasHeard(id); }
 void BRIEFING_UseCommentary(bool use) { host.commentary = use; }
 void BRIEFING_Trigger() { briefings.Trigger(); }
+bool BRIEFING_GetOptions(BriefingOption (&options)[4]) { // 0x6C8960
+	for (auto& option : options)
+		option = {};
+	const auto *runner = briefings.Current();
+	const auto *node = runner ? runner->Options() : nullptr;
+	if (!node)
+		return false;
+	for (auto& exit : node->exits) {
+		auto& from = exit.option;
+		auto& option = options[from.place];
+		if (option.exists) // the first one is taken
+			continue;
+		const char *label = from.label ? localstr_get(from.label) : nullptr, *text = from.text ? localstr_get(from.text) : nullptr;
+		option.exists = true;
+		option.active = runner->ActiveOption() == from.place;
+		option.label = label && *label ? label : from.name.c_str(); // not from retail, which leaves it empty
+		option.text = text && *text ? text : option.label;
+	}
+	return true;
+}
+void BRIEFING_ActivateOption(uint32_t place) {
+	if (auto *runner = briefings.Current())
+		runner->Activate(place);
+}
+void BRIEFING_AcceptOption() {
+	if (auto *runner = briefings.Current())
+		runner->Accept();
+}
 void BRIEFING_Update(float seconds) { briefings.Update(seconds); }
 void BRIEFING_Destroy() { briefings.Reset(); }
