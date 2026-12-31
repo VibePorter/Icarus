@@ -15,6 +15,7 @@
 #include "cdcSound/SoundPlex.h"
 #include "game/Gameloop.h"
 #include "game/ObjectiveManager.h"
+#include "game/ui/FrameImages.h"
 #include "game/ui/MissionsData.h"
 #include "imgui/imgui.h"
 #include <algorithm>
@@ -200,7 +201,7 @@ void EngineMenu::draw(double seconds){
     }
     shown=presentation;
     if(!worldPointer){
-    auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);const ImVec2 start{viewport->Pos.x+float(place.x),viewport->Pos.y+float(place.y)};auto* drawList=modal?ImGui::GetForegroundDrawList():ImGui::GetBackgroundDrawList();if(!overlay||keypad)drawList->AddRectFilled(viewport->Pos,{viewport->Pos.x+viewport->Size.x,viewport->Pos.y+viewport->Size.y},keypad?IM_COL32(0,0,0,130):IM_COL32_BLACK);drawList->AddImage(presentation,start,{start.x+float(place.width),start.y+float(place.height)});
+    auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);const ImVec2 start{viewport->Pos.x+float(place.x),viewport->Pos.y+float(place.y)};auto* drawList=modal?ImGui::GetForegroundDrawList():ImGui::GetBackgroundDrawList();if(!overlay||keypad)drawList->AddRectFilled(viewport->Pos,{viewport->Pos.x+viewport->Size.x,viewport->Pos.y+viewport->Size.y},keypad?IM_COL32(0,0,0,130):IM_COL32_BLACK);drawList->AddImage(FrameImages<ID3D11ShaderResourceView>::Get().Keep(presentation),start,{start.x+float(place.width),start.y+float(place.height)});
     }
     // What the movie asks for and does not get, each named once.
     auto missing=[&](const char* what,const auto& names){for(const auto& name:names)if(reported.insert(what+name).second)std::fprintf(stderr,"Movie menu: %s %s\n",what,name.c_str());};

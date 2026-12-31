@@ -72,6 +72,7 @@
 #if ENABLE_IMGUI
 #include "game/ui/DeviceScreen.h"
 #include "game/ui/DisplayAdjustment.h"
+#include "game/ui/FrameImages.h"
 #include "game/ui/Movie/EngineMenu.h"
 #include "game/ui/ObjectivesView.h"
 #include "game/ui/Movie/SettingsStore.h"
@@ -1698,6 +1699,7 @@ int spinnyCube(HWND window,
 		}
 		io.ConfigFlags |= ImGuiConfigFlags_NavNoCaptureKeyboard;
 
+		FrameImages<ID3D11ShaderResourceView>::Get().Clear(); // the last frame is drawn
 		ImGui::NewFrame();
 		ImGuizmo::BeginFrame();
 
@@ -3815,6 +3817,7 @@ end:
 	icarus::video::shutdown();
 #if ENABLE_IMGUI
 	deviceScreen.Close();
+	FrameImages<ID3D11ShaderResourceView>::Get().Clear();
 #endif
     if(!settingsStore.flush())std::fprintf(stderr,"Settings save: %s\n",settingsStore.error.c_str());
 #if ENABLE_IMGUI 

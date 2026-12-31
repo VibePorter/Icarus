@@ -12,6 +12,7 @@
 #include "cdcFile/FileUserBufferReceiver.h"
 #include "cdcResource/DTPDataSection.h"
 #include "cdcSound/AudioMix.h"
+#include "game/ui/FrameImages.h"
 #include "imgui/imgui.h"
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -295,7 +296,7 @@ void draw() {
     const float scale = std::min(viewport->Size.x / state->width, viewport->Size.y / state->height);
     const ImVec2 at{min.x + (viewport->Size.x - state->width * scale) / 2,
                     min.y + (viewport->Size.y - state->height * scale) / 2};
-    list->AddImage(state->view.Get(), at, {at.x + state->width * scale, at.y + state->height * scale});
+    list->AddImage(FrameImages<ID3D11ShaderResourceView>::Get().Keep(state->view.Get()), at, {at.x + state->width * scale, at.y + state->height * scale});
 }
 }
 #else

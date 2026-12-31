@@ -1,6 +1,7 @@
 #include "cdcObjects/ScreenView.h"
 #include "cdcRender/RenderMesh.h"
 #include "cdcRender/VertexDeclaration.h"
+#include "game/ui/FrameImages.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -151,9 +152,36 @@ static void moves() {
     CHECK(!camera.IsAway());
 }
 
+// A reader is closed after its image was queued and before that is drawn
+static void frames() {
+    struct Image {
+        int *alive, users = 1;
+        explicit Image(int *alive) : alive(alive) { ++*alive; }
+        void AddRef() { ++users; }
+        void Release() { if (!--users) { --*alive; delete this; } }
+    };
+    int alive = 0;
+    {
+        FrameImages<Image> queued;
+        CHECK(!queued.Keep(nullptr)); // a movie that has no image yet
+        auto *closed = new Image(&alive), *open = new Image(&alive);
+        CHECK(queued.Keep(closed) == closed && queued.Keep(open) == open && queued.Keep(open) == open);
+        closed->Release();
+        CHECK(alive == 2 && closed->users == 1); // ImGui can still draw it
+        queued.Clear();
+        CHECK(alive == 1 && open->users == 1); // what stays open is not kept once more
+        queued.Clear();
+        queued.Keep(open);
+        open->Release();
+        CHECK(alive == 1);
+    }
+    CHECK(alive == 0);
+}
+
 int main() {
     triangles();
     views();
     moves();
+    frames();
     std::puts("device screen: ok");
 }

@@ -837,6 +837,13 @@ sets the parameters of a component, such as the label of a button. Other clip
 events are still only reported. Variables that a clip's own script sets now
 belong to that clip; they were global before.
 
+Until 2027-01-01 the game could crash when a newspaper or an e-book was closed.
+Its image was queued for ImGui and freed in the same frame, before ImGui drew
+it, so the driver got a view that was gone. Six crash dumps ended at the same
+address on a thread of the NVIDIA driver. `game/ui/FrameImages.h` now keeps the
+images of movies and videos until the next frame begins. The fix was not checked
+in the game.
+
 Differs from retail or is unknown:
 
 * Articles with a condition are skipped, with a line on the console.
