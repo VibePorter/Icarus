@@ -301,7 +301,7 @@ Gaps:
 * Load is disabled, because there are no saved games. Tutorials, Credits, Making Of and the key bindings open nothing. Their movies or services are missing, and stderr names them.
 * Sounds start, but nobody listened to them. The default volume of sounds is still unknown, see [AUDIO.md](AUDIO.md).
 * Not drawn: blend modes 2 and 8, strokes, and turning in 3D (`_xrotation`). Edges are not smoothed.
-* Tutorials calls `concat` on something that is no array here. The effect is not visible, and the cause was not found.
+* Tutorials called `concat` on something that was no array here. That was `arguments`, which is an array since 2026-12-31.
 * Only this movie runs. The HUD, pause menu, computers and other movies were not tried, and the language is English.
 
 Not run: comparison with the retail menu side by side, real mouse and keyboard in the last build, a gamepad, other window sizes than 624x441 in this build, FMOD, Rust, GNU, Linux and Switch.
@@ -840,8 +840,7 @@ Differs from retail or is unknown:
   was not looked up.
 * The movie takes a positive wheel as down, so the sign is changed for it. What
   retail passes is unknown.
-* Filters are not drawn, and `Array.concat` is missing, which this movie doesn't
-  need.
+* Filters are not drawn.
 * E-books (`ebook_a`) use another movie and still do nothing.
 
 Checks: `uber_objects`, `dtp_layout`, `intro_layout`, `movie_runtime` and
@@ -852,5 +851,12 @@ level: it scrolled with the wheel and closed with Escape and with its button.
 Seven pictures of other menus are the same as before. The first try in the game
 showed an empty reader and "it has no articles": the pointer was read as a section
 id, which made it zero. The engine's converters, run on the whole installed level
-file, now find both articles and decode the three pictures. **The page with its
-articles has not been seen in the game yet.**
+file, now find both articles and decode the three pictures. The page was
+then seen in the game, but its headline picture never changed.
+
+The movie swaps the headline pictures every 5 seconds. Its helper for callbacks
+(`utils.Proxy`) calls `arguments.concat`, but `arguments` was a plain object here, so
+callbacks got no parameters: no picture was hidden after loading, and both timers
+moved the headline on. `arguments` is an array now (`movie_script` has a case). In
+the probe the two pictures take turns at 30, 60 and 144 frames a second, and seven
+pictures of other menus are unchanged. **The change has not been seen in the game.**

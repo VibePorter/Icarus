@@ -457,7 +457,7 @@ struct Machine {
         Frame frame;frame.locals=create();need(self.type==Value::Object,"function this binding not implemented");frame.thisObject=self.object;frame.pool=function.pool;frame.scopes=function.scopes;
         unsigned preload=1;
         if(function.flags&1)frame.registers[preload++]=self;
-        Value arguments=Value::obj(create());for(size_t i=0;i<args.size();++i)defineValue(arguments,std::to_string(i),args[i]);defineValue(arguments,"length",Value::num(double(args.size())));
+        Value arguments=Value::obj(create());object(arguments).array=true;object(arguments).prototype=arrayPrototype;for(size_t i=0;i<args.size();++i)defineValue(arguments,std::to_string(i),args[i]);defineValue(arguments,"length",Value::num(double(args.size())));
         if(function.flags&4)frame.registers[preload++]=arguments;
         if((function.flags&0x10)||!(function.flags&0x20)){
             size_t owner=object(self).prototype;unsigned hops=0;while(owner){need(++hops<=limits.callDepth,"super owner chain budget");bool found=false;for(const auto& item:object(Value::obj(owner)).props)if(item.first!="__constructor__"&&!item.second.accessor&&item.second.value.type==Value::Object&&item.second.value.object==functionValue.object){found=true;break;}if(found)break;owner=object(Value::obj(owner)).prototype;}

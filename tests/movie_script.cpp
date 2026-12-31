@@ -337,6 +337,17 @@ static void settings() {
 	CHECK(!settings.call("SetFOV", {}, value, error) && !error.empty());
 }
 
+// The arguments of a call are an array. Listeners made by a proxy add to them.
+static void argumentsAreAnArray() {
+	Script joined, code;
+	joined.str("extra"); joined.number(1); joined.variable("arguments"); joined.str("concat"); joined.op(0x52); joined.trace();
+	joined.variable("arguments"); joined.member("length"); joined.trace();
+	joined.variable("arguments"); joined.variable("Array"); joined.op(0x54); joined.trace();
+	code.function("joined", {}, joined);
+	code.str("b"); code.str("a"); code.call("joined", 2); code.pop();
+	CHECK(run(code).traces == Lines({"a,b,extra", "2", "true"}));
+}
+
 static void host() {
 	Script list, code;
 	list.variable("arguments"); list.member("length"); list.trace();
@@ -485,6 +496,7 @@ int main() {
 	errors();
 	timers();
 	loader();
+	argumentsAreAnArray();
 	pictures();
 	parameters();
 	clips();
