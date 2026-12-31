@@ -1583,9 +1583,7 @@ int spinnyCube(HWND window,
             if((!objectivesOpen&&menuWorldFrames==5+journalRounds*10&&journalRounds<2)||(objectivesOpen&&journalFrames==60&&journalRounds==0))mouseKeyboard->state.keys[cdc::Input_Objectives]=127;
             if(objectivesOpen&&journalFrames==60&&journalRounds==1)io.AddKeyEvent(ImGuiKey_Escape,true);
             else io.AddKeyEvent(ImGuiKey_Escape,false);
-#ifdef _WIN32
-            if(objectivesOpen&&journalRounds==1&&journalFrames==5&&objectivesMovie){const LPARAM point=MAKELPARAM(170,145);objectivesMovie->message(WM_MOUSEMOVE,0,point);objectivesMovie->message(WM_LBUTTONDOWN,MK_LBUTTON,point);objectivesMovie->message(WM_LBUTTONUP,0,point);}
-#endif
+            if(objectivesOpen&&journalRounds==1&&journalFrames==5&&objectivesMovie){const intptr_t point=MAKELPARAM(170,145);objectivesMovie->message(WM_MOUSEMOVE,0,point);objectivesMovie->message(WM_LBUTTONDOWN,MK_LBUTTON,point);objectivesMovie->message(WM_LBUTTONUP,0,point);}
         }
 #endif
 		inputSystem.CombineInputs(0);
@@ -2698,7 +2696,6 @@ int spinnyCube(HWND window,
 			if (movieMenu->active()) {
                 ++titleFrames;
 				movieMenu->draw(menuSmoke ? 1.0 / 30.0 : frameSeconds);
-#ifdef _WIN32
 				if (menuSmoke) {
 					unsigned key = 0;
 					if ((!std::strcmp(menuSmoke, "newgame") || firstLevelTrace || pauseSmoke || !std::strcmp(menuSmoke,"prompt")||journalSmoke) && (titleFrames == 60 || titleFrames == 90)) key = VK_RETURN;
@@ -2706,7 +2703,6 @@ int spinnyCube(HWND window,
 					if (!std::strcmp(menuSmoke, "back")) { if (menuFrames == 60 || menuFrames == 150) key = VK_RETURN; if (menuFrames == 90) key = VK_ESCAPE; if (menuFrames == 120) key = VK_UP; }
 					if (key) { movieMenu->message(WM_KEYDOWN, key, 0); movieMenu->message(WM_KEYUP, key, 0); }
 				}
-#endif
 			}
 			else mainMenuInstance.buildUI();
 		}
@@ -2728,7 +2724,6 @@ int spinnyCube(HWND window,
         }
 		if (gamePaused && !objectivesOpen && pauseMovie) {
 			pauseMovie->draw(menuSmoke ? 1./30 : frameSeconds);
-#ifdef _WIN32
 			if (pauseSmoke) {
                 ++pauseTestFrames;
                 auto press=[&](unsigned key){pauseMovie->message(WM_KEYDOWN,key,0);pauseMovie->message(WM_KEYUP,key,0);};
@@ -2749,7 +2744,6 @@ int spinnyCube(HWND window,
                     if(pauseTestFrames==90||pauseTestFrames==120)press(VK_RETURN);
                 }
             }
-#endif
 			if (pauseMovie->resumeRequested || !pauseMovie->active()) { gamePaused=false; mouseLook=true; mouseKeyboard->setCursorGrab(true);if(pauseSmoke){++pauseRounds;pauseTestFrames=0;std::fprintf(stderr,"Menu smoke: resumed pause round %u\n",pauseRounds);} }
 		}
         if(objectivesOpen&&objectivesFallback&&objectivesView.draw(objectiveManager)){

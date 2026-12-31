@@ -80,4 +80,24 @@ inline Message translate(const SDL_Event& event) {
 }
 
 }
+
+// The names of windows.h, for code that is shared with Windows
+#define WM_KILLFOCUS icarus::menu::KillFocus
+#define WM_KEYDOWN icarus::menu::KeyDown
+#define WM_KEYUP icarus::menu::KeyUp
+#define WM_SYSKEYDOWN icarus::menu::SysKeyDown
+#define WM_SYSKEYUP icarus::menu::SysKeyUp
+#define WM_MOUSEMOVE icarus::menu::MouseMove
+#define WM_LBUTTONDOWN icarus::menu::LeftDown
+#define WM_LBUTTONUP icarus::menu::LeftUp
+#define WM_MOUSEWHEEL icarus::menu::MouseWheel
+#define GET_X_LPARAM(value) int(int16_t(uint32_t(value) & 0xffff))
+#define GET_Y_LPARAM(value) int(int16_t(uint32_t(value) >> 16))
+#define GET_WHEEL_DELTA_WPARAM(value) int(int16_t(uint32_t(value) >> 16))
+#define WHEEL_DELTA 120
+#define MK_LBUTTON 1
+#define MAKELPARAM(x, y) icarus::menu::packPoint(float(x), float(y))
+#define VK_RETURN 0x0D
+#define VK_ESCAPE 0x1B
+#define VK_UP 0x26
 #endif

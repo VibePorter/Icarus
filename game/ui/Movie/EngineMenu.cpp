@@ -21,19 +21,6 @@
 #include <windowsx.h>
 #else
 #include "input/MenuMessages.h"
-#define WM_KILLFOCUS icarus::menu::KillFocus
-#define WM_KEYDOWN icarus::menu::KeyDown
-#define WM_KEYUP icarus::menu::KeyUp
-#define WM_SYSKEYDOWN icarus::menu::SysKeyDown
-#define WM_SYSKEYUP icarus::menu::SysKeyUp
-#define WM_MOUSEMOVE icarus::menu::MouseMove
-#define WM_LBUTTONDOWN icarus::menu::LeftDown
-#define WM_LBUTTONUP icarus::menu::LeftUp
-#define WM_MOUSEWHEEL icarus::menu::MouseWheel
-#define GET_X_LPARAM(value) int(int16_t(uint32_t(value) & 0xffff))
-#define GET_Y_LPARAM(value) int(int16_t(uint32_t(value) >> 16))
-#define GET_WHEEL_DELTA_WPARAM(value) int(int16_t(uint32_t(value) >> 16))
-#define WHEEL_DELTA 120
 #endif
 namespace icarus::movie {
 EngineMenu::EngineMenu()=default;
