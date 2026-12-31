@@ -23,6 +23,7 @@ bool SEQUENCER_Talk(uint32_t person, bool& usual);
 void SEQUENCER_BarkEnded(uint32_t person, uint32_t event);
 void SEQUENCER_TalkEnded(uint32_t talk);
 void SEQUENCER_Cinematic(uint32_t index, uint32_t unit, uint32_t event, uint32_t frame);
+bool SEQUENCER_CanSkip(uint32_t index, uint32_t unit); // a cinematic, see Sequencer.h
 
 void SEQUENCER_Update(float seconds); // once per frame, after the scripts
 void SEQUENCER_Destroy();

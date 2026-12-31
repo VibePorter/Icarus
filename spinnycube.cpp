@@ -1941,6 +1941,7 @@ int spinnyCube(HWND window,
                 auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr;
                 BARK_TalkTo(player?player->instance:nullptr,camera.cameraPosition,direction);
             }
+            if(!typing&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_Jump))CINEMATIC_Skip(); // Space, as for videos
             const bool commentaryKey=!typing&&mouseLook&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_TriggerCommentary);
             if(commentaryKey)BRIEFING_Trigger();
             if(auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr)player->triggersCommentary=commentaryKey;

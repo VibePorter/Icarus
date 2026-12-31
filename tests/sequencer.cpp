@@ -382,6 +382,17 @@ static void running() {
     CHECK(s.Cinematic(4, 114, Graph::CinematicFrame, 60) && then() == "2 " && !s.Cinematic(4, 114, Graph::CinematicSkipped, 0));
     CHECK(s.Cinematic(4, 114, Graph::CinematicEnded, 0) && then() == "3 " && s.Cinematic(4, 115, Graph::CinematicStarted, 0) && then() == "2 ");
 
+    // A skip must not leave a step that waits for a frame only. The skip comes before the end, and wins
+    s.Reset();
+    graph(15, {entry(on(C::Graph, 15, 0), 1), steps({act(1)}, {{2, on(C::Cinematic, 0, Graph::CinematicFrame, 45)}}),
+        steps({act(2)}, {{3, on(C::Cinematic, 0, Graph::CinematicFrame, 90)}, {3, on(C::Cinematic, 0, Graph::CinematicEnded)}, {4, on(C::Cinematic, 0, Graph::CinematicSkipped)}}),
+        steps({act(3)}), steps({act(4)})}).cinematics = {{4, 114}};
+    CHECK(s.CanSkip(4, 114));
+    s.Start(15);
+    CHECK(then() == "1 " && !s.CanSkip(4, 114) && s.CanSkip(5, 114) && s.CanSkip(4, 115));
+    CHECK(s.Cinematic(4, 114, Graph::CinematicFrame, 45) && s.CanSkip(4, 114) && then() == "2 " && s.CanSkip(4, 114));
+    CHECK(s.Cinematic(4, 114, Graph::CinematicSkipped, 0) && then() == "4 " && !s.Cinematic(4, 114, Graph::CinematicEnded, 0) && then().empty());
+
     // Graphs that start and stop each other, and themselves
     graph(8, {entry(on(C::Graph, 8, 0), 1), steps({action(A::Graph, 9, 0), action(A::Graph, 9, 2, 4)}, {{2, on(C::Graph, 9, 1)}}), steps({action(A::Graph, 8, 1)})});
     graph(9, {entry(on(C::Symbol, 4), 1), steps({act(12)}, {{2, on(C::Timer, bits(1))}}), steps({action(A::Graph, 9, 1)})});

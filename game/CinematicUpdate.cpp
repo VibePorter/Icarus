@@ -440,6 +440,7 @@ struct Tail {
 auto& tails = *new std::vector<Tail>; // sounds that are longer than their picture, and end by themselves (0x604460)
 CinematicView view;
 bool hasView = false;
+CinematicId viewed; // the one with the view
 
 Playing *find(CinematicId id) {
 	for (auto& p : playing)
@@ -602,6 +603,7 @@ void CINEMATIC_Update(float seconds) {
 		CinematicView found;
 		if (p->stream.View(p->fraction, found)) {
 			view = found;
+			viewed = p->id;
 			hasView = true;
 		}
 	}
@@ -609,6 +611,19 @@ void CINEMATIC_Update(float seconds) {
 }
 
 const CinematicView *CINEMATIC_GetView() { return hasView ? &view : nullptr; }
+
+// Retail does this from a menu (0x604450). A list of the level (0x15C after its post-processing, 12 bytes each) says for
+// which ones the menu has it, "setAllowSkipping". Here it depends on the graphs instead, so the intro can be skipped too.
+void CINEMATIC_Skip() {
+	if (!hasView || !cinematics.IsPlaying(viewed))
+		return;
+	const char *name = nameOf(viewed);
+	if (SEQUENCER_CanSkip(viewed.index, viewed.unit)) {
+		fprintf(stderr, "Cinematic: %s skipped at %.1f s\n", name ? name : "?", cinematics.Time(viewed) / Cinematics::framesPerSecond);
+		cinematics.Skip(viewed);
+	} else
+		fprintf(stderr, "Cinematic: %s can't be skipped yet, because the level waits for a moment in it\n", name ? name : "?");
+}
 
 void CINEMATIC_Destroy() {
 	cinematics.Reset();

@@ -64,6 +64,9 @@ public:
 	bool Unit(uint32_t number, Graph::UnitEvent event);
 	bool Video(uint32_t id, uint32_t event);
 	bool Cinematic(uint32_t index, uint32_t unit, uint32_t event, uint32_t frame);
+	// Not from retail. False if a graph waits for a later frame of it and for neither its end nor a skip, and so would
+	// wait for ever
+	bool CanSkip(uint32_t index, uint32_t unit) const;
 
 private:
 	struct Node {
