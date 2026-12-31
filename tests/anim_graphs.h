@@ -1341,6 +1341,22 @@ static void component() {
         section.PlayWithoutGraph(1);
         CHECK(!section.HasGraph() && near(x(section), 20) && !ANIM_TriggerTransition(w.instance, 54));
     }
+    { // A button of one bone: all of the clip moves its root, and as far in the tenth frame as in the first
+        World w(&g.graph, 2);
+        AnimComponentV2 button(w.instance);
+        button.Init(&w.model);
+        const auto segments = w.model.oldNumSegments;
+        w.model.oldNumSegments = 1;
+        button.PlayWithoutGraph(1);
+        for (auto& m : matrices) m = identity4x4;
+        matrices[0].m[3][1] = 5;
+        button.matrices = matrices + 1;
+        for (int i = 0; i < 10; ++i) {
+            button.BuildTransforms();
+            CHECK(near(matrices[1].m[3][0], 20) && near(matrices[1].m[3][1], 5) && near(matrices[0].m[3][0], 0) && near(matrices[0].m[3][1], 5));
+        }
+        w.model.oldNumSegments = segments;
+    }
     { // The player and objects without a graph repeat an animation
         World w(&g.graph, 3);
         AnimComponentV2 player(w.instance);

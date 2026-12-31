@@ -301,9 +301,9 @@ void AnimComponentV2::BuildSegTransformForRoot(Matrix& a, Matrix& b) {
 void AnimComponentV2::BuildSegTransforms() {
 	Segment *modelSegments = model->GetSegmentList();
 	int32_t parent0 = int32_t(modelSegments[0].parent); // index -1 is valid
-	// The offset of the root moves the instance, for as long as it is there. A character stands
-	// where it was placed: retail moves it with its walking system only, which does not exist here,
-	// so for characters the offset is part of the pose and no more.
+	// The offset of the root moves everything that hangs on it, but only for this pose: retail makes
+	// this matrix anew from the place of the instance each time (0x60DCBB). A character stands where
+	// it was placed: its offset is part of the pose and no more.
 	Matrix placed = matrices[parent0];
 	BuildSegTransformForRoot(matrices[0], instance->objectFamilyId == 0x53 ? placed : matrices[parent0]);
 
@@ -326,6 +326,8 @@ void AnimComponentV2::BuildSegTransforms() {
 	for (int i=numSegments; i<numSegments2; i++) {
 		matrices[i] = matrices[1];
 	}
+	if (parent0 == -1)
+		matrices[parent0] = placed; // else the offset would add up with each frame
 }
 
 }
