@@ -23,7 +23,12 @@
 #include "cdcWorld/CollisionWorld.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceDrawable.h"
+#include "cdcResource/CharacterData.h"
 #include "cdcWorld/InstanceManager.h"
+#include "cdcWorld/Object.h"
+#include "cdcWorld/UserDataComponent.h"
+#include "game/Actor/HealthUpdate.h"
+#include "game/dtp/objecttypes/npcintro.h"
 #include "cdcWorld/Object.h"
 #include "cdcWorld/StreamUnit.h"
 #include "cdcWorld/stream.h"
@@ -78,7 +83,7 @@ std::vector<uint32_t> objectiveDatabase; // for the objectives of the player, wh
 const char* localstr_get(uint32_t) { return nullptr; }
 dtp::Intro* IntroManager::FindIntroUniqueID(int32_t, int32_t*) { return nullptr; }
 StreamUnit* STREAM_GetStreamUnitWithID(int32_t) { return nullptr; }
-UserDataComponent* UserDataComponent::CreateIfNeeded(Instance*) { std::abort(); }
+UserDataComponent* UserDataComponent::CreateIfNeeded(Instance* i) { return i->userDataComponent ? i->userDataComponent : i->userDataComponent = new UserDataComponent(i); }
 // Without states. Only one instance has sections, and only one of them is there.
 static Instance* withSections;
 static uint64_t composite;
@@ -629,6 +634,71 @@ int main() {
         CHECK(act(63, pickup, 1) == 0);
         for (uint32_t i : {63, 64, 65, 68}) CHECK(act(i, nullptr, 1) == 7); // like retail
         CHECK(act(111, nullptr, 0) == 1 && act(92, nullptr, 0) == 0 && act(93, nullptr, 0) == 0);
+        { // health, which the player does not have yet
+            uint32_t damageType[slotScale]{};
+            auto health = [&](uint32_t method, DataValue first = {}, DataValue second = {}) {
+                DataValue args[2]{first, second};
+                uint8_t result = 7;
+                game.type(ACTOR)->blob->m_functions[method].nativeFunc(self, 2, args, &result);
+                return int(result);
+            };
+            DataValue yes{}, no{}, some{}, kind{};
+            yes.int8Value = 1, some.floatValue = 30, kind.nativeValue = damageType;
+            CHECK(health(105, some, kind) == 7 && health(104, kind) == 7 && health(106, yes) == 7);
+            CHECK(health(107) == 1 && health(109) == 1 && health(110) == 0 && health(111) == 1 && health(113) == 0);
+            HealthData data;
+            data.max = 100;
+            player.health.Setup(data, true);
+            CHECK(health(107) == 0 && health(109) == 0 && health(110) == 0 && health(111) == 1 && health(113) == 0);
+            health(105, some, kind), health(105, some); // without a type as well
+            CHECK(player.health.Total() == 40);
+            health(106, yes), health(105, some, kind);
+            CHECK(health(107) == 1 && player.health.Total() == 40);
+            health(106, no), health(108, yes), health(104, kind);
+            CHECK(health(107) == 0 && health(109) == 1 && health(111) == 1);
+            health(108, no), health(104, kind);
+            CHECK(health(110) == 1 && health(111) == 0 && health(113) == 0);
+            player.TakeEquipment();
+            CHECK(!player.health.IsSetUp());
+        }
+        { // people start as the level says
+            Object object {};
+            CharacterData character;
+            character.health.max = 100;
+            dtp::IntroDataNpc intro {};
+            intro.type = dtp::IntroDataNpc::kType;
+            alignas(Instance) char memory[sizeof(Instance)] {}; // without its constructor, which needs a level
+            auto& person = *reinterpret_cast<Instance*>(memory);
+            person.object = &object;
+            person.introData = &intro;
+            person.objectFamilyId = 0x53;
+            auto start = [&](uint32_t flags, float amount) {
+                intro.flags = flags, intro.health = amount;
+                HEALTH_InitNpc(&person, nullptr);
+                HealthSystem copy;
+                const HealthSystem* health = HEALTH_Of(&person);
+                if (health) copy = *health;
+                delete person.userDataComponent;
+                person.userDataComponent = nullptr;
+                return copy;
+            };
+            CHECK(!start(0, 5).IsSetUp()); // no data
+            object.character = &character;
+            CHECK(start(0, 5).Total() == 100 && !start(0, 5).invulnerable && !start(0, 5).immortal);
+            CHECK(start(4, 5).Total() == 5 && start(4, 0).IsDead() && start(4, -3).IsDead() && start(1, 5).invulnerable && start(2, 5).immortal);
+            intro.type = 0x400; // of something else
+            CHECK(start(7, 5).Total() == 100 && !start(7, 5).invulnerable);
+            HEALTH_InitNpc(&person, nullptr);
+            InstanceManager::s_instances.push_back(&person);
+            HEALTH_Damage(&person, 30, 0);
+            HEALTH_Update(1);
+            CHECK(HEALTH_Of(&person)->Total() == 70);
+            HEALTH_Kill(&person, 7);
+            CHECK(HEALTH_Of(&person)->IsUnconscious() && !HEALTH_Of(nullptr));
+            InstanceManager::s_instances.pop_back();
+            delete person.userDataComponent;
+            person.userDataComponent = nullptr;
+        }
         NativeAction key{"Trigger_Commentary"}, other{"crouch"}; // the only action of the player that is known
         NativeActionInit keyInit{&key}, otherInit{&other}, noInit{};
         void *is[3] = {&keyInit}, *isOther[3] = {&otherInit}, *isNone[3] = {&noInit}, *isEmpty[3] = {};

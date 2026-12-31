@@ -27,6 +27,8 @@ target_sources(dxhr PRIVATE
 	CinematicUpdate.cpp
 	Conversation.cpp
 	GameState.cpp
+	Actor/HealthSystem.cpp
+	Actor/HealthUpdate.cpp
 	Sequencer.cpp
 	SequencerUpdate.cpp
 	video/Usm.cpp

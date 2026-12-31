@@ -1,3 +1,4 @@
+#include <cmath>
 #include "CharacterData.h"
 #include "SectionBlock.h"
 
@@ -19,6 +20,54 @@ bool readFace(const SectionRecord& record, uintptr_t base, FaceActor& out) { // 
 	if (!archive.open(record, data, size, 1, 1) || !out.Parse(archive.start, size))
 		return false;
 	out.firstSegment = header.raw(0xC) & 0xFFFF;
+	return true;
+}
+
+bool readHealth(const SectionRecord& record, uintptr_t base, uintptr_t tuneData, HealthData& out) { // 0x666560
+	out = {};
+	SharedBlock head, block, object, table;
+	if (!head.open(record, tuneData, 1, 8) || (head.raw(4) & 0xFFFF) != 0xB00B)
+		return true;
+	if (const uint32_t family = head.raw(0) >> 16; family != 0x53 && family != 3)
+		return true;
+	constexpr uint32_t at = 0x2A0;
+	if (!block.open(record, tuneData, 1, at + 0xBC))
+		return false;
+	auto real = [&](uint32_t offset) {
+		float value;
+		std::memcpy(&value, block.start + at + offset, 4);
+		return value;
+	};
+	auto low = [&](uint32_t offset) { return block.raw(at + offset) & 0xFFFF; };
+	HealthData data;
+	data.toughWhenLow = block.raw(at) & 1;
+	data.regenerates = block.raw(at) & 2;
+	data.invulnerable = block.raw(at + 4) & 1;
+	data.immortal = block.raw(at + 4) & 2;
+	data.max = real(8);
+	data.lowPercent = float(low(0xC));
+	data.maxExtra = real(0x14);
+	data.toughPercent = float(low(0x20));
+	data.toughReduction = float(block.raw(at + 0x20) >> 16);
+	data.numTough = low(0x24);
+	data.regenDelay = real(0x68);
+	data.regenTime = real(0x6C);
+	data.fallMin = real(0x70);
+	data.fallLethal = real(0x74);
+	data.numFall = low(0x78);
+	if (!std::isfinite(data.max) || data.max < 0.f || data.numTough > HealthData::curvePoints || data.numFall > HealthData::curvePoints)
+		return false;
+	std::memcpy(data.tough.data(), block.start + at + 0x28, sizeof(data.tough));
+	std::memcpy(data.fall.data(), block.start + at + 0x7C, sizeof(data.fall));
+	uintptr_t resistances;
+	if (!object.open(record, base, 1, 0x30) || !object.follow(0x2C, resistances))
+		return false;
+	if (resistances) {
+		if (!table.open(record, resistances, HealthData::numResistances, 4))
+			return false;
+		std::memcpy(data.resistances.data(), table.start, sizeof(data.resistances));
+	}
+	out = data;
 	return true;
 }
 

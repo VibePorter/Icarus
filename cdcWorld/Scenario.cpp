@@ -25,7 +25,7 @@ static ResolveObject *database;
 
 const dtp::Scenario *Scenario::GetData() const { return getDtp<dtp::Scenario>(id); }
 
-static bool isLoaded(const StreamUnit& unit) { return unit.used == 1 && unit.level; }
+static bool isLoaded(const StreamUnit& unit) { return unit.IsLoaded(); }
 
 void Scenario::LoadUnits(StreamUnit *parent) {
 	const dtp::Scenario *data = GetData();

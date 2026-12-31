@@ -7,6 +7,7 @@
 #include "cdcScript/ScriptStorage.h"
 #include "cdcScript/Skipped.h"
 #include "game/Actor/Barks.h"
+#include "game/Actor/HealthUpdate.h"
 #include "game/DX3Player.h"
 #include "game/GameState.h"
 #include "NsActor.h"
@@ -46,9 +47,6 @@ static void isInAction(void *self, int32_t, DataValue *args, void *result) {
 	returnBool(result, name && !strcmp(name, "Trigger_Commentary"));
 }
 
-// Retail: it has no health, or some is left. Nobody has health here. 0x830DC0
-static void hasDied(void*, int32_t, DataValue*, void *result) { returnBool(result, false); } // 0x830DA0
-static void isAlive(void*, int32_t, DataValue*, void *result) { returnBool(result, true); }
 
 // Inventory. Only the player has one, others would need the items of their object.
 
@@ -65,6 +63,37 @@ static uint32_t wordOf(const void *value, uint32_t i) {
 	uint32_t word;
 	memcpy(&word, static_cast<const uint8_t*>(value) + i * 4 * slotScale, 4);
 	return word;
+}
+
+static Instance *instanceOf(void *self) { return static_cast<NsInstance*>(static_cast<ScriptObject*>(self))->m_instance; }
+
+// Health. Who has none cannot be hurt, and counts as alive.
+
+static uint32_t damageTypeOf(const DataValue& value) { return value.nativeValue ? wordOf(value.nativeValue, 0) : 0; }
+
+static void kill(void *self, int32_t, DataValue *args, void*) { HEALTH_Kill(instanceOf(self), damageTypeOf(args[0])); } // 0x77E920
+static void damage(void *self, int32_t, DataValue *args, void*) { // 0x77E940
+	HEALTH_Damage(instanceOf(self), args[0].floatValue, damageTypeOf(args[1]));
+}
+template<bool HealthSystem::*flag> static void setFlag(void *self, int32_t, DataValue *args, void*) { // 0x77E990, 0x77E9C0
+	if (HealthSystem *health = HEALTH_Of(instanceOf(self)))
+		health->*flag = args[0].int8Value != 0;
+}
+template<bool HealthSystem::*flag> static void getFlag(void *self, int32_t, DataValue*, void *result) { // 0x77E9A0, 0x77E9E0
+	const HealthSystem *health = HEALTH_Of(instanceOf(self));
+	returnBool(result, !health || health->*flag);
+}
+static void hasDied(void *self, int32_t, DataValue*, void *result) { // 0x830DA0
+	const HealthSystem *health = HEALTH_Of(instanceOf(self));
+	returnBool(result, health && health->IsDead());
+}
+static void isAlive(void *self, int32_t, DataValue*, void *result) { // 0x830DC0
+	const HealthSystem *health = HEALTH_Of(instanceOf(self));
+	returnBool(result, !health || !health->IsDead());
+}
+static void isUnconscious(void *self, int32_t, DataValue*, void *result) {
+	const HealthSystem *health = HEALTH_Of(instanceOf(self));
+	returnBool(result, health && health->IsUnconscious());
 }
 
 static void hasPickup(void *self, int32_t, DataValue *args, void *result) {
@@ -106,10 +135,15 @@ void InitActorMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(68, giveItem);
 	type.InitFunction(92, isInActionState);
 	type.InitFunction(93, isInAction);
-	type.InitFunction(104, skipped<"damage of an actor">);
-	type.InitFunction(106, skipped<"whether an actor can be hurt">);
+	type.InitFunction(104, kill);
+	type.InitFunction(105, damage);
+	type.InitFunction(106, setFlag<&HealthSystem::invulnerable>);
+	type.InitFunction(107, getFlag<&HealthSystem::invulnerable>);
+	type.InitFunction(108, setFlag<&HealthSystem::immortal>);
+	type.InitFunction(109, getFlag<&HealthSystem::immortal>);
 	type.InitFunction(110, hasDied);
 	type.InitFunction(111, isAlive);
+	type.InitFunction(113, isUnconscious);
 	type.InitFunction(115, skipped<"the removal of an actor">);
 }
 

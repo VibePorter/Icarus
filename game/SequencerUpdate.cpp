@@ -264,9 +264,12 @@ public:
 				return;
 			case Action::Input: return GAME_LockPlayer(!uint8_t(action.args[1]));
 			case Action::Visible: return; // the player is never drawn
+			case Action::Protect: // 0x6DAA6A
+				if (DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr)
+					player->health.invulnerable = uint8_t(action.args[1]) != 0;
+				return;
 			}
-			return report(action.args[0] == Action::Protect ? "whether the player can be hurt" :
-				action.args[0] == Action::ResetEffects ? "ending the effects on the player" :
+			return report(action.args[0] == Action::ResetEffects ? "ending the effects on the player" :
 				action.args[0] == Action::ResetActions ? "ending what the player does" : "a command for the player",
 				action.kind | action.args[0] << 8);
 		case Action::Screen: // 0x6DA3F0

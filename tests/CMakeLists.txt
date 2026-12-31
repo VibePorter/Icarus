@@ -142,7 +142,7 @@ if(ICARUS_TESTS)
     add_test(NAME material_layout COMMAND material_checks)
     # Objectives and missions of the engine, used by the script methods
     add_executable(native_checks natives.cpp ../3rdParty/miniz/miniz.c ../game/script/game/NativeMethods.cpp
-        ../game/ObjectiveManager.cpp ../game/DX3Player.cpp ../game/PlayerAugmentations.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp
+        ../game/ObjectiveManager.cpp ../game/DX3Player.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp
         ../cdcResource/GenericSection.cpp ../cdcSound/SoundConvert.cpp ../cdcScript/GarbageCollector.cpp
         ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
     set(script_runtime ../cdcScript/ScriptObject.cpp ../cdcScript/ScriptExec.cpp ../cdcScript/ScriptList.cpp ../cdcScript/ScriptStorage.cpp
@@ -162,7 +162,7 @@ if(ICARUS_TESTS)
     # Anchors, markers and sounds of scripts, with sounds on the silent audio device
     add_executable(value_checks gamevalues.cpp ../3rdParty/miniz/miniz.c ../game/script/game/NsUberObjectBase.cpp ../cdcObjects/UberObjectState.cpp ../game/script/game/Anchor.cpp ../game/script/game/GameValues.cpp
         ../game/script/game/NtSound.cpp ../game/script/game/NtCinematic.cpp ../game/Cinematic.cpp ../game/script/game/NtMusic.cpp ../cdcWorld/InstanceMarkers.cpp
-        ../game/script/game/NtSmartScript.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/GameState.cpp ../game/DX3Player.cpp ../game/PlayerAugmentations.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
+        ../game/script/game/NtSmartScript.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/GameState.cpp ../game/DX3Player.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
         ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp ../cdcCollide/Collide.cpp ../game/script/game/NtActorSensor.cpp ../game/script/game/NsTriggerVolume.cpp
         ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexWave.cpp
         ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp
@@ -196,6 +196,8 @@ if(ICARUS_TESTS)
         ../cdcMath/Math.cpp ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
     # Faces that speak, what they speak, and where both come from
     add_executable(face_checks faces.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
+        ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
+    add_executable(health_checks health.cpp ../game/Actor/HealthSystem.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
     # Sequencer graphs from serialized data, run with a stand-in for the game
     add_executable(sequencer_checks sequencer.cpp ../3rdParty/miniz/miniz.c ../cdcResource/SequencerData.cpp ../game/Sequencer.cpp
@@ -258,7 +260,7 @@ if(ICARUS_TESTS)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${fmod}/fmodex.dll" "$<TARGET_FILE_DIR:audio_fmod>")
         list(APPEND audio_targets audio_fmod)
     endif()
-    foreach(target process_checks collide_checks collision_world_checks native_checks value_checks face_checks sequencer_checks conversation_checks cinematic_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
+    foreach(target process_checks collide_checks collision_world_checks native_checks value_checks face_checks health_checks sequencer_checks conversation_checks cinematic_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
         target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/backend_config" .. ../3rdParty ../eventually_generated)
         target_compile_features(${target} PRIVATE cxx_std_17)
         if(CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -303,6 +305,7 @@ if(ICARUS_TESTS)
     set_tests_properties(garbage_collection PROPERTIES TIMEOUT 20)
     add_test(NAME anim_layout COMMAND anim_checks)
     add_test(NAME faces COMMAND face_checks)
+    add_test(NAME health COMMAND health_checks)
     add_test(NAME sequencer COMMAND sequencer_checks)
     add_test(NAME conversation COMMAND conversation_checks)
     add_test(NAME cinematic COMMAND cinematic_checks)

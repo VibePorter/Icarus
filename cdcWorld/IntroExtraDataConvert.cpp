@@ -155,10 +155,10 @@ bool npcData(const SectionRecord& record, uintptr_t address, NativeIntroExtraDat
 	if (out.type != dtp::IntroDataNpc::kType) // of another kind, which may be shorter
 		return true;
 	uintptr_t voiceAt;
-	if (!block.find(record, address, 1, 0x4C) || !block.pointer(0x3C, voiceAt))
+	if (!block.find(record, address, 1, 0x64) || !block.pointer(0x3C, voiceAt))
 		return false;
 	COPY_WORDS(dtp::IntroDataNpc, unknown4, unknown4, 0x04, 0x3C);
-	COPY_WORDS(dtp::IntroDataNpc, unknown40, unknown4A, 0x40, 0x4C);
+	COPY_WORDS(dtp::IntroDataNpc, unknown40, health, 0x40, 0x64);
 	if (voiceAt) {
 		if (!voice.find(record, voiceAt, 1, 8))
 			return false;

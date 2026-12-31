@@ -33,7 +33,7 @@ namespace {
 
 const char *nameOf(CinematicId id) { // 0x6DA200
 	const StreamUnit *unit = STREAM_GetStreamUnitWithID(id.unit);
-	const auto *data = unit && unit->used == 2 && unit->level ? unit->level->unitData : nullptr;
+	const auto *data = unit && unit->IsLoaded() ? unit->level->unitData : nullptr;
 	return data && data->cinematics && id.index < data->numCinematics ? data->cinematics[id.index] : nullptr;
 }
 
@@ -141,7 +141,7 @@ struct Playing final : CinematicSource {
 		}
 		for (auto& anchor : stream.anchors) {
 			const StreamUnit *unit = STREAM_GetStreamUnitWithID(Id(anchor.unit));
-			if (!unit || unit->used != 2 || !unit->level)
+			if (!unit || !unit->IsLoaded())
 				continue;
 			const int32_t object = Id(anchor.object);
 			const dtp::Intro *intro = IntroManager::FindIntro(unit->level, object);
@@ -342,7 +342,7 @@ class Host final : public CinematicHost {
 
 	bool UnitLoaded(uint16_t unit) override {
 		const StreamUnit *found = STREAM_GetStreamUnitWithID(unit);
-		return found && found->used == 2;
+		return found && found->IsLoaded();
 	}
 
 	void Happened(CinematicId id, uint32_t event, uint32_t frame) override {
@@ -384,7 +384,7 @@ void CINEMATIC_Update(float seconds) {
 	dropOver();
 	std::erase_if(tails, [](auto& tail) {
 		const StreamUnit *unit = STREAM_GetStreamUnitWithID(tail.id.unit);
-		return !unit || unit->used != 2 || !tail.sound->IsPlaying();
+		return !unit || !unit->IsLoaded() || !tail.sound->IsPlaying();
 	});
 	hasView = false;
 	for (auto& p : playing) { // the last one with a camera wins, 0x47D300
