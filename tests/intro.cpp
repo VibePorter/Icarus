@@ -250,13 +250,13 @@ int main() {
             });
     }
     for (int kind = 0; kind < 6; ++kind) { // the voice of a person
-        Part npc{0, 7, std::vector<char>(0x54)};
-        npc.put(0, kind == 4 ? 0x400 : 0x409), npc.put(0x48, 0xFFFF0007), npc.put(0x4C, 1), npc.put(0x50, 76);
+        Part npc{0, 7, std::vector<char>(0x6C)};
+        npc.put(0, kind == 4 ? 0x400 : 0x409), npc.put(0x48, 0xFFFF0007), npc.put(0x64, 1), npc.put(0x68, 76), npc.put(0x5C, 6), npc.put(0x60, 0x41F00000);
         if (kind == 4) npc.bytes.resize(8); // data of another kind
-        else if (kind == 5) npc.bytes.resize(0x48); // too short
-        else if (kind == 1) npc.local(0x3C, 0x4C);
-        else if (kind == 2) npc.local(0x3C, 0x50);
-        else if (kind == 3) npc.local(0x3C, 0x4E);
+        else if (kind == 5) npc.bytes.resize(0x60); // too short
+        else if (kind == 1) npc.local(0x3C, 0x64);
+        else if (kind == 2) npc.local(0x3C, 0x68);
+        else if (kind == 3) npc.local(0x3C, 0x66);
         const bool valid = kind != 2 && kind != 3 && kind != 5;
         GenericSection generic;
         ResolveSection* handlers[16] = {&generic};
@@ -270,6 +270,7 @@ int main() {
         malformed += !valid;
         if (!converted) continue;
         CHECK(converted->data() == &converted->npc && converted->npc.type == (kind == 4 ? 0x400 : 0x409) && converted->npc.ownVoice == (kind == 4 ? 0xFFFF : 7));
+        if (kind != 4) CHECK(converted->npc.flags == 6 && converted->npc.health == 30);
         CHECK(kind == 1 ? converted->npc.voice->kind == 1 && converted->npc.voice->number == 76 : !converted->npc.voice);
     }
     std::printf("%zu-bit intro data conversion passed, %d malformed\n", sizeof(void*) * 8, malformed);

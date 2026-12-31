@@ -7,6 +7,7 @@
 #include "cdcScript/ScriptExec.h"
 #include "cdcScript/ScriptStorage.h"
 #include "cdcWorld/Instance.h"
+#include "cdcWorld/InstanceManager.h"
 #include "cdcWorld/Intro.h"
 #include "cdcWorld/stream.h"
 #include "game/DX3Player.h"
@@ -28,6 +29,7 @@ GlobalPlayerInfo* globalPlayerInfo;
 char* cdc::FSHelper_ReadFile(const char*) { return nullptr; }
 const char* localstr_get(uint32_t) { return nullptr; }
 Instance* Instance::Find(uint32_t) { return nullptr; }
+std::vector<Instance*> InstanceManager::s_instances;
 dtp::Intro* IntroManager::FindIntroUniqueID(int32_t, int32_t*) { return nullptr; }
 StreamUnit* STREAM_GetStreamUnitWithID(int32_t) { return nullptr; }
 void ScenarioRefGet(void*, int32_t, DataValue*, void*) { std::abort(); } // see level.cpp

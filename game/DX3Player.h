@@ -3,6 +3,7 @@
 #include <map>
 #include "cdcWorld/Player.h"
 #include "cdcWorld/UserDataComponent.h"
+#include "game/Actor/HealthSystem.h"
 #include "game/PlayerAugmentations.h"
 
 class ObjectiveManager;
@@ -38,6 +39,7 @@ public:
 	ObjectiveManager *objectiveManager = nullptr; // 30
 	PlayerPickups pickups;
 	PlayerAugmentations augmentations;
+	HealthSystem health; // comes along to other levels
 	bool triggersCommentary = false; // the key went down in this frame
 	bool hasEquipment = false; // of the first spawn point. It stays when the player goes to another level
 

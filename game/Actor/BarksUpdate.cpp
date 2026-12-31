@@ -5,6 +5,7 @@
 #include <memory>
 #include <set>
 #include "Barks.h"
+#include "HealthUpdate.h"
 #include "cdc/dtp/soundplex.h"
 #include "cdc/dtp/unitdata.h"
 #include "cdcAnim/AnimComponentV2.h"
@@ -168,6 +169,8 @@ int32_t cityOf(const Instance& person) {
 
 bool BARK_Say(Instance *person, uint32_t event) {
 	if (!person || !globalDatabase || person->objectFamilyId != familyNpc || !person->object || !person->object->character)
+		return false;
+	if (const HealthSystem *health = HEALTH_Of(person); health && (health->IsDead() || health->IsUnconscious()))
 		return false;
 	const int32_t id = person->introUniqueID;
 	auto& state = stateOf(id);

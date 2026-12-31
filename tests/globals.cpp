@@ -186,6 +186,8 @@ static void check(GlobalDatabase& d, const char*, const char*, bool converted) {
     SAME(d, lookAtPlayerNear, 0x27C);
     SAME(d, lookAtPlayerNearSpecial, 0x280);
     SAME(d, pad284, 0x284);
+    SAME(d, difficulties, 0x418);
+    SAME(d, pad478, 0x478);
     CHECK(d.numLookAtRules == 2 && same(d.lookAtRules[0].name, "bark") && !d.lookAtRules[1].name && d.numLookAtTunings == 2);
     for (uint32_t i = 0; i < 2; ++i) {
         SAME(d.lookAtRules[i], priority, RULES + i * 0x24 + 4);

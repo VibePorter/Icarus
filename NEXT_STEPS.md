@@ -12,12 +12,14 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 * People now block the player, which a walk into everyone in Sarif HQ confirmed. Convex hulls and moving platforms only passed synthetic tests, and nobody has tried any of it by hand ([PLAYER](docs/PLAYER.md)).
 * Doors 5076 to 5078 go to state 7 when used and never move. Whether retail opens them is unknown.
 * Scripts now get further, and sensors in Sarif HQ notice the player, but nobody has looked at what this changes in a level. The player now has the equipment of the spawn point, but it has no effect.
-* New Game enters `det_sarifhq_rail_tutorial`; a 20-second trace enters two spawn volumes and finds no assigned mission, objective or active scenario. The opening video of the sequencer plays to its natural end in an accelerated check without a sound device; its embedded subtitles are not shown and nobody has listened to it. Since then cinematics run with their camera, people, objects and sound, so graphs should get past them, but this was not tried in the game. They have no faces or subtitles. The exit to the next level exists, also untested in the game. All briefings there are commentary, so they do not start the mission. The first intended objective and normal route remain unverified. Reproduce with `ICARUS_MENU_SMOKE=first-level` ([SCRIPTS](docs/SCRIPTS.md), [VIDEO](docs/VIDEO.md)).
+* New Game enters `det_sarifhq_rail_tutorial`; a 20-second trace enters two spawn volumes and finds no assigned mission, objective or active scenario. The opening video of the sequencer plays to its natural end in an accelerated check without a sound device; its embedded subtitles are not shown and nobody has listened to it. Cinematics have a camera, people, objects and sound. In the first run by hand none of them opened, since the state of a loaded level was checked wrongly; this is fixed, but was not tried again. They have no faces or subtitles. The exit to the next level exists, also untested in the game. All briefings there are commentary, so they do not start the mission. The first intended objective and normal route remain unverified. Reproduce with `ICARUS_MENU_SMOKE=first-level` ([SCRIPTS](docs/SCRIPTS.md), [VIDEO](docs/VIDEO.md)).
 * The second Sarif HQ picture sometimes comes out differently, on both widths. The second hangar picture also did, but not in 16 runs on 2026-12-30. What it depends on is unknown.
 * Briefings and commentary play (F, with the option on), but nobody has listened to them. "SmartScript" and "Choice" steps (arrow keys and Enter) only passed synthetic tests, and one choice of 21, in `0x2064`, still ends its briefing; the radio message `0x2EE`, which used to stop at one after five of eight lines, was not played again ([SCRIPTS](docs/SCRIPTS.md)).
 * All levels load and draw, but effects such as smoke, sparks and dripping water show nothing ([SCENE_RUNS](docs/SCENE_RUNS.md)).
 * People answer when addressed with Use. Nobody has tried it by hand ([ANIMATION](docs/ANIMATION.md)).
 * Conversations with people have lines, texts and answers, but only passed synthetic tests: none has been started in the game yet ([SCRIPTS](docs/SCRIPTS.md)).
+* Health, falls, and death with a restart of the level only passed synthetic tests ([HEALTH](docs/HEALTH.md)).
+* The same run reported what is still missing there: `actorplayer` 40 and 45, ending the effects and actions of the player (graphs), pickups in the second store, and action 1c of uber object `50fa`.
 * Not run lately: Rust, GNU, Linux, and any comparison with retail at run time.
 
 ## Next for gameplay
@@ -25,7 +27,8 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 1. Cinematics of the opening level: trying the camera, the people and the sound in the game ([SCRIPTS](docs/SCRIPTS.md)). Then follow graph `0x7ce7` through the exit to `det_sarif_industries`, which is written but untested in the game. Fades to black are written and need a look as well.
 2. Conversations with people: try one in a level, then add animations, moods, cameras, shops and social steps one at a time. Then follow the navigable level route to the first objective and exit. More native functions also remain: controller 3 and 5, and applying installed upgrades to objects ([SCRIPTS](docs/SCRIPTS.md)).
 3. Animation graphs now run for objects and calm NPCs, who look at a near player and answer with moving faces. Next remaining blends and the player's body ([ANIMATION](docs/ANIMATION.md)).
-4. Process functions of more object families. Only uber objects have one. Moving objects can carry or push the player, but have no general physics or collisions with each other.
+4. Weapons, now that people can be hurt: aiming, shooting, hits on a part of the body, ammunition. People also need to fall when they die ([HEALTH](docs/HEALTH.md)).
+5. Process functions of more object families. Only uber objects have one. Moving objects can carry or push the player, but have no general physics or collisions with each other.
 
 ## Next for the UI
 

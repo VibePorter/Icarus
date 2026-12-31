@@ -1,0 +1,174 @@
+#include "render.h"
+#include "cdcResource/CharacterData.h"
+#include "cdcResource/GenericSection.h"
+#include <cmath>
+#include <functional>
+
+using H = HealthSystem;
+static bool near(float a, float b) { return std::fabs(a - b) < 1e-3f; }
+
+static HealthData example() {
+    HealthData d;
+    d.max = 200, d.lowPercent = 40, d.maxExtra = 50;
+    d.regenerates = true, d.regenDelay = 6, d.regenTime = 20;
+    d.fallMin = 1000, d.fallLethal = 2000, d.numFall = 3;
+    d.fall[0] = NAN, d.fall[1] = .25f, d.fall[2] = 1;
+    return d;
+}
+
+static void rules() {
+    H none;
+    CHECK(!none.IsSetUp() && !none.IsDead() && none.Damage(5, 0) == H::Nothing && none.Kill(0) == H::Nothing && none.Land(1e6f) == H::Nothing);
+    none.Heal(5), none.Update(1);
+    CHECK(none.Total() == 0);
+
+    H p;
+    p.Setup(example(), true);
+    CHECK(p.Total() == 200 && p.Fraction() == 1 && !p.IsLow() && !p.IsDead());
+    CHECK(p.Damage(-5, 0) == H::Nothing && p.Damage(NAN, 0) == H::Nothing && p.Damage(5, H::NoDamage1) == H::Nothing && p.Damage(5, H::NoDamage2) == H::Nothing && p.Total() == 200);
+    CHECK(p.Damage(130, 0) == H::Hurt && p.Total() == 70 && p.IsLow());
+    p.Update(5), p.Damage(10, 0), p.Update(5.9f); // damage starts the wait again
+    CHECK(p.Total() == 60);
+    p.Update(.2f), p.Update(2);
+    CHECK(near(p.Total(), 80) && !p.IsLow());
+    p.Update(100);
+    CHECK(p.Total() == 200);
+    p.Heal(30); // over the maximum, but not without end
+    CHECK(p.Total() == 230 && p.Fraction() == 1);
+    p.Heal(30);
+    CHECK(p.Total() == 250);
+    CHECK(p.Damage(20, 0) == H::Hurt && p.Total() == 230 && p.Damage(40, 0) == H::Hurt && p.Total() == 190);
+    CHECK(p.Damage(10, 7) == H::Hurt && p.Total() == 180 && !p.IsUnconscious()); // the player is never knocked out
+
+    p.invulnerable = true;
+    CHECK(p.Damage(1e6f, 0) == H::Nothing && p.Kill(0) == H::Nothing && p.Land(5000) == H::Nothing);
+    p.invulnerable = false, p.immortal = true;
+    CHECK(p.Damage(1e6f, 0) == H::Hurt && near(p.Total(), .1f) && p.Kill(0) == H::Hurt && !p.IsDead());
+    p.immortal = false;
+    CHECK(p.Damage(1, 0) == H::Died && p.IsDead() && p.Total() == 0);
+    CHECK(p.Damage(1, 0) == H::Nothing && p.Kill(0) == H::Nothing); // only once
+    p.Heal(50), p.Update(100);
+    CHECK(p.IsDead());
+    p.Restore();
+    CHECK(p.Total() == 200 && !p.IsDead());
+}
+
+static void falling() {
+    H p;
+    p.Setup(example(), true);
+    CHECK(p.Land(0) == H::Nothing && p.Land(999) == H::Nothing && p.Land(1000) == H::Nothing && p.Land(1200) == H::Nothing && p.Land(NAN) == H::Nothing);
+    CHECK(p.Land(1500) == H::Hurt && near(p.Total(), 150)); // a quarter of the maximum
+    CHECK(p.Land(2000) == H::Died);
+
+    FallHeight fall;
+    CHECK(fall.Update(true, 100) == 0 && fall.Update(false, 90) == 0 && fall.Update(false, 120) == 0 && fall.Update(false, 40) == 0); // a jump first
+    CHECK(fall.Update(true, 20) == 100 && fall.Update(true, 10) == 0);
+    fall.Update(false, 500), fall.Reset();
+    CHECK(fall.Update(true, 0) == 0);
+    fall.Update(false, 0);
+    CHECK(fall.Update(true, 50) == 0); // up
+}
+
+static void people() {
+    H n;
+    n.Setup(example(), false, 30);
+    CHECK(n.Total() == 30 && n.Damage(20, 7) == H::Hurt && n.Total() == 30 && n.Damage(10, 0x12) == H::KnockedOut && n.IsUnconscious() && !n.IsDead());
+    CHECK(n.Damage(10, 7) == H::Nothing && n.Kill(0x11) == H::Nothing && n.Kill(H::PlainKill) == H::Died && !n.IsUnconscious());
+    n.Setup(example(), false, 30);
+    CHECK(n.Kill(0x1A) == H::KnockedOut && n.Damage(30, 0) == H::Died);
+    n.Setup(example(), false, 0); // is dead from the start
+    CHECK(n.IsDead());
+    n.Setup(example(), false, -1, true, false);
+    CHECK(n.Total() == 200 && n.invulnerable && !n.immortal);
+    auto d = example();
+    d.immortal = true;
+    n.Setup(d, false);
+    CHECK(!n.invulnerable && n.immortal);
+}
+
+static void factors() {
+    auto d = example();
+    for (uint32_t i = 0; i < 27; ++i) d.resistances[i] = float(i);
+    const uint32_t words[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 99, 15, 16, 26, 17, 18, 19, 20, 21, 22, 23, 24, 99, 25}; // table at 0x6E8A58
+    for (uint32_t type = 0; type < 29; ++type) CHECK(d.Resistance(type) == (words[type] == 99 ? 1 : float(words[type])));
+    CHECK(d.Resistance(29) == 1 && d.Resistance(UINT32_MAX) == 1);
+    H p;
+    p.Setup(d, true);
+    CHECK(p.Damage(100, 0) == H::Nothing && p.Damage(10, 2) == H::Hurt && p.Total() == 180);
+
+    d = example();
+    d.toughWhenLow = true, d.toughPercent = 50, d.toughReduction = 80, d.numTough = 2;
+    d.tough[0] = 1, d.tough[1] = 0; // full at nothing, gone at half
+    p.Setup(d, true, 50);
+    CHECK(p.Damage(10, 0) == H::Hurt && near(p.Total(), 50 - 10 * .6f));
+
+    H::difficulty = {0, .5f, 2, .5f, 2, {}};
+    p.Setup(example(), true), p.Damage(100, 0);
+    H n;
+    n.Setup(example(), false), n.Damage(50, 0);
+    CHECK(near(p.Total(), 150) && near(n.Total(), 100));
+    p.Update(3), p.Update(1), n.Update(3), n.Update(1);
+    CHECK(near(p.Total(), 170) && near(n.Total(), 100)); // the player waits half as long and gets twice as much
+    H::difficulty = {0, 0, 0, 0, 1, {}}; // no factors
+    p.Restore(), p.Damage(100, 0);
+    CHECK(near(p.Total(), 100));
+    H::difficulty = {0, 1, 1, 1, 1, {}};
+}
+
+static int malformed;
+static void readers() {
+    static constexpr uint32_t AT = 0x2A0, BASE = 0x360, TABLE = 0x390, SIZE = TABLE + 27 * 4;
+    auto read = [&](bool valid, const std::function<void(Part&)>& change, const std::function<void(const HealthData&)>& expect = {}, uint32_t tuneAt = 0) {
+        Part p{0, 1, std::vector<char>(SIZE)};
+        auto real = [&](uint32_t at, float v) { std::memcpy(&p.bytes[at], &v, 4); };
+        p.put(0, 0x53 << 16 | 9), p.put(4, 0x1234B00B);
+        p.put(AT, 0xF3), p.put(AT + 4, 0xF2), real(AT + 8, 100), p.put(AT + 0xC, 0xFFFF0028), real(AT + 0x14, 90);
+        p.put(AT + 0x20, 60 << 16 | 40), p.put(AT + 0x24, 0xABCD0010), real(AT + 0x28, 1), real(AT + 0x64, 2);
+        real(AT + 0x68, 6.5f), real(AT + 0x6C, 25), real(AT + 0x70, 1580), real(AT + 0x74, 2528), p.put(AT + 0x78, 16), real(AT + 0x7C, 3), real(AT + 0xB8, 4);
+        p.local(BASE + 0x2C, TABLE);
+        for (uint32_t i = 0; i < 27; ++i) real(TABLE + i * 4, float(i) + .5f);
+        change(p);
+        GenericSection generic;
+        ResolveSection* handlers[16] = {&generic};
+        auto file = build({p});
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        SectionRecord record;
+        CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        const auto address = reinterpret_cast<uintptr_t>(record.get(0)->base());
+        HealthData d;
+        d.max = 7;
+        CHECK(readHealth(record, address + BASE, address + tuneAt, d) == valid);
+        if (!valid) {
+            CHECK(d.max == 0);
+            ++malformed;
+        }
+        if (expect) expect(d);
+    };
+    auto empty = [](const HealthData& d) { CHECK(d.max == 0); };
+    read(true, [](Part&) {}, [](const HealthData& d) {
+        CHECK(d.toughWhenLow && d.regenerates && !d.invulnerable && d.immortal && d.max == 100 && d.lowPercent == 40 && d.maxExtra == 90);
+        CHECK(d.toughPercent == 40 && d.toughReduction == 60 && d.numTough == 16 && d.tough[0] == 1 && d.tough[15] == 2);
+        CHECK(d.regenDelay == 6.5f && d.regenTime == 25 && d.fallMin == 1580 && d.fallLethal == 2528 && d.numFall == 16 && d.fall[0] == 3 && d.fall[15] == 4);
+        CHECK(d.resistances[0] == .5f && d.resistances[26] == 26.5f);
+    });
+    read(true, [](Part& p) { p.put(0, 3 << 16); }, [](const HealthData& d) { CHECK(d.max == 100); }); // the player
+    read(true, [](Part& p) { p.put(0, 2 << 16); }, empty); // other objects
+    read(true, [](Part& p) { p.put(4, 7); }, empty);
+    read(true, [](Part& p) { p.fixups[0].clear(), p.put(BASE + 0x2C, 0); }, [](const HealthData& d) { CHECK(d.max == 100 && d.resistances[3] == 1); });
+    read(false, [](Part& p) { p.put(AT + 0x24, 17); });
+    read(false, [](Part& p) { p.put(AT + 0x78, 17); });
+    read(false, [](Part& p) { p.put(AT + 8, 0x7F800000); });
+    read(false, [](Part& p) { p.put(AT + 8, 0xBF800000); });
+    read(false, [](Part& p) { p.bytes.resize(SIZE - 4); });
+    read(false, [](Part& p) { p.put(SIZE - 8, 0x53 << 16), p.put(SIZE - 4, 0xB00B); }, {}, SIZE - 8); // ends too early
+}
+
+int main() {
+    rules();
+    falling();
+    people();
+    factors();
+    readers();
+    std::printf("%zu-bit health passed, %d malformed objects\n", sizeof(void*) * 8, malformed);
+}

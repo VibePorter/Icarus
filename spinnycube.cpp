@@ -49,6 +49,7 @@
 #include "game/Actor/LookAtPlayer.h"
 #include "game/Gameloop.h"
 #include "game/GameState.h"
+#include "game/Actor/HealthUpdate.h"
 #include "game/GlobalData.h"
 #include "game/GlobalParamManager.h"
 #include "game/LensFlareAndCoronaID.h"
@@ -581,6 +582,8 @@ struct HackCamera : private cdc::ICamera {
 	bool crouches = false;
 	cdc::Walker walker;
 	CollisionWalkSpace walkSpace;
+	FallHeight fallHeight;
+	float fell = 0.f; // the height, in the frame of the landing
 	cdc::Vector walkerEyes { 0.f, 0.f, 0.f };
 	cdc::Matrix viewMatrix = cdc::identity4x4;
 
@@ -627,8 +630,10 @@ struct HackCamera : private cdc::ICamera {
 	// Values from -1 to 1, relative to where the camera looks
 	void walk(float forward, float sideways, bool sprint, bool jump, float seconds) {
 		// Something else has moved the camera
-		if (cameraPosition.x != walkerEyes.x || cameraPosition.y != walkerEyes.y || cameraPosition.z != walkerEyes.z)
+		if (cameraPosition.x != walkerEyes.x || cameraPosition.y != walkerEyes.y || cameraPosition.z != walkerEyes.z) {
 			walker.place(cameraPosition + cdc::Vector{0.f, 0.f, -cdc::walkStanding.eyes});
+			fallHeight.Reset();
+		}
 		if (jump)
 			crouches = false;
 		cdc::WalkInput input;
@@ -638,6 +643,7 @@ struct HackCamera : private cdc::ICamera {
 		input.crouch = crouches;
 		input.jump = jump;
 		walker.update(walkSpace, input, seconds);
+		fell = fallHeight.Update(walker.grounded, walker.position.z);
 		cameraPosition = walkerEyes = walker.eyes();
 	}
 
@@ -1267,6 +1273,7 @@ int spinnyCube(HWND window,
     if((!automatic||std::getenv("ICARUS_SETTINGS_FILE"))&&!settingsStore.load(icarus::movie::SettingsStore::defaultPath()))std::fprintf(stderr,"Settings load: %s\n",settingsStore.error.c_str());
     auto& settings=settingsStore.values;
 	bool gamePaused = false;
+	float deadSeconds = 0.f; // since the player died
 	const char *menuSmoke = std::getenv("ICARUS_MENU_SMOKE");
 	const bool bootVideoSmoke = menuSmoke && !std::strcmp(menuSmoke, "idle") &&
 		std::getenv("ICARUS_VIDEO_SMOKE") && !std::strcmp(std::getenv("ICARUS_VIDEO_SMOKE"), "boot");
@@ -1420,6 +1427,21 @@ int spinnyCube(HWND window,
                 leaveLevel();
                 sceneName = name;
                 STREAM_SetSpawnPoint(change.spawnPoint);
+            }
+        }
+        // Retail loads the last save, which are not implemented
+        if (auto* health = startupUnit && !mainMenuActive ? HEALTH_Of(PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer()->instance : nullptr) : nullptr; !health || !health->IsDead())
+            deadSeconds = 0.f;
+        else if (!gamePaused && menuAction != Gameloop::MainMenuAction::ReturnToTitle) {
+            if (deadSeconds == 0.f) {
+                GAME_LockPlayer(true); // until the level is left
+                GAME_Fade(true, 1.5f);
+            }
+            deadSeconds += std::max(frameSeconds, 0.001f);
+            if (deadSeconds > 3.f) {
+                std::fprintf(stderr, "Health: %s starts again. Objectives and values of scripts stay as they are\n", sceneName);
+                leaveLevel();
+                deadSeconds = 0.f;
             }
         }
         if (menuAction == Gameloop::MainMenuAction::ReturnToTitle) {
@@ -1732,7 +1754,7 @@ int spinnyCube(HWND window,
 			if(std::hypot(dx,dy)<100.f){if(traceViaEnabled&&!traceViaReached){traceViaReached=true;std::fprintf(stderr,"First-level walk reached via x=%.1f y=%.1f frame=%u\n",feet.x,feet.y,menuWorldFrames);}else{traceWalkReached=true;std::fprintf(stderr,"First-level walk reached x=%.1f y=%.1f frame=%u\n",feet.x,feet.y,menuWorldFrames);}}
 			else{camera.cameraRotation.z=std::atan2(dx,-dy);forward=1;sideways=0;sprint=false;jump=false;}
 		}
-		if(gamePaused||((CINEMATIC_GetView()||GAME_IsPlayerLocked())&&!mainMenuActive)){forward=sideways=0;sprint=jump=false;} // nobody walks unseen during a cinematic
+		if(gamePaused||((CINEMATIC_GetView()||GAME_IsPlayerLocked()||deadSeconds>0.f)&&!mainMenuActive)){forward=sideways=0;sprint=jump=false;} // nobody walks unseen during a cinematic
 		if (uint32_t place; startupUnit && !mainMenuActive && !gamePaused && GAME_TakeMove(place)) {
 			if (const dtp::Intro *intro = IntroManager::FindIntroUniqueID(int32_t(place), nullptr))
 				uiact.camTeleport({intro->position[0], intro->position[1], intro->position[2] + 580.f}, intro->rotation[2]); // as at the start
@@ -1741,6 +1763,8 @@ int spinnyCube(HWND window,
 		}
 		if (camera.walks) {
 			camera.walk(forward, sideways, sprint, jump, gamePaused?0.f:frameSeconds);
+			if (camera.fell > 0.f && startupUnit && !mainMenuActive && PlayerPair::s_pair)
+				HEALTH_Land(PlayerPair::s_pair->getPlayer()->instance, camera.fell);
 		} else {
 			camera.forward += speedModifier * forward;
 			camera.sideways += speedModifier * sideways;
@@ -1855,6 +1879,8 @@ int spinnyCube(HWND window,
 		BRIEFING_UseCommentary(settings.value("Commentary") != 0);
 		SEQUENCER_Update(fullVideoSmoke && icarus::video::active() ? 0.25f : gameTrackerX.seconds);
 		GAME_UpdateFade(gameTrackerX.seconds);
+		if (globalDatabase) HealthSystem::difficulty = globalDatabase->difficulties[std::clamp(settings.difficulty, 1u, 3u) - 1];
+		HEALTH_Update(gameTrackerX.seconds);
 		if (fullVideoSmoke) {
 			if (icarus::video::active()) fullVideoSeen = true;
 			else if (fullVideoSeen) {
@@ -2705,7 +2731,12 @@ int spinnyCube(HWND window,
                 hudAttempted=true;hudReticle=std::make_unique<icarus::movie::EngineMenu>();
                 if(!hudReticle->initialize(renderDevice->getD3DDeviceContext(),false,87499,&settings))hudReticle.reset();
             }
-            // The health movie contains an authored sample value of 100. Keep it hidden until real health exists.
+            // The health movie shows an authored sample value of 100, and nothing can send it the real one yet
+            if(const auto* health=HEALTH_Of(PlayerPair::s_pair?PlayerPair::s_pair->getPlayer()->instance:nullptr);health&&!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()){
+                char text[32];std::snprintf(text,sizeof(text),"Health %d",int(std::ceil(health->Total())));
+                const auto* view=ImGui::GetMainViewport();
+                ImGui::GetBackgroundDrawList()->AddText({view->WorkPos.x+30,view->WorkPos.y+view->WorkSize.y-50},health->IsLow()?IM_COL32(255,90,60,255):IM_COL32(255,200,90,255),text);
+            }
             if(!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
         }
 		if(gamePaused&&objectivesOpen&&!objectivesFallback&&objectivesMovie){
@@ -3103,6 +3134,15 @@ int spinnyCube(HWND window,
 
 			bool showWindow = true;
 			ImGui::Begin("Instance", &showWindow);
+			if (HealthSystem *health = HEALTH_Of(uiact.selectedInstance)) {
+				ImGui::Text("Health %.1f of %.0f%s%s", health->Total(), health->Max(),
+					health->IsDead() ? ", dead" : health->IsUnconscious() ? ", unconscious" : "", health->invulnerable ? ", cannot be hurt" : "");
+				if (ImGui::Button("Hurt")) HEALTH_Damage(uiact.selectedInstance, 25.f, 0);
+				ImGui::SameLine();
+				if (ImGui::Button("Heal")) health->Heal(25.f);
+				ImGui::SameLine();
+				if (ImGui::Button("Kill")) HEALTH_Kill(uiact.selectedInstance, HealthSystem::PlainKill);
+			}
 			buildUI(uiact, uiact.selectedInstance);
 			ImGui::End();
 			if (!showWindow)

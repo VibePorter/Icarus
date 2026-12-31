@@ -1,6 +1,7 @@
 #include "objects.h"
 #include "game/DeferredRenderingObject.h"
 #include "game/DX3Player.h"
+#include "game/Actor/HealthUpdate.h"
 #include "game/LensFlareAndCoronaID.h"
 #include "game/objects/UberObject_DX3.h"
 #include "cdcObjects/ObjectManager.h"
@@ -58,7 +59,7 @@ void RegisterGameObjects() {
 		nullptr, // TODO: DebugDraw,
 		nullptr);
 	om->RegisterObjectFamily(83, // 0x53
-		nullptr, // TODO: Init
+		&HEALTH_InitNpc, // TODO: the rest of a person
 		nullptr, // TODO: Uninit
 		nullptr, // TODO: Process
 		nullptr, // TODO: Collide

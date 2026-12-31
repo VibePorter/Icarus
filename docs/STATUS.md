@@ -54,7 +54,8 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Body of the player | Missing | Hidden, no animation |
 | Characters | Partly | Calm animation graphs run so people stand and breathe, and they look at a player who comes near. Those who have lines answer when addressed with Use, with moving faces. They do not walk or fight |
 | Conversations with people | Untested | Lines, texts and answers are written and pass synthetic tests, but none was started in the game yet. Animations, moods, cameras, shops and social steps are missing |
-| Weapons, health, augmentations, hacking | Missing | The player starts with items and upgrades, but they have no effect. Inventory and augmentations have debug windows only |
+| Health and damage | Partly | The player and people have health as in retail, and falls and scripts can hurt them. Death of the player starts the level again; people don't fall down. Not tried in the game ([HEALTH](HEALTH.md)) |
+| Weapons, augmentations, hacking | Missing | The player starts with items and upgrades, but they have no effect. Inventory and augmentations have debug windows only |
 | Briefings and commentary | Partly | Play with subtitles, F starts commentary if the option is on, arrow keys and Enter answer choices. Few steps are missing, and nobody has listened to them |
 | Objectives | Partly | Scripts can change them; U opens the authored missions movie with live assigned data and falls back to a debug journal on failure. Mouse selection switched details in a two-mission smoke check; keyboard selection is unfinished. No rewards, notifications or saved progression |
 
@@ -77,7 +78,7 @@ Details in [UI_PROGRESS](UI_PROGRESS.md).
 | Main menu | Works | The retail menu in our own Flash player, without Scaleform. New Game and Exit work by keyboard and mouse |
 | Options | Partly | FOV, mouse sensitivity/inversion, volumes, subtitles and prompt/reticle visibility apply and persist per user. Other values are stored but lack consumers; most video options have no values |
 | Load, Tutorials, Credits, Making Of, key bindings | Missing | Nothing opens |
-| HUD and pause menu | Partly | Pause/resume, exit confirmations and return to title run on both widths. Use prompts follow the current target. Health is hidden until real data exists; reticle values, target names, radar and shared popup services remain unfinished |
+| HUD and pause menu | Partly | Pause/resume, exit confirmations and return to title run on both widths. Use prompts follow the current target. Health is a plain number, since the health movie can't be sent a value; reticle values, target names, radar and shared popup services remain unfinished |
 | Computers, dialogs | Missing | Not integrated into the movie player |
 | Gamepad | Missing | Keyboard and mouse only, in the game too |
 

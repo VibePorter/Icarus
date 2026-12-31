@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include "cdc/dtp/lookat.h"
+#include "game/Actor/HealthSystem.h"
 #include "game/GlobalParamManager.h"
 
 struct GlobalParamInit;
@@ -54,9 +55,11 @@ struct GlobalDatabase {
 	dtp::LookAtTuning *lookAtTunings; // 278
 	uint32_t lookAtPlayerNear; // 27C, numbers of rules
 	uint32_t lookAtPlayerNearSpecial; // 280
-	char pad284[0x240];
+	char pad284[0x194];
+	HealthDifficulty difficulties[3]; // 418, from easy to hard
+	char pad478[0x4C]; // 49C and 4A0 are the bones that are hit harder
 	GlobalParamInit globalParamInit; // 4C4
 };
 
 static_assert(sizeof(void*) != 4 || (sizeof(GoalDesc) == 0x78 && sizeof(BarkFact) == 0x18));
-static_assert(sizeof(void*) != 4 || (sizeof(GlobalDatabase) == 0x5B0 && offsetof(GlobalDatabase, scaleformStrings) == 0x8C && offsetof(GlobalDatabase, globalParamInit) == 0x4C4));
+static_assert(sizeof(void*) != 4 || (sizeof(GlobalDatabase) == 0x5B0 && offsetof(GlobalDatabase, scaleformStrings) == 0x8C && offsetof(GlobalDatabase, difficulties) == 0x418 && offsetof(GlobalDatabase, globalParamInit) == 0x4C4));

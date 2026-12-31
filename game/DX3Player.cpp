@@ -1,6 +1,7 @@
 #include "DX3Player.h"
 #include "ObjectiveManager.h"
 #include "cdcWorld/Instance.h"
+#include "game/Actor/HealthUpdate.h"
 #include "game/dtp/objecttypes/playerintro.h"
 
 bool DX3Player::init() {
@@ -43,6 +44,7 @@ void DX3Player::GiveEquipment(const dtp::IntroDataPlayer *intro) {
 void DX3Player::TakeEquipment() {
 	pickups = {};
 	augmentations = {};
+	health = {};
 	hasEquipment = false;
 }
 
@@ -98,6 +100,7 @@ void Player::Init(Instance *instance, GameTracker*) {
 	cdcPlayer->instance = instance;
 	cdcPlayer->player = player;
 	cdcPlayer->playerAPI = api;
+	HEALTH_InitPlayer(instance, !cdcPlayer->hasEquipment);
 	if (!cdcPlayer->hasEquipment) {
 		auto *intro = static_cast<const dtp::IntroDataPlayer*>(instance->introData);
 		cdcPlayer->GiveEquipment(intro && intro->type == dtp::IntroDataPlayer::kType ? intro : nullptr);
@@ -132,4 +135,4 @@ void setupDX3PlayerDelegate() {
 
 // -------------------------------------------------------------------------- //
 
-float DXPlayerAPI::getHealth() { return 100.f; } // TODO
+float DXPlayerAPI::getHealth() { return cdcPlayer->health.Total(); }

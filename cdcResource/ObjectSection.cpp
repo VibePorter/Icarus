@@ -475,7 +475,9 @@ bool ObjectSection::constructResolved(uint32_t domainId, const SectionRecord& re
 			fprintf(stderr, "Object %u: malformed face\n", objects[domainId].objectListIndex);
 		if (!readBarks(record, data.tuneData, character.barks))
 			fprintf(stderr, "Object %u: malformed barks\n", objects[domainId].objectListIndex);
-		if (!character.face.bones.empty() || !character.barks.barks.empty())
+		if (!readHealth(record, data.base, data.tuneData, character.health))
+			fprintf(stderr, "Object %u: malformed health\n", objects[domainId].objectListIndex);
+		if (!character.face.bones.empty() || !character.barks.barks.empty() || character.health.max > 0.f)
 			object->character = &character;
 	}
 	if (ready) {

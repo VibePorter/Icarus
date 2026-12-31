@@ -231,7 +231,7 @@ These work, following the 32-bit DXHRDC.exe:
 * objectivescriptablelocator 0, 2 and 3 show and hide the locators of objectives. Nothing draws them yet.
 * The values of inventoryitem, action, aifaction, npcinteraction and objectivescriptablelocator, with their records.
 
-These give the answer that retail gives when the thing is not there: actor 9 (no controller), 92 and 93 (in no action) and 111 (alive, because nobody has health), briefing 4 and 5 (not playing), scenarioref 1 (no object). Scripts skip calls on a missing object, as in retail.
+These give the answer that retail gives when the thing is not there: actor 9 (no controller), 92 and 93 (in no action), briefing 4 and 5 (not playing), scenarioref 1 (no object). Scripts skip calls on a missing object, as in retail.
 
 These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115, actornpc 8, 11 and 21 (30 says a line since 2026-12-31, see [ANIMATION](ANIMATION.md)), briefing 2, soundgroup 1 and 3, trophy 0, reverb 1, reverbpreset 1, globalparams 0, deferredobjgroup 2, deferredlight 2 and light 1. instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
 
