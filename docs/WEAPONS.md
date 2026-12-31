@@ -1,5 +1,39 @@
 # Weapons
 
+## The arms and the pistol are seen (2026-12-31)
+
+The arms of the player hold the pistol in front of the camera. It is taken out, shoots, reloads and is put away with the animations of the game. `game/Weapon/WeaponMotion.cpp` decides which movement is shown and knows only times. `game/Weapon/WeaponModel.cpp` makes the poses and draws. `cdcAnim/PoseMatrices.cpp` turns a pose into matrices without an instance. The instance of the player stays hidden.
+
+From the installed files:
+
+* **Arms** are in the model of the player. Its parts have a number (PrimGroup +0x20): 1 is the arms as the player sees them, 2 the body as others do.
+* **Pistol**: `weapon_pistol_equip`. Part 0 is the plain pistol. The others are upgrades, silencer, laser and cartridge, and are left out.
+* **Animations** are those of this object, 297 of them, made for the bones of the player. Number 86 is the only complete pose for standing. Drawing (89), shooting (91), putting away (93), resting (94) and reloading (95) only hold movement, which is added to it. The pistol has its own for each: 1 to 4, 260 for a slide that stays back, and 296 for reloading while there are rounds left.
+* **Hand**: the pose places the pistol where bone 149 of the player is, to a thousandth of a unit.
+* **Eyes** are bone 92, at a height of 521.5. The poses for looking straight up and down (874 and 877) turn the pistol around that point.
+* **Adding** movement as the sum of the stored rotations, as AnimAdditiveNode does, fits these two poses best: the hands are at most 26 units from a plain turn around the eyes, with the two other orders 61 to 103.
+
+Assumed:
+
+* The arms are fixed to the camera. Retail has poses for looking up and down, and probably blends them.
+* The arms are drawn with the field of view of the level.
+* It cannot shoot until the animation of drawing has ended, 1.0 s.
+
+Missing:
+
+* The animations for walking, running, sprinting, jumping and crouching exist but are not used, so the arms do not sway.
+* Muzzle flash, cartridges, magazine on the floor, iron sights and cover.
+* Close to a wall the pistol may go into it.
+* The ends of two rods of the slide stay behind the pistol while it is back. The animation moves them that far, but this was not compared with retail.
+
+### Checks
+
+Tests: `weapon` has the movements and the matrices now. On macOS, in a copy without the stop for other systems and with stand-ins for functions of Windows, 41 of 43 tests pass. `archive` and `archive_loader` need more of Windows and were not built.
+
+In the game, on macOS: `ICARUS_WEAPON_SMOKE=1` also fails if the arms are not drawn. It passed in `det_sarifhq_rail_tutorial` and `det_city_sarif`. Pictures of drawing, shooting, reloading and putting away in `det_city_sarif` were looked at. The menu modes `newgame`, `back`, `exit`, `pause`, `pause-mouse` and `objectives` and the run of the first level passed.
+
+Not run: Windows, Linux and 32-bit builds, and other models of the player than that of these levels.
+
 ## The player can shoot a pistol (2026-12-31)
 
 The left button of the mouse fires, R reloads, H draws and holsters. `game/Weapon/Weapon.cpp` has the rules and knows only numbers. `game/Weapon/WeaponUpdate.cpp` connects them to the level, the items and the sounds. `game/Actor/BodyParts.cpp` says where it hurts more. Addresses are of the retail executable.
@@ -30,7 +64,7 @@ Not from retail:
 
 Missing:
 
-* The model of the weapon and the arms, muzzle flash, recoil, bullet holes, blood, pushing bodies.
+* Muzzle flash, recoil of the view, bullet holes, blood, pushing bodies.
 * All other weapons, upgrades, the silencer, iron sights, and spread from walking and crouching.
 * Nobody hears or notices a shot, and nobody shoots back. People keep standing until they fall.
 * Sounds have no place in the world, and a sound that is not loaded yet is left out.

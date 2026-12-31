@@ -1,7 +1,11 @@
 #include "render.h"
 #include "cdcResource/CharacterData.h"
 #include "cdcResource/GenericSection.h"
+#include "cdcWorld/cdcWorldTypes.h"
+#include "cdcAnim/AnimFragment.h"
+#include "cdcAnim/PoseMatrices.h"
 #include "game/Weapon/Weapon.h"
+#include "game/Weapon/WeaponMotion.h"
 #include "game/dtp/objecttypes/globaldatabase.h"
 #include "game/dtp/weaponsettings.h"
 #include <cmath>
@@ -44,6 +48,65 @@ static void rounds() {
     CHECK(w.Reload(s, 5, 1));
     w.Holster();
     CHECK(!w.IsReloading() && !w.Update(s, 5, 2) && !w.Loaded() && w.Trigger(s) == Weapon::Nothing);
+}
+
+static void motion() {
+    using M = WeaponMotion;
+    const M::Lengths lengths{1, .4f, .5f};
+    M m;
+    auto step = [&](bool drawn, bool fired, bool reloading, float seconds) { return m.Update(lengths, drawn, fired, reloading, seconds); };
+    CHECK(!step(false, false, false, 1) && m.Now() == M::Hidden);
+    CHECK(step(true, false, false, .1f) && m.Now() == M::Draw && m.Seconds() == 0);
+    CHECK(!step(true, false, false, .6f) && m.Now() == M::Draw && near(m.Seconds(), .6f));
+    CHECK(!step(true, false, false, .5f) && m.Now() == M::Idle);
+    step(true, true, false, .1f);
+    CHECK(m.Now() == M::Fire && m.Seconds() == 0);
+    step(true, false, false, .3f), step(true, true, false, .01f);
+    CHECK(m.Now() == M::Fire && m.Seconds() == 0); // the next shot begins again
+    step(true, false, false, .5f);
+    CHECK(m.Now() == M::Idle);
+    step(true, true, true, .1f); // the last round, and it reloads by itself
+    CHECK(m.Now() == M::Fire);
+    step(true, false, true, .1f), step(true, false, true, 5);
+    CHECK(m.Now() == M::Reload && near(m.Seconds(), 5)); // as long as the weapon says
+    step(true, false, false, .1f);
+    CHECK(m.Now() == M::Idle);
+    step(false, false, false, .1f), step(false, false, false, .3f);
+    CHECK(m.Now() == M::Holster && near(m.Seconds(), .3f));
+    CHECK(step(true, false, false, .1f) && m.Now() == M::Draw); // changed its mind
+    step(false, false, false, .1f), step(false, false, false, .6f);
+    CHECK(m.Now() == M::Hidden && !step(false, false, false, .1f) && m.Now() == M::Hidden);
+    step(true, false, false, .1f), m.Hide();
+    CHECK(m.Now() == M::Hidden);
+
+    const auto s = example();
+    Weapon w;
+    w.Load(3), w.drawn = true, w.Wait(1);
+    CHECK(w.Trigger(s) == Weapon::Nothing && !w.Reload(s, 9, 1));
+    w.Wait(.1f), w.Update(s, 0, .9f); // the longer one counts
+    CHECK(!w.CanShoot());
+    w.Update(s, 0, .2f);
+    CHECK(w.Trigger(s) == Weapon::Fired);
+}
+
+static void matrices() {
+    Segment segments[3]{};
+    segments[0].parent = UINT32_MAX, segments[1].parent = 0, segments[2].parent = 1;
+    AnimSegment bones[3]{};
+    bones[1].trans = {10, 0, 0, 0}, bones[1].rot = {0, 0, 1.5707964f, 0};
+    bones[2].trans = {5, 0, 0, 0};
+    AnimBuffer pose;
+    pose.segments = bones, pose.numSegments = 3;
+    Matrix root = identity4x4, out[3];
+    root.m[3][2] = 100;
+    CHECK(ANIM_PoseMatrices(segments, 3, pose, root, out));
+    CHECK(near(out[0].m[3][2], 100) && near(out[1].m[3][0], 10) && near(out[1].m[3][2], 100));
+    CHECK(near(out[2].m[3][0], 10) && near(std::fabs(out[2].m[3][1]), 5) && near(out[2].m[3][2], 100)); // turned with its parent
+    CHECK(!ANIM_PoseMatrices(segments, 3, {bones, 2}, root, out) && !ANIM_PoseMatrices(segments, 3, {nullptr, 3}, root, out) && !ANIM_PoseMatrices(nullptr, 3, pose, root, out));
+    for (uint32_t bad : {1u, 2u, 7u, UINT32_MAX, uint32_t(-2)}) {
+        segments[1].parent = bad;
+        CHECK(!ANIM_PoseMatrices(segments, 3, pose, root, out));
+    }
 }
 
 static void spread() {
@@ -135,6 +198,8 @@ static void reader() {
 
 int main() {
     rounds();
+    motion();
+    matrices();
     spread();
     parts();
     reader();

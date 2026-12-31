@@ -202,7 +202,7 @@ if(ICARUS_TESTS)
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
     add_executable(health_checks health.cpp ../game/Actor/HealthSystem.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
-    add_executable(weapon_checks weapon.cpp ../game/Weapon/Weapon.cpp ../game/Actor/BodyParts.cpp ../game/Actor/HealthSystem.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
+    add_executable(weapon_checks weapon.cpp ../game/Weapon/Weapon.cpp ../game/Weapon/WeaponMotion.cpp ../cdcAnim/PoseMatrices.cpp ../cdcMath/Math.cpp ../cdcMath/MathUtil.cpp ../game/Actor/BodyParts.cpp ../game/Actor/HealthSystem.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
     # Sequencer graphs from serialized data, run with a stand-in for the game
     add_executable(sequencer_checks sequencer.cpp ../3rdParty/miniz/miniz.c ../cdcResource/SequencerData.cpp ../game/Sequencer.cpp

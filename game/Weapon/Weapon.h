@@ -18,6 +18,7 @@ public:
 	Shot Trigger(const dtp::WeaponSettings& settings); // pressed, not held
 	bool Reload(const dtp::WeaponSettings& settings, uint32_t reserve, float seconds); // starts it, 0x750C10
 	void Holster(); // gives up reloading
+	void Wait(float seconds) { cooldown = cooldown > seconds ? cooldown : seconds; } // while it is taken out
 	// Returns how many rounds went from the reserve into the weapon
 	uint32_t Update(const dtp::WeaponSettings& settings, uint32_t reserve, float seconds);
 

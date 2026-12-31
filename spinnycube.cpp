@@ -1441,6 +1441,7 @@ int spinnyCube(HWND window,
             if (!automatic || std::getenv("ICARUS_VIDEO_SMOKE"))
                 icarus::video::initialize(renderDevice->getD3DDeviceContext());
             renderTerrainInstances.clear();
+            WEAPON_LeaveLevel();
             SEQUENCER_Destroy();
 			SCENARIO_Destroy();
             Subtitles::Get().Clear();
@@ -2382,6 +2383,8 @@ int spinnyCube(HWND window,
 
 		if (!editorMode)
 			g_scene->RenderWithoutCellTracing(renderViewport);
+		if (!smoke && !editorMode && startupUnit && !mainMenuActive && !CINEMATIC_GetView())
+			WEAPON_Draw(viewMatrix, camera.cameraPosition);
 
 		{
 			// draw red/green/blue X/Y/Z lines
@@ -3848,6 +3851,7 @@ int spinnyCube(HWND window,
 
 	}
 end:
+	WEAPON_LeaveLevel();
 	icarus::video::shutdown();
 #if ENABLE_IMGUI
 	deviceScreen.Close();

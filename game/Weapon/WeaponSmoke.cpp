@@ -19,7 +19,7 @@ enum Stage { Wall, Body, Head, Rest };
 int stage = Wall;
 uint32_t frame = 0, target = 0, before = 0;
 float healthBefore = 0.f;
-bool passed[3] {};
+bool passed[3] {}, shown = true;
 
 bool segmentOf(Instance *person, uint32_t segment, Vector& at) {
 	const Matrix *matrices = person->GetTransformComponent().m_matrix;
@@ -63,6 +63,10 @@ WeaponSmoke WEAPON_SmokeUpdate(const WeaponView& view, const WeaponSmokeGame& ga
 		fprintf(stderr, "Weapon smoke: %s\n", frame > limit ? "took too long" : "no weapon");
 		return WeaponSmoke::Failed;
 	}
+	if (frame > start && !hud.shown && shown) {
+		fprintf(stderr, "Weapon smoke: the arms and the pistol are not shown\n");
+		shown = false;
+	}
 	const uint32_t step = (frame - start) % period;
 	Instance *person = target ? Instance::Find(target) : nullptr;
 	const HealthSystem *health = HEALTH_Of(person);
@@ -103,7 +107,7 @@ WeaponSmoke WEAPON_SmokeUpdate(const WeaponView& view, const WeaponSmokeGame& ga
 		game.button(false);
 	if (stage < Rest || hud.loaded || hud.reserve || step != period - 1)
 		return WeaponSmoke::Running;
-	const bool all = passed[Wall] && passed[Body] && passed[Head];
+	const bool all = passed[Wall] && passed[Body] && passed[Head] && shown;
 	fprintf(stderr, "Weapon smoke: wall %d, body %d, head %d, and the pistol is empty\n", passed[Wall], passed[Body], passed[Head]);
 	return all ? WeaponSmoke::Passed : WeaponSmoke::Failed;
 }

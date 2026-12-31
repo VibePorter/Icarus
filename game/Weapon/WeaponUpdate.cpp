@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include "WeaponModel.h"
 #include "WeaponUpdate.h"
 #include "cdcObjects/ObjectManager.h"
 #include "cdcResource/CharacterData.h"
@@ -37,6 +38,14 @@ constexpr Cue reloadCues[] = {{7617, 6 / 30.f}, {7616, 24 / 30.f}, {7612, 28 / 3
 float reloadTime = 0.f; // since it began
 float dryFireLeft = 0.f; // until the second sound
 uint32_t requestedObject = 0;
+WeaponMotion motion;
+float motionClock = 0.f;
+bool isShown = false; // the model, in the last picture
+
+const Object *objectInHands() { // null until it is loaded
+	const ObjectTracker *tracker = requestedObject ? getByObjectListIndex(requestedObject) : nullptr;
+	return tracker ? tracker->objBlob : nullptr;
+}
 
 DX3Player *getPlayer() { return PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr; }
 
@@ -92,6 +101,7 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 	const auto *settings = getDtp<dtp::WeaponSettings>(pistolSettings);
 	if (!settings || !player->pickups.Count(pistolPickup) || (player->health.IsSetUp() && player->health.IsDead())) {
 		weapon.Holster();
+		motion.Hide();
 		return;
 	}
 	if (!requestedObject && (requestedObject = objectIdByName(pistolObject)))
@@ -120,9 +130,11 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 			weapon.drawn = true;
 		play(weapon.drawn ? 7614 : 7615);
 	}
+	bool fired = false;
 	if (keys.fire)
 		switch (weapon.Trigger(*settings)) {
 		case Weapon::Fired:
+			fired = true;
 			play(fireSound);
 			shoot(*settings, weapon, view, player->instance);
 			break;
@@ -138,6 +150,24 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 		}
 	if ((keys.reload || (settings->flags & 1 && !weapon.Loaded())) && weapon.Reload(*settings, reserve(), reloadSeconds))
 		reloadTime = 0.f;
+
+	motionClock = std::fmod(motionClock + seconds, 3600.f);
+	if (WeaponMotion::Lengths lengths; !WEAPON_GetMotionLengths(objectInHands(), lengths))
+		motion.Hide();
+	else if (motion.Update(lengths, weapon.drawn, fired, weapon.IsReloading(), seconds))
+		weapon.Wait(lengths.draw);
+}
+
+void WEAPON_Draw(const Matrix& view, const Vector& eyes) {
+	DX3Player *player = getPlayer();
+	isShown = false;
+	if (const Object *object = objectInHands(); object && player && player->instance)
+		isShown = WEAPON_DrawModel({object, motion.Now(), motion.Seconds(), motionClock, !player->pistol.Loaded()}, view, eyes);
+}
+
+void WEAPON_LeaveLevel() {
+	motion.Hide();
+	WEAPON_ReleaseModel();
 }
 
 void WEAPON_GivePistol() {
@@ -157,6 +187,6 @@ bool WEAPON_GetHud(WeaponHud& hud) {
 	if (!player || !settings || !player->pistol.drawn || !player->pistol.IsLoaded())
 		return false;
 	const Weapon& weapon = player->pistol;
-	hud = {weapon.Loaded(), uint32_t(std::max(player->pickups.Count(pistolAmmo), 0)), weapon.IsReloading(), weapon.Spread(*settings)};
+	hud = {weapon.Loaded(), uint32_t(std::max(player->pickups.Count(pistolAmmo), 0)), weapon.IsReloading(), weapon.Spread(*settings), isShown};
 	return true;
 }
