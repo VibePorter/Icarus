@@ -18,6 +18,7 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 * All levels load and draw, but effects such as smoke, sparks and dripping water show nothing ([SCENE_RUNS](docs/SCENE_RUNS.md)).
 * People answer when addressed with Use. Nobody has tried it by hand ([ANIMATION](docs/ANIMATION.md)).
 * Conversations with people have lines, texts and answers, but only passed synthetic tests: none has been started in the game yet ([SCRIPTS](docs/SCRIPTS.md)).
+* macOS runs the first level. Windows was not built since cube maps got six faces ([MACOS](docs/MACOS.md)).
 * Not run lately: Rust, GNU, Linux, and any comparison with retail at run time.
 
 ## Next for gameplay

@@ -18,6 +18,7 @@ In short: this is an engine you can start, choose New Game in and walk through a
 | Windows 32-bit | Works | The reference. Uses game data in place, FMOD or miniaudio. All 44 configured engine tests pass |
 | Linux 32-bit (DXVK) | Unknown | From the original project. Not built since the changes here |
 | Linux 64-bit, ARM64 | Missing | Some audio code and tests were compiled, never run |
+| macOS arm64 (DXMT) | Partly | The first level, menus, input and sound work without Wine. No videos, no mouse buttons in the game, see [MACOS](MACOS.md) |
 | Nintendo Switch | Missing | Only considered in the design, see [PORTABILITY](PORTABILITY.md) |
 
 ## Loading and data
