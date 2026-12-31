@@ -73,6 +73,8 @@ static std::vector<Part> database() {
     p.local(0x70, RULES);
     p.put(0x274, 2);
     p.local(0x278, TUNINGS);
+    p.put(0x49C, 2);
+    p.local(0x4A0, TUNINGS + 8);
     p.local(RULES, DBTEXT + 18);
     p.put(RULES + 0x24, 0); // without a name
     p.local(0x1E0, BARKS);
@@ -188,6 +190,10 @@ static void check(GlobalDatabase& d, const char*, const char*, bool converted) {
     SAME(d, pad284, 0x284);
     SAME(d, difficulties, 0x418);
     SAME(d, pad478, 0x478);
+    CHECK(d.numBodyPartFactors == 2 && !std::memcmp(d.bodyPartFactors, source.data() + TUNINGS + 8, 16));
+    SAME(d, headgear4Factor, 0x4A4);
+    SAME(d, headgear2Factor, 0x4A8);
+    SAME(d, pad4AC, 0x4AC);
     CHECK(d.numLookAtRules == 2 && same(d.lookAtRules[0].name, "bark") && !d.lookAtRules[1].name && d.numLookAtTunings == 2);
     for (uint32_t i = 0; i < 2; ++i) {
         SAME(d.lookAtRules[i], priority, RULES + i * 0x24 + 4);

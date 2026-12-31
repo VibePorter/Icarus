@@ -82,7 +82,7 @@ A new player now has the items and augmentations of the spawn point, and scripts
 Gaps:
 
 * Upgrades change nothing yet: their values are not applied, and uber objects that need an augmentation still can't be used.
-* The state of weapons, like the rounds in them, the weapon in the hands and the other members of the spawn data are not used.
+* The state of weapons other than the pistol ([WEAPONS](WEAPONS.md)) and the other members of the spawn data are not used.
 * instance 11 does not end the sounds and effects of the instance. Retail sends some objects a message instead (flag 4 of their base data), and what they do with it is not known. Here they are removed like the others.
 * controller 3 and 5 are not reached at present, because actor 9 returns no controller.
 

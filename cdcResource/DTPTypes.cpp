@@ -10,6 +10,7 @@
 #include "game/dtp/augmentation.h"
 #include "game/dtp/objective.h"
 #include "game/dtp/pickup.h"
+#include "game/dtp/weaponsettings.h"
 #include "input/Input.h"
 #include <map>
 
@@ -210,6 +211,13 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::NpcSettings*) {
 	return convert<dtp::NpcSettings>(record, address, sizeof(dtp::NpcSettings), [](const auto& block, auto& out, Blocks&) {
+		copyWords(block, 0, sizeof(out), reinterpret_cast<char*>(&out));
+		return true;
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::WeaponSettings*) {
+	return convert<dtp::WeaponSettings>(record, address, sizeof(dtp::WeaponSettings), [](const auto& block, auto& out, Blocks&) {
 		copyWords(block, 0, sizeof(out), reinterpret_cast<char*>(&out));
 		return true;
 	});

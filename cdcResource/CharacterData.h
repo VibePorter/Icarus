@@ -2,6 +2,7 @@
 #include <cstdint>
 #include "cdcAnim/FaceFx.h"
 #include "game/Actor/Barks.h"
+#include "game/Actor/BodyParts.h"
 #include "game/Actor/HealthSystem.h"
 
 namespace cdc {
@@ -15,6 +16,7 @@ struct CharacterData {
 	BarkTable barks;
 	HealthData health; // no maximum if there is none
 	bool otherSex = false; // which of two animations fits. It is set for women
+	BodyParts body; // of a person
 };
 
 // From the base data of an object, which has a face at +0xB8. True without one, false if it is malformed
@@ -25,5 +27,7 @@ bool readBarks(const SectionRecord& record, uintptr_t tuneData, BarkTable& out);
 bool readSex(const SectionRecord& record, uintptr_t tuneData);
 // From both. True and without a maximum if they are not of a person or the player
 bool readHealth(const SectionRecord& record, uintptr_t base, uintptr_t tuneData, HealthData& out);
+// From both. True and empty if they are not of a person
+bool readBodyParts(const SectionRecord& record, uintptr_t base, uintptr_t tuneData, BodyParts& out);
 
 }

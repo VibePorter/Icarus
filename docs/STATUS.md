@@ -2,7 +2,7 @@
 
 What works, what does not, and how sure we are. State of 2026-12-31, on Windows. Plans are in [ROADMAP.md](ROADMAP.md), the next tasks in [NEXT_STEPS.md](../NEXT_STEPS.md).
 
-In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; the level's sequencer graphs run, with briefings, videos and a first version of conversations, and cinematics with their camera, people, objects, sound, voices and subtitles. There are no enemies, weapons, missions that progress or saved games.
+In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; the level's sequencer graphs run, with briefings, videos and a first version of conversations, and cinematics with their camera, people, objects, sound, voices and subtitles. There are no enemies, weapons other than a first pistol, missions that progress or saved games.
 
 * **Works**: does what is described and was checked, with tests or in an installed level.
 * **Partly**: useful, but with known gaps.
@@ -57,7 +57,8 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Health and damage | Partly | The player and people have health as in retail, and falls and scripts can hurt them. Death of the player leads back to the last checkpoint ([CHECKPOINTS](CHECKPOINTS.md)); people fall over stiffly, without a ragdoll. Not tried in the game ([HEALTH](HEALTH.md)) |
 | Keypads and elevators | Untested | The camera moves to a keypad, whose screen on the device takes the code; elevators move with their doors. An automatic run of the opening level got from the keypad to the open elevator, but nobody has typed the code or taken a ride there. Hacking, other screens and moving bones are missing ([GAMEPLAY](GAMEPLAY.md)) |
 | Newspapers and e-books | Untested | Electronic newspapers open the game's reader with articles and pictures, seen in the game. Changing headline pictures were tried only outside it. Articles with conditions and e-books are missing ([UI_PROGRESS](UI_PROGRESS.md)) |
-| Weapons, augmentations, hacking | Missing | The player starts with items and upgrades, but they have no effect. Inventory and augmentations have debug windows only |
+| Weapons | Partly | A pistol shoots, reloads and hurts people by the part of the body, checked on macOS by hand and by an automatic run in two levels. No model, no other weapons, and nobody reacts ([WEAPONS](WEAPONS.md)) |
+| Augmentations, hacking | Missing | The player starts with items and upgrades, but only the pistol and its rounds have an effect. Inventory and augmentations have debug windows only |
 | Briefings and commentary | Partly | Play with subtitles, F starts commentary if the option is on, arrow keys and Enter answer choices. Few steps are missing, and nobody has listened to them |
 | Objectives | Partly | Scripts can change them; U opens the authored missions movie with live assigned data and falls back to a debug journal on failure. The mouse and the arrow keys select a mission and show its details. Manual input and refresh while open remain unchecked. No rewards, notifications or saved progression |
 

@@ -5,6 +5,7 @@
 #include "cdcWorld/UserDataComponent.h"
 #include "game/Actor/HealthSystem.h"
 #include "game/PlayerAugmentations.h"
+#include "game/Weapon/Weapon.h"
 
 class ObjectiveManager;
 struct GameTracker;
@@ -40,6 +41,7 @@ public:
 	PlayerPickups pickups;
 	PlayerAugmentations augmentations;
 	HealthSystem health; // comes along to other levels
+	Weapon pistol; // the only weapon that works, see Weapon/WeaponUpdate.h
 	bool triggersCommentary = false; // the key went down in this frame
 	bool hasEquipment = false; // of the first spawn point. It stays when the player goes to another level
 

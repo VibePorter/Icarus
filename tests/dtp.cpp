@@ -1,6 +1,7 @@
 #include "render.h"
 #include "cdcFile/FileHelpers.h"
 #include "cdcResource/DTPTypes.h"
+#include "game/dtp/weaponsettings.h"
 #include "cdcScript/NativeInit.h"
 #include "cdcResource/GenericSection.h"
 #include "cdcWorld/Scenario.h"
@@ -106,7 +107,15 @@ static std::vector<Part> fixture() {
     paper.local(0x54, 0x64), paper.put(0x58, 91);
     paper.local(0x5C, 0x69), paper.put(0x60, 92);
     std::memcpy(&paper.bytes[0x64], "news\0more", 10);
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper};
+    Part weapon{7, 17, std::vector<char>(0x700)};
+    weapon.put(0x18, 3);
+    weapon.put(0x1C, 10);
+    weapon.put(0x11C, 0x41000000); // 8
+    weapon.local(0x3D0, 0x6F0); // not used
+    weapon.put(0x504, 0x3F000000); // 0.5
+    weapon.put(0x568, 1);
+    weapon.put(0x580, 0x41400000); // 12
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, weapon};
 }
 
 int main() {
@@ -129,6 +138,8 @@ int main() {
         load(later, parts);
         auto *logic = getDtp<LogicInputBlob>(1);
         CHECK(logic && !std::strcmp(logic->name, "fixture"));
+        auto *weapon = getDtp<dtp::WeaponSettings>(17);
+        CHECK(weapon && weapon->flags == 3 && weapon->magazine == 10 && weapon->spreadMax == 8 && weapon->interval == .5f && weapon->damageType == 1 && weapon->damage == 12);
         CHECK(logic->mainNode.asGateNode()->nodes[0].asIndirectNode()->dtpIndex == 710);
         auto *pickup = getDtp<dtp::Pickup>(2);
         CHECK(pickup && !std::strcmp(pickup->scaleformPath4, logic->name) && !pickup->scaleformPathC);
