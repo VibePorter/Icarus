@@ -16,6 +16,10 @@ struct CinematicCue {
 	dtp::SoundPlex *sound = nullptr; // or null for a call
 	uint32_t script = 0; // of a call, the id of the "smartfunction" that does it. `object` is who it is for, or 0
 	uint16_t function = 0; // the symbol of the function that a "smartfunction_callfunction" calls
+	uint32_t actor = 0; // of a call, the instance of its row
+	// For "smartfunction_actor_movement_teleport" the scripts that give the values, or 0
+	uint32_t position = 0, rotation = 0;
+	uint32_t positionFrom = 0; // the one that gives `position` its own position
 };
 
 class CinematicCues {

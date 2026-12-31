@@ -15,7 +15,7 @@ bool locked = false;
 struct {
 	float level = 0.f, target = 0.f, from = 0.f, duration = 0.f, elapsed = 0.f;
 } fade; // slot 10 of 12 in retail, 0x197F678
-std::optional<uint32_t> move;
+std::optional<PlayerMove> move;
 std::optional<LevelChange> levelChange;
 bool checkpointRequested = false;
 GCPtr<ScriptObject> globals;
@@ -51,12 +51,13 @@ float GAME_GetFade() { return fade.level; }
 void GAME_LockPlayer(bool lock) { locked = lock; }
 bool GAME_IsPlayerLocked() { return locked; }
 
-void GAME_MovePlayer(uint32_t instance) { move = instance; }
+void GAME_MovePlayer(uint32_t instance) { move = PlayerMove {instance}; }
+void GAME_PlacePlayer(const float feet[3], float yaw) { move = PlayerMove {0, {feet[0], feet[1], feet[2]}, yaw}; }
 
-bool GAME_TakeMove(uint32_t& instance) {
+bool GAME_TakeMove(PlayerMove& taken) {
 	if (!move)
 		return false;
-	instance = *move;
+	taken = *move;
 	move.reset();
 	return true;
 }

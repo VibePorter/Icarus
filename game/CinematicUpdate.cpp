@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -6,6 +7,7 @@
 #include <vector>
 #include "Cinematic.h"
 #include "CinematicUpdate.h"
+#include "GameState.h"
 #include "Actor/Barks.h"
 #include "SequencerUpdate.h"
 #include "cdc/dtp/objectproperties/intro.h"
@@ -31,6 +33,7 @@
 #include "cdcResource/SequencerData.h"
 #include "cdcResource/ResolveObject.h"
 #include "cdcObjects/UberObject.h"
+#include "cdcWorld/CollisionWorld.h"
 #include "cdcWorld/cdcWorldTypes.h"
 #include "cdcWorld/InstanceDrawable.h"
 #include "cdcWorld/InstncG2.h"
@@ -261,11 +264,55 @@ struct Playing final : CinematicSource {
 				Call(*cue);
 	}
 
+	// Takes the player along to where the cinematic is. The two in the installed files that were read use one place each. 0x77CCD0
+	bool Teleport(const CinematicCue& cue) {
+		enum : uint32_t { ThePlayer = 0x6A6 };
+		constexpr float pi = 3.14159274f, depth = 948.15f; // 0xAA67A4
+		const auto is = [](uint32_t script, const char *wanted) {
+			const char *name = script ? scriptName(script) : nullptr;
+			return name && !std::strcmp(name, wanted);
+		};
+		if (cue.actor != ThePlayer)
+			return false;
+		if (is(cue.position, "smartvector_instanceposition") && is(cue.rotation, "smarteuler_instancerotation")) {
+			const Instance *instance = cue.object ? Instance::Find(cue.object) : nullptr;
+			if (!instance)
+				return false;
+			// People look the other way at the same angle. 0x7C2990
+			const bool person = instance->object && instance->object->character;
+			const float feet[3] {instance->position.x, instance->position.y, instance->position.z};
+			GAME_PlacePlayer(feet, instance->rotation.z + (person ? 0.f : pi));
+			return true;
+		}
+		if (is(cue.position, "smartvector_findground") && is(cue.positionFrom, "smartvector_playercamera_position") &&
+			is(cue.rotation, "smarteuler_playercamera_rotation")) {
+			CinematicView at;
+			if (!stream.Advance(cue.frame + 1u) || !stream.View(0.f, at)) // a skip can come before this frame
+				return false;
+			CollisionHit hit;
+			const bool found = COLLISION_Floor(at.position, depth, hit); // 0x7C7D70, which else stays at the camera
+			const float feet[3] {at.position.x, at.position.y, at.position.z - (found ? depth * hit.fraction : 0.f)};
+			GAME_PlacePlayer(feet, std::atan2(at.matrix.m[0][2], -at.matrix.m[1][2]));
+			return true;
+		}
+		return false;
+	}
+
+	static const char *scriptName(uint32_t script) {
+		const ScriptType *type = static_cast<ScriptSection*>(g_resolveSections[8])->FindScript(script);
+		return type && type->blob ? type->blob->m_nativeScriptName : nullptr;
+	}
+
 	void Call(const CinematicCue& cue) { // 0x773D20
-		const ScriptType *type = static_cast<ScriptSection*>(g_resolveSections[8])->FindScript(cue.script);
-		const char *name = type && type->blob ? type->blob->m_nativeScriptName : nullptr;
+		const char *name = scriptName(cue.script);
+		if (name && !std::strcmp(name, "smartfunction_actor_movement_teleport")) {
+			if (Teleport(cue))
+				fprintf(stderr, "Cinematic: %s moves the player\n", path.c_str());
+			else
+				fprintf(stderr, "Cinematic: %s could not move %x to its place in frame %u\n", path.c_str(), cue.actor, cue.frame);
+			return;
+		}
 		if (!name || std::strcmp(name, "smartfunction_callfunction")) {
-			// TODO: smartfunction_actor_movement_teleport takes the player along to where the cinematic is
 			fprintf(stderr, "Cinematic: %s in %s is not implemented and skipped\n", name ? name : "a call of an unknown script", path.c_str());
 			return;
 		}

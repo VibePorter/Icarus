@@ -412,6 +412,42 @@ static void cues() {
         CHECK(skipped([](auto& a) { a[2].put(0x1C, 0x01020538), a[2].byId(AT, 7, NATIVE); })); // endless
         if (native) // x86 uses the payload unchecked
             CHECK(skipped([](auto& a) { a[2].bytes.resize(0x20), a[2].fixups[0].clear(); }));
+        CHECK(called(parts(), c));
+        cue = c.Next(5);
+        CHECK(cue && cue->actor == 501 && !cue->position && !cue->rotation && !cue->positionFrom);
+
+        // A teleport: its position and rotation are calls as well, and that position can have one of its own
+        enum : uint32_t { ARGS = CALL + 0x50, MORE = CALL + 0x68, GROUND = 106, CAMERA = 107, ANGLES = 108 };
+        auto teleport = [&] {
+            auto all = parts();
+            Part& p = all[0];
+            p.bytes.resize(CALL + 0xB0);
+            p.put(CALL + 0x18, 2), p.local(CALL + 0x1C, ARGS);
+            p.put(ARGS, 0x010707EE), p.local(ARGS + 4, MORE);
+            p.put(ARGS + 12, 0x0101056B), p.local(ARGS + 16, MORE + 0x20);
+            p.byId(MORE, 7, GROUND), p.put(MORE + 8, 1), p.local(MORE + 12, MORE + 0x10);
+            p.put(MORE + 0x10, 0x010707EE), p.local(MORE + 0x14, MORE + 0x30);
+            p.byId(MORE + 0x20, 7, ANGLES);
+            p.byId(MORE + 0x30, 7, CAMERA);
+            for (uint32_t id : {GROUND, CAMERA, ANGLES}) {
+                Part value{7, id, std::vector<char>(0x40)};
+                value.put(0x1C, 0x02070538), value.local(NAMED, AT), value.put(AT, 0x2000 + id);
+                all.push_back(value);
+            }
+            return all;
+        };
+        CHECK(called(teleport(), c));
+        cue = c.Next(5);
+        CHECK(cue && cue->script == 0x1003 && cue->object == 0x5174 && cue->actor == 501);
+        CHECK(cue->position == 0x2000 + GROUND && cue->positionFrom == 0x2000 + CAMERA && cue->rotation == 0x2000 + ANGLES);
+        auto lost = [&](auto change) {
+            auto all = teleport();
+            change(all);
+            return !called(all, c) && c.Count() == 2 && c.others == 2;
+        };
+        CHECK(lost([](auto& a) { a[0].put(MORE + 8, 0x10000); }));
+        CHECK(lost([](auto& a) { a[0].put(MORE + 0x20, 9999); }));                     // not loaded
+        CHECK(lost([](auto& a) { move(a[0], MORE + 0x14, MORE); }));                   // its own argument
         CHECK(called(parts(), c)); // frees the last one
     }
     auto empty = list();

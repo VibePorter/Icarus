@@ -10,7 +10,7 @@ namespace cdc {
 // native script that does the work. Each call can add arguments and say which object it is for.
 static bool readCall(const GraphReader& reader, uintptr_t address, CinematicCue& cue, uint32_t depth = 0) {
 	enum : uint8_t { Call = 1, Native = 2, Symbol = 8, Variable = 9 };
-	enum : uint16_t { Target = 0xDE8 };
+	enum : uint16_t { Target = 0xDE8, Position = 0x7EE, Rotation = 0x56B };
 	const auto open = [&](uintptr_t address, SharedBlock& value, uintptr_t& data, uint8_t& kind) {
 		if (!reader.open(value, address, 1, 8))
 			return false;
@@ -45,6 +45,21 @@ static bool readCall(const GraphReader& reader, uintptr_t address, CinematicCue&
 	if (!reader.list(block, 12, block.raw(8), 12, [&](const SharedBlock& argument, uint32_t at) {
 			uintptr_t address;
 			uint32_t symbol;
+			uint16_t name;
+			std::memcpy(&name, argument.start + at, 2);
+			if (argument.start[at + 3] == Call && (name == Position || name == Rotation)) {
+				uint32_t& script = name == Position ? cue.position : cue.rotation;
+				CinematicCue inner;
+				if (script) // of an outer call, which goes first
+					return true;
+				// Another object than that of the call is not in any file
+				if (!readCall(reader, reinterpret_cast<uintptr_t>(argument.start) + at, inner, depth + 1) || inner.object)
+					return false;
+				script = inner.script;
+				if (name == Position)
+					cue.positionFrom = inner.position;
+				return true;
+			}
 			if (argument.start[at + 3] != Symbol)
 				return true;
 			if (!argument.follow(at + 4, address) || !reader.symbol(address, symbol))
@@ -87,7 +102,7 @@ bool CinematicCues::Read(const SectionRecord& record, uintptr_t address, uint32_
 			uintptr_t call;
 			if ((kind & What) == Effect && bytes >= 20 && uint16_t(row.raw(12)) == 0x48 && // 0x7741D0
 				row.follow(16, call) && readCall(reader, call, cue))
-				cues.push_back(cue);
+				cue.actor = row.raw(4), cues.push_back(cue);
 			else
 				others++;
 			continue;

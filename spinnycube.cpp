@@ -1832,11 +1832,13 @@ int spinnyCube(HWND window,
 			else{camera.cameraRotation.z=std::atan2(dx,-dy);forward=1;sideways=0;sprint=false;jump=false;}
 		}
 		if(gamePaused||((CINEMATIC_GetView()||GAME_IsPlayerLocked()||deadSeconds>0.f)&&!mainMenuActive)){forward=sideways=0;sprint=jump=false;} // nobody walks unseen during a cinematic
-		if (uint32_t place; startupUnit && !mainMenuActive && !gamePaused && GAME_TakeMove(place)) {
-			if (const dtp::Intro *intro = IntroManager::FindIntroUniqueID(int32_t(place), nullptr))
+		if (PlayerMove move; startupUnit && !mainMenuActive && !gamePaused && GAME_TakeMove(move)) {
+			if (!move.instance)
+				uiact.camTeleport({move.feet[0], move.feet[1], move.feet[2] + cdc::walkStanding.eyes}, move.yaw);
+			else if (const dtp::Intro *intro = IntroManager::FindIntroUniqueID(int32_t(move.instance), nullptr))
 				uiact.camTeleport({intro->position[0], intro->position[1], intro->position[2] + 580.f}, intro->rotation[2]); // as at the start
 			else
-				std::fprintf(stderr, "The player cannot be moved to instance %x, it is not in the level\n", place);
+				std::fprintf(stderr, "The player cannot be moved to instance %x, it is not in the level\n", move.instance);
 		}
 		if (camera.walks) {
 			camera.walk(forward, sideways, sprint, jump, gamePaused?0.f:frameSeconds);

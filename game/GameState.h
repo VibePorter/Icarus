@@ -23,7 +23,14 @@ bool GAME_IsPlayerLocked();
 
 // To where an instance is placed in its level. 0x789260
 void GAME_MovePlayer(uint32_t instance);
-bool GAME_TakeMove(uint32_t& instance); // once per request
+// To a place, looking along (sin yaw, -cos yaw). The last request counts, also between the two
+struct PlayerMove {
+	uint32_t instance = 0; // or 0 for the place
+	float feet[3] {};
+	float yaw = 0.f;
+};
+void GAME_PlacePlayer(const float feet[3], float yaw);
+bool GAME_TakeMove(PlayerMove& move); // once per request
 bool GAME_IsMovePending();
 
 struct LevelChange {

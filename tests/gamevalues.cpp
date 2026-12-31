@@ -394,7 +394,7 @@ int main() {
     }
 
     { // the state of the whole game
-        uint32_t place = 0;
+        PlayerMove place;
         LevelChange change{};
         CHECK(!GAME_IsHudHidden() && !GAME_IsPlayerLocked() && !GAME_TakeMove(place) && !GAME_TakeLevelChange(change));
         GAME_ShowHud(); // not below zero
@@ -403,7 +403,13 @@ int main() {
         GAME_ShowHud();
         CHECK(!GAME_IsHudHidden());
         GAME_MovePlayer(5), GAME_MovePlayer(6);
-        CHECK(GAME_TakeMove(place) && place == 6 && !GAME_TakeMove(place));
+        CHECK(GAME_TakeMove(place) && place.instance == 6 && !GAME_TakeMove(place));
+        const float feet[3] {1, 2, 3};
+        GAME_MovePlayer(5), GAME_PlacePlayer(feet, .5f);
+        CHECK(GAME_IsMovePending() && GAME_TakeMove(place) && !place.instance && place.feet[0] == 1 && place.feet[2] == 3 && place.yaw == .5f);
+        CHECK(!GAME_IsMovePending());
+        GAME_PlacePlayer(feet, .5f), GAME_MovePlayer(5);
+        CHECK(GAME_TakeMove(place) && place.instance == 5);
         GAME_ChangeLevel({14, 7});
         CHECK(GAME_TakeLevelChange(change) && change.unit == 14 && change.spawnPoint == 7 && !GAME_TakeLevelChange(change));
 
