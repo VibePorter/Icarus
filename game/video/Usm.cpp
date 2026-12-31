@@ -52,7 +52,8 @@ bool UsmReader::next(Packet& packet) {
     const bool video = std::memcmp(header, "@SFV", 4) == 0;
     const bool audio = std::memcmp(header, "@SFA", 4) == 0;
     const bool subtitles = std::memcmp(header, "@SBT", 4) == 0;
-    if (!main && !video && !audio && !subtitles) { failure = "unknown USM chunk"; return false; }
+    // Others, such as the cue points "@CUE" of six retail videos, are passed as Other
+    if (!main && header[0] != '@') { failure = "unknown USM chunk"; return false; }
     packet.kind = video ? Packet::Video : audio ? Packet::Audio : subtitles ? Packet::Subtitle : Packet::Other;
     packet.channel = header[12];
     packet.type = be32(header + 12) & 0x00ffffff; // channel in the top byte

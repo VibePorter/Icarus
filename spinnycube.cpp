@@ -1137,6 +1137,7 @@ int spinnyCube(HWND window,
 	cdc::Vector modelTranslation = { 0.0f, 60.0f, 0.0f };
 
 	bool mouseLook = false;
+	bool videoInput = false;
 	bool useFrustumCulling = true;
 	bool drawStreamGroups = true;
 	bool drawCellMeshes = true;
@@ -1478,8 +1479,8 @@ int spinnyCube(HWND window,
 				icarus::video::skip();
 				continue;
 			}
-			if (icarus::video::active() && (msg.message == WM_KEYDOWN || msg.message == WM_KEYUP ||
-				msg.message == WM_MOUSEMOVE || msg.message == WM_LBUTTONDOWN || msg.message == WM_LBUTTONUP)) continue;
+			if (icarus::video::active() && (msg.message == WM_KEYDOWN ||
+				msg.message == WM_MOUSEMOVE || msg.message == WM_LBUTTONDOWN)) continue; // releases pass, or keys would stick
 
 			#if ENABLE_IMGUI
 			if (mainMenuActive && !menuSmoke && movieMenu->active()) movieMenu->message(msg.message, msg.wParam, msg.lParam);
@@ -1515,6 +1516,10 @@ int spinnyCube(HWND window,
 			mouseKeyboard->isPressedWhileCursorGrab(cdc::Keyboard_Inventory);
 			// this function only works between processWndProc and MouseKeyboard::update()
 		mouseKeyboard->update();
+		// Videos take all input, and the key that skipped one does nothing else until it is released
+		if (icarus::video::active()) videoInput = true;
+		else if (videoInput) videoInput = std::any_of(std::begin(mouseKeyboard->state.keys), std::end(mouseKeyboard->state.keys), [](char key) { return key != 0; });
+		if (videoInput) mouseKeyboard->state = cdc::InputState();
 #if ENABLE_IMGUI
         if(journalSmoke&&startupUnit&&!mainMenuActive){
             // In the opt-in second round, assign installed objectives; two rows can exercise selection.

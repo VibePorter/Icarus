@@ -1,6 +1,7 @@
 #include "Mpeg2Decoder.h"
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <algorithm>
+#include <cstdio>
 #include <mfapi.h>
 #include <mferror.h>
 

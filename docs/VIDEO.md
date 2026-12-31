@@ -1,4 +1,4 @@
-# Video playback (worktree milestone, 2026-12-31)
+# Video playback (2026-12-31)
 
 ## Scope and evidence
 
@@ -6,13 +6,24 @@ The engine now streams CRI USM from the installed archive. The AMD Gaming Evolve
 logo starts on ordinary title boot, and the opening sequencer video ID `0x7cf7`
 starts when New Game reaches its video action. Escape or Space skips either.
 Video events are delivered to the sequencer; a missing or unsupported asset is
-reported and uses the existing explicit skipped-event fallback.
+reported and counts as started and over at once, so that graphs go on.
+
+Like retail, a skipped video sends "skipped" (`0x814A81`) and then "ended", which
+retail sends for every video that goes away (`0x813D46`). Of the 40 graphs that
+wait for videos, 38 wait for "ended" and only two for "skipped".
+
+The picture follows the sound while some is queued, else the time of the game
+(`VideoClock`). In four of the 63 installed videos the sound ends about a second
+before the picture. Unknown chunks whose name starts with `@` are passed over:
+six videos have cue points (`@CUE`). Sound that cannot be decoded leaves the
+picture running. While a video shows, the game gets no input, and the key that
+skipped it does nothing else until it is released.
 
 The gfxvideo DTP record contains a source AVI path at offset `0x60`. Replacing
 the extension with `.usm` resolves the installed video under
 `pc-w\design_database\videos`. The installed opening USM contains MPEG-2 video,
 eight `@SFA` audio channels and subtitle chunks. This implementation decodes
-audio channel 0 as unencrypted stereo ADX, 44,100 Hz. Its header declares
+audio channel 0 as unencrypted mono or stereo ADX, here 44,100 Hz stereo. Its header declares
 9,273,204 samples per channel, and the full local stream decodes to that count.
 Channel 0 is treated as the default soundtrack; its language has not been
 verified by listening. The last ADX frame is an end marker. The silent audio
@@ -30,21 +41,21 @@ without writing any into the tree.
 ## Checks
 
 Toolchain: MSVC 19.44, Ninja, `RelWithDebInfo`, x64 and x86, Rust disabled.
-Build directories were configured with `cmake -S C:\Icarus-video -B
-C:\Icarus-video-engine<width> -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+Build directories were configured with `cmake -S . -B
+<build>-engine<width> -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 -DICARUS_TESTS=ON -DICARUS_DX11_PROBE=ON -DICARUS_RUST=OFF` and
-`cmake -S C:\Icarus-video\tests -B C:\Icarus-video-tests<width> -G Ninja
+`cmake -S tests -B <build>-tests<width> -G Ninja
 -DCMAKE_BUILD_TYPE=RelWithDebInfo`, inside the corresponding Visual Studio
 developer shell.
 The focused and full checks used these commands for each architecture, with
 `<arch>` set to `amd64` or `x86`, and `<width>` to `64` or `86`:
 
 ```powershell
-cmd /c 'call "<Visual Studio BuildTools>\Common7\Tools\VsDevCmd.bat" -arch=<arch> >nul && cmake --build C:\Icarus-video-tests<width> -j 3'
-ctest --test-dir C:\Icarus-video-tests<width> -R video_container --output-on-failure
-ctest --test-dir C:\Icarus-video-tests<width> -j 3 --output-on-failure
-cmake --build C:\Icarus-video-engine<width> --target dxhr -j 3
-ctest --test-dir C:\Icarus-video-engine<width> -j 3 --output-on-failure
+cmd /c 'call "<Visual Studio BuildTools>\Common7\Tools\VsDevCmd.bat" -arch=<arch> >nul && cmake --build <build>-tests<width> -j 3'
+ctest --test-dir <build>-tests<width> -R video_container --output-on-failure
+ctest --test-dir <build>-tests<width> -j 3 --output-on-failure
+cmake --build <build>-engine<width> --target dxhr -j 3
+ctest --test-dir <build>-engine<width> -j 3 --output-on-failure
 ```
 
 Focused `video_container` passed x64 and x86. With the final ADX and audio clock
@@ -54,21 +65,21 @@ DX11 probes. Full standalone suites passed 38/38 x64 and 40/40 x86.
 Sanitizer: configured `tests` as Debug with MSVC `/fsanitize=address /Zi`,
 built `video_checks`, and ran `ctest -R video_container`. It passed on x64 and
 x86. This is a non-graphics parser and ADX check, not an engine ASan run.
-The commands were `cmake -S C:\Icarus-video\tests -B
-C:\Icarus-video-asan<width> -G Ninja -DCMAKE_BUILD_TYPE=Debug
+The commands were `cmake -S tests -B
+<build>-asan<width> -G Ninja -DCMAKE_BUILD_TYPE=Debug
 -DCMAKE_CXX_FLAGS="/fsanitize=address /Zi"`,
-`cmake --build C:\Icarus-video-asan<width> --target video_checks -j 3`, and
-`ctest --test-dir C:\Icarus-video-asan<width> -R video_container
+`cmake --build <build>-asan<width> --target video_checks -j 3`, and
+`ctest --test-dir <build>-asan<width> -R video_container
 --output-on-failure` in each developer shell.
 
 With `BIGFILE` set to the installed `BIGFILE.000`, the local probes were:
 
 ```powershell
 $part = [IO.Path]::ChangeExtension($env:BIGFILE, '.002')
-C:\Icarus-video-tools64\usm_decode_probe.exe $part 127326208 160238336 --audio
-C:\Icarus-video-tools86\usm_decode_probe.exe $part 127326208 160238336 --audio
-C:\Icarus-video-tools64\usm_decode_probe.exe $part 127326208 160238336 --audio-output
-C:\Icarus-video-tools86\usm_decode_probe.exe $part 127326208 160238336 --audio-output
+<build>-tools64\usm_decode_probe.exe $part 127326208 160238336 --audio
+<build>-tools86\usm_decode_probe.exe $part 127326208 160238336 --audio
+<build>-tools64\usm_decode_probe.exe $part 127326208 160238336 --audio-output
+<build>-tools86\usm_decode_probe.exe $part 127326208 160238336 --audio-output
 ```
 
 Both widths decoded 9,273,204/9,273,204 samples with identical PCM hash
@@ -106,9 +117,16 @@ The x86 smoke also passed with `ICARUS_AUDIO=fmod`: its XAudio2 cutscene clock
 reached 10.000 seconds, 33 buffers remained queued at the accelerated stop,
 and the first DX11 frame hash matched.
 For each width the engine invocation was `Start-Process -FilePath
-C:\Icarus-video-engine<width>\dxhr.exe -WorkingDirectory
-C:\Icarus-video-engine<width> -WindowStyle Hidden -Wait -PassThru` with the
+<build>-engine<width>\dxhr.exe -WorkingDirectory
+<build>-engine<width> -WindowStyle Hidden -Wait -PassThru` with the
 environment above and a separate `ICARUS_SETTINGS_FILE` outside the tree.
+
+After the review and the merge with briefings: 42/42 tests on x64 and 44/44 on
+x86, and all standalone tests under AddressSanitizer, 39/39 and 41/41. The
+opening video reached its end at 210.250 seconds in the accelerated run on both
+widths. The survey of the 63 videos read their containers only. Not run: a video
+whose sound ends early or that has cue points in the engine, skipping by key,
+and the level runs. Synthetic tests cover the clock, cue points and mono sound.
 
 ## Gaps
 

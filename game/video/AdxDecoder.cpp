@@ -11,7 +11,7 @@ uint32_t be32(const uint8_t* p) { return uint32_t(be16(p)) << 16 | be16(p + 2); 
 bool AdxDecoder::open(const uint8_t* data, size_t size, std::string& error) {
     error.clear();
     if (!data || size < 24 || be16(data) != 0x8000 || data[4] != 3 ||
-        data[5] != 18 || data[6] != 4 || data[7] != 2 || data[19] != 0) {
+        data[5] != 18 || data[6] != 4 || !data[7] || data[7] > 2 || data[19] != 0) {
         error = "unsupported ADX header"; return false;
     }
     const uint32_t headerSize = uint32_t(be16(data + 2)) + 4;
@@ -33,7 +33,7 @@ bool AdxDecoder::open(const uint8_t* data, size_t size, std::string& error) {
         history[ch].first = int16_t(be16(data + 24 + ch * 4));
         history[ch].second = int16_t(be16(data + 26 + ch * 4));
     }
-    sampleRate = frequency; channelCount = 2; total = count; decoded = 0;
+    sampleRate = frequency; channelCount = data[7]; total = count; decoded = 0;
     return true;
 }
 
@@ -41,18 +41,18 @@ bool AdxDecoder::feed(const uint8_t* data, size_t size, std::vector<int16_t>& pc
     pcm.clear(); error.clear();
     if (sampleRate && data && size == 18 && be16(data) == 0x8001)
         return decoded == total ? true : (error = "ADX ended before its declared samples", false);
-    if (!sampleRate || !data || !size || size > 1024 * 1024 || size % 36) {
+    if (!sampleRate || !data || !size || size > 1024 * 1024 || size % (18 * channelCount)) {
         error = "ADX frame payload is invalid"; return false;
     }
-    const size_t groups = size / 36;
+    const size_t groups = size / (18 * channelCount);
     if (groups > (uint64_t(total) - decoded + 31) / 32) {
         error = "ADX frame count exceeds header"; return false;
     }
-    pcm.reserve(std::min<size_t>(groups * 32, total - decoded) * 2);
+    pcm.reserve(std::min<size_t>(groups * 32, total - decoded) * channelCount);
     for (size_t group = 0; group < groups; ++group) {
         int16_t samples[2][32]{};
-        for (unsigned ch = 0; ch < 2; ++ch) {
-            const uint8_t* frame = data + group * 36 + ch * 18;
+        for (unsigned ch = 0; ch < channelCount; ++ch) {
+            const uint8_t* frame = data + (group * channelCount + ch) * 18;
             const int32_t scale = be16(frame) + 1;
             if (scale > 0x2000) { error = "ADX frame scale is invalid"; pcm.clear(); return false; }
             auto& h = history[ch];
@@ -66,9 +66,8 @@ bool AdxDecoder::feed(const uint8_t* data, size_t size, std::vector<int16_t>& pc
             }
         }
         const unsigned keep = std::min<uint32_t>(32, total - decoded);
-        for (unsigned i = 0; i < keep; ++i) {
-            pcm.push_back(samples[0][i]); pcm.push_back(samples[1][i]);
-        }
+        for (unsigned i = 0; i < keep; ++i)
+            for (unsigned ch = 0; ch < channelCount; ++ch) pcm.push_back(samples[ch][i]);
         decoded += keep;
     }
     return true;

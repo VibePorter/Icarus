@@ -20,7 +20,7 @@ bool VideoAudio::open(uint32_t rate, uint32_t channels, std::string& error) {
     const char* selected = std::getenv("ICARUS_AUDIO");
     if ((selected && std::strcmp(selected, "silent") == 0) ||
         (std::getenv("ICARUS_VIDEO_SMOKE") && !std::getenv("ICARUS_VIDEO_AUDIO_SMOKE"))) return true;
-    if (rate < 8000 || rate > 96000 || channels != 2) { error = "unsupported cutscene PCM format"; return false; }
+    if (rate < 8000 || rate > 96000 || !channels || channels > 2) { error = "unsupported cutscene PCM format"; return false; }
     auto failed = [&](const char* stage, HRESULT hr) {
         char message[96];
         std::snprintf(message, sizeof message, "%s failed (0x%08lx)", stage, static_cast<unsigned long>(hr));

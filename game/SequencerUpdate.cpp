@@ -267,7 +267,7 @@ void SEQUENCER_BarkEnded(uint32_t person, uint32_t event) { sequencer.BarkEnded(
 void SEQUENCER_Update(float seconds) {
 	icarus::video::update(seconds);
 	icarus::video::Event event;
-	while (icarus::video::popEvent(event))
+	if (icarus::video::popEvent(event)) // one per update, so that graphs reach the step that waits for the next
 		sequencer.Video(event.id, event.kind);
 	// Unavailable playback retains the old explicit fallback so smoke runs and
 	// unsupported platforms can still advance through a video action.

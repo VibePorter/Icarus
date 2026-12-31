@@ -1,5 +1,6 @@
 #include "game/video/Usm.h"
 #include "game/video/AdxDecoder.h"
+#include "game/video/VideoClock.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -78,6 +79,33 @@ int main() {
     CHECK(pcm.size() == 128 && pcm[0] == 1 && pcm[1] == 1 && adx.samples() == 64);
     CHECK(!adx.feed(coded.data(), coded.size(), pcm, error));
     CHECK(!adx.feed(coded.data(), 35, pcm, error));
+    header[7] = 1; // mono, like the longest retail video
+    CHECK(adx.open(header.data(), header.size(), error) && adx.channels() == 1);
+    CHECK(adx.feed(coded.data(), 36, pcm, error));
+    CHECK(pcm.size() == 64 && pcm[0] == 1 && adx.samples() == 64);
+    header[7] = 3;
+    CHECK(!adx.open(header.data(), header.size(), error));
+    header[7] = 2;
+
+    data.clear();
+    chunk(data, "@CUE", 1, 0, 0, 8, 0);
+    chunk(data, "@SFV", 0, 0, 4, 80, 100);
+    chunk(data, "JUNK", 0, 0, 0, 8, 0);
+    UsmReader cues(data.size(), read);
+    CHECK(cues.next(p) && p.kind == Packet::Other);
+    CHECK(cues.next(p) && p.kind == Packet::Video);
+    CHECK(!cues.next(p) && !cues.error().empty());
+
+    VideoClock clock;
+    clock.advance(0.1, true, 1.0);
+    CHECK(clock.seconds() == 1.0); // the sound decides
+    clock.advance(0.1, true, 0.9);
+    CHECK(clock.seconds() == 1.0); // and never turns it back
+    clock.advance(0.25, false, 1.0);
+    CHECK(clock.seconds() == 1.25); // the sound is over, the picture is not
+    clock.advance(9, false, 1.0);
+    CHECK(clock.seconds() == 1.5);
+
     header[19] = 8; // encrypted ADX is deliberately unsupported
     CHECK(!adx.open(header.data(), header.size(), error));
 }

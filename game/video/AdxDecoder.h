@@ -9,7 +9,7 @@
 namespace icarus::video {
 
 // One unencrypted CRI ADX stream. Feed complete @SFA payloads in file order.
-// Output is interleaved signed 16-bit PCM, owned by the caller.
+// Mono or stereo. Output is interleaved signed 16-bit PCM, owned by the caller.
 class AdxDecoder {
 public:
     bool open(const uint8_t* data, size_t size, std::string& error);

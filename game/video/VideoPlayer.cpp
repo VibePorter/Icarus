@@ -5,6 +5,7 @@
 #include "Mpeg2Decoder.h"
 #include "AdxDecoder.h"
 #include "VideoAudio.h"
+#include "VideoClock.h"
 #include "Usm.h"
 #include "cdcFile/ArchiveFileSystem.h"
 #include "cdcFile/FileHelpers.h"
@@ -40,8 +41,9 @@ struct State {
     std::deque<Event> events;
     std::string path, error;
     uint32_t id = 0, width = 0, height = 0;
-    double seconds = 0, lastFrame = 0;
-    bool ended = false, started = false, subtitleReported = false, firstShown = false;
+    VideoClock clock;
+    double lastFrame = 0;
+    bool ended = false, started = false, soundFailed = false, subtitleReported = false, firstShown = false;
 	bool readbackDone = false;
 
     bool read(uint64_t at, void* dst, size_t count) {
@@ -59,14 +61,32 @@ struct State {
     }
     void releaseVideo() {
         audio.reset(); adx.reset(); source.reset(); packets.reset(); decoder.reset(); texture.Reset(); view.Reset();
-        id = width = height = 0; seconds = lastFrame = 0;
-        ended = started = subtitleReported = firstShown = readbackDone = false;
+        id = width = height = 0; clock = {}; lastFrame = 0;
+        ended = started = soundFailed = subtitleReported = firstShown = readbackDone = false;
     }
     void fail(const std::string& reason) {
         error = reason;
         std::fprintf(stderr, "Video %x: %s\n", id, error.c_str());
-        if (id && id != bootVideo) events.push_back({id, 2}); // VideoSkipped
+        // Graphs wait for these. A video that cannot be shown counts as over.
+        if (id && id != bootVideo) {
+            if (!started) events.push_back({id, 0}); // VideoStarted
+            events.push_back({id, 1}); // VideoEnded
+        }
         releaseVideo();
+    }
+    // Retail sends VideoSkipped (0x814A81), and VideoEnded for every video that
+    // goes away (0x813D46). Most graphs only wait for the second.
+    void stop() {
+        std::fprintf(stderr, "Video %x: skipped at %.3f s\n", id, clock.seconds());
+        if (id != bootVideo) {
+            events.push_back({id, 2});
+            events.push_back({id, 1});
+        }
+        releaseVideo();
+    }
+    void loseSound() {
+        std::fprintf(stderr, "Video %x: %s; continuing without sound\n", id, error.c_str());
+        error.clear(); audio.reset(); soundFailed = true;
     }
     bool showFrame(const VideoFrame& frame) {
         if (!texture) {
@@ -149,7 +169,7 @@ bool popEvent(Event& event) {
 }
 static bool startPath(uint32_t id, const std::string& path) {
     if (!state || !id) return false;
-    if (state->id) state->fail("interrupted by another video");
+    if (state->id) state->stop();
     state->error.clear();
     state->path = path;
     auto* fs = cdc::archiveFileSystem_default;
@@ -182,16 +202,16 @@ bool playBootLogo() {
         "pc-w\\design_database\\videos\\cinematics\\game_intro\\amdgamingevolved.usm");
 }
 void skip() {
-    if (state && state->id) state->fail("skipped by input");
+    if (state && state->id) state->stop();
 }
 void update(float delta) {
     if (!state || !state->id) return;
     State& s = *state;
     if (s.audio) s.audio->update();
     if (s.audio) s.audio->setGain(cdc::AudioBusGain(cdc::AudioBus::Dialog));
-    if (s.audio && s.audio->enabled()) s.seconds = s.audio->clockSeconds();
-    else s.seconds += std::clamp(double(delta), 0.0, 0.25);
-    const int64_t ahead = int64_t((s.seconds + 0.5) * 10000000);
+    s.clock.advance(delta, s.audio && s.audio->pendingBuffers(), s.audio ? s.audio->clockSeconds() : 0);
+    const double seconds = s.clock.seconds();
+    const int64_t ahead = int64_t((seconds + 0.5) * 10000000);
     for (unsigned i = 0; i < 80 && !s.ended &&
          (!s.decoder || s.decoder->frames().empty() || s.decoder->frames().back().time < ahead); ++i) {
         Packet packet;
@@ -201,27 +221,25 @@ void update(float delta) {
             if (s.decoder && !s.decoder->finish(s.error)) { s.fail(s.error); return; }
             break;
         }
-        if (packet.kind == Packet::Audio && packet.channel == 0 && packet.type == 0) {
+        if (packet.kind == Packet::Audio && packet.channel == 0 && packet.type == 0 && !s.soundFailed) {
             if (!packet.size || packet.size > 1024 * 1024) { s.fail("invalid ADX packet size"); return; }
             std::vector<uint8_t> bytes(packet.size);
             if (!s.read(packet.offset, bytes.data(), bytes.size())) { s.fail("ADX packet read failed"); return; }
             if (!s.adx) {
                 s.adx = std::make_unique<AdxDecoder>();
-                if (!s.adx->open(bytes.data(), bytes.size(), s.error)) { s.fail(s.error); return; }
+                if (!s.adx->open(bytes.data(), bytes.size(), s.error)) { s.loseSound(); continue; }
                 s.audio = std::make_unique<VideoAudio>();
                 if (!s.audio->open(s.adx->rate(), s.adx->channels(), s.error)) {
-                    std::fprintf(stderr, "Video %x: %s; continuing without audio\n", s.id, s.error.c_str());
-                    s.audio.reset();
+                    s.loseSound();
                 } else {
                     std::fprintf(stderr, "Video %x: ADX audio %u Hz, %u channels, %u samples%s\n",
                         s.id, s.adx->rate(), s.adx->channels(), s.adx->totalSamples(),
                         s.audio->enabled() ? "" : " (silent test backend)");
                 }
             } else {
-                if (!s.adx) { s.fail("ADX data arrived before its header"); return; }
                 std::vector<int16_t> pcm;
-                if (!s.adx->feed(bytes.data(), bytes.size(), pcm, s.error)) { s.fail(s.error); return; }
-                if (s.audio && !s.audio->submit(std::move(pcm), s.error)) { s.fail(s.error); return; }
+                if (!s.adx->feed(bytes.data(), bytes.size(), pcm, s.error)) { s.loseSound(); continue; }
+                if (s.audio && !s.audio->submit(std::move(pcm), s.error)) { s.loseSound(); continue; }
             }
         }
         if (packet.kind == Packet::Subtitle && packet.type == 0 && !s.subtitleReported) {
@@ -246,7 +264,9 @@ void update(float delta) {
     }
     if (!s.decoder) return;
     auto& frames = s.decoder->frames();
-    while (!frames.empty() && frames.front().time <= int64_t(s.seconds * 10000000)) {
+    const int64_t now = int64_t(seconds * 10000000);
+    while (frames.size() > 1 && frames[1].time <= now) frames.pop_front(); // late, only the last one shows
+    if (!frames.empty() && frames.front().time <= now) {
         VideoFrame frame = std::move(frames.front()); frames.pop_front();
         s.lastFrame = double(frame.time) / 10000000;
         if (!s.showFrame(frame)) { s.fail("video frame upload failed"); return; }
@@ -256,12 +276,12 @@ void update(float delta) {
         }
         if (!s.firstShown) {
             std::fprintf(stderr, "Video %x: first frame shown at %.3f s (%ux%u)\n",
-                s.id, s.seconds, frame.width, frame.height);
+                s.id, seconds, frame.width, frame.height);
             s.firstShown = true;
         }
     }
-    if (s.ended && frames.empty() && s.seconds > s.lastFrame + 1.0 / 30.0) {
-        std::fprintf(stderr, "Video %x: completed at %.3f s\n", s.id, s.seconds);
+    if (s.ended && frames.empty() && seconds > s.lastFrame + 1.0 / 30.0) {
+        std::fprintf(stderr, "Video %x: completed at %.3f s\n", s.id, seconds);
         if (s.id != bootVideo) s.events.push_back({s.id, 1}); // VideoEnded
         s.releaseVideo();
     }
