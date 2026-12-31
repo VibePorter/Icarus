@@ -150,6 +150,7 @@ int main() {
         uber.local(0x48, 0xE4);
         uber.bytes[0x57] = 5, uber.bytes[0x58] = 1, uber.bytes[0x59] = 6;
         uber.put(0x5C, 41);
+        uber.put(0x60, 17);
         uber.byId(0x64, 0, 0x7CE4); // a pointer, not an id
         uber.local(0x6C, 0xE8);
         uber.local(0x88, 0xF4);
@@ -178,6 +179,7 @@ int main() {
         if (converted) {
             const auto& d = converted->uber;
             CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41 && d.byte58 == 1);
+            CHECK(d.ireader == 17);
             CHECK(d.numDefaultPrograms == 1 && d.defaultPrograms[0] == 59);
             CHECK(d.newspaper && d.newspaper->stridx_name == 81 && d.newspaper->mainArticles[0].stridx_text == 83 && d.newspaper->secondaryArticles[0].stridx_headline == 84);
             CHECK(d.HasLinks() && d.numLinks == 2 && d.links[1].output == 3 && d.links[1].target == 0xABCD && d.links[1].event == 4);

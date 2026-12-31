@@ -100,6 +100,8 @@ bool layoutText(const TextField& field,const FontData& font,const std::string& t
         need(field.height&&font.em&&(font.flags&0x80),"text font height/layout metrics missing");need(field.fontClass.empty(),"font-class text binding pending");
         auto codes=unicode(text,limit);need(!field.maxLength||codes.size()<=field.maxLength,"text exceeds field maximum length");
         std::map<uint16_t,size_t> indices;for(size_t i=0;i<font.glyphs.size();++i)need(indices.emplace(font.glyphs[i].code,i).second,"duplicate font character");
+        // Fonts have no tab. TODO: tab stops, a tab is as wide as a space
+        if(!indices.count(9)&&indices.count(32))std::replace(codes.begin(),codes.end(),uint16_t(9),uint16_t(32));
         double scale=double(field.height)/font.em;double lineHeight=(double(font.ascent)+font.descent+font.leading)*scale+field.leading;
         need(std::isfinite(lineHeight)&&lineHeight>0,"invalid text line height");
         const double left=field.bounds[0]+40.+field.leftMargin,right=field.bounds[1]-40.-field.rightMargin;
@@ -114,7 +116,7 @@ bool layoutText(const TextField& field,const FontData& font,const std::string& t
                 layout.glyphs.push_back({found->second,x,y,scale,field.color,false});x+=font.glyphs[found->second].advance*scale+field.letterSpacing;previous=c;hasPrevious=true;}
             double shift=left;if(field.align==1)shift=right-x;else if(field.align==2)shift=left+(right-left-x)/2;
             for(size_t i=first;i<layout.glyphs.size();++i)layout.glyphs[i].x+=shift;
-            layout.width=std::max(layout.width,x);++layout.lines;layout.height=layout.lines*lineHeight;y+=lineHeight;
+            layout.width=std::max(layout.width,x);++layout.lines;layout.height=layout.lines*lineHeight;layout.textHeight=layout.height-field.leading; /* the last line has no space below it; the e-book adds it to get the distance of lines */y+=lineHeight;
             if(wrapped){begin=nextBegin;continue;}if(end==codes.size())break;begin=end+1;if(codes[end]==13&&begin<codes.size()&&codes[begin]==10)++begin;
         }output=std::move(layout);return true;
     }catch(const Invalid& e){error=e.what();return false;}

@@ -15,11 +15,15 @@ struct NewsPage {
 	std::vector<Picture> pictures, ads;
 };
 
+struct BookPage {
+	uint16_t title = 0, text = 0;
+};
+
 // The screen of an object that the player uses now, for example of a keypad. An action of the object opens
 // it, the main loop shows it, and what happens on it goes back to the object as a trigger.
-// Only keypads and electronic newspapers are supported. TODO: computers, hacking, e-books and terminals
+// Only keypads and electronic readers are supported. TODO: computers, hacking and terminals
 struct ObjectScreen {
-	enum Kind { None, Keypad, Newspaper };
+	enum Kind { None, Keypad, Newspaper, EBook };
 
 	uint32_t object; // id of the composite's instance
 	uint32_t section;
@@ -28,6 +32,7 @@ struct ObjectScreen {
 	std::string code; // that unlocks it, empty if none does
 	Kind kind = Keypad;
 	NewsPage news;
+	BookPage book;
 };
 
 void SCREEN_Open(ObjectScreen screen); // instead of another

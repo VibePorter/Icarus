@@ -318,6 +318,14 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 	});
 }
 
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::IReader*) {
+	return convert<dtp::IReader>(record, address, 0x20, [](const auto& block, auto& out, Blocks&) {
+		out.stridx_title = uint16_t(block.word(0) >> 16);
+		out.stridx_text = uint16_t(block.word(8));
+		return true;
+	});
+}
+
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::TvProgram*) {
 	return convert<dtp::TvProgram>(record, address, 0xC, [&](const auto& block, auto& out, Blocks& storage) {
 		out.one = block.word(0);

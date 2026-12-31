@@ -42,7 +42,7 @@ static std::string keyName(const std::vector<MovieValue>& args){
 EngineMenu::EngineMenu()=default;
 EngineMenu::~EngineMenu(){if(view)view->Release();if(texture)texture->Release();if(context)context->Release();}
 bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32_t overlayMovie,MenuSettings* settings,const ObjectiveManager* objectives,const ObjectScreen* screen){
-    keypad=screen&&screen->kind==ObjectScreen::Keypad;newspaper=screen&&screen->kind==ObjectScreen::Newspaper;if(screen)overlayMovie=screen->movie;
+    keypad=screen&&screen->kind==ObjectScreen::Keypad;newspaper=screen&&screen->kind==ObjectScreen::Newspaper;ebook=screen&&screen->kind==ObjectScreen::EBook;if(screen)overlayMovie=screen->movie;
     overlay=overlayMovie!=0;modal=pause;healthHud=overlayMovie==87489;subtitleHud=overlayMovie==87504;
     context=deviceContext;if(!context)return false;context->AddRef();
     auto file=[&](const char* path){auto* fs=cdc::getDefaultFileSystem();uint32_t size=fs->getSize(path);if(!size||size==UINT32_MAX||size>256*1024*1024){error=std::string("UI archive file missing or over budget: ")+path;return std::vector<char>{};}std::unique_ptr<char[]> bytes(cdc::FSHelper_ReadFile(path));if(!bytes){error=std::string("UI archive read failed: ")+path;return std::vector<char>{};}std::vector<char> data(bytes.get(),bytes.get()+size);if(!cdc::drm::unpack(data)){error="UI archive decompression failed";return std::vector<char>{};}return data;};
@@ -77,9 +77,14 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
         };
         addNewsPictures(*screen);
     }
+    if(ebook)player.host.service=[this](const std::string& name,const std::vector<MovieValue>&,MovieValue&,std::string&){
+        if(name=="IReader_StopInteracting"){screenTrigger=UberObjectState::ReaderClosed;return true;}
+        return false;
+    };
     if(!player.start(error)){std::fprintf(stderr,"Movie menu startup: %s\n",error.c_str());return false;}
     if(keypad&&!startKeypad()){std::fprintf(stderr,"Keypad startup: %s\n",error.c_str());return false;}
     if(newspaper&&!startNewspaper(*screen)){std::fprintf(stderr,"Newspaper startup: %s\n",error.c_str());return false;}
+    if(ebook&&!startEBook(*screen)){std::fprintf(stderr,"E-book startup: %s\n",error.c_str());return false;}
     if(healthHud&&!player.runtime.setVariable("_root.mainHealthBar_mc.energyBar_mc._visible",MovieValue(false),error)){
         std::fprintf(stderr,"Health HUD energy placeholder: %s\n",error.c_str());return false;
     }
@@ -131,6 +136,21 @@ bool EngineMenu::startNewspaper(const ObjectScreen& screen){
     const NewsReader::Text texts{text(page.name),text(page.headline),text(page.text),text(page.secondHeadline),text(page.secondText)};
     return NewsReader::open(player,page.headline?&texts:nullptr,newsPictures,newsAds,error);
 }
+bool EngineMenu::startEBook(const ObjectScreen& screen){ // 0x7F05F0. SetReadableData also opens the book
+    if(!screen.book.title||!screen.book.text){error="e-book has no reader content";return false;}
+    for(unsigned frame=0;frame<2;++frame)if(!player.advance(1./30,error))return false;
+    const char* title=localstr_get(screen.book.title),*body=localstr_get(screen.book.text);
+    if(!title||!body||!*title||!*body){error="e-book localized text is missing";return false;}
+    MovieValue ignored;
+    if(!player.runtime.invokeMethod("_root.IReader_mc.SetReadableData",{MovieValue(std::string(title)),MovieValue(std::string(body))},ignored,player.report)){
+        error=player.report.status;return false;
+    }
+    // Its buttons show themselves as they are made. This hides those of a gamepad again
+    if(!player.runtime.invokeMethod("_root.IReader_mc.IScaleformInterface_onControllerStatusChanged",{},ignored,player.report)){
+        error=player.report.status;return false;
+    }
+    return true;
+}
 EngineMenu::Placement EngineMenu::placement(double width,double height)const{
     double stageWidth=1280,stageHeight=720,part=1;
     if(keypad){ // made for the device itself, so it is a square. Only used if that has no place for it, see DeviceScreen
@@ -146,7 +166,7 @@ void EngineMenu::message(uint32_t message,uintptr_t wparam,intptr_t lparam){
     if(!ready)return;if(message==WM_KILLFOCUS){if(pauseSession)pauseSession->releaseInput();return;}MovieInput input;
     if(message==WM_KEYDOWN||message==WM_SYSKEYDOWN||message==WM_KEYUP||message==WM_SYSKEYUP){input.kind=message==WM_KEYDOWN||message==WM_SYSKEYDOWN?MovieInput::KeyDown:MovieInput::KeyUp;input.code=unsigned(wparam);}
     else if(message==WM_MOUSEMOVE||message==WM_LBUTTONDOWN||message==WM_LBUTTONUP){input.kind=message==WM_MOUSEMOVE?MovieInput::MouseMove:message==WM_LBUTTONDOWN?MovieInput::MouseDown:MovieInput::MouseUp;auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);if(place.width<=0||place.height<=0)return;pointerX=(GET_X_LPARAM(lparam)-place.x)*place.stageWidth/place.width;pointerY=(GET_Y_LPARAM(lparam)-place.y)*place.stageHeight/place.height;if(worldPointer){float uv[2]{-1,-1};if(!worldPointer(GET_X_LPARAM(lparam)/viewport->Size.x,GET_Y_LPARAM(lparam)/viewport->Size.y,uv))uv[0]=uv[1]=-1;pointerX=uv[0]*place.stageWidth;pointerY=uv[1]*place.stageHeight;}input.x=pointerX;input.y=pointerY;}
-    else if(message==WM_MOUSEWHEEL){input.kind=MovieInput::MouseWheel;input.wheel=GET_WHEEL_DELTA_WPARAM(wparam)/WHEEL_DELTA;if(newspaper)input.wheel=-input.wheel; /* its movie takes positive as down */ input.x=pointerX;input.y=pointerY;}else return;
+    else if(message==WM_MOUSEWHEEL){input.kind=MovieInput::MouseWheel;input.wheel=GET_WHEEL_DELTA_WPARAM(wparam)/WHEEL_DELTA;if(newspaper||ebook)input.wheel=-input.wheel; /* their movies take positive as down */ input.x=pointerX;input.y=pointerY;}else return;
     if(pauseSession&&pauseSession->showing()&&input.kind==MovieInput::KeyDown&&(input.code==13||input.code==65)&&(lparam&(intptr_t(1)<<30)))return;
     if(pauseSession&&!pauseSession->allowInput(input))return;
     bool wasModal=pauseSession&&pauseSession->showing();

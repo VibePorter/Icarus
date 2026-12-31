@@ -467,6 +467,12 @@ bool UberObjectComposite::OpenScreen(uint32_t index, int32_t screen) { // 0x708B
 		if (!paper || !SCREEN_ChooseNews(*paper, opened.news))
 			fprintf(stderr, "Newspaper %x: it has no articles\n", instance->introUniqueID);
 	}
+	if (kind == ObjectScreen::EBook) {
+		if (auto *book = extra && extra->ireader ? cdc::getDtp<dtp::IReader>(extra->ireader) : nullptr)
+			opened.book = {book->stridx_title, book->stridx_text};
+		else
+			fprintf(stderr, "E-book %x: reader record %x is missing\n", instance->introUniqueID, extra ? extra->ireader : 0);
+	}
 	SCREEN_Open(std::move(opened));
 	return true;
 }

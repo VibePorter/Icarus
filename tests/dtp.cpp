@@ -106,7 +106,10 @@ static std::vector<Part> fixture() {
     paper.local(0x54, 0x64), paper.put(0x58, 91);
     paper.local(0x5C, 0x69), paper.put(0x60, 92);
     std::memcpy(&paper.bytes[0x64], "news\0more", 10);
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper};
+    Part book{7, 17, std::vector<char>(0x20)};
+    book.put(0, 93u << 16);
+    book.put(8, 94);
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book};
 }
 
 int main() {
@@ -163,14 +166,17 @@ int main() {
         CHECK(paper->mainArticles[0].numImages == 2 && paper->mainArticles[0].images[1].texture == 92 && !std::strcmp(paper->mainArticles[0].images[1].name, "more"));
         CHECK(paper->secondaryArticles[0].stridx_headline == 84 && paper->secondaryArticles[0].hasCondition && paper->secondaryArticles[0].conditionType == 3);
         CHECK(paper->ads[0].texture == 90 && !std::strcmp(paper->ads[0].name, "news"));
+        auto *book = getDtp<dtp::IReader>(17);
+        CHECK(book && book->stridx_title == 93 && book->stridx_text == 94);
         first.clear();
         CHECK(getDtp<LogicInputBlob>(1) == logic);
+        CHECK(getDtp<dtp::IReader>(17) == book);
 #ifdef ICARUS_NATIVE_RESOURCES
         CHECK(getDtp<dtp::IntermediateMesh>(5)->pRenderModel == later.get(9)->wrapped());
 #endif
         CHECK(getDtp<dtp::TvShow>(9)->ptr->ptr->ptr->soundPlexDtp == 56);
         later.clear();
-        CHECK(!getDtp<LogicInputBlob>(1) && !getDtp<dtp::TvShow>(9));
+        CHECK(!getDtp<LogicInputBlob>(1) && !getDtp<dtp::TvShow>(9) && !getDtp<dtp::IReader>(17));
     }
 
     if (native) {
@@ -182,8 +188,10 @@ int main() {
         parts[2].put(0x2C, 500);
         parts[10].put(4, 3);
         parts[15].put(0x14, 99); // more pictures than there are
+        parts[16].bytes.resize(0x1C); // incomplete iReader record
         load(record, parts);
         CHECK(!getDtp<dtp::Newspaper>(16));
+        CHECK(!getDtp<dtp::IReader>(17));
         CHECK(!getDtp<LogicInputBlob>(1) && !getDtp<dtp::Pickup>(2) && !getDtp<dtp::Objective>(3) && !getDtp<dtp::Scenario>(11));
     }
 }

@@ -40,6 +40,7 @@ int main(){
     integer(code,3);str(code,"created");integer(code,2);root(code);str(code,"createEmptyMovieClip");code.push_back(0x52);code.push_back(0x17);
     root(code);str(code,"created");code.push_back(0x4e);str(code,"_x");integer(code,12);code.push_back(0x4f);code.push_back(0);
     add(movie,12,code);MovieRuntime runtime;StartupReport report;CHECK(runtime.load(movie,error)&&runtime.start(report));auto* retained=runtime.scene();CHECK(retained->get(retained->child(1,"label"))->text=="AA");
+    MovieValue format;CHECK(runtime.invokeMethod("_root.label.getTextFormat",{},format,report)&&format.type==MovieValue::Object&&format.members.at("size").number==5);
     CHECK(retained->get(retained->child(1,"created"))->placement.matrix.x==240);CHECK(!runtime.start(report)&&report.status.find("already attempted")!=std::string::npos);CHECK(runtime.snapshot(frame,error));
     CHECK(runtime.setVariable("_root.label._width",MovieValue(12.),error));CHECK(runtime.setVariable("_root.label._height",MovieValue(15.),error));
     const auto* sized=runtime.scene()->get(runtime.scene()->child(1,"label"));CHECK(sized->placement.matrix.a==1&&sized->placement.matrix.d==1&&sized->resized&&sized->box[1]-sized->box[0]==240&&sized->box[3]-sized->box[2]==300);
@@ -65,6 +66,10 @@ int main(){
     CHECK(layoutText(signedDictionary.texts.at(7),font,"A",layout,error)&&layout.glyphs[0].x==36);
     field.align=1;CHECK(layoutText(field,font,"A",layout,error)&&layout.glyphs[0].x==60);field.align=2;CHECK(layoutText(field,font,"A",layout,error)&&layout.glyphs[0].x==50);
     field.align=0;field.flags|=0x2000;CHECK(layoutText(field,font,"A\r\nA",layout,error)&&layout.lines==2&&layout.glyphs[1].y==220);
+    // The height of a text has no space below its last line. A tab is as wide as a space
+    field.leading=40;CHECK(layoutText(field,font,"A\nA",layout,error)&&layout.height==280&&layout.textHeight==240);field.leading=0;
+    CHECK(!layoutText(field,font,"A\tA",layout,error));
+    auto withSpace=font;withSpace.glyphs.push_back({' ',50,{}});CHECK(layoutText(field,withSpace,"A\tA",layout,error)&&layout.glyphs.size()==3&&layout.glyphs[2].x==190);
     CHECK(!layoutText(field,font,"B",layout,error));CHECK(!layoutText(field,font,"\xc0\x80",layout,error));CHECK(!layoutText(field,font,"\xed\xa0\x80",layout,error));CHECK(!layoutText(field,font,"\xe2",layout,error));CHECK(!layoutText(field,font,"AA",layout,error,1));
     field.flags|=2;CHECK(!layoutText(field,font,"A",layout,error));CHECK(layoutText(field,font,"",layout,error));
     HtmlText decoded;field.flags|=2;field.color={255,255,255,255};

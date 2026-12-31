@@ -11,6 +11,7 @@ struct IntermediateMesh;
 struct Keycode;
 struct ScaleformScreen;
 struct Newspaper;
+struct IReader;
 struct EMail;
 struct TvProgram;
 struct TvShow;
@@ -37,6 +38,7 @@ std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Intermedi
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Keycode*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::ScaleformScreen*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Newspaper*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::IReader*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::EMail*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::TvProgram*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::TvShow*);

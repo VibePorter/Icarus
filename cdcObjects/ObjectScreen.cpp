@@ -26,6 +26,7 @@ ObjectScreen::Kind SCREEN_GetKind(const char *path) {
 	static constexpr struct { const char *folder; ObjectScreen::Kind kind; } kinds[] = {
 		{"scaleform\\inworld\\keypads\\", ObjectScreen::Keypad},
 		{"scaleform\\inworld\\readables\\newsreader\\", ObjectScreen::Newspaper},
+		{"scaleform\\inworld\\readables\\ireader\\", ObjectScreen::EBook},
 	};
 	for (auto& entry : kinds)
 		if (path && !std::strncmp(path, entry.folder, std::strlen(entry.folder)))
@@ -34,7 +35,7 @@ ObjectScreen::Kind SCREEN_GetKind(const char *path) {
 }
 
 uint32_t SCREEN_ClosedTrigger(ObjectScreen::Kind kind) {
-	return kind == ObjectScreen::Newspaper ? UberObjectState::ReaderClosed : UberObjectState::ScreenClosed;
+	return kind == ObjectScreen::Newspaper || kind == ObjectScreen::EBook ? UberObjectState::ReaderClosed : UberObjectState::ScreenClosed;
 }
 
 bool SCREEN_Accepts(const ObjectScreen& screen, const std::string& code) {

@@ -65,7 +65,8 @@ int main(int argc, char **argv) {
 			"  --wait frames    play so many frames\n"
 			"  --shot file.png  save the picture at this point\n"
 			"  --tree path      print the clips below a path, such as _root\n"
-            "  --catalog text   print localization keys containing text, or matching values\n";
+            "  --catalog text   print localization keys containing text, or matching values\n"
+			"  --ebook title|body  open the supplied iReader movie with synthetic text\n";
 		return 2;
 	}
 	MoviePlayer player;
@@ -81,6 +82,7 @@ int main(int argc, char **argv) {
 	PauseSession pause(player.runtime,player.file());
     player.host.service = [&](const std::string& name,const std::vector<MovieValue>&,MovieValue&,std::string&){
         if(movieId==87518&&pause.request(name))return true;
+        if(name=="IReader_StopInteracting"){std::cout<<"reader closed\n";return true;}
         if(name!="MainMenu_StartNewGame"&&name!="MainMenu_ExitGame")return false;
         std::cout<<"requested action: "<<name<<'\n';return true;
     };
@@ -142,6 +144,16 @@ int main(int argc, char **argv) {
 			wait = 5;
 		} else if (mode == "--wait") wait = unsigned(std::stoul(value));
 		else if(mode=="--catalog") {for(const auto* catalog:{&player.host.globalStrings,&player.host.menuStrings})for(const auto& item:*catalog)if(item.first.find(value)!=std::string::npos||item.second==value)std::cout<<item.first<<" = "<<item.second<<'\n';}
+		else if(mode=="--ebook") {
+			const auto split=value.find('|');if(split==std::string::npos)return 2;
+			MovieValue ignored;
+			if(!player.runtime.invokeMethod("_root.IReader_mc.SetReadableData",{MovieValue(value.substr(0,split)),MovieValue(value.substr(split+1))},ignored,player.report)){
+				error=player.report.status;return fail(what);
+			}
+			if(!player.runtime.invokeMethod("_root.IReader_mc.IScaleformInterface_onControllerStatusChanged",{},ignored,player.report)){
+				error=player.report.status;return fail(what);
+			}
+		}
         else if (mode != "--shot" && mode != "--tree") return 2;
 		for (const auto &item : inputs) {
             if(movieId==87518&&!pause.allowInput(item))continue;

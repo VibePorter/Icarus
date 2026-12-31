@@ -287,6 +287,15 @@ struct Newspaper { // for example DTP 7CE4
 	uint32_t numAds; // 14
 	NewsImage *ads; // 18
 };
+
+// The ireader_database record is 0x20 bytes on disk. Only the title and text are used.
+// TODO: experience for the first reading (C) and a list of ids (10, 14), see 0x7F05F0
+struct IReader {
+	uint16_t stridx_author, stridx_title; // 0, 2. Few have an author, and the reader doesn't show it
+	uint32_t number; // 4, 1 to 1D for those that give experience. All read is an achievement
+	uint16_t stridx_text; // 8
+};
+static_assert(offsetof(IReader, stridx_title) == 2 && offsetof(IReader, stridx_text) == 8);
 static_assert(sizeof(void*) != 4 || (sizeof(NewsArticle) == 0x14 && sizeof(NewsMainArticle) == 0x1C && sizeof(Newspaper) == 0x1C));
 
 struct UberObjectLink {
@@ -328,7 +337,7 @@ struct IntroDataUberObject {
 	uint8_t byte58; // 58, a bool for scripts, see uberobjectbase 15. Only in types with links
 	uint8_t gap59[3];
 	uint32_t keycode; // 5C
-	uint8_t gap60[4];
+	uint32_t ireader; // 60, DTP id in ireader_database.drm
 	Newspaper *newspaper; // 64
 	UberObjectLink *links; // 68
 	Loot *loot; // 6C

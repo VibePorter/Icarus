@@ -672,7 +672,8 @@ static void screens() {
 
 static void newspapers() {
     constexpr uint32_t READ = UberObjectState::ReaderClosed;
-    CHECK(SCREEN_ClosedTrigger(ObjectScreen::Newspaper) == READ && SCREEN_ClosedTrigger(ObjectScreen::Keypad) == UberObjectState::ScreenClosed);
+    CHECK(SCREEN_ClosedTrigger(ObjectScreen::Newspaper) == READ && SCREEN_ClosedTrigger(ObjectScreen::EBook) == READ && SCREEN_ClosedTrigger(ObjectScreen::Keypad) == UberObjectState::ScreenClosed);
+    CHECK(SCREEN_GetKind("scaleform\\inworld\\readables\\ireader\\ireader") == ObjectScreen::EBook);
     Object o;
     Section reader{{{{0}}, {{1}, {{0x26, {0, 1}}}, {{0x27, {0}}}}}, {{0x13, 1}, {READ, 0}}};
     o.sections = {reader};

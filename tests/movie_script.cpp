@@ -70,6 +70,11 @@ static void values() {
 	code.number(3); code.number(5); code.method("Math", "min", 2); code.trace();
 	code.number(3); code.number(5); code.method("Math", "max", 2); code.trace();
 	CHECK(run(code).traces == Lines({"false", "false", "3", "NaN", "3", "5"}));
+	Script lengths;
+	lengths.str("A"); lengths.op(0x14); lengths.trace();
+	lengths.str("\xC3\xA9"); lengths.op(0x14); lengths.trace();
+	lengths.str("\xF0\x9F\x98\x80"); lengths.op(0x14); lengths.trace();
+	CHECK(run(lengths).traces == Lines({"1", "1", "2"}));
 
 	// Unknown functions, methods and classes give undefined and are named once.
 	Script unknown;

@@ -22,7 +22,7 @@ class EngineMenu {
     std::unique_ptr<Dx11MovieRenderer> gpu;
 #endif
     std::string error;
-    bool ready=false,overlay=false,modal=false,healthHud=false,healthInitialized=false,subtitleHud=false,keypad=false,newspaper=false;
+    bool ready=false,overlay=false,modal=false,healthHud=false,healthInitialized=false,subtitleHud=false,keypad=false,newspaper=false,ebook=false;
     std::string subtitle;
     double subtitleQuiet=1; // seconds since the last one was taken away
     std::array<double,3> lastHealth{};
@@ -34,7 +34,7 @@ public:
     EngineMenu();
     ~EngineMenu();
     bool initialize(ID3D11DeviceContext*,bool pause=false,uint32_t overlayMovie=0,MenuSettings* settings=nullptr,const ObjectiveManager* objectives=nullptr,const ObjectScreen* screen=nullptr);
-    // Of a keypad or a newspaper: the trigger for its object once the player is done with it, see UberObjectState::ScreenTrigger. Else 0
+    // Of an in-world screen: the trigger for its object once the player is done with it, see UberObjectState::ScreenTrigger. Else 0
     uint32_t screenTrigger=0;
     const std::string& failureReason()const{return error;}
     bool resumeRequested=false;
@@ -59,6 +59,7 @@ private:
     std::vector<std::string> newsPictures,newsAds;
     void addNewsPictures(const ObjectScreen&);
     bool startNewspaper(const ObjectScreen&);
+    bool startEBook(const ObjectScreen&);
     // Where the picture is in the window, and how large the stage is
     struct Placement{double x,y,width,height,stageWidth,stageHeight;};
     Placement placement(double width,double height)const;

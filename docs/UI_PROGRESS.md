@@ -841,7 +841,7 @@ Differs from retail or is unknown:
 * The movie takes a positive wheel as down, so the sign is changed for it. What
   retail passes is unknown.
 * Filters are not drawn.
-* E-books (`ebook_a`) use another movie and still do nothing.
+* E-books (`ebook_a`) used another movie and were missing at this stage; see the later E-books section.
 
 Checks: `uber_objects`, `dtp_layout`, `intro_layout`, `movie_runtime` and
 `movie_script` have synthetic cases. CTest passed 48/48 on x64 and 50/50 on Win32,
@@ -860,3 +860,76 @@ callbacks got no parameters: no picture was hidden after loading, and both timer
 moved the headline on. `arguments` is an array now (`movie_script` has a case). In
 the probe the two pictures take turns at 30, 60 and 144 frames a second, and seven
 pictures of other menus are unchanged. **The change has not been seen in the game.**
+
+## E-books (2026-12-31)
+
+The ebook object uses the same open/close lifecycle as the newspaper and sends
+reader-closed trigger `0x15`. In the first level, intro extra data at `+0x60`
+names an iReader DTP record. The record in `ireader_database.drm` has localized
+title and body indices at `+2` and `+8`. The database stays loaded while the
+engine runs. On x64 the converter validates the 0x20-byte record; Win32 keeps
+the serialized offsets. Missing records or strings are reported rather than
+replaced with sample text.
+
+The authored `ireader` movie takes the text through `SetReadableData`, which
+also opens the book; `IReader_StopInteracting` closes the object. Its text
+pagination also needed AVM1 StringLength and the text field's
+`getTextFormat().size`. Only that size property is implemented.
+
+DXHRDC.exe (0x7F05F0) confirms the title and text offsets. It uses more of the
+record, which is missing here: the experience for the first reading at `+0xC` (200
+in books numbered 1 to 0x1D at `+4`; having read all of them is an achievement), a
+list of ids at `+0x10`, and it keeps the book in a log. The author at `+0` is set
+in 6 of the 163 books, and that function doesn't pass it to the movie.
+
+A review with the installed movie and all 163 installed books found and fixed:
+
+* Two books did not open, because fonts have no tab. A tab is now as wide as a
+  space; tab stops are missing.
+* `textHeight` counted the space below the last line. The movie adds 5.18 to the
+  height of one line to get 13 lines a page, so Scaleform leaves it out. Before,
+  a page had 15 lines, and the last one crossed the page bar.
+* The gamepad's button was shown next to the one for the mouse. The movie's own
+  `onControllerStatusChanged`, which retail calls too, hides it.
+* The book was opened twice, and the mouse wheel turned the pages backwards.
+
+All 163 books then opened and closed in the probe, 7 pictures of other menus and
+2 of the newspaper stayed the same, and CTest passed 48/48 on x64 and 50/50 on
+Win32, AddressSanitizer 44/44 and 46/46. The rest of this section is from before
+the review.
+
+The synthetic checks cover the DTP and intro offsets, missing/truncated records,
+shared load/unload, screen kind and trigger, UTF-16 string length, and the text
+format size. A movie-only probe with original synthetic text showed the title
+and body, advanced the page counter from `01 / 11` to `02 / 11`, and called the
+close service on Escape. It used locally owned movie files and kept temporary
+copies outside the checkout. The engine was built for x64; it was not run.
+No in-game or other end-to-end check was run. In-game placement, input, and
+reader sound remain unverified.
+
+Commands and results (MSVC 19.44, RelWithDebInfo for regular tests, Debug
+`/fsanitize=address /Zi` for sanitizer tests; Rust off):
+
+```text
+cmake -S tests -B build-tests-ebook -G "Visual Studio 17 2022" -A x64 -DCMAKE_CONFIGURATION_TYPES=RelWithDebInfo
+cmake --build build-tests-ebook --config RelWithDebInfo -j 2
+ctest --test-dir build-tests-ebook -C RelWithDebInfo --output-on-failure -j 4
+# 44/44 passed
+
+# From the x86 MSVC developer shell:
+cmake -S tests -B build-tests-ebook-x86-ninja -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build-tests-ebook-x86-ninja -j 3
+ctest --test-dir build-tests-ebook-x86-ninja --output-on-failure -j 4
+# 46/46 passed
+
+# Repeat in the matching x64 and x86 MSVC developer shells, changing 64 to 86:
+cmake -S tests -B build-tests-ebook-asan64 -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="/fsanitize=address /Zi" -DCMAKE_C_FLAGS="/fsanitize=address /Zi"
+cmake --build build-tests-ebook-asan64 --target dtp_checks intro_checks uber_checks movie_script movie_runtime -j 3
+ctest --test-dir build-tests-ebook-asan64 -R "dtp_layout|intro_layout|uber_objects|movie_script|movie_runtime" --output-on-failure
+# 5/5 passed on each width
+```
+
+The first x64 full build with `-j 8` hit MSVC PDB error C1090; `-j 2`
+completed it. The first Win32 full build with the Visual Studio generator hit
+an MSBuild condition parser error involving the checkout path; Ninja built and
+ran the full suite. Graphics and in-game checks were left out as requested.

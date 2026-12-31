@@ -1043,6 +1043,11 @@ int spinnyCube(HWND window,
 		0,
 		cdc::FileRequest::NORMAL
 	);
+	auto ireaderDatabase = cdc::ResolveObject::create(
+		"pc-w\\ireader_database.drm",
+		nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+		0, cdc::FileRequest::NORMAL
+	);
 
 	cdc::archiveFileSystem_default->processAll();
 
@@ -2832,7 +2837,7 @@ int spinnyCube(HWND window,
             }
             if(!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&!usesKeypad&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
         }
-        // The keypad or newspaper that the player uses. The world goes on behind it
+        // The keypad or reader that the player uses. The world goes on behind it
         const ObjectScreen* screen=mainMenuActive?nullptr:SCREEN_Get();
         if(keypadMovie&&(!screen||keypadOwner!=std::make_pair(screen->object,screen->section))){
             deviceScreen.Close();keypadMovie.reset();mouseKeyboard->setCursorGrab(mouseLook);
@@ -3823,6 +3828,7 @@ end:
 	// maybe it's bad to bypass ObjectManager
 	globalLoadingResolveObject->Release();
 	emailDatabase->Release();
+	ireaderDatabase->Release();
 	obj5->Release();
 	obj4->Release();
 	obj3->Release();

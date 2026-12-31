@@ -73,7 +73,7 @@ struct Property {
     uint64_t order=0; // when it was added to its object; for..in depends on it
 };
 struct Object{
-    enum Native{None,ObjectConstructor,ArrayConstructor,RegisterClass,MovieClipConstructor,CreateEmpty,AttachMovie,RemoveClip,Play,Stop,GetDepth,NextDepth,GotoPlay,GotoStop,AddProperty,SetPropFlags,AddListener,RemoveListener,Broadcast,InitBroadcaster,SetFocus,GetFocus,SuperConstructor,ExternalCallback,ExternalCall,HostService,ObjectValueOf,ObjectToString,ArrayJoin,FunctionCall,FunctionApply,FunctionToString,ClipToString,MathFunction,PrimitiveFunction,GetTimer,ArrayMethod,LocalToGlobal,GlobalToLocal,StringMethod,PrimitiveToString,ColorTransformConstructor,TransformConstructor,MatrixConstructor,KeyCode,KeyAscii,KeyIsDown,MouseShow,MouseHide,HitTest,ClipLoaderConstructor,LoadClip,UnloadClip,SwapDepths,SetTimer,ClearTimer} native=None;
+    enum Native{None,ObjectConstructor,ArrayConstructor,RegisterClass,MovieClipConstructor,CreateEmpty,AttachMovie,RemoveClip,Play,Stop,GetDepth,NextDepth,GotoPlay,GotoStop,AddProperty,SetPropFlags,AddListener,RemoveListener,Broadcast,InitBroadcaster,SetFocus,GetFocus,SuperConstructor,ExternalCallback,ExternalCall,HostService,ObjectValueOf,ObjectToString,ArrayJoin,FunctionCall,FunctionApply,FunctionToString,ClipToString,MathFunction,PrimitiveFunction,GetTimer,ArrayMethod,LocalToGlobal,GlobalToLocal,StringMethod,PrimitiveToString,ColorTransformConstructor,TransformConstructor,MatrixConstructor,KeyCode,KeyAscii,KeyIsDown,MouseShow,MouseHide,HitTest,GetTextFormat,ClipLoaderConstructor,LoadClip,UnloadClip,SwapDepths,SetTimer,ClearTimer} native=None;
     std::map<std::string,Property> props;size_t prototype=0;
     bool array=false;
     std::vector<size_t> interfaces;
@@ -328,7 +328,8 @@ struct Machine {
             if(name=="_width"||name=="_height"){std::array<double,4> box;std::string error;bool valid=scene->bounds(*dictionary,node->id,box,error);need(valid,error);return Value::num((name=="_width"?box[1]-box[0]:box[3]-box[2])/20);}
             const auto& m=node->placement.matrix;if(name=="_xscale")return Value::num(std::hypot(m.a,m.b)*100);if(name=="_yscale")return Value::num(std::hypot(m.c,m.d)*100);if(name=="_rotation")return Value::num(std::atan2(m.b,m.a)*180/3.141592653589793);
             if(node->textField&&name=="text")return string(node->text);
-            if(node->textField&&(name=="textWidth"||name=="textHeight")){TextField field=textFields.at(node->id);auto font=fonts.find(field.font);need(font!=fonts.end(),"TextField measurement font not bound");TextLayout layout;std::string error;bool valid=layoutText(field,font->second,node->text,layout,error);need(valid,error);return Value::num((name=="textWidth"?layout.width:layout.height)/20);}
+            if(node->textField&&name=="getTextFormat")return native(Object::GetTextFormat);
+            if(node->textField&&(name=="textWidth"||name=="textHeight")){TextField field=textFields.at(node->id);auto font=fonts.find(field.font);need(font!=fonts.end(),"TextField measurement font not bound");TextLayout layout;std::string error;bool valid=layoutText(field,font->second,node->text,layout,error);need(valid,error);return Value::num((name=="textWidth"?layout.width:layout.textHeight)/20);}
             if(node->textField&&name=="htmlText"){auto html=htmlSources.find(node->id);return string(html==htmlSources.end()?node->text:html->second);}
         }
         const auto* property=findProperty(v,name);if(!property){if(current->clip){size_t child=scene->child(current->clip,name);if(child)return clipValue(child);}return {};}
@@ -495,6 +496,15 @@ struct Machine {
         if(fn.native==Object::KeyCode)return Value::num(lastKey);if(fn.native==Object::KeyAscii)return Value::num(lastAscii);if(fn.native==Object::KeyIsDown){need(args.size()==1,"Key.isDown arguments");return Value::boolean(pressedKeys.count(unsigned(count(args[0],255)))!=0);}
         if(fn.native==Object::MouseShow||fn.native==Object::MouseHide){bool previous=mouseVisible;mouseVisible=fn.native==Object::MouseShow;return Value::num(previous?1:0);}
         if(fn.native==Object::HitTest){need(args.size()==2||args.size()==3,"hitTest point arguments");if(args.size()==3)need(!truth(args[2]),"shape-accurate hitTest pending");size_t id=object(self).clip;need(id,"hitTest receiver");return Value::boolean(pointInClip(id,number(args[0]),number(args[1])));}
+        if(fn.native==Object::GetTextFormat){
+            // The iReader asks only for size to count lines; other TextFormat fields are pending.
+            need(args.size()<=2&&self.type==Value::Object,"getTextFormat arguments");
+            size_t id=object(self).clip;
+            need(id&&scene->get(id)&&scene->get(id)->textField,"getTextFormat receiver");
+            Value format=Value::obj(create());
+            defineValue(format,"size",Value::num(textFields.at(id).height/20.));
+            return format;
+        }
         if(fn.native==Object::ColorTransformConstructor){need(args.size()<=8,"ColorTransform arguments");ColorTransform color;for(size_t i=0;i<args.size();++i)(i<4?color.multiply[i]:color.add[i-4])=number(args[i]);return colorValue(color);}
         if(fn.native==Object::TransformConstructor){need(args.size()==1&&args[0].type==Value::Object&&object(args[0]).clip,"Transform requires a display instance");Value value=Value::obj(create());object(value).kind=Object::TransformValue;object(value).transformClip=object(args[0]).clip;return value;}
         if(fn.native==Object::MatrixConstructor){need(args.size()<=6,"Matrix arguments");Value value=Value::obj(create());object(value).kind=Object::MatrixValue;unsigned i=0;for(const auto* key:{"a","b","c","d","tx","ty"}){defineValue(value,key,i<args.size()?args[i]:Value::num(i==0||i==3?1:0));++i;}return value;}
@@ -625,6 +635,7 @@ struct Machine {
             case 0x46:case 0x55:{Value receiver=pop(frame);if(i.op==0x46)receiver=variable(frame,text(receiver));auto names=receiver.type==Value::Null||receiver.type==Value::Undefined?std::vector<std::string>{}:enumerate(receiver);need(frame.stack.size()<limits.stack&&names.size()<=limits.stack-frame.stack.size()-1,"AVM1 operand stack budget");Value end;end.type=Value::Null;push(frame,end);for(const auto& name:names)push(frame,string(name));break;}
             case 0x44:{Value v=pop(frame);std::string type=v.type==Value::Undefined?"undefined":v.type==Value::Boolean?"boolean":v.type==Value::Number?"number":v.type==Value::String?"string":"object";if(v.type==Value::Object&&(object(v).function||object(v).native!=Object::None))type="function";push(frame,string(type));break;}
             case 0x12:push(frame,Value::boolean(!truth(pop(frame))));break;
+            case 0x14:push(frame,Value::num(double(utf16(text(pop(frame))).size())));break; // StringLength, in UTF-16 code units
             case 0x34:push(frame,Value::num(milliseconds));break;
             case 0x18:push(frame,signedNumber(unsignedNumber(pop(frame))));break;
             case 0x60:case 0x61:case 0x62:case 0x63:case 0x64:case 0x65:{uint32_t b=unsignedNumber(pop(frame)),a=unsignedNumber(pop(frame)),n=b&31,result=0;if(i.op==0x60)result=a&b;else if(i.op==0x61)result=a|b;else if(i.op==0x62)result=a^b;else if(i.op==0x63)result=a<<n;else if(i.op==0x65)result=a>>n;else result=n?(a>>n)|((a&0x80000000u)?(~uint32_t(0)<<(32-n)):0):a;push(frame,i.op==0x65?Value::num(result):signedNumber(result));break;}
