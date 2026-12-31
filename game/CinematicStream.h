@@ -10,7 +10,7 @@
 // first segment of the last kind begins with a description of who has which channels. Each has one frame,
 // where a channel is a number that is stored only when it changes.
 //
-// Only the camera is evaluated so far. People and objects are described, but their channels aren't used.
+// Faces and the extra channels of cameras aren't evaluated.
 
 class CinematicSource {
 public:
@@ -20,8 +20,15 @@ public:
 
 // Where the level has the object that a cinematic is placed at
 struct CinematicPlace {
-	float rotation[3]; // Euler angles
+	float rotation[3]; // Euler angles, in the order of Matrix::Build_XYZOrder
 	float position[3];
+};
+
+// How a segment of a model follows a cinematic
+struct CinematicBone {
+	int32_t source; // index of the bone in the cinematic, -1 if it isn't there. Such a segment follows its parent
+	int32_t parent; // an earlier segment, or -1
+	float pivot[3]; // from the parent
 };
 
 struct CinematicView {
@@ -35,7 +42,15 @@ class CinematicStream {
 public:
 	// `unit` and `object` are indices into the list of ids of the cinematic, see CinematicIds
 	struct Anchor { int32_t unit, object; uint32_t channel; };
-	struct Actor { int32_t object; uint32_t bones, channel; };
+	struct Actor {
+		int32_t object;
+		int32_t section; // of an uber object, or -1
+		uint32_t bones, channel;
+		std::vector<cdc::Matrix> bind; // for each bone
+		int32_t endUnit = 0; // the one of the anchor that `end` is relative to, or another number if it is absolute
+		CinematicPlace end {};
+		bool hasEnd = false;
+	};
 	struct Camera { uint32_t channel; };
 
 	std::vector<Anchor> anchors;
@@ -55,6 +70,14 @@ public:
 
 	// `fraction` is how much of the way to the next frame is done. False without a camera or frame.
 	bool View(float fraction, CinematicView& view) const;
+
+	// Writes the matrix of each segment. False and nothing is written without a frame or usable bones.
+	bool Pose(const Actor& actor, float fraction, const std::vector<CinematicBone>& bones, cdc::Matrix *matrices) const;
+	bool IsShown(const Actor& actor) const;
+	// Where its first bone is in the level
+	bool Where(const Actor& actor, float fraction, CinematicPlace& place) const;
+	// Where the file wants it after the end. `anchor` is the place of the object of endUnit, or null
+	bool End(const Actor& actor, const CinematicPlace *anchor, CinematicPlace& place) const;
 
 private:
 	struct Channel {
@@ -77,7 +100,12 @@ private:
 	bool Next(Segment& segment);
 	bool Describe(const char *data, uint32_t size, uint32_t& end);
 	bool Decode(const char *data, uint32_t size);
+	cdc::Matrix Local(uint32_t channel, float fraction, float *scale) const;
 };
+
+CinematicPlace CinematicPlaceOf(const cdc::Matrix& matrix); // without its scale
 
 // The root of the resource of a cinematic: another id, the size of the list with this word, then the ids
 bool CinematicIds(const std::vector<uint32_t>& root, std::vector<uint32_t>& ids);
+// The ids of the bones of each actor follow
+bool CinematicBoneIds(const std::vector<uint32_t>& root, std::vector<std::vector<uint32_t>>& bones);

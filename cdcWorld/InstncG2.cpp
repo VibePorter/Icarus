@@ -8,6 +8,8 @@
 
 namespace cdc {
 
+bool (*g_poseInstance)(Instance *instance, Matrix *matrices) = nullptr;
+
 static void NonAnimatedRebuild(Matrix *matrices, dtp::Model *model) { // guessed name
 	uint32_t numSegments = model->GetNumSegments();
 	Segment *segments = model->GetSegmentList();
@@ -77,6 +79,8 @@ void G2Instance_RebuildTransforms(Instance *instance) { // line 386/404
 
 		if (instance->enableOverridePose) {
 			instance->BuildEditorTransforms(matrices);
+
+		} else if (g_poseInstance && g_poseInstance(instance, matrices)) { // 0x60DD2E
 
 		} else if (AnimComponentV2 *ac2 = instance->animComponentV2) {
 			ac2->matrices = matrices;

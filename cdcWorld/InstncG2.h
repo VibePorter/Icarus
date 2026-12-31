@@ -6,6 +6,10 @@ namespace cdc {
 
 class Euler;
 class Vector3;
+struct Matrix;
+
+// Writes the matrices of an instance in place of its animation, if it returns true. For cinematics, null without them
+extern bool (*g_poseInstance)(Instance *instance, Matrix *matrices);
 
 void G2Instance_UpdateAllAnimComponents(float frameTime); // HACK
 void G2Instance_BuildAllTransforms(); // guessed name

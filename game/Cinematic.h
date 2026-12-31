@@ -24,6 +24,10 @@ public:
 	virtual bool UnitLoaded(uint16_t unit) = 0;
 	// `event` is a CinematicEvent of a sequencer graph. It must not start or stop any
 	virtual void Happened(CinematicId id, uint32_t event, uint32_t frame) = 0;
+	// Those who are in it stay where it leaves them, instead of going back to where they were
+	virtual void Keep(CinematicId) {}
+	// It no longer moves this instance
+	virtual void Release(CinematicId, uint32_t /*instance*/) {}
 };
 
 class Cinematics {
@@ -37,6 +41,8 @@ public:
 	bool Start(CinematicId id); // loads it first if necessary
 	void Stop(CinematicId id);
 	void Skip(CinematicId id); // 0x47CF80
+	void Keep(CinematicId id) { if (Find(id)) host.Keep(id); } // 0x4D8160
+	void Release(CinematicId id, uint32_t instance) { if (Find(id)) host.Release(id, instance); } // 0x481040
 	void Update(float seconds);
 	void Reset() { loaded.clear(); }
 

@@ -65,6 +65,7 @@ public:
 	void EnableNoDraw();
 	void DisableNoDraw();
 	bool QueryNoDraw() const;
+	void SetCinematicNoDraw(bool noDraw); // independent of the above
 	cdc::RenderModelInstance *getSelectedRMI();
 
 	void GetBoundingVolume(cdc::BasicCullingVolume*) override;

@@ -487,6 +487,11 @@ bool STREAM_IsLoading() { // 0x61E720
 	return false;
 }
 
+// The others wait until a cinematic, graph or script adds them. 0x61E650
+static bool comesWithUnit(const dtp::Intro& intro) {
+	return !(intro.field41 & 0x22);
+}
+
 void STREAM_UpdateScenarioUnits() {
 	bool any = false;
 	for (auto &unit : StreamTracker)
@@ -510,7 +515,7 @@ void STREAM_UpdateScenarioUnits() {
 		unit.introduced = true; // first, scripts of the objects can start and stop scenarios
 		dtp::ADMD *admd = unit.level->admdData; // 0x61E5A0
 		for (uint32_t i = 0; i < admd->numObjects; i++)
-			if (!isPlayer(admd->objects[i].objectListIndex))
+			if (!isPlayer(admd->objects[i].objectListIndex) && comesWithUnit(admd->objects[i]))
 				Instance::IntroduceInstance(&admd->objects[i], unit.StreamUnitID, /*force=*/ false);
 		if (unit.coreUnit->imfShowRange[1]) // if the level shows its own
 			unit.imfShowRange[1] = int(admd->numIMFRefs);
@@ -650,7 +655,8 @@ StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName) { // line 2855
 
 	// HACK: exact way of instantiating differs
 	for (uint32_t i = 0; i < admd->numObjects; i++) {
-		Instance::IntroduceInstance(&admd->objects[i], streamUnit->StreamUnitID, /*force=*/ false);
+		if (isPlayer(admd->objects[i].objectListIndex) || comesWithUnit(admd->objects[i]))
+			Instance::IntroduceInstance(&admd->objects[i], streamUnit->StreamUnitID, /*force=*/ false);
 	}
 	createUnitScript(streamUnit); // it can use them. Retail does both in STREAM_FinishLoad
 	SCENARIO_LevelLoaded(streamUnit); // this as well

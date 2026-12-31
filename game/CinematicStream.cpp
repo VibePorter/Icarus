@@ -94,25 +94,21 @@ void Slerp(const float *a, const float *b, float t, float *q) { // 0x4CF750
 		q[i] /= length;
 }
 
-// Undoes a Transform. False if its scale can't be undone
-bool Invert(const Matrix& m, Matrix& inverse) {
-	inverse = cdc::identity4x4;
-	for (int row = 0; row < 3; row++) {
-		// The rows are perpendicular, since the scale comes after the rotation
-		const float square = m.m[0][row]*m.m[0][row] + m.m[1][row]*m.m[1][row] + m.m[2][row]*m.m[2][row];
-		if (square < 1e-12f)
-			return false;
-		for (int column = 0; column < 3; column++)
-			inverse.m[row][column] = m.m[column][row] / square;
-	}
-	for (int row = 0; row < 3; row++)
-		inverse.m[3][row] = -(inverse.m[0][row]*m.m[3][0] + inverse.m[1][row]*m.m[3][1] + inverse.m[2][row]*m.m[3][2]);
-	return true;
-}
-
 // Channels from the first one of an anchor or a camera
 enum { Scale = 0, Rotation = 3, Position = 6, AnchorChannels = 9, Fov = 9, Flags = 10, CameraChannels = 16 };
 enum { Cut = 1, Active = 4 };
+// Channels from the first one of an actor, then of each of its bones
+enum { ActorFlags = 2, ActorChannels = 3, BoneFlags = 9, BoneChannels = 14 };
+enum { IgnoreParentScale = 1, FollowRoot = 2 };
+
+Matrix PlaceMatrix(const CinematicPlace& place) {
+	Matrix matrix;
+	float angles[4] {place.rotation[0], place.rotation[1], place.rotation[2], 0.f};
+	matrix.Build_XYZOrder(angles);
+	for (int row = 0; row < 3; row++)
+		matrix.m[3][row] = place.position[row];
+	return matrix;
+}
 
 uint32_t Bits(float flags) { return flags > 0.f && flags < 65536.f ? uint32_t(flags) : 0; }
 
@@ -195,11 +191,20 @@ bool CinematicStream::Describe(const char *data, uint32_t bytes, uint32_t& end) 
 			anchors.push_back(anchor);
 	}
 	for (uint32_t i = r.Count(16); i-- && r.good;) {
-		Actor actor {int32_t(r.Word())};
-		r.Word();
-		actor.bones = r.Word();
+		Actor actor {int32_t(r.Word()), int32_t(r.Word()), r.Count(64), 0, {}};
+		// The channel is between the number of bones and their matrices
 		actor.channel = r.Word();
-		r.Skip(actor.bones, 64); // a matrix for each
+		const uint32_t matrices = r.at;
+		r.Skip(actor.bones, 64);
+		if (!r.good)
+			break;
+		actor.bind.resize(actor.bones);
+		Reader bind {data, bytes, matrices};
+		for (cdc::Matrix& matrix : actor.bind)
+			for (auto& column : matrix.m)
+				for (float& number : column)
+					number = bind.Number();
+		r.good = bind.good;
 		const uint32_t blends = r.Word();
 		r.Word();
 		r.Skip(blends, 24);
@@ -224,7 +229,14 @@ bool CinematicStream::Describe(const char *data, uint32_t bytes, uint32_t& end) 
 	}
 	r.Word();
 	if (r.good && r.at < length + 8) // not in all files
-		r.Skip(uint32_t(actors.size()), 28);
+		for (Actor& actor : actors) {
+			for (float& number : actor.end.position)
+				number = r.Number();
+			for (float& number : actor.end.rotation)
+				number = r.Number();
+			actor.endUnit = int32_t(r.Word());
+			actor.hasEnd = true;
+		}
 	end = r.at;
 	channels.assign(r.good ? count : 0, {});
 	return r.good;
@@ -270,17 +282,108 @@ bool CinematicStream::Advance(uint32_t frame) {
 
 void CinematicStream::Place(const Anchor& anchor, const CinematicPlace& place) {
 	const Channel *c = channels.data() + anchor.channel;
-	const float scale[3] {c[Scale].previous, c[Scale + 1].previous, c[Scale + 2].previous};
 	const float euler[3] {c[Rotation].previous, c[Rotation + 1].previous, c[Rotation + 2].previous};
+	const float one[3] {1.f, 1.f, 1.f}; // one file has another scale, which retail ignores (0x4D2030)
 	const float position[3] {c[Position].previous, c[Position + 1].previous, c[Position + 2].previous};
-	const float one[3] {1.f, 1.f, 1.f};
 	float q[4];
-	Matrix inverse;
 	Quaternion(euler, q);
-	if (!Invert(Transform(q, scale, position), inverse))
-		return;
-	Quaternion(place.rotation, q);
-	world = Transform(q, one, place.position) * inverse;
+	Matrix from = Transform(q, one, position), inverse;
+	OrthonormalInverse3x4(&inverse, from);
+	world = PlaceMatrix(place) * inverse; // 0x4816B6
+}
+
+// 0x47D760
+Matrix CinematicStream::Local(uint32_t first, float fraction, float *scale) const {
+	const Channel *c = channels.data() + first;
+	float euler[2][3], ends[2][4], q[4], position[3];
+	for (int i = 0; i < 3; i++) {
+		euler[0][i] = c[Rotation + i].previous;
+		euler[1][i] = c[Rotation + i].current;
+		scale[i] = c[Scale + i].previous * (1 - fraction) + c[Scale + i].current * fraction;
+		position[i] = c[Position + i].previous * (1 - fraction) + c[Position + i].current * fraction;
+	}
+	Quaternion(euler[0], ends[0]);
+	Quaternion(euler[1], ends[1]);
+	Slerp(ends[0], ends[1], fraction, q);
+	return Transform(q, scale, position);
+}
+
+// 0x47DEC0. TODO: the last four channels of a bone, which characters of retail use for something else
+bool CinematicStream::Pose(const Actor& actor, float fraction, const std::vector<CinematicBone>& bones, Matrix *matrices) const {
+	if (channels.empty() || bones.empty() || bones[0].source < 0)
+		return false;
+	for (size_t i = 0; i < bones.size(); i++)
+		if (bones[i].source >= int32_t(actor.bones) || bones[i].parent >= int32_t(i) || (bones[i].parent < 0 && bones[i].source < 0))
+			return false;
+	fraction = std::clamp(fraction, 0.f, 1.f);
+	struct Bone { Matrix world; float scale[3]; };
+	std::vector<Bone> posed(bones.size());
+	for (size_t i = 0; i < bones.size(); i++) {
+		const CinematicBone& bone = bones[i];
+		Bone& to = posed[i];
+		if (bone.source < 0) {
+			to = posed[bone.parent];
+			const Matrix& parent = matrices[bone.parent];
+			matrices[i] = parent;
+			for (int row = 0; row < 3; row++)
+				matrices[i].m[3][row] += parent.m[0][row] * bone.pivot[0] + parent.m[1][row] * bone.pivot[1] + parent.m[2][row] * bone.pivot[2];
+			continue;
+		}
+		const uint32_t first = actor.channel + ActorChannels + BoneChannels * uint32_t(bone.source);
+		const uint32_t flags = Bits(channels[first + BoneFlags].previous);
+		Matrix local = Local(first, fraction, to.scale);
+		if (bone.parent < 0) {
+			to.world = world * local;
+		} else {
+			if ((flags & IgnoreParentScale) && !(flags & FollowRoot))
+				for (int row = 0; row < 3; row++)
+					if (const float scale = posed[bone.parent].scale[row])
+						for (int column = 0; column < 3; column++)
+							local.m[column][row] /= scale;
+			to.world = posed[flags & FollowRoot ? 0 : bone.parent].world * local;
+		}
+		matrices[i] = to.world * actor.bind[bone.source];
+		for (int row = 0; row < 3; row++)
+			matrices[i].m[3][row] = to.world.m[3][row];
+	}
+	return true;
+}
+
+bool CinematicStream::IsShown(const Actor& actor) const {
+	return !channels.empty() && Bits(channels[actor.channel + ActorFlags].previous);
+}
+
+bool CinematicStream::Where(const Actor& actor, float fraction, CinematicPlace& place) const {
+	Matrix matrix;
+	if (!Pose(actor, fraction, {{0, -1, {}}}, &matrix))
+		return false;
+	place = CinematicPlaceOf(matrix);
+	return true;
+}
+
+bool CinematicStream::End(const Actor& actor, const CinematicPlace *anchor, CinematicPlace& place) const { // 0x47FAF0
+	if (!actor.hasEnd)
+		return false;
+	place = anchor ? CinematicPlaceOf(PlaceMatrix(*anchor) * PlaceMatrix(actor.end)) : actor.end;
+	return true;
+}
+
+CinematicPlace CinematicPlaceOf(const Matrix& matrix) {
+	float r[3][3]; // row, column
+	for (int column = 0; column < 3; column++) {
+		const float *c = matrix.m[column];
+		const float length = std::sqrt(c[0]*c[0] + c[1]*c[1] + c[2]*c[2]);
+		for (int row = 0; row < 3; row++)
+			r[row][column] = length > 1e-6f ? c[row] / length : float(row == column);
+	}
+	CinematicPlace place {{0.f, std::asin(std::clamp(r[0][2], -1.f, 1.f)), 0.f}, {matrix.m[3][0], matrix.m[3][1], matrix.m[3][2]}};
+	if (std::fabs(r[0][2]) < .99999f) {
+		place.rotation[0] = std::atan2(-r[1][2], r[2][2]);
+		place.rotation[2] = std::atan2(-r[0][1], r[0][0]);
+	} else { // x and z turn about the same axis
+		place.rotation[0] = std::atan2(r[2][1], r[1][1]);
+	}
+	return place;
 }
 
 bool CinematicStream::View(float fraction, CinematicView& view) const {
@@ -298,17 +401,8 @@ bool CinematicStream::View(float fraction, CinematicView& view) const {
 		fraction = fraction < .5f ? 0.f : 1.f;
 
 	auto between = [&](int channel) { return c[channel].previous * (1 - fraction) + c[channel].current * fraction; };
-	float euler[2][3], ends[2][4], q[4], scale[3], position[3];
-	for (int i = 0; i < 3; i++) {
-		euler[0][i] = c[Rotation + i].previous;
-		euler[1][i] = c[Rotation + i].current;
-		scale[i] = between(Scale + i);
-		position[i] = between(Position + i);
-	}
-	Quaternion(euler[0], ends[0]);
-	Quaternion(euler[1], ends[1]);
-	Slerp(ends[0], ends[1], fraction, q);
-	const Matrix m = world * Transform(q, scale, position); // 0x47D760
+	float scale[3];
+	const Matrix m = world * Local(uint32_t(c - channels.data()), fraction, scale);
 
 	// It looks along its negative z axis, with y up
 	view.matrix = cdc::identity4x4;
@@ -334,5 +428,25 @@ bool CinematicIds(const std::vector<uint32_t>& root, std::vector<uint32_t>& ids)
 	if (root.size() < 2 || root[1] % 4 || root[1] < 4 || root[1] / 4 > root.size() - 1)
 		return false;
 	ids.assign(root.begin() + 2, root.begin() + 1 + root[1] / 4);
+	return true;
+}
+
+bool CinematicBoneIds(const std::vector<uint32_t>& root, std::vector<std::vector<uint32_t>>& bones) { // 0x47DC60
+	std::vector<uint32_t> ids;
+	bones.clear();
+	if (!CinematicIds(root, ids))
+		return false;
+	size_t at = 1 + root[1] / 4;
+	if (at >= root.size() || root[at] > root.size() - at - 1)
+		return false;
+	for (uint32_t actors = root[at++]; actors--;) {
+		if (at >= root.size() || root[at] > root.size() - at - 1) {
+			bones.clear();
+			return false;
+		}
+		const uint32_t count = root[at++];
+		bones.emplace_back(root.begin() + at, root.begin() + at + count);
+		at += count;
+	}
 	return true;
 }

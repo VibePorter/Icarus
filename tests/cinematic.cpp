@@ -22,6 +22,8 @@ struct Game : CinematicHost {
     }
     void Started(CinematicId) override { log += "start "; }
     bool UnitLoaded(uint16_t) override { return unit; }
+    void Keep(CinematicId id) override { log += "keep" + std::to_string(id.index) + " "; }
+    void Release(CinematicId id, uint32_t instance) override { log += "release" + std::to_string(id.index) + ":" + std::to_string(instance) + " "; }
     void Happened(CinematicId id, uint32_t event, uint32_t frame) override {
         log += std::to_string(id.index) + ":" + std::to_string(event);
         if (event == G::CinematicFrame) log += "@" + std::to_string(frame);
@@ -35,12 +37,13 @@ static void running() {
     Cinematics c(game);
     const CinematicId one{1, 114}, two{2, 114}, sameIndex{1, 115};
     CHECK(!c.IsLoaded(one) && !c.IsPlaying(one) && !c.Length(one) && c.Time(one) == 0);
-    c.Stop(one), c.Skip(one), c.Update(1);
+    c.Stop(one), c.Skip(one), c.Keep(one), c.Release(one, 5), c.Update(1);
     CHECK(game.take().empty());
 
     CHECK(c.Load(one) && c.Load(one) && c.IsLoaded(one) && !c.IsLoaded(sameIndex) && !c.IsPlaying(one) && c.Length(one) == 61);
     c.Update(10); // the time begins with the start
-    CHECK(game.take() == "open1 ");
+    c.Keep(one), c.Release(one, 5), c.Keep(sameIndex);
+    CHECK(game.take() == "open1 keep1 release1:5 ");
     CHECK(c.Start(one) && c.Start(one) && !c.IsPlaying(one));
     CHECK(game.take() == "start ");
     c.Update(.5f); // the first update shows the first frame
@@ -92,7 +95,7 @@ struct File : CinematicSource {
     std::vector<uint32_t> description;
     std::vector<std::vector<float>> frames; // the values of all channels
     std::string bytes;
-    uint32_t reads = 0, broken = UINT32_MAX;
+    uint32_t channels = count, reads = 0, broken = UINT32_MAX;
 
     static uint32_t word(float f) { uint32_t w; std::memcpy(&w, &f, 4); return w; }
     File(int n = 4) {
@@ -121,11 +124,11 @@ struct File : CinematicSource {
     }
     void build() {
         bytes.assign(0x800, '\0');
-        std::vector<uint32_t> repeat(count), changes(count), data = description;
+        std::vector<uint32_t> repeat(channels), changes(channels), data = description;
         for (size_t f = 0; f < frames.size(); ++f) {
             const size_t start = data.size();
             data.push_back(0), data.push_back(uint32_t(f));
-            for (uint32_t c = 0; c < count; ++c) {
+            for (uint32_t c = 0; c < channels; ++c) {
                 if (!repeat[c]) { // as long as it keeps changing, or stays the same
                     size_t end = f + 1;
                     changes[c] = end < frames.size() && frames[end][c] != frames[f][c];
@@ -213,12 +216,128 @@ static void place() {
     s.Place(s.anchors[0], {{0, 0, 1.57079633f}, {100, 200, 300}});
     CHECK(s.Advance(2) && s.View(0, v) && at(v, 100, 205, 300) && axis(v, 2, 0, 1, 0));
 
-    // One without a size is ignored
-    for (auto& frame : f.frames) frame[File::A] = 0;
+    // Its scale is ignored
+    for (float scale : {0.f, 16.f}) {
+        for (auto& frame : f.frames) frame[File::A] = frame[File::A + 1] = frame[File::A + 2] = scale;
+        f.build();
+        CHECK(f.open(s));
+        s.Place(s.anchors[0], {{0, 0, 0}, {100, 200, 300}});
+        CHECK(s.View(0, v) && at(v, 105, 200, 300));
+    }
+}
+
+// Somebody with several bones, in a file without anything else but an anchor
+struct People : File {
+    static constexpr uint32_t bones = 4, count = 9 + 3 + 14 * bones;
+    static uint32_t bone(uint32_t i) { return 12 + 14 * i; }
+    People(int n = 3, bool hasEnd = true) {
+        description = {0x43494E45, 13, 0, uint32_t(n)};
+        description.resize(20);
+        for (uint32_t w : {0u, 1u, 0u, 1u, 0u, 1u, 2u, uint32_t(-1), bones, 9u}) description.push_back(w);
+        for (uint32_t b = 0; b < bones; ++b)
+            for (int i = 0; i < 16; ++i) // the second is turned about z, and has an offset that isn't used
+                description.push_back(word(b == 1 ? (i == 1 || i == 10 || i == 15 ? 1.f : i == 4 ? -1.f : i == 12 ? 50.f : 0.f) : i % 5 == 0));
+        for (uint32_t w : {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u}) description.push_back(w);
+        description[2] = uint32_t(description.size() * 4 - 8);
+        if (hasEnd) {
+            for (float f : {10.f, 0.f, 0.f, 0.f, 0.f, .5f}) description.push_back(word(f));
+            description.push_back(0);
+            description[2] += 28;
+        }
+        frames.clear();
+        for (int f = 0; f < n; ++f) {
+            std::vector<float> v(count);
+            v[0] = v[1] = v[2] = v[10] = 1;
+            v[11] = 4;
+            for (uint32_t b = 0; b < bones; ++b) v[bone(b)] = v[bone(b) + 1] = v[bone(b) + 2] = 1;
+            v[bone(0) + 6] = 10.f * f;
+            v[bone(1) + 8] = v[bone(2) + 8] = v[bone(3) + 8] = 5;
+            frames.push_back(v);
+        }
+        channels = count;
+    }
+};
+
+static bool at(const cdc::Matrix& m, float x, float y, float z) { return near(m.m[3][0], x) && near(m.m[3][1], y) && near(m.m[3][2], z); }
+
+static void people() {
+    const std::vector<CinematicBone> chain {{0, -1, {}}, {1, 0, {}}, {2, 1, {}}, {3, 2, {}}};
+    cdc::Matrix m[5];
+    People f;
     f.build();
-    CHECK(f.open(s));
-    s.Place(s.anchors[0], {{0, 0, 0}, {100, 200, 300}});
-    CHECK(s.View(0, v) && at(v, 10, 5, 0));
+    CinematicStream s;
+    CHECK(!s.Pose({0, -1, 4, 0, {}}, 0, chain, m) && f.open(s) && s.actors.size() == 1);
+    const auto& actor = s.actors[0];
+    CHECK(actor.object == 2 && actor.section == -1 && actor.bones == 4 && actor.bind.size() == 4 && actor.hasEnd && s.IsShown(actor));
+    CHECK(s.Advance(1) && s.Pose(actor, .5f, chain, m));
+    CHECK(at(m[0], 5, 0, 0) && at(m[1], 5, 0, 5) && at(m[2], 5, 0, 10) && at(m[3], 5, 0, 15));
+    CHECK(near(m[1].m[0][1], 1) && near(m[1].m[1][0], -1) && near(m[2].m[0][0], 1)); // the matrix in the file is not inherited
+
+    // A model with another order, a segment that the file doesn't have and one after it
+    CHECK(s.Pose(actor, 0, {{0, -1, {}}, {2, 0, {}}, {1, 0, {}}, {-1, 2, {3, 0, 1}}, {-1, 3, {1, 0, 0}}}, m));
+    CHECK(at(m[1], 0, 0, 5) && at(m[2], 0, 0, 5) && at(m[3], 0, 3, 6) && at(m[4], 0, 4, 6) && near(m[3].m[0][1], 1));
+
+    // Not usable
+    m[0].m[3][0] = 77;
+    for (const auto& bones : {std::vector<CinematicBone>{}, {{-1, -1, {}}}, {{0, 0, {}}}, {{0, -1, {}}, {4, 0, {}}}, {{0, -1, {}}, {1, 1, {}}}, {{0, -1, {}}, {-1, -1, {}}}})
+        CHECK(!s.Pose(actor, 0, bones, m) && m[0].m[3][0] == 77);
+
+    // The place in the level turns everything
+    CinematicPlace place;
+    s.Place(s.anchors[0], {{0, 0, 1.57079633f}, {100, 200, 300}});
+    CHECK(s.Pose(actor, 1, chain, m) && at(m[0], 100, 210, 300) && at(m[3], 100, 210, 315));
+    CHECK(s.Where(actor, 1, place) && near(place.position[1], 210) && near(place.rotation[2], 1.57079633f) && near(place.rotation[0], 0));
+    const CinematicPlace anchor {{0, 0, 1.57079633f}, {100, 200, 300}};
+    CHECK(s.End(actor, &anchor, place) && near(place.position[0], 100) && near(place.position[1], 210) && near(place.rotation[2], 2.07079633f));
+    CHECK(s.End(actor, nullptr, place) && near(place.position[0], 10) && near(place.rotation[2], .5f));
+
+    // Scale: of all after a bone, or without that of the parent. The third follows the first
+    People g;
+    for (auto& frame : g.frames) {
+        frame[11] = 0;
+        for (int i = 0; i < 3; ++i) frame[People::bone(1) + i] = 2;
+        frame[People::bone(2) + 9] = 1;
+        frame[People::bone(3) + 9] = 2;
+    }
+    g.build();
+    CHECK(g.open(s) && !s.IsShown(s.actors[0]) && s.Pose(s.actors[0], 0, chain, m));
+    CHECK(near(m[1].m[0][1], 2) && near(m[2].m[0][0], 1) && at(m[2], 0, 0, 15) && near(m[3].m[0][0], 1) && at(m[3], 0, 0, 5));
+    for (auto& frame : g.frames) frame[People::bone(2) + 9] = 0;
+    g.build();
+    CHECK(g.open(s) && s.Pose(s.actors[0], 0, chain, m) && near(m[2].m[0][0], 2) && at(m[2], 0, 0, 15));
+
+    // An object of the level that is turned about several axes, in the order of the engine
+    float angles[4] {.4f, -.7f, 1.9f, 0};
+    cdc::Matrix turned;
+    turned.Build_XYZOrder(angles);
+    s.Place(s.anchors[0], {{angles[0], angles[1], angles[2]}, {1, 2, 3}});
+    CHECK(s.Pose(s.actors[0], 0, chain, m) && at(m[0], 1, 2, 3));
+    for (int i = 0; i < 9; ++i) CHECK(near(m[0].m[i / 3][i % 3], turned.m[i / 3][i % 3]));
+    for (float y : {-1.57079633f, -1.f, 0.f, 1.2f, 1.57079633f})
+        for (float x : {-3.f, 0.f, .3f, 2.f})
+            for (float z : {-2.f, 0.f, 3.f}) {
+                float from[4] {x, y, z, 0};
+                cdc::Matrix a, b;
+                a.Build_XYZOrder(from);
+                CinematicPlace found = CinematicPlaceOf(a);
+                float to[4] {found.rotation[0], found.rotation[1], found.rotation[2], 0};
+                b.Build_XYZOrder(to);
+                for (int i = 0; i < 9; ++i) CHECK(near(a.m[i / 3][i % 3], b.m[i / 3][i % 3]));
+            }
+
+    People old(3, false); // some files end before that
+    old.build();
+    CHECK(old.open(s) && !s.actors[0].hasEnd && !s.End(s.actors[0], nullptr, place));
+
+    const std::string good = f.bytes;
+    for (size_t at = 0x800; at + 4 <= good.size(); at += 4)
+        for (uint32_t value : {0u, 1u, 0x7FFFFFFFu, 0xFFFFFFFFu, 0x10000000u, 0x7FC00000u}) {
+            f.bytes = good;
+            std::memcpy(&f.bytes[at], &value, 4);
+            if (!f.open(s)) continue;
+            s.Advance(2);
+            for (auto& any : s.actors) s.Pose(any, .5f, chain, m), s.IsShown(any), s.Where(any, 1, place), s.End(any, nullptr, place);
+        }
 }
 
 static void malformed() {
@@ -264,12 +383,18 @@ static void ids() {
     std::vector<uint32_t> list;
     CHECK(CinematicIds({0x80D5, 16, 114, 20447, 22451, 99}, list) && (list == std::vector<uint32_t>{114, 20447, 22451}));
     CHECK(!CinematicIds({}, list) && !CinematicIds({1, 0, 5}, list) && !CinematicIds({1, 6, 5}, list) && !CinematicIds({1, 12, 5}, list) && CinematicIds({1, 4}, list) && list.empty());
+    std::vector<std::vector<uint32_t>> bones;
+    CHECK(CinematicBoneIds({1, 8, 114, 2, 3, 1, 2, 9, 1, 1, 77}, bones) && (bones == std::vector<std::vector<uint32_t>>{{1, 2, 9}, {1}}));
+    CHECK(CinematicBoneIds({1, 8, 114, 0}, bones) && bones.empty());
+    CHECK(!CinematicBoneIds({1, 8, 114}, bones) && !CinematicBoneIds({1, 8, 114, 2, 1, 1}, bones) && bones.empty());
+    CHECK(!CinematicBoneIds({1, 8, 114, 1, 2, 1}, bones) && !CinematicBoneIds({1, 8, 114, UINT32_MAX, 1, 1}, bones) && !CinematicBoneIds({1, 8, 114, 1, UINT32_MAX, 1}, bones));
 }
 
 int main() {
     running();
     camera();
     place();
+    people();
     malformed();
     ids();
 }

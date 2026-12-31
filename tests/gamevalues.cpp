@@ -1163,7 +1163,8 @@ int main() {
         game.call(CINEMATIC, 1, v[CINEMATIC1], &result, no); CHECK(result == 0);
         game.call(CINEMATIC, 1, v[CINEMATIC1], &result, yes); CHECK(result == 1);
         game.call(CINEMATIC, 1, none, &result, yes); CHECK(result == 0);
-        for (uint32_t i : {6, 7, 8, 9}) game.call(CINEMATIC, i, v[CINEMATIC1]);
+        for (uint32_t i : {6, 7, 8}) game.call(CINEMATIC, i, v[CINEMATIC1]);
+        game.call(CINEMATIC, 9, v[CINEMATIC1], nullptr, DataValue{});
         game.native(CINEMATIC).CopyValue(copy, v[CINEMATIC2]);
         CHECK(game.ask(CINEMATIC, 5, copy, v[CINEMATIC2]) && !game.ask(CINEMATIC, 5, copy, v[CINEMATIC1]) && !game.ask(CINEMATIC, 5, none, copy));
         for (uint32_t i : {12, 13, 14, 15}) {

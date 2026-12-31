@@ -19,6 +19,7 @@
 #include "cdcScript/ScriptObject.h"
 #include "cdcScript/ScriptType.h"
 #include "cdcWorld/Instance.h"
+#include "cdcWorld/Intro.h"
 #include "cdcWorld/stream.h"
 #include "cdcWorld/StreamUnit.h"
 #include "game/Actor/Barks.h"
@@ -230,21 +231,33 @@ public:
 			switch (action.args[1]) {
 			case 0: g_cinematics->Start(id); return;
 			case 1: return g_cinematics->Stop(id);
-			case 2: case 6: return; // about what it shows
+			case 2: return g_cinematics->Keep(id);
+			case 6: return; // about what it shows
 			case 3: return g_cinematics->Skip(id);
 			case 4: g_cinematics->Load(id); return;
+			case 5: // 0x6DA37F
+				if (action.args[2] < graph.instances.size())
+					g_cinematics->Release(id, graph.instances[action.args[2]]);
+				return;
 			}
-			return report("somebody else in a cinematic", action.kind | action.args[1] << 8);
+			return report("a command for a cinematic", action.kind | action.args[1] << 8);
 		}
 		case Action::Instance:
 			if (action.args[1] == 0)
 				return SetInstanceVisible(instance(), uint8_t(action.args[2]) != 0);
 			if (action.args[1] == 2)
 				return RemoveInstance(instance());
-			if (action.args[1] == 1 && instance()) // here all come with their unit
+			if (action.args[1] == 1) {
+				const uint32_t id = action.args[0] < graph.instances.size() ? graph.instances[action.args[0]] : 0;
+				int32_t unit;
+				dtp::Intro *intro = id && !Instance::Find(id) ? IntroManager::FindIntroUniqueID(id, &unit) : nullptr;
+				if (intro)
+					Instance::IntroduceInstance(intro, int16_t(unit), /*force=*/ true);
+				else if (!instance())
+					report("adding an instance of a level that is not loaded", action.kind | action.args[1] << 8);
 				return;
-			return report(action.args[1] == 1 ? "adding an instance that did not come with its level" : "a change of a person",
-				action.kind | action.args[1] << 8);
+			}
+			return report("a change of a person", action.kind | action.args[1] << 8);
 		}
 		report(missingAction(action.kind), action.kind);
 	}

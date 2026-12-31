@@ -128,6 +128,13 @@ void InstanceDrawable::DisableNoDraw() {
 		AddToDirtyList();
 }
 
+void InstanceDrawable::SetCinematicNoDraw(bool noDraw) {
+	const bool before = QueryNoDraw();
+	flags = noDraw ? flags | 0x10 : flags & ~0x10;
+	if (before != QueryNoDraw())
+		AddToDirtyList();
+}
+
 bool InstanceDrawable::QueryNoDraw() const {
 	return (flags & 0xF4) != 0;
 }

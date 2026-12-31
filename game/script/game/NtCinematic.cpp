@@ -3,12 +3,14 @@
 #include <set>
 #include <utility>
 #include "NtCinematic.h"
+#include "cdcNative/game/NsInstance.h"
 #include "cdcScript/NativeScriptType.h"
 #include "cdcScript/ScriptExec.h"
 #include "cdcScript/ScriptManager.h"
+#include "cdcWorld/Instance.h"
 #include "game/Cinematic.h"
 
-// Scripts play cinematics through game/Cinematic.h, which only runs their time so far. One that does not
+// Scripts play cinematics through game/Cinematic.h. One that does not
 // load never exists, and a script that waits for it goes on after five seconds.
 
 using namespace cdc;
@@ -57,7 +59,16 @@ void stop(void *value, int32_t, DataValue*, void*) { // 0x4D8130
 		g_cinematics->Stop(idOf(get(value)));
 }
 
-void nothing(void*, int32_t, DataValue*, void*) {} // about what it shows
+void keep(void *value, int32_t, DataValue*, void*) { // 0x4D8160
+	if (exists(get(value)))
+		g_cinematics->Keep(idOf(get(value)));
+}
+
+void release(void *value, int32_t, DataValue *args, void*) { // 0x4D84F0
+	const auto *script = static_cast<NsInstance*>(static_cast<ScriptObject*>(args[0].object));
+	if (script && script->m_instance && exists(get(value)))
+		g_cinematics->Release(idOf(get(value)), uint32_t(script->m_instance->introUniqueID));
+}
 
 // Until a moment of the cinematic, or its end. Gives up if it does not begin after a while. 0x4D82F0
 class WaitForCinematic final : public NativeSequence {
@@ -113,8 +124,8 @@ public:
 		InitFunction(5, equal);
 		InitFunction(6, stopPlaying);
 		InitFunction(7, stop);
-		InitFunction(8, nothing);
-		InitFunction(9, nothing); // with an instance
+		InitFunction(8, keep);
+		InitFunction(9, release);
 		InitFunction(10, no); // always false in retail
 		InitFunction(11, no);
 		InitFunction(12, wait<WaitForCinematic::Started, false>);

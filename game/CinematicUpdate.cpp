@@ -12,10 +12,17 @@
 #include "cdcFile/FileHelpers.h"
 #include "cdcFile/FileUserBufferReceiver.h"
 #include "cdcResource/Resolve.h"
+#include "cdcResource/SequencerData.h"
 #include "cdcResource/ResolveObject.h"
+#include "cdcObjects/UberObject.h"
+#include "cdcWorld/cdcWorldTypes.h"
+#include "cdcWorld/InstanceDrawable.h"
+#include "cdcWorld/InstncG2.h"
+#include "cdcWorld/Instance.h"
 #include "cdcWorld/Intro.h"
 #include "cdcWorld/stream.h"
 #include "cdcWorld/StreamUnit.h"
+#include "game/script/game/GameValues.h"
 
 using namespace cdc;
 
@@ -29,13 +36,59 @@ const char *nameOf(CinematicId id) { // 0x6DA200
 	return data && data->cinematics && id.index < data->numCinematics ? data->cinematics[id.index] : nullptr;
 }
 
+CinematicPlace placeOf(const dtp::Intro& intro) {
+	return {{intro.rotation[0], intro.rotation[1], intro.rotation[2]}, {intro.position[0], intro.position[1], intro.position[2]}};
+}
+
+InstanceDrawable *drawableOf(Instance *instance) { return dynamic_cast<InstanceDrawable*>(instance->instanceDrawable); }
+
+// Somebody or something that a cinematic moves
+struct Body {
+	const CinematicStream::Actor *actor;
+	const std::vector<uint32_t> *boneIds;
+	uint32_t object; // the id in the file
+	uint32_t id; // of the instance, which can go at any time. Another one for a section of an uber object
+	bool added; // only for the cinematic
+	Vector3 position; // before it
+	Euler rotation;
+	dtp::Model *model = nullptr; // that `bones` are for
+	std::vector<CinematicBone> bones;
+
+	void MapBones(dtp::Model *to) { // 0x47DC60
+		model = to;
+		bones.clear();
+		const uint32_t count = model->GetNumSegments();
+		const Segment *segments = model->GetSegmentList();
+		for (uint32_t i = 0; i < count; i++)
+			bones.push_back({-1, int32_t(segments[i].parent), {segments[i].pivot.x, segments[i].pivot.y, segments[i].pivot.z}});
+		if (!model->boneMap || model->oldNumSegments == 1) { // of one piece
+			if (count && actor->bones)
+				bones[0].source = 0;
+			return;
+		}
+		for (uint32_t i = 0; i < model->boneMap->count; i++) {
+			const auto& entry = model->boneMap->entries[i];
+			if (entry.boneIndex >= count || entry.boneIndex >= model->oldNumSegments)
+				continue;
+			for (uint32_t bone = 0; bone < boneIds->size() && bone < actor->bones; bone++)
+				if ((*boneIds)[bone] == entry.boneID)
+					bones[entry.boneIndex].source = int32_t(bone);
+		}
+	}
+};
+
 struct Playing final : CinematicSource {
 	CinematicId id;
 	std::string path;
 	ResolveObject *resource = nullptr; // with the ids of the objects, and later their models and animations
 	CinematicStream stream;
 	std::vector<uint32_t> ids;
+	std::vector<std::vector<uint32_t>> boneIds; // of each actor
+	std::vector<Body> bodies;
+	uint32_t frame = 0; // the last one that was announced
+	float fraction = 0.f; // of the way to the next frame
 	bool placed = false, reported = false;
+	bool bound = false, posing = false, keep = false, skipped = false;
 
 	~Playing() { Resolve::Release(resource); }
 
@@ -74,10 +127,14 @@ struct Playing final : CinematicSource {
 			if (!isLoaded(resource) && !resource->failed)
 				return;
 			if (!resource->readRootWords(root) || !CinematicIds(root, ids) || ids.empty()) {
-				Report("has no usable list of objects, so it isn't moved to its place in the level");
+				Report("has no usable list of objects, so it isn't moved to its place and shows nobody");
 				Resolve::Release(resource);
 				resource = nullptr;
 				return;
+			}
+			if (!CinematicBoneIds(root, boneIds) || boneIds.size() != stream.actors.size()) {
+				Report("has no usable list of bones, so its people and objects don't move");
+				boneIds.clear();
 			}
 		}
 		for (auto& anchor : stream.anchors) {
@@ -90,17 +147,143 @@ struct Playing final : CinematicSource {
 				intro = IntroManager::FindIntroUniqueID(object, nullptr);
 			if (!intro)
 				continue;
-			stream.Place(anchor, {{intro->rotation[0], intro->rotation[1], intro->rotation[2]},
-				{intro->position[0], intro->position[1], intro->position[2]}});
+			stream.Place(anchor, placeOf(*intro));
 			placed = true;
 			return;
 		}
+	}
+
+	// Finds everybody, and adds those that the level does not have yet. 0x47FE10
+	void Bind() {
+		if (bound || boneIds.empty())
+			return;
+		bound = true;
+		for (size_t i = 0; i < stream.actors.size(); i++) {
+			const auto& actor = stream.actors[i];
+			const int32_t object = Id(actor.object);
+			if (object < 0) { // TODO
+				fprintf(stderr, "Cinematic: %s moves the player, which is not implemented\n", path.c_str());
+				continue;
+			}
+			bool added = false;
+			Instance *instance = Instance::Find(object);
+			if (!instance) {
+				int32_t unit;
+				dtp::Intro *intro = IntroManager::FindIntroUniqueID(object, &unit);
+				instance = intro ? Instance::IntroduceInstance(intro, int16_t(unit), /*force=*/ true) : nullptr;
+				added = instance && !(intro->field41 & 1);
+			}
+			if (instance && actor.section >= 0)
+				if (auto *composite = UberObjectComposite::Get(instance)) {
+					Instance *section = composite->GetSection(uint32_t(actor.section));
+					instance = section ? section : composite->GetSection(0);
+				}
+			if (!instance || !instance->GetNumModels() || !instance->GetTransformComponent().m_matrix) {
+				fprintf(stderr, "Cinematic: %s shows object %d, which is missing\n", path.c_str(), object);
+				continue;
+			}
+			bodies.push_back({&actor, &boneIds[i], uint32_t(object), uint32_t(instance->introUniqueID), added, instance->position, instance->rotation});
+		}
+	}
+
+	bool Pose(Instance *instance, Matrix *matrices) {
+		for (Body& body : bodies) {
+			if (body.id != uint32_t(instance->introUniqueID))
+				continue;
+			dtp::Model *model = instance->GetMeshComponent().GetBaseModel();
+			if (body.model != model)
+				body.MapBones(model);
+			if (!stream.Pose(*body.actor, fraction, body.bones, matrices))
+				return false;
+			for (int i = 0; i < 3; i++) {
+				instance->position.vec128[i] = matrices[0].m[3][i];
+				if (!instance->GetTransformComponent().GetNotAnimated())
+					matrices[-1].m[3][i] = matrices[0].m[3][i];
+			}
+			if (InstanceDrawable *drawable = drawableOf(instance))
+				drawable->AddToDirtyList();
+			return true;
+		}
+		return false;
+	}
+
+	void Show() {
+		for (Body& body : bodies)
+			if (Instance *instance = Instance::Find(body.id))
+				if (InstanceDrawable *drawable = drawableOf(instance))
+					drawable->SetCinematicNoDraw(!stream.IsShown(*body.actor));
+	}
+
+	void Release(const Body& body) { // 0x47F8B0
+		Instance *instance = Instance::Find(body.id);
+		if (!instance)
+			return;
+		if (InstanceDrawable *drawable = drawableOf(instance))
+			drawable->SetCinematicNoDraw(false);
+		const bool over = skipped || frame >= stream.frames - 1;
+		CinematicPlace place;
+		if (over && !keep) {
+			G2Instance_Place(instance, body.position, body.rotation);
+		} else if (skipped ? EndOf(*body.actor, place) : posing && stream.Where(*body.actor, fraction, place)) {
+			Vector3 position = instance->position;
+			Euler rotation = instance->rotation;
+			for (int i = 0; i < 3; i++) {
+				position.vec128[i] = place.position[i];
+				rotation.vec128[i] = place.rotation[i];
+			}
+			G2Instance_Place(instance, position, rotation);
+			if (skipped)
+				instance->oldPosition = position; // it did not walk there
+		}
+		if (body.added)
+			RemoveInstance(Instance::Find(body.object));
+	}
+
+	bool EndOf(const CinematicStream::Actor& actor, CinematicPlace& place) const {
+		for (auto& anchor : stream.anchors) {
+			if (Id(anchor.unit) != Id(actor.endUnit))
+				continue;
+			if (const dtp::Intro *intro = IntroManager::FindIntroUniqueID(Id(anchor.object), nullptr)) {
+				const CinematicPlace at = placeOf(*intro);
+				return stream.End(actor, &at, place);
+			}
+		}
+		return stream.End(actor, nullptr, place);
+	}
+
+	void ReleaseAll() {
+		for (const Body& body : bodies)
+			Release(body);
+		bodies.clear();
 	}
 };
 
 std::vector<std::unique_ptr<Playing>> playing; // in the order in which they were loaded
 CinematicView view;
 bool hasView = false;
+
+Playing *find(CinematicId id) {
+	for (auto& p : playing)
+		if (p->id == id)
+			return p.get();
+	return nullptr;
+}
+
+bool pose(Instance *instance, Matrix *matrices) {
+	for (auto& p : playing)
+		if (p->posing && p->Pose(instance, matrices))
+			return true;
+	return false;
+}
+
+void dropOver() {
+	std::erase_if(playing, [](auto& p) {
+		if (g_cinematics->IsLoaded(p->id))
+			return false;
+		p->ReleaseAll();
+		return true;
+	});
+}
 
 class Host final : public CinematicHost {
 	bool Open(CinematicId id, uint32_t& frames) override {
@@ -120,21 +303,19 @@ class Host final : public CinematicHost {
 			return false;
 		}
 		frames = cinematic->stream.frames;
-		if (!cinematic->stream.cameras.empty()) { // TODO: people and objects need it as well
-			const std::string resource = std::string(pathPrefix) + "art\\cinematics\\cinstream\\" + name + ".drm";
-			if (getDefaultFileSystem()->FileExists(resource.c_str()))
-				cinematic->resource = ResolveObject::create(resource.c_str(), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, FileRequest::NORMAL);
-			else
-				cinematic->Report("has no resource, so it isn't moved to its place in the level");
-		}
-		std::erase_if(playing, [&](auto& p) { return p->id == id; });
+		const std::string resource = std::string(pathPrefix) + "art\\cinematics\\cinstream\\" + name + ".drm";
+		if (getDefaultFileSystem()->FileExists(resource.c_str()))
+			cinematic->resource = ResolveObject::create(resource.c_str(), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, FileRequest::NORMAL);
+		else
+			cinematic->Report("has no resource, so it isn't moved to its place and shows nobody");
+		dropOver(); // the same one can still be here if it was just stopped
 		playing.push_back(std::move(cinematic));
 		return true;
 	}
 
 	void Started(CinematicId id) override {
 		const char *name = nameOf(id);
-		fprintf(stderr, "Cinematic: %s takes %.1f s. Its people, objects and sound are not implemented\n",
+		fprintf(stderr, "Cinematic: %s takes %.1f s. Its sound and faces are not implemented\n",
 			name ? name : "?", float(g_cinematics->Length(id) - 1) / Cinematics::framesPerSecond);
 	}
 
@@ -143,33 +324,60 @@ class Host final : public CinematicHost {
 		return found && found->used == 2;
 	}
 
-	void Happened(CinematicId id, uint32_t event, uint32_t frame) override { SEQUENCER_Cinematic(id.index, id.unit, event, frame); }
+	void Happened(CinematicId id, uint32_t event, uint32_t frame) override {
+		if (Playing *p = find(id)) {
+			if (event == SequencerGraph::CinematicFrame)
+				p->frame = frame;
+			else if (event == SequencerGraph::CinematicSkipped)
+				p->skipped = true;
+		}
+		SEQUENCER_Cinematic(id.index, id.unit, event, frame);
+	}
+
+	void Keep(CinematicId id) override {
+		if (Playing *p = find(id))
+			p->keep = true;
+	}
+
+	void Release(CinematicId id, uint32_t instance) override {
+		Playing *p = find(id);
+		if (!p)
+			return;
+		auto it = std::find_if(p->bodies.begin(), p->bodies.end(), [&](auto& body) { return body.id == instance || body.object == instance; });
+		if (it == p->bodies.end())
+			return;
+		const Body body = std::move(*it);
+		p->bodies.erase(it);
+		p->Release(body);
+	}
 };
 
 Host host;
 Cinematics cinematics(host);
-const bool registered = (g_cinematics = &cinematics, true);
+const bool registered = (g_cinematics = &cinematics, g_poseInstance = pose, true);
 
 }
 
 void CINEMATIC_Update(float seconds) {
 	cinematics.Update(seconds);
-	std::erase_if(playing, [](auto& p) { return !cinematics.IsLoaded(p->id); });
+	dropOver();
 	hasView = false;
 	for (auto& p : playing) { // the last one with a camera wins, 0x47D300
-		if (p->stream.cameras.empty())
-			continue;
 		p->Place(); // its resource can arrive before the start
 		if (!cinematics.IsPlaying(p->id))
 			continue;
 		const float time = cinematics.Time(p->id);
 		const uint32_t frame = std::min(uint32_t(time), p->stream.frames - 2);
 		if (!p->stream.Advance(frame + 1)) {
-			p->Report("is malformed, so its camera stops");
+			p->Report("is malformed, so everything in it stops");
 			continue;
 		}
+		p->fraction = std::min(time - float(frame), 1.f);
+		p->Bind();
+		p->posing = true;
+		p->Show();
 		CinematicView found;
-		if (p->stream.View(std::min(time - float(frame), 1.f), found)) {
+		if (p->stream.View(p->fraction, found)) {
 			view = found;
 			hasView = true;
 		}

@@ -124,6 +124,7 @@ static std::vector<Part> fixture() {
         p.put(at + 0x30, 0xBBBB0000 | objects[i]);
         p.put(at + 0x38, 100 + i);
         p.put(at + 0x3C, 0);
+        p.put(at + 0x40, 0xBBBB00BB);
         zero(p, at + 0x44, at + 0x48);
         zero(p, at + 0x5C, at + 0x60);
     }
@@ -808,6 +809,8 @@ static void checkStream() {
         spawns[0].put(introAt(0) + 0x30, 0x12);
         spawns[0].local(introAt(0) + 0x44, EXTRA);
         spawns[0].put(UNIT + 0x150, start);
+        // The lamp does not come with the level. A player always does
+        for (uint32_t i = 1; i < 3; ++i) spawns[0].put(introAt(i) + 0x40, start == 1 ? 0x0200 : 0x2000);
         writeFile(path(pathPrefix, start == 1 ? "named.drm" : "first.drm"), build(spawns));
     }
 
@@ -895,8 +898,8 @@ static void checkStream() {
         introduced.clear();
         unit = STREAM_LevelLoadAndInit(named ? "named" : "first");
         CHECK(unit && STREAM_GetSceneSpawn(*unit) == unit->level->admdData->objects + named);
-        CHECK((introduced == (named ? std::vector<std::string>{"100/18/33", "101/2/33", "102/3/33"} :
-                                      std::vector<std::string>{"100/2/33", "101/18/33", "102/3/33"})));
+        CHECK((introduced == (named ? std::vector<std::string>{"100/18/33", "101/2/33"} :
+                                      std::vector<std::string>{"100/2/33", "101/18/33"})));
         STREAM_DumpUnit(unit, false);
         STREAM_FreeResources();
         CHECK(!getByObjectListIndex(2)->resolveObject);
