@@ -1,3 +1,4 @@
+#include <new>
 #include <unordered_set>
 #include <vector>
 #include "SoundConvert.h"
@@ -7,7 +8,7 @@ namespace cdc {
 
 using Plex = dtp::SoundPlex;
 
-static constexpr uint32_t plexBytes = 8, choiceListBytes = 0x14, streamBytes = 0x14;
+static constexpr uint32_t plexBytes = 8, choiceListBytes = 0x14, streamBytes = 0x14, selectorBytes = 0x10, selectorChoiceBytes = 0xC;
 static constexpr uint32_t maxDepth = 256; // SoundPlexCollection::Create recurses as well
 
 struct NativeSounds::Node {
@@ -21,6 +22,8 @@ struct NativeSounds::Node {
 		Plex::ChoiceList choiceList;
 	};
 	std::vector<Plex*> children;
+	std::vector<uint64_t> selector; // and its choices
+	std::vector<uint16_t> conditions;
 	bool done = false;
 
 	Node() : choiceList {} {}
@@ -108,6 +111,31 @@ bool NativeSounds::fill(const SectionRecord& record, uintptr_t address, Node& no
 		stream.byte11 = data.start[0x11];
 		stream.stringIndex12 = static_cast<uint16_t>(data.raw(0x10) >> 16);
 		plex.m_data = &stream;
+		return true;
+	}
+
+	case Plex::SoundPlexSelector_Selector: {
+		using Selector = Plex::Selector;
+		if (!data.find(record, dataAt, 1, selectorBytes))
+			return false;
+		const uint32_t count = data.raw(0xC);
+		SectionBlock choices;
+		if (count && !choices.find(record, dataAt + selectorBytes, count, selectorChoiceBytes))
+			return false;
+		static_assert(sizeof(Selector) % alignof(Selector::Choice) == 0 && alignof(Selector::Choice) <= sizeof(uint64_t));
+		node.selector.resize((sizeof(Selector) + count * sizeof(Selector::Choice) + 7) / 8);
+		node.conditions.resize(count);
+		auto *selector = new (node.selector.data()) Selector {data.word(0), data.word(4), data.word(8), count};
+		for (uint32_t i = 0; i < count; i++) {
+			const uint32_t at = i * selectorChoiceBytes;
+			uintptr_t condition;
+			SectionBlock value;
+			if (!choices.pointer(at + 4, condition) || !value.find(record, condition, 1, 2, 2))
+				return false;
+			std::memcpy(&node.conditions[i], value.start, 2);
+			new (reinterpret_cast<Selector::Choice*>(selector + 1) + i) Selector::Choice {choices.word(at), &node.conditions[i], choices.word(at + 8)};
+		}
+		plex.m_data = selector;
 		return true;
 	}
 

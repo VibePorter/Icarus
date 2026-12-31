@@ -6,6 +6,7 @@
 #include "cdcWorld/InstanceManager.h"
 #include "game/Actor/HealthUpdate.h"
 #include "game/DX3Player.h"
+#include "game/GameState.h"
 
 using namespace cdc;
 
@@ -44,6 +45,14 @@ bool findPlace(uint32_t segment, bool behindWall, Aim& aim) {
 			if (!COLLISION_Line(eyes, at, {CollisionQuery::SIGHT, ignored, 1}, hit) ||
 				(behindWall ? hit.instance || hit.fraction < 0.1f || hit.fraction > 0.8f : hit.instance != uint32_t(person->introUniqueID)))
 				continue;
+			bool wide = true; // a shot goes a bit to the side
+			for (int j = 0; behindWall && wide && j < 4; j++) {
+				const float side = j == 0 ? 80.f : j == 1 ? -80.f : 0.f, up = j == 2 ? 80.f : j == 3 ? -80.f : 0.f;
+				const Vector past {at.x - std::sin(angle) * side, at.y + std::cos(angle) * side, at.z + up, 1.f};
+				wide = COLLISION_Line(eyes, past, {CollisionQuery::SIGHT, ignored, 1}, hit) && !hit.instance;
+			}
+			if (!wide)
+				continue;
 			const float x = at.x - eyes.x, y = at.y - eyes.y, z = at.z - eyes.z;
 			aim = {person, eyes, std::atan2(x, -y), std::atan2(z, std::hypot(x, y))};
 			return true;
@@ -59,6 +68,7 @@ WeaponSmoke WEAPON_SmokeUpdate(const WeaponView& view, const WeaponSmokeGame& ga
 	WeaponHud hud;
 	if (++frame < start)
 		return WeaponSmoke::Running;
+	GAME_LockPlayer(false); // the beginning of a level can hold the player
 	if (frame > limit || !WEAPON_GetHud(hud)) {
 		fprintf(stderr, "Weapon smoke: %s\n", frame > limit ? "took too long" : "no weapon");
 		return WeaponSmoke::Failed;

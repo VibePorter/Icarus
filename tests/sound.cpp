@@ -382,8 +382,40 @@ static void cues() {
     CHECK(read(c, empty)); // frees the last one that the sounds are from
 }
 
+// One of several sounds, by the surface. The last condition is the end of the section, with only two bytes
+static void selector() {
+    constexpr uint32_t ID = 104, DATA = 0x10, CHOICES = 0x20, CONDITIONS = 0x40, BYTES = CONDITIONS + 0x12;
+    auto parts = [](auto change) {
+        Part p{7, ID, std::vector<char>(BYTES)};
+        p.resourceType = 13;
+        p.put(0, 7);
+        p.local(4, DATA);
+        put(p, DATA, {0, 0, 300, 2, 301, 0, 0, 302, 0, 0});
+        p.local(CHOICES + 4, CONDITIONS + 0x10);
+        p.local(CHOICES + 0x10, CONDITIONS);
+        p.bytes[CONDITIONS] = 3, p.bytes[CONDITIONS + 0x10] = 7;
+        change(p);
+        return std::vector<Part>{p};
+    };
+    {
+        SectionRecord record;
+        CHECK(load(record, parts([](Part&) {})));
+        const auto* plex = static_cast<Plex*>(DTPDataSection::getPointer(ID));
+        CHECK(plex && plex->m_type == Plex::SoundPlexSelector_Selector);
+        const auto& choice = *static_cast<Plex::Selector*>(plex->m_data);
+        CHECK(choice.m_numChoices == 2 && choice.Find(7) == 301 && choice.Find(3) == 302 && choice.Find(0) == 300);
+    }
+#ifdef ICARUS_NATIVE_RESOURCES
+    auto bad = [&](auto change) { SectionRecord record; CHECK(!load(record, parts(change))); };
+    bad([](Part& p) { p.put(DATA + 0xC, 5000); });
+    bad([](Part& p) { unlink(p, CHOICES + 4); });
+    bad([](Part& p) { p.bytes.resize(CONDITIONS + 0x10); });
+#endif
+}
+
 int main() {
     SOUND_Init();
+    selector();
     cues();
     checkValid();
 

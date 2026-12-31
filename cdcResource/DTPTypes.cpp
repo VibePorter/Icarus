@@ -9,6 +9,7 @@
 #include "game/LogicInput.h"
 #include "game/dtp/augmentation.h"
 #include "game/dtp/camerashake.h"
+#include "game/dtp/hiteffect.h"
 #include "game/dtp/objective.h"
 #include "game/dtp/pickup.h"
 #include "game/dtp/weaponsettings.h"
@@ -232,6 +233,58 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 	return convert<dtp::CameraShake>(record, address, sizeof(dtp::CameraShake), [](const auto& block, auto& out, Blocks&) {
 		copyWords(block, 0, sizeof(out), reinterpret_cast<char*>(&out));
 		return true;
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::HitEffects*) {
+	return convert<dtp::HitEffects>(record, address, 0x10, [&](const auto& block, auto& out, Blocks&) {
+		copyWords(block, 0, 0x10, reinterpret_cast<char*>(&out));
+		for (uint32_t i = 0; i <= dtp::HitEffects::most; i++) {
+			SectionBlock choice;
+			if (!choice.find(record, address + 0x10 + i * 0x10, 1, 4)) return false;
+			if ((out.choices[i].bits = choice.raw(0)) == dtp::HitEffects::end) return true;
+			if (!choice.find(record, address + 0x10 + i * 0x10, 1, 0x10)) return false;
+			copyWords(choice, 0, 0x10, reinterpret_cast<char*>(&out.choices[i]));
+		}
+		return false; // without an end
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::HitEffect*) {
+	return convert<dtp::HitEffect>(record, address, 8, [&](const auto& block, auto& out, Blocks& storage) {
+		uintptr_t parts;
+		if (!block.pointer(4, parts) || !parts) return false;
+		out.file = block.word(0);
+		out.parts = storage.allocate<dtp::HitEffect::Part>(dtp::HitEffect::most + 1);
+		for (uint32_t i = 0; i <= dtp::HitEffect::most; i++) {
+			SectionBlock part;
+			if (!part.find(record, parts + i * 0x10, 1, 4)) return false;
+			if ((out.parts[i].bits = part.raw(0)) == dtp::HitEffects::end) return true;
+			if (!part.find(record, parts + i * 0x10, 1, 0x10)) return false;
+			copyWords(part, 0, 0x10, reinterpret_cast<char*>(&out.parts[i]));
+		}
+		return false;
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::ParticleKinds*) {
+	return convert<dtp::ParticleKinds>(record, address, 0x10, [&](const auto& block, auto& out, Blocks& storage) {
+		out.numKinds = block.raw(0xC);
+		return array(record, block, 8, out.numKinds, 0x244, storage, out.kinds,
+			[&](const SectionBlock& block, dtp::ParticleKind& out) {
+				copyWords(block, 0, 0x208, reinterpret_cast<char*>(&out));
+				COPY_WORDS(dtp::ParticleKind, numSpeeds, pad210, 0x20C, 0x21C);
+				out.material = block.template opaque<IMaterial>(0x21C);
+				COPY_WORDS(dtp::ParticleKind, pad220, pad22C, 0x220, 0x244);
+				dtp::ParticleKind::SpeedKey *speeds;
+				const bool valid = array(record, block, 0x208, out.numSpeeds & 15, 8, storage, speeds,
+					[](const SectionBlock& key, dtp::ParticleKind::SpeedKey& dst) {
+						copyWords(key, 0, 8, reinterpret_cast<char*>(&dst));
+						return true;
+					});
+				out.speeds = speeds;
+				return valid;
+			});
 	});
 }
 

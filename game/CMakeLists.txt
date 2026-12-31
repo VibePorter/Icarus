@@ -42,6 +42,8 @@ target_sources(dxhr PRIVATE
 	Weapon/BulletMarks.cpp
 	Weapon/BulletMarksDraw.cpp
 	Weapon/CameraShakes.cpp
+	Weapon/HitParticles.cpp
+	Weapon/HitParticlesDraw.cpp
 	Weapon/MuzzleFlash.cpp
 	Weapon/WeaponModel.cpp
 	Weapon/WeaponMotion.cpp

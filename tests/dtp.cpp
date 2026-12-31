@@ -2,6 +2,7 @@
 #include "cdcFile/FileHelpers.h"
 #include "cdcResource/DTPTypes.h"
 #include "game/dtp/camerashake.h"
+#include "game/dtp/hiteffect.h"
 #include "game/dtp/weaponsettings.h"
 #include "cdcScript/NativeInit.h"
 #include "cdcResource/GenericSection.h"
@@ -127,7 +128,28 @@ static std::vector<Part> fixture() {
     shake.put(0x134 + 0x80, 0x41200000); // 10
     shake.put(0x42C, 0x3F800000); // 1
     shake.put(0x484, 1);
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, weapon, shake};
+    Part effects{7, 19, std::vector<char>(0x24)};
+    effects.put(0x10, 0x2071);
+    effects.put(0x1C, 20);
+    effects.put(0x20, 0xFFFF);
+    Part effect{7, 20, std::vector<char>(0x24)};
+    effect.put(0, 21);
+    effect.local(4, 0x10);
+    effect.put(0x10, 0x2001);
+    effect.put(0x18, 1 << 16 | 3);
+    effect.put(0x20, 0xFFFF);
+    Part particles{7, 21, std::vector<char>(0x20 + 2 * 0x244 + 0x10)};
+    particles.local(8, 0x20);
+    particles.put(0xC, 2);
+    const uint32_t second = 0x20 + 0x244;
+    particles.put(second + 0x162, 100 << 16 | 25);
+    particles.put(second + 0xB8, 12);
+    particles.local(second + 0x208, 0x20 + 2 * 0x244);
+    particles.put(second + 0x20C, 2);
+    particles.byId(second + 0x21C, 0, 10);
+    particles.put(second + 0x228, 0x01040104);
+    particles.put(0x20 + 2 * 0x244 + 8, 0x41C80000); // 25
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, weapon, shake, effects, effect, particles};
 }
 
 int main() {
@@ -155,6 +177,15 @@ int main() {
         CHECK(weapon->numMarks == 2 && weapon->marks[0].surface == 7 && weapon->marks[0].picture == 6 && weapon->marks[1].picture == -1 && weapon->marks[1].size == 20);
         auto *shake = getDtp<dtp::CameraShake>(18);
         CHECK(shake && shake->kind == 1 && shake->forward.amplitude == 10 && shake->seconds == 1 && shake->keepsOld == 1);
+        auto *effects = getDtp<dtp::HitEffects>(19);
+        CHECK(effects && effects->choices[0].Surface() == 7 && effects->choices[0].effect == 20 && effects->choices[1].bits == dtp::HitEffects::end);
+        auto *effect = getDtp<dtp::HitEffect>(20);
+        CHECK(effect && effect->parts[0].type == dtp::HitEffect::Particles && effect->parts[0].index == 1 && effect->parts[1].bits == dtp::HitEffects::end);
+        auto *particles = getDtp<dtp::ParticleKinds>(21);
+        CHECK(particles && particles->numKinds == 2 && !particles->kinds[0].material && !(particles->kinds[0].numSpeeds & 15));
+        const auto& kind = particles->kinds[1];
+        CHECK(kind.material == first.get(9)->wrapped() && kind.life == 12 && kind.colorTimes[0] == 25 && kind.colorTimes[1] == 100);
+        CHECK(kind.numSpeeds == 2 && kind.speeds[1].percent == 25 && kind.columns == 4 && kind.rows == 1 && kind.tiles == 4 && kind.firstTile == 1);
         CHECK(logic->mainNode.asGateNode()->nodes[0].asIndirectNode()->dtpIndex == 710);
         auto *pickup = getDtp<dtp::Pickup>(2);
         CHECK(pickup && !std::strcmp(pickup->scaleformPath4, logic->name) && !pickup->scaleformPathC);

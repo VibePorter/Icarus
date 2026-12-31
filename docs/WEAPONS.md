@@ -1,5 +1,54 @@
 # Weapons
 
+## Together with keypads and newspapers (2026-12-31)
+
+This work was written on the branch of the macOS build and then moved to `native-resources`. While the camera is at a keypad the arms are not drawn, and the pistol does not shoot while a keypad or a newspaper is used. Neither was tried in the game. The automatic run now gives the control back to the player, as the opening of Sarif HQ takes it.
+
+Outside of Windows the game gets no mouse buttons yet, so nobody can shoot there. The change for that belongs to the macOS build.
+
+Checked on macOS, merged with the macOS build and that change: 43 of 45 tests pass, the other two were not built. `ICARUS_WEAPON_SMOKE=1` passed in `det_sarifhq_rail_tutorial` and `det_city_sarif`, and so did the six menu modes. The first level looks the same with and without the weapons, by checksum. For this, a missing file (`base_computer.drm`) must not stop the game, as it does outside of Windows.
+
+Not run: Windows, Linux and 32-bit builds. The sections below tell what was checked before the move.
+
+## Bullets make sounds, smoke and sparks where they hit (2026-12-31)
+
+A hit makes a sound, smoke, sparks, splinters or blood, by the surface. `game/Weapon/HitParticles.cpp` moves the particles and knows only numbers. `HitParticlesDraw.cpp` draws them with the materials of the game, there are no new shaders. The layouts are in `game/dtp/hiteffect.h`.
+
+From the installed files, all in `fx_bullet_hit_master.drm`:
+
+* **Sound**: `spg_material.snd` (data 88042) chooses one of eight sounds by the surface. Such sounds are now converted for 64-bit builds. The eight are not in this file, they come with a level, and not all levels have all of them. A missing one is reported and not replaced.
+* **Effect**: a `.datfxi` (88064) goes from the surface to one of 15 effects, and each lists some of the 53 kinds of particles in a `.datdfx` (88046).
+
+From the code of retail (0x597520 reads a kind, 0x5933F0 makes the particles):
+
+* Lengths and times are for frames of 1/30 s. The code runs 60 times a second and halves speeds, quarters accelerations and doubles lives.
+* Number, life, place, speed, random parts, gravity, spin, and the times of the keys for sizes and colors. Gravity is down in the world, all else is along the wall.
+* A kind makes all its particles at once, or some per frame for a while (electrical devices).
+
+Assumed:
+
+* The flags for how a particle faces: to the camera, flat on the wall, or along its path. The files and pictures fit: jets point up, away from the middle of the picture.
+* The size is that of a whole side, and stretching is only along the path. Between keys all changes are even.
+* The list at +0x208 slows particles down over their life. Smoke that shoots out and stands still fits it.
+* People give the sound and the effect of surface 17, flesh, whatever they wear.
+* The effect belongs to the pistol. Retail finds it through the weapon.
+
+Missing:
+
+* Surface 0 has a sound but no effect in the file. What retail shows there is not known, here it is nothing.
+* Circling around an axis, which two kinds of dust do. Lights and decals of effects, if there are any.
+* Particles do not hit anything, and stay where the object was if it moves.
+* The muzzle flash still has its numbers as constants, though its file has the same layout.
+* The sounds were only seen to start, without a loudspeaker. Nothing was compared with retail side by side.
+
+### Checks
+
+Tests: `weapon` has the particles, `dtp` their files, `sound` the choice between sounds. On macOS, in a copy as below, 41 of 43 tests pass, the other two were not built.
+
+In the game, on macOS: `ICARUS_WEAPON_SMOKE=1` also fails if a material of a particle is missing. It passed in `det_sarifhq_rail_tutorial` and `det_city_sarif`. Its first stage now takes only walls that are wider than the spread, a shot had missed a thin tree. In temporary runs shots at the level were shown as each of 14 surfaces, and pictures of these and of hits on two people were looked at. The six menu modes passed, and the run of the first level, with the same checksum as before.
+
+Not run: Windows, Linux and 32-bit builds.
+
 ## Shots push the camera and leave marks (2026-12-31)
 
 `game/Weapon/CameraShakes.cpp` moves the picture after a shot, `game/Weapon/BulletMarks.cpp` keeps up to 128 marks in the level. Both know only numbers. `BulletMarksDraw.cpp` draws the marks with the materials of the game, there are no new shaders.
@@ -21,7 +70,6 @@ Missing:
 
 * A mark is a flat square where the bullet hit the collision geometry. Retail cuts it out of the faces that are drawn. So a mark can stick out over an edge, and hangs in the air where the collision is larger than what is seen. This was seen at a tree and in front of a street in `det_city_sarif`.
 * Marks on objects and people. They have a table of their own (+0x6A8).
-* Smoke, sparks and sounds where a bullet hits.
 * Of the shakes: turning, waves, random strength, fading in and with the distance, repeating. A shake that needs one of these is not started.
 * Nothing was compared with retail side by side.
 

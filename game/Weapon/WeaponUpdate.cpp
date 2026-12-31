@@ -4,9 +4,11 @@
 #include <random>
 #include "BulletMarks.h"
 #include "CameraShakes.h"
+#include "HitParticles.h"
 #include "MuzzleFlash.h"
 #include "WeaponModel.h"
 #include "WeaponUpdate.h"
+#include "cdc/dtp/soundplex.h"
 #include "cdcObjects/ObjectManager.h"
 #include "cdcResource/CharacterData.h"
 #include "cdcResource/DTPTypes.h"
@@ -17,6 +19,7 @@
 #include "game/Actor/HealthUpdate.h"
 #include "game/DX3Player.h"
 #include "game/dtp/camerashake.h"
+#include "game/dtp/hiteffect.h"
 #include "game/dtp/objecttypes/globaldatabase.h"
 #include "game/dtp/objecttypes/globalloading.h"
 #include "game/dtp/weaponsettings.h"
@@ -34,6 +37,10 @@ constexpr uint32_t pistolPickup = 1531, pistolAmmo = 1532, pistolSettings = 7811
 constexpr const char *pistolObject = "weapon_pistol_equip"; // brings the sounds
 constexpr uint32_t fireSound = 7621, dryFireSounds[] = {7627, 7628};
 constexpr uint32_t fireShake = 7643; // wfx_smallarm_light.camshake
+// Where a bullet hits. TODO: retail gets the object from the weapon
+constexpr const char *hitObject = "fx_bullet_hit_master";
+constexpr uint32_t hitSound = 88042, hitEffects = 88064, hitParticles = 88046; // spg_material.snd, .datfxi and .datdfx
+constexpr uint32_t fleshSurface = 17;
 constexpr float dryFireSecond = 7 / 30.f; // when the trigger comes back, frame 7 of wpn_dryfire
 
 // wpn_reload of the pistol: 27 keys of 200 ticks, 3000 ticks are a second. Its effects are placed by frame.
@@ -43,7 +50,7 @@ constexpr Cue reloadCues[] = {{7617, 6 / 30.f}, {7616, 24 / 30.f}, {7612, 28 / 3
 
 float reloadTime = 0.f; // since it began
 float dryFireLeft = 0.f; // until the second sound
-uint32_t requestedObject = 0;
+uint32_t requestedObject = 0, requestedHits = 0;
 WeaponMotion motion;
 ArmsMovement movement;
 float sinceShot = 1000.f;
@@ -52,6 +59,7 @@ float motionClock = 0.f;
 bool isShown = false; // the model, in the last picture
 CameraShakes shakes;
 BulletMarks marks;
+HitParticles particles;
 const GlobalLoading *globalLoading = nullptr;
 
 const Object *objectInHands() { // null until it is loaded
@@ -72,6 +80,28 @@ void play(uint32_t id) {
 		SOUND_StartPaused(sound, 0.f);
 }
 
+// The sound, the smoke and so on, by the surface
+void showHit(uint32_t surface, const Vector& at, const Vector& normal) {
+	const auto *choice = static_cast<dtp::SoundPlex*>(DTPDataSection::getPointer(hitSound));
+	if (choice && choice->m_type == dtp::SoundPlex::SoundPlexSelector_Selector && choice->m_data) {
+		const uint32_t id = static_cast<dtp::SoundPlex::Selector*>(choice->m_data)->Find(uint16_t(surface));
+		auto *sound = static_cast<dtp::SoundPlex*>(DTPDataSection::getPointer(id)); // comes with the level
+		if (!sound)
+			fprintf(stderr, "Weapon: the level has no sound %u for surface %u\n", id, surface);
+		else if (SoundHandle handle = SOUND_StartPaused(sound, 0.f); handle.isSet() && *handle) {
+			handle->SetPosition(at);
+			handle->controls3d.playbackType = 0x101; // 3D
+		}
+	}
+	const auto *effects = getDtp<dtp::HitEffects>(hitEffects);
+	const auto *kinds = getDtp<dtp::ParticleKinds>(hitParticles);
+	const uint32_t id = effects && kinds ? HitParticles::Find(*effects, surface) : 0;
+	const auto *effect = id ? getDtp<dtp::HitEffect>(id) : nullptr;
+	for (const auto *part = effect ? effect->parts : nullptr; part && part->bits != dtp::HitEffects::end; part++)
+		if (part->type == dtp::HitEffect::Particles && part->index < kinds->numKinds)
+			particles.Start(kinds->kinds[part->index], at, normal, random01);
+}
+
 void shoot(const dtp::WeaponSettings& settings, const Weapon& weapon, const WeaponView& view, const Instance *self) {
 	const uint32_t ignored[] = {uint32_t(self->introUniqueID)};
 	const float spread = weapon.Spread(settings) * view.edge;
@@ -88,14 +118,15 @@ void shoot(const dtp::WeaponSettings& settings, const Weapon& weapon, const Weap
 			continue;
 		}
 		const float metres = hit.fraction * settings.range / 316.0556f;
-		if (const auto *mark = hit.instance ? nullptr : BulletMarks::Find(settings.marks, settings.numMarks, hit.face ? hit.face->surface : 0)) {
-			const Vector at {p.x + (end.x - p.x) * hit.fraction, p.y + (end.y - p.y) * hit.fraction, p.z + (end.z - p.z) * hit.fraction, p.w};
+		const Vector at {p.x + (end.x - p.x) * hit.fraction, p.y + (end.y - p.y) * hit.fraction, p.z + (end.z - p.z) * hit.fraction, p.w};
+		const uint32_t surface = hit.face ? hit.face->surface : 0;
+		if (const auto *mark = hit.instance ? nullptr : BulletMarks::Find(settings.marks, settings.numMarks, surface))
 			marks.Add(*mark, at, hit.normal, random01(), random01());
-		}
 		Instance *target = hit.instance ? Instance::Find(hit.instance) : nullptr;
 		HealthSystem *health = HEALTH_Of(target);
+		showHit(health ? fleshSurface : surface, at, hit.normal);
 		if (!health) {
-			fprintf(stderr, "Weapon: shot hits %s %x after %.1f m, surface %d\n", target ? "object" : "the level", hit.instance, metres, hit.face ? hit.face->surface : 0);
+			fprintf(stderr, "Weapon: shot hits %s %x after %.1f m, surface %d\n", target ? "object" : "the level", hit.instance, metres, int(surface));
 			continue;
 		}
 		const float factor = globalDatabase && target->object->character ?
@@ -113,6 +144,7 @@ void WEAPON_Initialize(const GlobalLoading& loading) { globalLoading = &loading;
 
 void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys) {
 	shakes.Update(seconds);
+	particles.Update(seconds, random01);
 	DX3Player *player = getPlayer();
 	if (!player || !player->instance)
 		return;
@@ -125,6 +157,8 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 	}
 	if (!requestedObject && (requestedObject = objectIdByName(pistolObject)))
 		requestObjectNormal(requestedObject); // stays loaded
+	if (!requestedHits && (requestedHits = objectIdByName(hitObject)))
+		requestObjectNormal(requestedHits);
 	FLASH_Request();
 	if (!weapon.IsLoaded())
 		weapon.Load(settings->magazine);
@@ -186,9 +220,10 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 void WEAPON_Draw(const Matrix& view, const Vector& eyes, bool withArms) {
 	DX3Player *player = getPlayer();
 	isShown = false;
-	const bool allMarks = !globalLoading || MARKS_Draw(marks, *globalLoading, eyes);
+	bool complete = !globalLoading || MARKS_Draw(marks, *globalLoading, eyes);
+	complete = PARTICLES_Draw(particles, view, eyes) && complete;
 	if (const Object *object = objectInHands(); withArms && object && player && player->instance)
-		isShown = WEAPON_DrawModel({object, motion.Now(), motion.Seconds(), motionClock, !player->pistol.Loaded(), movement, sinceShot, shots}, view, eyes) && allMarks;
+		isShown = WEAPON_DrawModel({object, motion.Now(), motion.Seconds(), motionClock, !player->pistol.Loaded(), movement, sinceShot, shots}, view, eyes) && complete;
 }
 
 void WEAPON_ShakeCamera(Matrix& view, Vector& eyes) {
@@ -204,6 +239,7 @@ void WEAPON_ShakeCamera(Matrix& view, Vector& eyes) {
 void WEAPON_LeaveLevel() {
 	shakes.Clear();
 	marks.Clear();
+	particles.Clear();
 	motion.Hide();
 	movement.Reset();
 	sinceShot = 1000.f;

@@ -8,9 +8,11 @@
 #include "game/Weapon/ArmsMovement.h"
 #include "game/Weapon/BulletMarks.h"
 #include "game/Weapon/CameraShakes.h"
+#include "game/Weapon/HitParticles.h"
 #include "game/Weapon/Weapon.h"
 #include "game/Weapon/WeaponMotion.h"
 #include "game/dtp/camerashake.h"
+#include "game/dtp/hiteffect.h"
 #include "game/dtp/objecttypes/globaldatabase.h"
 #include "game/dtp/weaponsettings.h"
 #include <cmath>
@@ -295,7 +297,67 @@ static void marks() {
     CHECK(marks.All().size() == BulletMarks::most && marks.All().front().center.x == 2 && marks.All().back().center.x == BulletMarks::most + 1);
 }
 
+static void particles() {
+    dtp::HitEffects effects{};
+    effects.choices[0] = {0x2001 | 7 << 4, {}, 70}, effects.choices[1] = {0x2001 | 0x21 << 4, {}, 71};
+    effects.choices[2].bits = dtp::HitEffects::end, effects.choices[3] = {0x2001 | 9 << 4, {}, 72};
+    CHECK(HitParticles::Find(effects, 7) == 70 && HitParticles::Find(effects, 0x21) == 71);
+    CHECK(!HitParticles::Find(effects, 9) && !HitParticles::Find(effects, 0));
+
+    const auto middle = [] { return .5f; };
+    dtp::ParticleKind k{};
+    k.count = 3, k.life = 30, k.radius = 4, k.innerRadius = 2, k.shape = dtp::ParticleKind::Circle, k.offset[2] = 5;
+    k.velocity[2] = 10, k.acceleration[2] = -1;
+    k.size0 = 2, k.size1 = 6, k.size2 = -1, k.size3 = -1, k.colorTimes[0] = 50, k.colorTimes[1] = 100, k.sizeTimes[0] = -1, k.sizeTimes[1] = -1;
+    k.colors[0][0] = 128, k.colors[0][3] = 64, k.colors[1][3] = 128;
+    k.columns = 4, k.rows = 1, k.firstTile = 1, k.stretch[0] = 2, k.stretch[1] = k.stretch[2] = k.stretch[3] = 4;
+    HitParticles p;
+    p.Start(k, {100, 0, 0, 1}, {1, 0, 0, 0}, middle); // a wall that faces x
+    CHECK(p.All().size() == 3);
+    const auto& first = p.All()[0];
+    CHECK(near(first.position.x, 105) && near(std::hypot(first.position.y, first.position.z), 3) && first.tile == 2);
+    CHECK(near(first.velocity.x, 10) && near(first.velocity.y, 0) && near(first.velocity.z, 0));
+    CHECK(near(first.Now().width, 2) && near(first.Now().height, 2) && near(first.Now().color[0], 1) && near(first.Now().color[3], .5f));
+    const float z = first.position.z;
+    p.Update(.25f, middle); // 7.5 frames of 30, half way to the second key
+    CHECK(near(first.position.x, 180) && std::fabs(first.position.z - z + 28.125f) < 1e-3f && near(first.velocity.z, -7.5f)); // down in the world
+    CHECK(near(first.Now().width, 4) && near(first.Now().color[0], .5f) && near(first.Now().color[3], .75f));
+    p.Update(.5f, middle);
+    CHECK(near(first.Now().width, 6) && near(first.Now().color[3], .5f)); // the size stays, the color goes on
+    p.Update(.3f, middle);
+    CHECK(p.All().empty());
+
+    // The steps do not matter, and speeds change over the life
+    const dtp::ParticleKind::SpeedKey speeds[] {{0, 1}, {50, 0}};
+    k.count = 1, k.radius = k.innerRadius = 0, k.acceleration[2] = 0, k.speeds = speeds, k.numSpeeds = 2, k.facing = dtp::ParticleKind::FollowsPath;
+    for (int steps : {1, 5, 14}) {
+        p.Start(k, {}, {0, 0, 1, 0}, middle);
+        CHECK(near(p.All()[0].Now().height, 4) && near(p.All()[0].Now().width, 2));
+        for (int i = 0; i < steps; i++) p.Update(.5f / steps, middle);
+        CHECK(std::fabs(p.All()[0].position.z - 5 - 75) < 1e-3f);
+        p.Update(.4f, middle);
+        CHECK(std::fabs(p.All()[0].position.z - 5 - 75) < 1e-3f); // stands still
+        p.Clear();
+    }
+
+    // Some go on for a while, one every four frames
+    k.emitFrames = 20, k.count = -4, k.life = 1000;
+    p.Start(k, {}, {0, 0, 1, 0}, middle);
+    CHECK(p.All().empty());
+    p.Update(.2f, middle);
+    CHECK(p.All().size() == 1);
+    for (int i = 0; i < 60; i++) p.Update(1 / 60.f, middle);
+    CHECK(p.All().size() == 5 || p.All().size() == 4);
+    k.emitFrames = 0, k.count = 5000;
+    p.Start(k, {}, {0, 0, -1, 0}, middle);
+    CHECK(p.All().size() == HitParticles::most);
+    p.Clear();
+    p.Start(k, {}, {}, middle); // no direction
+    CHECK(p.All().empty());
+}
+
 int main() {
+    particles();
     shakes();
     marks();
     rounds();
