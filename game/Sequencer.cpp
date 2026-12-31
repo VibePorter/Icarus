@@ -139,6 +139,24 @@ bool Sequencer::Cinematic(uint32_t index, uint32_t unit, uint32_t event, uint32_
 	});
 }
 
+bool Sequencer::CanSkip(uint32_t index, uint32_t unit) const {
+	return std::none_of(running.begin(), running.end(), [&](auto& runner) {
+		const Graph& graph = *runner->graph;
+		const int32_t node = runner->next >= 0 ? runner->next : runner->current;
+		if (runner->finished || runner->stopped || node < 0 || graph.nodes[node].type != Type::Steps)
+			return false;
+		bool frame = false, end = false;
+		for (auto& exit : graph.nodes[node].exits) {
+			auto& c = exit.condition;
+			if (c.kind != Condition::Cinematic || graph.cinematics[c.args[0]].index != index || graph.cinematics[c.args[0]].unit != unit)
+				continue;
+			frame |= c.args[1] == Graph::CinematicFrame;
+			end |= c.args[1] == Graph::CinematicEnded || c.args[1] == Graph::CinematicSkipped;
+		}
+		return frame && !end;
+	});
+}
+
 bool Sequencer::Unit(uint32_t number, Graph::UnitEvent event) { // 0x6D9BD0
 	return Send([=, this](const Graph& graph, const Condition& c) {
 		return c.kind == Condition::Unit && c.args[2] == event &&

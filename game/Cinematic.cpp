@@ -13,8 +13,11 @@ const Cinematics::Cinematic *Cinematics::Find(CinematicId id) const {
 }
 
 bool Cinematics::Load(CinematicId id) {
-	if (Find(id))
-		return true;
+	if (const Cinematic *cinematic = Find(id)) {
+		if (!cinematic->skipped)
+			return true;
+		Stop(id); // from the beginning again
+	}
 	Cinematic cinematic {id, 0};
 	if (loaded.size() >= maxLoaded || !host.Open(id, cinematic.frames) || cinematic.frames < 2)
 		return false;
@@ -44,15 +47,16 @@ void Cinematics::Stop(CinematicId id) { // 0x4802C0
 }
 
 void Cinematics::Skip(CinematicId id) {
-	if (!Find(id))
+	auto *cinematic = const_cast<Cinematic*>(Find(id));
+	if (!cinematic || cinematic->skipped)
 		return;
+	cinematic->skipped = 1;
 	host.Happened(id, Graph::CinematicSkipped, 0);
-	Stop(id);
 }
 
 bool Cinematics::IsPlaying(CinematicId id) const {
 	const Cinematic *cinematic = Find(id);
-	return cinematic && cinematic->frame;
+	return cinematic && cinematic->frame && !cinematic->skipped;
 }
 
 float Cinematics::Time(CinematicId id) const {
@@ -69,6 +73,13 @@ void Cinematics::Update(float seconds) {
 	for (size_t i = 0; i < loaded.size();) {
 		Cinematic& cinematic = loaded[i];
 		const CinematicId id = cinematic.id;
+		if (cinematic.skipped) {
+			if (cinematic.skipped++ == 1)
+				++i;
+			else
+				Stop(id);
+			continue;
+		}
 		if (!cinematic.started) {
 			if (host.UnitLoaded(id.unit))
 				++i;

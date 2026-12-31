@@ -331,6 +331,7 @@ bool SEQUENCER_Talk(uint32_t person, bool& usual) { return sequencer.Talk(person
 void SEQUENCER_BarkEnded(uint32_t person, uint32_t event) { sequencer.BarkEnded(person, event); }
 void SEQUENCER_TalkEnded(uint32_t talk) { sequencer.TalkEnded(talk); }
 void SEQUENCER_Cinematic(uint32_t index, uint32_t unit, uint32_t event, uint32_t frame) { sequencer.Cinematic(index, unit, event, frame); }
+bool SEQUENCER_CanSkip(uint32_t index, uint32_t unit) { return sequencer.CanSkip(index, unit); }
 
 void SEQUENCER_Update(float seconds) {
 	icarus::video::update(seconds);

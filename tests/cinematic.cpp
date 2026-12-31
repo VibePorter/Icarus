@@ -66,7 +66,16 @@ static void running() {
     c.Update(0);
     CHECK(game.take() == "open1 start 1:0 1:1@1 ");
     c.Skip(one);
-    CHECK(game.take() == "1:3 1:2 " && !c.IsLoaded(one));
+    CHECK(game.take() == "1:3 " && c.IsLoaded(one) && !c.IsPlaying(one));
+    c.Skip(one), c.Update(.1f); // graphs react before the end
+    CHECK(game.take().empty() && c.IsLoaded(one));
+    c.Update(.1f);
+    CHECK(game.take() == "1:2 " && !c.IsLoaded(one));
+    c.Start(one), c.Update(0), c.Skip(one), game.take();
+    CHECK(c.Start(one) && game.take() == "1:2 open1 start "); // from the beginning
+    c.Update(0);
+    CHECK(game.take() == "1:0 1:1@1 " && c.IsPlaying(one));
+    c.Stop(one), game.take();
     c.Start(one), c.Stop(one); // before its first frame
     CHECK(game.take() == "open1 start ");
     c.Start(one), c.Update(0), game.take(), c.Stop(one);

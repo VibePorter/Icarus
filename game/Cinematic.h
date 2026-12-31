@@ -42,7 +42,8 @@ public:
 	bool Load(CinematicId id); // also true if it is loaded already
 	bool Start(CinematicId id); // loads it first if necessary
 	void Stop(CinematicId id);
-	void Skip(CinematicId id); // 0x47CF80
+	// Tells that it is skipped. It ends one update later, so that a graph with steps for both takes those for the skip. 0x47CF80
+	void Skip(CinematicId id);
 	void Keep(CinematicId id) { if (Find(id)) host.Keep(id); } // 0x4D8160
 	void Release(CinematicId id, uint32_t instance) { if (Find(id)) host.Release(id, instance); } // 0x481040
 	void Update(float seconds);
@@ -60,6 +61,7 @@ private:
 		uint32_t frame = 0; // the one that was announced, 0 before the first
 		float seconds = 0.f;
 		bool started = false;
+		uint8_t skipped = 0; // 1 after a skip, 2 after the next update
 	};
 	CinematicHost& host;
 	std::vector<Cinematic> loaded;
