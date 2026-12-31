@@ -1627,7 +1627,9 @@ int spinnyCube(HWND window,
             // In the opt-in second round, assign installed objectives; two rows can exercise selection.
             if(journalRounds==1&&!journalFixtureActivated){
                 const size_t wanted=(std::getenv("ICARUS_MISSION_SMOKE_TWO")||std::getenv("ICARUS_MISSION_SMOKE_KEYBOARD"))?2:1;size_t assigned=0;
-                for(auto* mission:objectiveManager.m_missions)if(mission->m_dtpMission&&!mission->m_primaryObjectives.empty()){
+                // A copy, because a mission that starts moves to the front of the list.
+                const auto missions=objectiveManager.m_missions;
+                for(auto* mission:missions)if(mission->m_dtpMission&&!mission->m_primaryObjectives.empty()){
                     mission->m_primaryObjectives.front()->stateTransition(ObjectiveState::kInProgress,true);
                     objectiveManager.startMission(mission);
                     if(++assigned==wanted)break;
