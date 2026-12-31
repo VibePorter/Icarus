@@ -289,7 +289,7 @@ StreamUnit *STREAM_GetAndInitStreamUnitWithID(const char *name, int32_t id) { //
 	if (unit == std::end(StreamTracker))
 		return nullptr;
 
-	unit->used = 1;
+	unit->used = StreamUnit::Loaded; // as soon as `level` is there
 	strcpy((char*)unit->name, name);
 	unit->StreamUnitID = id; // might be a dummy ID, put proper ID in STREAM_LoadLevelReturn
 	// unit->wordA = 0;

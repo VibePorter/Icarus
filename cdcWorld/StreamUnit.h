@@ -39,6 +39,10 @@ static_assert(sizeof(void*) != 4 || sizeof(Level) == 0x54);
 }
 
 struct StreamUnit {
+	// Values of `used`. Retail has 1 while a level is loading and 2 afterwards, here it is 1 for both and `level` tells
+	static constexpr uint8_t Loaded = 1;
+	bool IsLoaded() const { return used == Loaded && level; }
+
 	uint32_t StreamUnitID; // 0
 	uint32_t scenarioId; // 4, zero if the unit does not belong to a scenario
 	uint8_t used; // 8
