@@ -14,7 +14,7 @@ Icarus rebuilds the engine of Deus Ex: Human Revolution Director's Cut in C++, f
 | Native 64-bit data | Scripts: many native functions missing | Saved games, travelling between levels |
 | Pause/resume, confirmed quit and return to title | Sound and music; collision; NPCs idle and some object animation graphs run | Shadows, cinematics, gamepad |
 
-U opens the game's missions movie with live assigned missions and objectives. If it cannot load, a debug journal opens instead. Mouse selection shows each mission's details; keyboard selection still needs work. More script functions, animation and shared HUD composition come next. Vulkan, Linux and other systems are longer plans.
+U opens the game's missions movie with live assigned missions and objectives. If it cannot load, a debug journal opens instead. The mouse and the arrow keys select a mission and show its details. Input by hand and updates while the screen stays open remain unchecked. More script functions, animation and shared HUD composition come next. Vulkan, Linux and other systems are longer plans.
 
 * [Status](docs/STATUS.md): every area in detail
 * [Roadmap](docs/ROADMAP.md): the plans

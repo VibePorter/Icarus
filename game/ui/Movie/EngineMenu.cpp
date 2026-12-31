@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #ifdef _WIN32
 #include <windowsx.h>
 #endif
@@ -31,13 +32,16 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
     if(!error.empty()||!player.load(outer,database,locals,error,overlayMovie?overlayMovie:pause?87518:87220)){std::fprintf(stderr,"Movie menu load: %s\n",error.c_str());return false;}
     player.host.sharedSettings=settings;
     if(pause)pauseSession=std::make_unique<PauseSession>(player.runtime,player.file());
-    player.host.service=[this,pause,objectives](const std::string& name,const std::vector<MovieValue>&,MovieValue& result,std::string&){if(pause){if(pauseSession->request(name))return true;if(name=="PauseMenu_ResumeGameloop"){resumeRequested=true;return true;}if(name=="PauseMenu_DisableGameloop"||name=="PauseMenu_ExitMenu")return true;if(name=="PauseMenu_IsLoadAllowed"||name=="PauseMenu_IsSaveAllowed"||name=="PauseMenu_IsOnliveDemo"||name=="PauseMenu_ShouldShowDebugMenu"){result=MovieValue(false);return true;}}if(name=="HasMissionsCompleted"&&objectives){bool completed=false;for(auto* mission:objectives->m_missions)completed|=mission&&mission->m_state==ObjectiveState::kCompleted;result=MovieValue(completed);return true;}if(name=="showMissionInfo")return true;if(name=="MainMenu_StartNewGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::StartNewGame);return true;}if(name=="MainMenu_ExitGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::ExitGame);return true;}return false;};
-    if(overlayMovie==87479){if(!objectives){error="missions movie requires the live ObjectiveManager";std::fprintf(stderr,"Movie missions: %s\n",error.c_str());return false;}if(!player.runtime.bindClipReference("_root.MainMissionsLog","missionsList_mc","_root.MainMissionsLog.list_mc",error))return false;const std::map<std::string,std::string> controller{{"HasMissionsCompleted","HasMissionsCompleted"},{"showMissionInfo","showMissionInfo"}};if(!player.runtime.bindHostServices("_root.MainMissionsLog","m_controller",controller,error)||!player.runtime.bindHostServices("_root.MainMissionsLog.list_mc","m_controller",controller,error))return false;}
+    player.host.service=[this,pause](const std::string& name,const std::vector<MovieValue>&,MovieValue& result,std::string&){if(pause){if(pauseSession->request(name))return true;if(name=="PauseMenu_ResumeGameloop"){resumeRequested=true;return true;}if(name=="PauseMenu_DisableGameloop"||name=="PauseMenu_ExitMenu")return true;if(name=="PauseMenu_IsLoadAllowed"||name=="PauseMenu_IsSaveAllowed"||name=="PauseMenu_IsOnliveDemo"||name=="PauseMenu_ShouldShowDebugMenu"){result=MovieValue(false);return true;}}if(name=="MainMenu_StartNewGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::StartNewGame);return true;}if(name=="MainMenu_ExitGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::ExitGame);return true;}return false;};
+    if(overlayMovie==87479&&!objectives){error="missions movie requires the live ObjectiveManager";std::fprintf(stderr,"Movie missions: %s\n",error.c_str());return false;}
     if(!player.start(error)){std::fprintf(stderr,"Movie menu startup: %s\n",error.c_str());return false;}
     if(healthHud&&!player.runtime.setVariable("_root.mainHealthBar_mc.energyBar_mc._visible",MovieValue(false),error)){
         std::fprintf(stderr,"Health HUD energy placeholder: %s\n",error.c_str());return false;
     }
     if(overlayMovie==87479){
+        // The movie attaches its list and details panel in the first frame and connects
+        // them itself. Missions sent before that are lost.
+        for(unsigned frame=0;frame<2;++frame)if(!player.advance(1./30,error)){std::fprintf(stderr,"Movie missions startup: %s\n",error.c_str());return false;}
         icarus::ui::MissionsData data;if(!icarus::ui::collectMissionsData(*objectives,data,error))return false;
         auto invoke=[&](const std::string& path,const std::vector<MovieValue>& args){MovieValue result;if(!player.runtime.invokeMethod(path,args,result,player.report)){error=player.report.status;return false;}return true;};
         for(const auto& mission:data.missions){
@@ -46,14 +50,6 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
             for(const auto& objective:mission.objectives)if(!invoke("_root.MainMissionsLog.addObjective",{MovieValue(double(objective.missionId)),MovieValue(double(objective.id)),MovieValue(objective.title),MovieValue(objective.description),MovieValue(double(objective.category)),MovieValue(double(objective.state)),MovieValue(objective.optional)}))return false;
         }
         if(!invoke("_root.MainMissionsLog.IScaleformInterface_onControllerReady",{}))return false;
-        // The movie populates info0_mc but leaves its parent transparent without the
-        // retail controller's transition. Reveal that authored panel for the first row.
-        if(!data.missions.empty()){
-            auto* scene=player.runtime.scene();const size_t info=scene->find("_root.MainMissionsLog.infobox_mc");const auto* node=scene->get(info);
-            if(!node){error="missions info panel missing";return false;}
-            auto color=node->placement.color;color.multiply[3]=1.f;
-            if(!scene->setColor(info,color,error))return false;
-        }
     }
 #if defined(_WIN32) && ENABLE_D3DCOMPILER
     gpu=std::make_unique<Dx11MovieRenderer>();if(!gpu->initialize(context,player.file(),player.boundAssets(),error)){std::fprintf(stderr,"Movie menu GPU initialization: %s\n",error.c_str());gpu.reset();return false;}ready=true;return true;
@@ -98,7 +94,7 @@ void EngineMenu::draw(double seconds){
     auto* viewport=ImGui::GetMainViewport();float scale=std::min(viewport->Size.x/1280,viewport->Size.y/720);ImVec2 start{viewport->Pos.x+(viewport->Size.x-1280*scale)/2,viewport->Pos.y+(viewport->Size.y-720*scale)/2};auto* drawList=modal?ImGui::GetForegroundDrawList():ImGui::GetBackgroundDrawList();if(!overlay)drawList->AddRectFilled(viewport->Pos,{viewport->Pos.x+viewport->Size.x,viewport->Pos.y+viewport->Size.y},IM_COL32_BLACK);drawList->AddImage(presentation,start,{start.x+1280*scale,start.y+720*scale});
     // What the movie asks for and does not get, each named once.
     auto missing=[&](const char* what,const auto& names){for(const auto& name:names)if(reported.insert(what+name).second)std::fprintf(stderr,"Movie menu: %s %s\n",what,name.c_str());};
-    missing("no such service:",player.host.unsupported);missing("no such function:",player.report.missingCallables);missing("movie not loaded:",player.report.missingMovies);
+    missing("no such service:",player.host.unsupported);missing("no such function:",player.report.missingCallables);missing("movie not loaded:",player.report.missingMovies);missing("no such frame label:",player.report.missingLabels);
     for(const auto& request:player.host.soundRequests)playSound(request);
     player.host.soundRequests.clear();
 }
@@ -123,6 +119,42 @@ bool EngineMenu::setHealth(double base,double extra,double maxExtra){
 }
 bool EngineMenu::capturePreview(const std::string& path,std::string& captureError){
     RasterImage image;if(!player.render(1280,720,image,captureError))return false;std::ofstream output(path,std::ios::binary|std::ios::trunc);if(!output){captureError="movie preview capture could not be opened";return false;}output<<"P6\n"<<image.width<<" "<<image.height<<"\n255\n";for(size_t i=0;i<image.rgba.size();i+=4){output.put(char(image.rgba[i]));output.put(char(image.rgba[i+1]));output.put(char(image.rgba[i+2]));}if(!output){captureError="movie preview capture write failed";return false;}return true;
+}
+std::string EngineMenu::missionDetailText(){
+    if(!ready)return {};
+    const auto* scene=player.runtime.scene();
+    if(!scene)return {};
+    const size_t info=scene->find("_root.MainMissionsLog.infobox_mc");
+    if(!info)return {};
+    std::string result;
+    std::function<void(size_t)> collect=[&](size_t id){
+        const auto* node=scene->get(id);
+        if(!node)return;
+        if(!node->text.empty()){result+=node->text;result+='\n';}
+        for(const auto& child:node->children)collect(child.second);
+    };
+    collect(info);
+    return result;
+}
+std::vector<std::string> EngineMenu::missionRowTitles(){
+    if(!ready)return {};
+    const auto* scene=player.runtime.scene();
+    const size_t list=scene?scene->find("_root.MainMissionsLog.list_mc"):0;
+    if(!list)return {};
+    std::vector<std::pair<double,std::string>> rows;
+    std::function<void(size_t,double,bool)> collect=[&](size_t id,double y,bool row){
+        const auto* node=scene->get(id);
+        if(!node)return;
+        y+=node->placement.matrix.y;
+        if(row&&node->placement.name=="title_txt")rows.emplace_back(y,node->text);
+        row=node->placement.name.rfind("missionItem",0)==0;
+        for(const auto& child:node->children)collect(child.second,y,row);
+    };
+    collect(list,0,false);
+    std::sort(rows.begin(),rows.end());
+    std::vector<std::string> titles;
+    for(auto& row:rows)titles.push_back(std::move(row.second));
+    return titles;
 }
 // The movie names a sound by its position in the list of its descriptor, and a program that
 // DXHRDC.exe ignores as well. The data comes with globaloutershell.drm, which stays loaded.

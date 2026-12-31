@@ -198,8 +198,38 @@ static void eventChecks(){
     CHECK(runtime.invokeMethod("_root.read",{},value,report)&&value.text=="kept reference");
     CHECK(!runtime.setArray("_root.missing",{},error));input.code=256;CHECK(!runtime.input(input,report)&&report.status=="key input range");
 }
+// for..in gives the newest property first, whatever the names are, and the
+// newest clip gets onEnterFrame first. The missions list builds its rows on that.
+static void orderChecks(){
+    StartupReport report;Actions code;code.instance("Object",1);
+    for(auto name:{"200","99","b","a"})code.put(1,name,1);
+    code.put(1,"99",2); // a new value keeps the place
+    code.reg(1);code.str("200");code.op(0x3a);code.op(0x17);code.put(1,"200",3); // deleted and added again
+    code.reg(1);code.op(0x55);for(unsigned i=0;i<5;++i)code.op(0x26);
+    CHECK(runStartup(script(code.bytes),report)&&report.traces==std::vector<std::string>({"200","a","b","99","null"}));
+    Actions event;event.variable("this");event.member("_name");event.op(0x26);event.op(0);
+    code={};code.function("event",{},event);code.variable("_root");code.store(1);
+    int depth=3; // the depths go down, so depth order would be the opposite
+    for(auto name:{"first","second","third"}){
+        code.number(depth--);code.str(name);code.number(2);code.reg(1);code.str("createEmptyMovieClip");code.op(0x52);code.store(2);
+        code.reg(2);code.str("onEnterFrame");code.variable("event");code.op(0x4f);
+    }
+    MovieRuntime runtime;std::string error;auto movie=script(code.bytes);movie.frameRate=30*256;
+    CHECK(runtime.load(movie,error)&&runtime.start(report)&&runtime.advance(1./30,report));
+    CHECK(report.traces.size()>=3&&std::vector<std::string>(report.traces.end()-3,report.traces.end())==std::vector<std::string>({"third","second","first"}));
+}
+// Going to a label the clip lacks leaves it alone and the script goes on.
+static void labelChecks(){
+    StartupReport report;Actions code;code.variable("_root");code.store(1);
+    for(auto method:{"gotoAndStop","gotoAndPlay","gotoAndStop"}){code.str("nowhere");code.number(1);code.reg(1);code.str(method);code.op(0x52);code.op(0x17);}
+    code.str("after");code.op(0x26);
+    MovieRuntime runtime;std::string error;CHECK(runtime.load(script(code.bytes),error)&&runtime.start(report));
+    CHECK(report.traces==std::vector<std::string>({"after"})&&report.missingLabels==std::vector<std::string>({"nowhere"})&&runtime.scene()->get(1)->currentFrame==1);
+}
 int main(){
     constructionChecks();
+    labelChecks();
+    orderChecks();
     eventChecks();
     equalityChecks();
     accessorChecks();

@@ -207,7 +207,7 @@ The standalone tools' MSVC startup-test target now explicitly enables `/EHsc`, m
 
 Implemented `ASSetPropFlags` in `Movie/Startup.cpp` with real descriptor attributes: DontEnum (1), DontDelete (2) and ReadOnly (4). It accepts explicit comma-separated names, names from an InitArray/Array instance, or null for all existing own script properties. The optional fourth argument clears flags before the third argument sets them; setting wins when masks overlap. Missing and inherited selections do not create properties or alter prototypes. Unknown flag bits and unsupported selector/native-display operations halt explicitly. The native returns undefined. The flag reference is linked in the movie README; no SDK or third-party player source was used.
 
-Writes, local definitions and accessor replacement honor read-only state and preserve existing descriptor flags. A protected inherited descriptor prevents an instance write from shadowing it. Read-only accessor writes do not invoke setters. Added ActionDelete/Delete2 and Enumerate/Enumerate2: deletion honors DontDelete; enumeration snapshots visible script/child names across prototypes, suppresses duplicates and hidden shadows, and never invokes getters. Builtins and function constructor/prototype links start hidden. Array length is hidden and InitArray now carries its Array prototype/type. DefineLocal2 preserves an existing local instead of resetting it. The implementation retains the existing incomplete path/closure-scope model; full native display property reconfiguration/deletion and extended/version flags are not implemented. Enumeration order is unspecified. Native property traversal has a separate work counter bounded by the startup instruction limit; stack/string/selection budgets also apply.
+Writes, local definitions and accessor replacement honor read-only state and preserve existing descriptor flags. A protected inherited descriptor prevents an instance write from shadowing it. Read-only accessor writes do not invoke setters. Added ActionDelete/Delete2 and Enumerate/Enumerate2: deletion honors DontDelete; enumeration snapshots visible script/child names across prototypes, suppresses duplicates and hidden shadows, and never invokes getters. Builtins and function constructor/prototype links start hidden. Array length is hidden and InitArray now carries its Array prototype/type. DefineLocal2 preserves an existing local instead of resetting it. The implementation retains the existing incomplete path/closure-scope model; full native display property reconfiguration/deletion and extended/version flags are not implemented. Enumeration order was unspecified until 2026-12-31 (see the missions list below). Native property traversal has a separate work counter bounded by the startup instruction limit; stack/string/selection budgets also apply.
 
 Added original synthetic fixtures to `tests/movie_startup.cpp`. They exercise all 512 low-bit initial/set/clear combinations through actual writes, enumerations, deletes and reads; comma and both array selector paths; missing/inherited selections; omitted clear masks; accessor write/replacement/deletion protection and restoration; hidden shadows; Delete2/Enumerate; unsupported inputs; operand-stack and property-work exhaustion. Existing accessor, random/malformed bytecode and runtime tests still run. Assets were not embedded in tests.
 
@@ -690,3 +690,43 @@ repeated for `tests86` from the x86 shell. Adjusted prompt runs also exited 0
 on both widths, reported the live health movie and changed the paired menu
 frame to the same adjusted checksum above. Manual damage and regeneration,
 retail color and HUD comparison, Linux, ARM64 and Switch remain unverified.
+
+## Missions list order and keyboard selection (2026-12-31)
+
+Down moved the selection up the missions list and Up moved it down. The list
+starts at index 0, attaches its rows from the last index to the first and stacks
+each row when its `onEnterFrame` runs. Flash runs the newest clip first, so row 0
+ends up on top. `MovieRuntime` ran the oldest first, which put row 0 at the
+bottom. It now runs the newest clip first. The list also collects its missions
+with `for..in`, which sorted ids by name here and now gives the newest first.
+The mission added last is therefore on top.
+
+`EngineMenu` also replaced the list's `m_controller` with host services. The
+movie sets this itself: the controller is `MainMissionsLog`, whose own
+`showMissionInfo` fills the details and whose `onListReady` fades the panel in.
+So there is no `showMissionInfo` for the engine to implement. The replacement,
+the clip binding and the forced panel alpha are gone. Instead `EngineMenu` plays
+two frames before it adds the missions, because the movie attaches its list and
+panel in the first one.
+
+With no missions the movie goes to a frame label that does not exist, which
+stopped it. Flash ignores that, and so does `MovieRuntime` now.
+
+This was found and checked in a temporary probe that runs the installed movie
+through `MoviePlayer` with 0, 1, 2 and 3 made-up missions: the first row is
+selected with its details, Down and Up go to the next row and stop at the ends.
+Pictures of the main menu, options, pause menu and health display were the same
+before and after the change (17 pictures, x64). `movie_startup` has new checks
+for both orders and for missing labels.
+
+`ICARUS_MISSION_SMOKE_KEYBOARD=1` together with `ICARUS_MENU_SMOKE=objectives`
+assigns two missions and sends Down in the engine. It fails unless the details
+start with the first row and go to the second. An earlier version only asked for
+a change of text and passed with the wrong direction. The engine run was not
+repeated with this version.
+
+MSVC 19.44, RelWithDebInfo, Ninja, Rust disabled: 46/46 CTests on x64 and 48/48
+on Win32. AddressSanitizer: 42/42 on x64 and 44/44 on Win32. Input by hand, the
+finished missions tab and updates while the screen is open were not checked.
+Adding a mission again for an existing id and calling controller-ready lost its
+details in an earlier probe, so refreshing needs more work.

@@ -57,7 +57,7 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Health and damage | Partly | The player and people have health as in retail, and falls and scripts can hurt them. Death of the player leads back to the last checkpoint ([CHECKPOINTS](CHECKPOINTS.md)); people fall over stiffly, without a ragdoll. Not tried in the game ([HEALTH](HEALTH.md)) |
 | Weapons, augmentations, hacking | Missing | The player starts with items and upgrades, but they have no effect. Inventory and augmentations have debug windows only |
 | Briefings and commentary | Partly | Play with subtitles, F starts commentary if the option is on, arrow keys and Enter answer choices. Few steps are missing, and nobody has listened to them |
-| Objectives | Partly | Scripts can change them; U opens the authored missions movie with live assigned data and falls back to a debug journal on failure. Mouse selection switched details in a two-mission smoke check; keyboard selection is unfinished. No rewards, notifications or saved progression |
+| Objectives | Partly | Scripts can change them; U opens the authored missions movie with live assigned data and falls back to a debug journal on failure. The mouse and the arrow keys select a mission and show its details. Manual input and refresh while open remain unchecked. No rewards, notifications or saved progression |
 
 ## Scripts
 

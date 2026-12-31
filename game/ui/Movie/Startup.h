@@ -17,6 +17,7 @@ struct StartupReport {
     size_t uncaughtErrors=0; // scripts that ended with an error nobody caught
     std::vector<std::string> missingCallables; // functions, methods and classes this player lacks
     std::vector<std::string> missingMovies; // files a MovieClipLoader asked for
+    std::vector<std::string> missingLabels; // frame labels a script went to that its clip lacks
     std::string status;
     std::vector<std::string> registeredClasses;
     std::vector<std::string> traces;

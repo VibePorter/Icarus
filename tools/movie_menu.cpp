@@ -168,5 +168,6 @@ int main(int argc, char **argv) {
 	for (const auto &name : player.host.unsupported) std::cout << "no such service: " << name << '\n';
 	for (const auto &name : player.report.missingCallables) std::cout << "no such function: " << name << '\n';
 	for (const auto &name : player.report.missingMovies) std::cout << "movie not loaded: " << name << '\n';
+	for (const auto &name : player.report.missingLabels) std::cout << "no such frame label: " << name << '\n';
 	for (const auto &name : player.report.absentScriptCallbacks) std::cout << "absent script callback: " << name << '\n';
 }

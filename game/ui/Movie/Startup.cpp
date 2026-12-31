@@ -70,6 +70,7 @@ struct Property {
     Value value,getter,setter;
     bool accessor=false;
     uint8_t flags=0;
+    uint64_t order=0; // when it was added to its object; for..in depends on it
 };
 struct Object{
     enum Native{None,ObjectConstructor,ArrayConstructor,RegisterClass,MovieClipConstructor,CreateEmpty,AttachMovie,RemoveClip,Play,Stop,GetDepth,NextDepth,GotoPlay,GotoStop,AddProperty,SetPropFlags,AddListener,RemoveListener,Broadcast,InitBroadcaster,SetFocus,GetFocus,SuperConstructor,ExternalCallback,ExternalCall,HostService,ObjectValueOf,ObjectToString,ArrayJoin,FunctionCall,FunctionApply,FunctionToString,ClipToString,MathFunction,PrimitiveFunction,GetTimer,ArrayMethod,LocalToGlobal,GlobalToLocal,StringMethod,PrimitiveToString,ColorTransformConstructor,TransformConstructor,MatrixConstructor,KeyCode,KeyAscii,KeyIsDown,MouseShow,MouseHide,HitTest,ClipLoaderConstructor,LoadClip,UnloadClip,SwapDepths,SetTimer,ClearTimer} native=None;
@@ -190,7 +191,9 @@ struct Machine {
     void advance(double seconds){
         need(std::isfinite(seconds)&&seconds>=0&&seconds<=1,"movie time step outside 0..1 seconds");milliseconds+=seconds*1000;set(Value::obj(global),"internalTimer",Value::num(milliseconds));set(Value::obj(global),"internalTime",Value::num(milliseconds));reportFailedLoads();runTimers();double rate=movie.frameRate?movie.frameRate/256.:30.;frameClock+=seconds*rate;unsigned steps=0;
         while(frameClock>=1){need(++steps<=120,"movie frame advance budget");frameClock-=1;std::vector<size_t> ids;std::function<void(size_t)> gather=[&](size_t id){const auto* node=scene->get(id);if(!node)return;if(node->sprite)ids.push_back(id);auto children=node->children;for(auto item:children)gather(item.second);};gather(scene->root());
-            for(size_t id:ids)if(scene->get(id)){Value receiver=clipValue(id),method=get(receiver,"onEnterFrame");if(callable(method))call(method,receiver,{});}
+            // Flash runs the newest clip first. Ids only grow, so they tell the age.
+            auto newest=ids;std::sort(newest.begin(),newest.end(),std::greater<size_t>());
+            for(size_t id:newest)if(scene->get(id)){Value receiver=clipValue(id),method=get(receiver,"onEnterFrame");if(callable(method))call(method,receiver,{});}
             for(size_t id:ids){const auto* node=scene->get(id);if(node&&node->playing&&node->totalFrames>1)navigate(id,node->currentFrame%node->totalFrames+1,true);}drainLoads();
         }
     }
@@ -228,9 +231,11 @@ struct Machine {
         loadQueue.push_back(id);
     }
     const Timeline* clipTimeline(size_t id){const auto* node=scene?scene->get(id):nullptr;need(node,"dead MovieClip handle");if(id==scene->root())return &dictionary->root;auto found=dictionary->sprites.find(node->placement.character);return found==dictionary->sprites.end()?nullptr:&found->second;}
+    // 0 for a label the clip does not have. Flash then stays where it is.
     unsigned frameNumber(size_t id,Value value){
         if(value.type!=Value::String)return unsigned(count(value,65535));const Timeline* timeline=clipTimeline(id);unsigned frame=1;if(timeline)for(const auto& tag:timeline->tags){if(tag.code==1)++frame;else if(tag.code==43){Reader r{movie,tag.offset,tag.offset+tag.size};if(r.text()==value.text)return frame;}}
-        double numeric=number(value);need(std::isfinite(numeric)&&numeric>=1&&numeric<=65535&&std::floor(numeric)==numeric,"frame label missing: "+value.text);return unsigned(numeric);
+        double numeric=number(value);if(std::isfinite(numeric)&&numeric>=1&&numeric<=65535&&std::floor(numeric)==numeric)return unsigned(numeric);
+        auto& labels=report.missingLabels;if(labels.size()<256&&std::find(labels.begin(),labels.end(),value.text)==labels.end())labels.push_back(value.text);return 0;
     }
     void navigate(size_t id,unsigned frame,bool play){
         const auto* node=scene->get(id);need(node,"dead MovieClip handle");if(node->currentFrame==frame){std::string error;bool valid=scene->setPlaying(id,play,error);need(valid,error);return;}
@@ -282,10 +287,11 @@ struct Machine {
         while(true){auto found=current->props.find(name);if(found!=current->props.end())return &found->second;
             if(!current->prototype)return nullptr;need(++hops<=limits.callDepth,"prototype chain budget");current=&object(Value::obj(current->prototype));}
     }
+    uint64_t propertyOrder=0;
     bool defineProperty(Value receiver,const std::string& name,Property property){
         auto& props=object(receiver).props;auto existing=props.find(name);
-        if(existing!=props.end()){if(existing->second.flags&Property::ReadOnly)return false;property.flags=existing->second.flags;}
-        else{need(properties<limits.properties,"startup property budget");charge(name);++properties;}
+        if(existing!=props.end()){if(existing->second.flags&Property::ReadOnly)return false;property.flags=existing->second.flags;property.order=existing->second.order;}
+        else{property.order=++propertyOrder;need(properties<limits.properties,"startup property budget");charge(name);++properties;}
         if(property.value.type==Value::String)charge(property.value.text);props[name]=std::move(property);return true;
     }
     void defineValue(Value receiver,const std::string& name,Value value,uint8_t flags=0){if(name.size()>1&&name[0]=='I'&&value.type==Value::Object&&object(value).function)interfaceNames[value.object]=name;Property property;property.value=std::move(value);property.flags=flags;defineProperty(receiver,name,std::move(property));}
@@ -371,7 +377,10 @@ struct Machine {
     std::vector<std::string> enumerate(Value receiver){
         std::vector<std::string> names;std::set<std::string> seen;auto* current=&object(receiver);unsigned hops=0;
         auto add=[&](const std::string& name,bool visible){propertyStep();if(seen.insert(name).second){charge(name);if(visible){need(names.size()<limits.stack,"AVM1 enumeration budget");names.push_back(name);}}};
-        while(true){for(const auto& item:current->props)add(item.first,!(item.second.flags&Property::DontEnum));
+        // Oldest first. The loop pops the names from the stack, so it gets the
+        // newest property first, as in Flash. Lists of the game rely on that.
+        while(true){std::vector<std::pair<uint64_t,const std::string*>> own;own.reserve(current->props.size());for(const auto& item:current->props)own.emplace_back(item.second.order,&item.first);std::sort(own.begin(),own.end());
+            for(const auto& item:own)add(*item.second,!(current->props.at(*item.second).flags&Property::DontEnum));
             if(current->clip){const auto* node=scene->get(current->clip);need(node,"dead display instance");for(auto item:node->children){const auto* child=scene->get(item.second);need(child,"dead child instance");if(!child->placement.name.empty())add(child->placement.name,true);}}
             if(!current->prototype)break;need(++hops<=limits.callDepth,"prototype chain budget");current=&object(Value::obj(current->prototype));
         }return names;
@@ -554,7 +563,7 @@ struct Machine {
             if(fn.native==Object::GetDepth){need(args.empty(),"getDepth arguments");return Value::num(int(scene->get(id)->placement.depth)-16384);}
             if(fn.native==Object::NextDepth){need(args.empty(),"getNextHighestDepth arguments");int next=0;for(auto item:scene->get(id)->children)next=std::max(next,int(item.first)-16384+1);return Value::num(next);}
             if(fn.native==Object::Play||fn.native==Object::Stop){need(args.empty(),"play/stop arguments");bool valid=scene->setPlaying(id,fn.native==Object::Play,error);need(valid,error);return {};}
-            if(fn.native==Object::GotoPlay||fn.native==Object::GotoStop){need(args.size()==1,"goto arguments");navigate(id,frameNumber(id,args[0]),fn.native==Object::GotoPlay);return {};}
+            if(fn.native==Object::GotoPlay||fn.native==Object::GotoStop){need(args.size()==1,"goto arguments");if(unsigned target=frameNumber(id,args[0]))navigate(id,target,fn.native==Object::GotoPlay);return {};}
             if(fn.native==Object::RemoveClip){need(args.empty(),"removeMovieClip arguments");need(scene->get(id)->dynamic,"removeMovieClip on timeline-owned clip not implemented");bool valid=scene->remove(id,error);need(valid,error);return {};}
             if(fn.native==Object::CreateEmpty){need(args.size()==2,"createEmptyMovieClip arguments");size_t child=0;uint32_t depthSlot=uint32_t(count(args[1],1048575)+16384);bool valid=scene->createEmpty(id,text(args[0]),depthSlot,child,error);need(valid,error);return clipValue(child);}
             need(args.size()==3||args.size()==4,"attachMovie arguments");auto symbol=symbols.find(text(args[0]));need(symbol!=symbols.end(),"attachMovie symbol missing: "+text(args[0]));size_t child=0;bool valid=scene->attach(movie,*dictionary,id,symbol->second,text(args[1]),uint32_t(count(args[2],1048575)+16384),child,error);need(valid,error);Value receiver=clipValue(child);
@@ -577,8 +586,8 @@ struct Machine {
             case 0:return {};
             case 0x06:case 0x07:{need(scene,"timeline operation without scene");std::string error;bool valid=scene->setPlaying(object(Value::obj(frame.thisObject)).clip,i.op==0x06,error);need(valid,error);break;}
             case 0x81:{unsigned target=unsigned(r.word())+1;need(scene,"goto without scene");navigate(object(Value::obj(frame.thisObject)).clip,target,false);break;}
-            case 0x8c:{auto label=r.text();need(scene,"goto without scene");size_t id=object(Value::obj(frame.thisObject)).clip;navigate(id,frameNumber(id,string(label)),false);break;}
-            case 0x9f:{uint8_t flags=r.byte();unsigned bias=flags&2?r.word():0;need(!(flags&~3),"GotoFrame2 flags");need(scene,"goto without scene");size_t id=object(Value::obj(frame.thisObject)).clip;unsigned target=frameNumber(id,pop(frame));need(target<=65535-bias,"GotoFrame2 frame overflow");navigate(id,target+bias,flags&1);break;}
+            case 0x8c:{auto label=r.text();need(scene,"goto without scene");size_t id=object(Value::obj(frame.thisObject)).clip;if(unsigned target=frameNumber(id,string(label)))navigate(id,target,false);break;}
+            case 0x9f:{uint8_t flags=r.byte();unsigned bias=flags&2?r.word():0;need(!(flags&~3),"GotoFrame2 flags");need(scene,"goto without scene");size_t id=object(Value::obj(frame.thisObject)).clip;unsigned target=frameNumber(id,pop(frame));if(!target)break;need(target<=65535-bias,"GotoFrame2 frame overflow");navigate(id,target+bias,flags&1);break;}
             case 0x88:{auto pool=std::make_shared<std::vector<std::string>>();unsigned n=r.word();for(unsigned j=0;j<n;++j){auto s=r.text();charge(s);pool->push_back(std::move(s));}frame.pool=pool;break;}
             case 0x96:while(r.pos<r.end){uint8_t type=r.byte();switch(type){
                 case 0:push(frame,string(r.text()));break;case 1:{uint32_t bits=r.dword();float n;std::memcpy(&n,&bits,4);push(frame,Value::num(n));break;}

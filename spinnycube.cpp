@@ -1300,6 +1300,7 @@ int spinnyCube(HWND window,
 	bool promptFound=false,promptLost=false;
     const bool journalSmoke=menuSmoke&&!std::strcmp(menuSmoke,"objectives");
     unsigned journalFrames=0,journalRounds=0;
+    std::string missionKeyboardInitial;
     bool journalFixtureActivated=false;
     unsigned menuFrames = 0, menuWorldFrames = 0, pauseTestFrames = 0, titleFrames=0, pauseRounds=0, titleReturns=0;
     const bool pauseSmoke=menuSmoke&&(!std::strcmp(menuSmoke,"pause")||!std::strcmp(menuSmoke,"pause-title")||!std::strcmp(menuSmoke,"pause-exit")||!std::strcmp(menuSmoke,"pause-cancel")||!std::strcmp(menuSmoke,"pause-mouse"));
@@ -1610,7 +1611,7 @@ int spinnyCube(HWND window,
         if(journalSmoke&&startupUnit&&!mainMenuActive){
             // In the opt-in second round, assign installed objectives; two rows can exercise selection.
             if(journalRounds==1&&!journalFixtureActivated){
-                const size_t wanted=std::getenv("ICARUS_MISSION_SMOKE_TWO")?2:1;size_t assigned=0;
+                const size_t wanted=(std::getenv("ICARUS_MISSION_SMOKE_TWO")||std::getenv("ICARUS_MISSION_SMOKE_KEYBOARD"))?2:1;size_t assigned=0;
                 for(auto* mission:objectiveManager.m_missions)if(mission->m_dtpMission&&!mission->m_primaryObjectives.empty()){
                     mission->m_primaryObjectives.front()->stateTransition(ObjectiveState::kInProgress,true);
                     objectiveManager.startMission(mission);
@@ -1623,7 +1624,13 @@ int spinnyCube(HWND window,
             if((!objectivesOpen&&menuWorldFrames==5+journalRounds*10&&journalRounds<2)||(objectivesOpen&&journalFrames==60&&journalRounds==0))mouseKeyboard->state.keys[cdc::Input_Objectives]=127;
             if(objectivesOpen&&journalFrames==60&&journalRounds==1)io.AddKeyEvent(ImGuiKey_Escape,true);
             else io.AddKeyEvent(ImGuiKey_Escape,false);
-            if(objectivesOpen&&journalRounds==1&&journalFrames==5&&objectivesMovie){const LPARAM point=MAKELPARAM(170,145);objectivesMovie->message(WM_MOUSEMOVE,0,point);objectivesMovie->message(WM_LBUTTONDOWN,MK_LBUTTON,point);objectivesMovie->message(WM_LBUTTONUP,0,point);}
+            if(objectivesOpen&&journalRounds==1&&journalFrames==15&&objectivesMovie){
+                if(std::getenv("ICARUS_MISSION_SMOKE_KEYBOARD")){
+                    missionKeyboardInitial=objectivesMovie->missionDetailText();
+                    objectivesMovie->message(WM_KEYDOWN,VK_DOWN,0);
+                    objectivesMovie->message(WM_KEYUP,VK_DOWN,0);
+                }else{const LPARAM point=MAKELPARAM(170,145);objectivesMovie->message(WM_MOUSEMOVE,0,point);objectivesMovie->message(WM_LBUTTONDOWN,MK_LBUTTON,point);objectivesMovie->message(WM_LBUTTONUP,0,point);}
+            }
         }
 #endif
 		inputSystem.CombineInputs(0);
@@ -3634,6 +3641,15 @@ int spinnyCube(HWND window,
             if(journalSmoke&&objectivesOpen){
                 ++journalFrames;
                 if(!gamePaused||mouseLook){exitCode=1;goto end;}
+                if(journalRounds==1&&journalFrames==29&&std::getenv("ICARUS_MISSION_SMOKE_KEYBOARD")){
+                    // The details start with the top row, and Down goes to the row below it.
+                    if(!objectivesMovie){std::fprintf(stderr,"Mission keyboard smoke: the missions screen failed\n");exitCode=1;goto end;}
+                    const auto rows=objectivesMovie->missionRowTitles();
+                    const auto selected=objectivesMovie->missionDetailText();
+                    auto shows=[](const std::string& text,const std::string& title){return !title.empty()&&text.find(title+'\n')!=std::string::npos;};
+                    if(rows.size()<2||!shows(missionKeyboardInitial,rows[0])||shows(missionKeyboardInitial,rows[1])||!shows(selected,rows[1])){std::fprintf(stderr,"Mission keyboard smoke: Down did not go from the first row to the second\n");exitCode=1;goto end;}
+                    std::fprintf(stderr,"Mission keyboard smoke: Down went from the first row to the second\n");
+                }
                 if(journalFrames==30){if(!reportSceneFrame(baseDevice,baseDeviceContext,renderContext->renderTarget2C->getTextureResource(),300+journalRounds)){exitCode=1;goto end;}if(const char* capture=std::getenv("ICARUS_SCENE_CAPTURE")){const auto path=std::string(capture)+".movie."+std::to_string(journalRounds)+".ppm";std::string captureError;if(!objectivesMovie->capturePreview(path,captureError)){std::fprintf(stderr,"Mission movie capture: %s\n",captureError.c_str());exitCode=1;goto end;}}}
             }
             if(journalSmoke&&journalRounds==2&&!objectivesOpen&&menuWorldFrames>=30){std::fprintf(stderr,"Journal smoke: bound-key and Escape cycles passed\n");goto end;}
