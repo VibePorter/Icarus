@@ -25,8 +25,12 @@ DXMT expects the macOS driver of Wine and finds it with `dlsym(RTLD_DEFAULT, "ma
 * No D3DCompile. The shaders of the GPU menu renderer and of brightness and contrast come compiled, in `game/ui/Movie/Dx11MovieShaders.h` and `game/ui/DisplayAdjustmentShaders.h`. They were made with vkd3d 2.2 from the HLSL in `Dx11MovieRenderer.cpp` and `DisplayAdjustment.cpp` and have to be made again when that changes. vkd3d is not needed to build.
 * Videos are decoded by pl_mpeg and heard through miniaudio, instead of Media Foundation and XAudio2. See [VIDEO](VIDEO.md).
 * No mouse buttons in the game, as in the Linux build.
+* Keypads and electronic newspapers close at once. `spinnycube.cpp` opens their movies only on Windows.
+* A file that is missing stops the game, Windows only prints a message. Units list objects such as `base_computer` that have no file, so these are skipped before loading.
 
 ## Checks
+
+After the merge with `native-resources` da857a9: the first level and `det_city_sarif` load, draw and unload, and the six menu modes pass. 42 of 44 tests pass in a copy without the stop for other systems and with stand-ins for functions of Windows, the other two were not built. The 9 tests of `tools` pass. The rest was checked before:
 
 * `det_sarifhq_rail_tutorial` loads, draws with its scenery from the spawn point and unloads, exit code 0 (`ICARUS_SCENE_SMOKE`, `ICARUS_SCENE_CYCLES=1`, `ICARUS_SCENE_SCENERY=1`, `ICARUS_SCENE_VIEW=spawn`). The Metal validation layer (`MTL_DEBUG_LAYER=1`) reports nothing.
 * `ICARUS_MENU_SMOKE` with `newgame`, `back`, `exit`, `pause`, `pause-mouse` and `objectives` exits with 0.
@@ -37,4 +41,4 @@ DXMT expects the macOS driver of Wine and finds it with `dlsym(RTLD_DEFAULT, "ma
 * The AMD logo and the opening video play, with sound, and Escape skips. The numbers are in [VIDEO](VIDEO.md).
 * movie_startup, movie_script, movie_runtime, movie_parser and movie_render pass, compiled by hand, because tests/CMakeLists.txt stops outside of Windows.
 
-Not run: the other tests, other levels, macOS before 27, a comparison with pictures from Windows, and Windows builds after these changes. Cube maps are now created with six faces on every platform, so pictures with reflections are expected to differ from older ones on Windows too.
+Not run: `archive` and `archive_loader`, other levels, macOS before 27, a comparison with pictures from Windows, and Windows builds after these changes. Cube maps are now created with six faces on every platform, so pictures with reflections are expected to differ from older ones on Windows too.

@@ -713,6 +713,12 @@ class ObjectStreamingCallback : public StreamingCallback { // line 4088
 			for (uint32_t k = 1; k <= ids[0]; k++) {
 				if (!ids[k] || ids[k] > g_objectManager->objectList->count || !g_objectManager->objectList->entries[ids[k] - 1].name)
 					continue;
+				char path[256];
+				GameShell::LOAD_ObjectFileName(path, g_objectManager->objectList->entries[ids[k] - 1].name);
+				if (!getDefaultFileSystem()->FileExists(path)) { // like base_computer. Outside of Windows opening it would stop the game
+					fprintf(stderr, "%s: there is no file for the listed object %s\n", unit->name, g_objectManager->objectList->entries[ids[k] - 1].name);
+					continue;
+				}
 				requestObjectNormal(ids[k]);
 				if (const ObjectTracker *tracker = getByObjectListIndex(ids[k]); tracker && tracker->resolveObject)
 					listed[unit].push_back(ids[k]);
