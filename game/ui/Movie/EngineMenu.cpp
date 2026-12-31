@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "EngineMenu.h"
+#include "NewsReader.h"
 #if defined(_WIN32) && ENABLE_D3DCOMPILER
 #include "Dx11MovieRenderer.h"
 #endif
@@ -9,6 +10,8 @@
 #include "cdcObjects/UberObjectState.h"
 #include "cdcResource/DRMReader.h"
 #include "cdcResource/DTPDataSection.h"
+#include "cdcResource/RenderResourceSection.h"
+#include "cdcLocale/localstr.h"
 #include "cdcSound/SoundPlex.h"
 #include "game/Gameloop.h"
 #include "game/ObjectiveManager.h"
@@ -39,12 +42,12 @@ static std::string keyName(const std::vector<MovieValue>& args){
 EngineMenu::EngineMenu()=default;
 EngineMenu::~EngineMenu(){if(view)view->Release();if(texture)texture->Release();if(context)context->Release();}
 bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32_t overlayMovie,MenuSettings* settings,const ObjectiveManager* objectives,const ObjectScreen* screen){
-    keypad=screen!=nullptr;if(keypad)overlayMovie=screen->movie;
+    keypad=screen&&screen->kind==ObjectScreen::Keypad;newspaper=screen&&screen->kind==ObjectScreen::Newspaper;if(screen)overlayMovie=screen->movie;
     overlay=overlayMovie!=0;modal=pause;healthHud=overlayMovie==87489;subtitleHud=overlayMovie==87504;
     context=deviceContext;if(!context)return false;context->AddRef();
     auto file=[&](const char* path){auto* fs=cdc::getDefaultFileSystem();uint32_t size=fs->getSize(path);if(!size||size==UINT32_MAX||size>256*1024*1024){error=std::string("UI archive file missing or over budget: ")+path;return std::vector<char>{};}std::unique_ptr<char[]> bytes(cdc::FSHelper_ReadFile(path));if(!bytes){error=std::string("UI archive read failed: ")+path;return std::vector<char>{};}std::vector<char> data(bytes.get(),bytes.get()+size);if(!cdc::drm::unpack(data)){error="UI archive decompression failed";return std::vector<char>{};}return data;};
-    const std::string screenFile=keypad?"pc-w\\"+screen->file+".drm":std::string();
-    auto outer=file(keypad?screenFile.c_str():(pause||overlay)?"pc-w\\globalscaleformdatabase.drm":"pc-w\\globaloutershell.drm"),database=file("pc-w\\globaldatabase.drm"),locals=file("pc-w\\local\\locals.bin");
+    const std::string screenFile=screen?"pc-w\\"+screen->file+".drm":std::string();
+    auto outer=file(screen?screenFile.c_str():(pause||overlay)?"pc-w\\globalscaleformdatabase.drm":"pc-w\\globaloutershell.drm"),database=file("pc-w\\globaldatabase.drm"),locals=file("pc-w\\local\\locals.bin");
     if(!error.empty()||!player.load(outer,database,locals,error,overlayMovie?overlayMovie:pause?87518:87220)){std::fprintf(stderr,"Movie menu load: %s\n",error.c_str());return false;}
     player.host.sharedSettings=settings;
     if(pause)pauseSession=std::make_unique<PauseSession>(player.runtime,player.file());
@@ -66,8 +69,17 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
         }
         return false;
     };
+    if(newspaper){
+        player.host.service=[this](const std::string& name,const std::vector<MovieValue>&,MovieValue& result,std::string&){
+            if(name=="IsWidescreen"){result=MovieValue(true);return true;} // the stage always is
+            if(name=="NewsReader_StopInteracting"){screenTrigger=UberObjectState::ReaderClosed;return true;}
+            return false;
+        };
+        addNewsPictures(*screen);
+    }
     if(!player.start(error)){std::fprintf(stderr,"Movie menu startup: %s\n",error.c_str());return false;}
     if(keypad&&!startKeypad()){std::fprintf(stderr,"Keypad startup: %s\n",error.c_str());return false;}
+    if(newspaper&&!startNewspaper(*screen)){std::fprintf(stderr,"Newspaper startup: %s\n",error.c_str());return false;}
     if(healthHud&&!player.runtime.setVariable("_root.mainHealthBar_mc.energyBar_mc._visible",MovieValue(false),error)){
         std::fprintf(stderr,"Health HUD energy placeholder: %s\n",error.c_str());return false;
     }
@@ -100,6 +112,25 @@ bool EngineMenu::startKeypad(){
         player.runtime.invoke("Keypad_IScaleformInterface_onControllerStatusChanged",{},ignored,player.report))return true;
     error=player.report.status;return false;
 }
+// They come with the level, whose textures keep their serialized data
+void EngineMenu::addNewsPictures(const ObjectScreen& screen){
+    auto* textures=static_cast<cdc::RenderResourceSection*>(cdc::g_resolveSections[5]);
+    auto add=[&](const std::vector<NewsPage::Picture>& pictures,std::vector<std::string>& names){
+        for(const auto& picture:pictures){
+            TexturePixels pixels;std::string reason="not loaded";
+            const void* data=textures->GetSize(picture.texture)?textures->GetResolveBasePointer(picture.texture):nullptr;
+            if(data&&decodeTexture(data,textures->GetSize(picture.texture),pixels,reason)&&player.addPicture(picture.name,std::move(pixels),reason))names.push_back(picture.name);
+            else std::fprintf(stderr,"Newspaper: picture %x is missing: %s\n",picture.texture,reason.c_str());
+        }
+    };
+    add(screen.news.pictures,newsPictures);add(screen.news.ads,newsAds);
+}
+bool EngineMenu::startNewspaper(const ObjectScreen& screen){
+    auto text=[](uint16_t id){const char* value=localstr_get(id);return std::string(value?value:"");};
+    const auto& page=screen.news;
+    const NewsReader::Text texts{text(page.name),text(page.headline),text(page.text),text(page.secondHeadline),text(page.secondText)};
+    return NewsReader::open(player,page.headline?&texts:nullptr,newsPictures,newsAds,error);
+}
 EngineMenu::Placement EngineMenu::placement(double width,double height)const{
     double stageWidth=1280,stageHeight=720,part=1;
     if(keypad){ // made for the device itself, so it is a square. Only used if that has no place for it, see DeviceScreen
@@ -115,7 +146,7 @@ void EngineMenu::message(uint32_t message,uintptr_t wparam,intptr_t lparam){
     if(!ready)return;if(message==WM_KILLFOCUS){if(pauseSession)pauseSession->releaseInput();return;}MovieInput input;
     if(message==WM_KEYDOWN||message==WM_SYSKEYDOWN||message==WM_KEYUP||message==WM_SYSKEYUP){input.kind=message==WM_KEYDOWN||message==WM_SYSKEYDOWN?MovieInput::KeyDown:MovieInput::KeyUp;input.code=unsigned(wparam);}
     else if(message==WM_MOUSEMOVE||message==WM_LBUTTONDOWN||message==WM_LBUTTONUP){input.kind=message==WM_MOUSEMOVE?MovieInput::MouseMove:message==WM_LBUTTONDOWN?MovieInput::MouseDown:MovieInput::MouseUp;auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);if(place.width<=0||place.height<=0)return;pointerX=(GET_X_LPARAM(lparam)-place.x)*place.stageWidth/place.width;pointerY=(GET_Y_LPARAM(lparam)-place.y)*place.stageHeight/place.height;if(worldPointer){float uv[2]{-1,-1};if(!worldPointer(GET_X_LPARAM(lparam)/viewport->Size.x,GET_Y_LPARAM(lparam)/viewport->Size.y,uv))uv[0]=uv[1]=-1;pointerX=uv[0]*place.stageWidth;pointerY=uv[1]*place.stageHeight;}input.x=pointerX;input.y=pointerY;}
-    else if(message==WM_MOUSEWHEEL){input.kind=MovieInput::MouseWheel;input.wheel=GET_WHEEL_DELTA_WPARAM(wparam)/WHEEL_DELTA;input.x=pointerX;input.y=pointerY;}else return;
+    else if(message==WM_MOUSEWHEEL){input.kind=MovieInput::MouseWheel;input.wheel=GET_WHEEL_DELTA_WPARAM(wparam)/WHEEL_DELTA;if(newspaper)input.wheel=-input.wheel; /* its movie takes positive as down */ input.x=pointerX;input.y=pointerY;}else return;
     if(pauseSession&&pauseSession->showing()&&input.kind==MovieInput::KeyDown&&(input.code==13||input.code==65)&&(lparam&(intptr_t(1)<<30)))return;
     if(pauseSession&&!pauseSession->allowInput(input))return;
     bool wasModal=pauseSession&&pauseSession->showing();

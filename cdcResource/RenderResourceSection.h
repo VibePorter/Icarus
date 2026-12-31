@@ -24,6 +24,7 @@ public:
 	void* GetBasePointer(uint32_t) override;
 	void* GetResolveBasePointer(uint32_t) override;
 	uint32_t FindResource(uint32_t) override;
+	uint32_t GetSize(uint32_t id) const; // of the serialized data, 0 if it is not loaded
 	~RenderResourceSection() = default;
 };
 

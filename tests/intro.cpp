@@ -147,6 +147,7 @@ int main() {
         uber.local(0x48, 0xE4);
         uber.bytes[0x57] = 5, uber.bytes[0x58] = 1, uber.bytes[0x59] = 6;
         uber.put(0x5C, 41);
+        uber.put(0x64, 0x7CE4);
         uber.local(0x6C, 0xE8);
         uber.local(0x88, 0xF4);
         uber.bytes[0xD9] = 1;
@@ -169,7 +170,7 @@ int main() {
         CHECK(!!converted == valid);
         if (converted) {
             const auto& d = converted->uber;
-            CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41 && d.byte58 == 1);
+            CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41 && d.newspaper == 0x7CE4 && d.byte58 == 1);
             CHECK(d.numDefaultPrograms == 1 && d.defaultPrograms[0] == 59);
             CHECK(d.HasLinks() && d.numLinks == 2 && d.links[1].output == 3 && d.links[1].target == 0xABCD && d.links[1].event == 4);
             CHECK(d.numStartEvents == 2 && d.startEvents[0] == 71 && d.startEvents[1] == 73);

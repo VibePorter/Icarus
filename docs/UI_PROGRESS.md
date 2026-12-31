@@ -811,3 +811,43 @@ CTest passed 48/48 on x64 and 50/50 on Win32, AddressSanitizer 44/44 and 46/46
 A temporary probe ran the installed movie: a wrong code was refused and
 0451 accepted, and 14 pictures of the main and pause menu are the same as
 before. For the game itself see [GAMEPLAY](GAMEPLAY.md).
+
+## Electronic newspapers (2026-12-31)
+
+Using an electronic newspaper (`enewspaper_a`, for example `0x5020` in the first
+level) opens the game's own reader. Actions 0x26 and 0x27 of an object open and
+close it (0x711F6D, 0x71200B). Trigger 0x15 tells the object that the player
+left; 0x14, as for keypads, would leave it waiting. The movie takes the whole
+window, over the picture, and the camera stays.
+
+The level gives the object a record (IntroDataUberObject + 0x64) with the name
+of the paper, main and secondary articles, and pictures. The first article of
+each kind is shown (0x7F7890). NewsReader.cpp hands them to the movie (0x7F7E70),
+which loads the pictures by name with MovieClipLoader; they are textures of the
+level.
+
+The movie player got for this: pictures of the host in `loadClip`, repeated
+paragraph attributes in HTML, and the construct event of a placed clip, which
+sets the parameters of a component, such as the label of a button. Other clip
+events are still only reported. Variables that a clip's own script sets now
+belong to that clip; they were global before.
+
+Differs from retail or is unknown:
+
+* Articles with a condition are skipped, with a line on the console.
+* Line breaks at the end of headlines are removed. Otherwise the dark box behind
+  the main headline covers two lines of the article. How Scaleform avoids that
+  was not looked up.
+* The movie takes a positive wheel as down, so the sign is changed for it. What
+  retail passes is unknown.
+* Filters are not drawn, and `Array.concat` is missing, which this movie doesn't
+  need.
+* E-books (`ebook_a`) use another movie and still do nothing.
+
+Checks: `uber_objects`, `dtp_layout`, `intro_layout`, `movie_runtime` and
+`movie_script` have synthetic cases. CTest passed 48/48 on x64 and 50/50 on Win32,
+AddressSanitizer 44/44 and 46/46 (MSVC 19.44, RelWithDebInfo, Rust off). A
+temporary probe ran the installed movie with the texts and pictures of the first
+level: it scrolled with the wheel and closed with Escape and with its button.
+Seven pictures of other menus are the same as before. **It has not been seen in the
+game**, where the textures come from the loaded level.

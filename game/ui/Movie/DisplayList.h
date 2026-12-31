@@ -46,6 +46,8 @@ struct Placement {
     bool filters=false, visible=true, eventScripts=false;
     // Authored tag identities let timelines distinguish explicit updates from
     // script overrides, even when two tags carry identical numeric values.
+    // Script that sets the parameters of a component before its constructor runs: offset in the movie and size.
+    std::array<size_t,2> construct{};
     std::array<size_t,8> sources{}; // character,matrix,color,name,ratio,mask,effects,visible
 };
 struct Timeline { std::vector<Tag> tags; uint16_t frames=0; };

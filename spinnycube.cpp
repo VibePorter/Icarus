@@ -1332,7 +1332,7 @@ int spinnyCube(HWND window,
 	std::unique_ptr<icarus::movie::EngineMenu> hudReticle;
 	std::unique_ptr<icarus::movie::EngineMenu> hudHealth;
 	std::unique_ptr<icarus::movie::EngineMenu> hudSubtitles;
-	std::unique_ptr<icarus::movie::EngineMenu> keypadMovie; // open while the player uses a keypad
+	std::unique_ptr<icarus::movie::EngineMenu> keypadMovie; // open while the player uses a keypad or reads
 	std::pair<uint32_t, uint32_t> keypadOwner; // object and section
 	DeviceScreen deviceScreen; // the same keypad in the world
 	bool hudAttempted=false;
@@ -2832,7 +2832,7 @@ int spinnyCube(HWND window,
             }
             if(!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&!usesKeypad&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
         }
-        // The keypad that the player uses. The world goes on behind it
+        // The keypad or newspaper that the player uses. The world goes on behind it
         const ObjectScreen* screen=mainMenuActive?nullptr:SCREEN_Get();
         if(keypadMovie&&(!screen||keypadOwner!=std::make_pair(screen->object,screen->section))){
             deviceScreen.Close();keypadMovie.reset();mouseKeyboard->setCursorGrab(mouseLook);
@@ -2845,16 +2845,16 @@ int spinnyCube(HWND window,
                 keypadOwner=owner;keypadMovie=std::make_unique<icarus::movie::EngineMenu>();
                 if(keypadMovie->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings,nullptr,screen)){
                     mouseKeyboard->setCursorGrab(false);
-                    if(deviceScreen.Open(renderDevice,screen->object,screen->section,SCREEN_HorizontalFov(renderViewport.fov,renderViewport.aspect)))
+                    if(screen->kind==ObjectScreen::Keypad&&deviceScreen.Open(renderDevice,screen->object,screen->section,SCREEN_HorizontalFov(renderViewport.fov,renderViewport.aspect)))
                         keypadMovie->showInWorld([&](float x,float y,float uv[2]){return deviceScreen.Point(renderViewport.aspect,x,y,uv);});
                 }
             }
             keypadMovie->draw(frameSeconds);
             deviceScreen.SetImage(keypadMovie->image());
             trigger=keypadMovie->screenTrigger;
-            if(!trigger&&(!keypadMovie->active()||CINEMATIC_GetView()||GAME_IsPlayerLocked()||deadSeconds>0.f))trigger=UberObjectState::ScreenClosed;
+            if(!trigger&&(!keypadMovie->active()||CINEMATIC_GetView()||GAME_IsPlayerLocked()||deadSeconds>0.f))trigger=SCREEN_ClosedTrigger(screen->kind);
 #else
-            trigger=UberObjectState::ScreenClosed; // TODO: the movies get no input here
+            trigger=SCREEN_ClosedTrigger(screen->kind); // TODO: the movies get no input here
 #endif
             if(trigger){
                 deviceScreen.Close();keypadMovie.reset();mouseKeyboard->setCursorGrab(mouseLook);
@@ -3680,7 +3680,7 @@ int spinnyCube(HWND window,
 		if (smoke) ImGui::EndFrame();
 #else
 		if (const ObjectScreen *screen = SCREEN_Get()) // nothing can draw it
-			UBEROBJECT_LeaveScreen(screen->object, screen->section, UberObjectState::ScreenClosed);
+			UBEROBJECT_LeaveScreen(screen->object, screen->section, SCREEN_ClosedTrigger(screen->kind));
 #endif
 
 		icarus::video::draw();

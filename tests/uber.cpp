@@ -666,7 +666,43 @@ static void screens() {
     CHECK(SCREEN_Get() && SCREEN_Get()->object == 6);
     SCREEN_CloseAll(6);
     CHECK(!SCREEN_Get());
-    CHECK(SCREEN_IsKeypad("scaleform\\inworld\\keypads\\keypad\\keypad") && !SCREEN_IsKeypad("scaleform\\inworld\\keypad") && !SCREEN_IsKeypad(nullptr));
+    CHECK(SCREEN_GetKind("scaleform\\inworld\\keypads\\keypad\\keypad") == ObjectScreen::Keypad);
+    CHECK(SCREEN_GetKind("scaleform\\inworld\\keypad") == ObjectScreen::None && SCREEN_GetKind(nullptr) == ObjectScreen::None);
+}
+
+static void newspapers() {
+    constexpr uint32_t READ = UberObjectState::ReaderClosed;
+    CHECK(SCREEN_ClosedTrigger(ObjectScreen::Newspaper) == READ && SCREEN_ClosedTrigger(ObjectScreen::Keypad) == UberObjectState::ScreenClosed);
+    Object o;
+    Section reader{{{{0}}, {{1}, {{0x26, {0, 1}}}, {{0x27, {0}}}}}, {{0x13, 1}, {READ, 0}}};
+    o.sections = {reader};
+    Run run(o);
+    auto& s = run.state;
+    s.Process(0.f), s.Use(0, 0, 1), IS(0, 1);
+    LOG("a38");
+    s.SendTrigger(0, UberObjectState::ScreenClosed), IS(0, 1); // would leave the player in it
+    s.SendTrigger(0, READ), IS(0, 0);
+    LOG("a39");
+
+    dtp::NewsImage images[] = {{"first", 71}, {"", 72}, {nullptr, 73}, {"none", 0}, {"last", 74}};
+    dtp::NewsMainArticle main[2] {};
+    main[0].hasCondition = 1, main[0].stridx_headline = 1;
+    main[1].stridx_headline = 2, main[1].stridx_text = 3, main[1].numImages = 5, main[1].images = images;
+    dtp::NewsArticle secondary[1] {};
+    secondary[0].stridx_headline = 4, secondary[0].stridx_text = 5;
+    dtp::Newspaper paper {};
+    paper.stridx_name = 6;
+    paper.numMainArticles = 2, paper.mainArticles = main;
+    paper.numSecondaryArticles = 1, paper.secondaryArticles = secondary;
+    paper.numAds = 1, paper.ads = images;
+    NewsPage page;
+    CHECK(SCREEN_ChooseNews(paper, page));
+    CHECK(page.name == 6 && page.headline == 2 && page.text == 3 && page.secondHeadline == 4 && page.secondText == 5);
+    CHECK(page.pictures.size() == 2 && page.pictures[0].name == "first" && page.pictures[1].texture == 74 && page.ads.size() == 1);
+    paper.numMainArticles = 1; // only the one with a condition
+    CHECK(!SCREEN_ChooseNews(paper, page));
+    paper.numMainArticles = 2, paper.numSecondaryArticles = 0;
+    CHECK(!SCREEN_ChooseNews(paper, page));
 }
 
 // The states come back without telling anybody
@@ -742,6 +778,6 @@ static void startEvents() {
 }
 
 int main() {
-    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), motions(), checkpoints(), startEvents();
+    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), newspapers(), motions(), checkpoints(), startEvents();
     std::puts("states, queries, commands, nesting, transitions, signals, uses, rays and malformed data checked");
 }

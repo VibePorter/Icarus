@@ -74,6 +74,8 @@ int main(){
     CHECK(decoded.runs[1].text=="A"&&!decoded.runs[1].bold&&decoded.runs[1].color.r==255);
     for(const auto& malformed:{"<b>A","A</b>","<font color=\"#GGGGGG\">A</font>","<b><font color=\"#CC841B\">A</b></font>"})
         CHECK(!parseHtml(field,malformed,decoded,error));
+    CHECK(parseHtml(field,"<p align=\"center\">A</p><p align=\"center\">A</p>",decoded,error)&&decoded.field.align==2);
+    CHECK(!parseHtml(field,"<p align=\"center\">A</p><p align=\"right\">A</p>",decoded,error));
     CHECK(parseHtml(field,"<font color=\"#CC841B\"><b>F1</b></font> null",decoded,error));
     CHECK(decoded.plain=="F1 null"&&decoded.runs.size()==2&&decoded.runs[0].text=="F1"&&decoded.runs[0].bold&&decoded.runs[1].text==" null");
     // The font may be named, letters moved apart and kerning turned off

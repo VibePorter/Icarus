@@ -84,6 +84,7 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 	out.numConditionalEMail = block.raw(0x4C);
 	out.byte58 = static_cast<uint8_t>(block.start[0x58]);
 	out.keycode = block.word(0x5C);
+	out.newspaper = block.word(0x64);
 	out.numLoot = static_cast<uint8_t>(block.start[0xD9]);
 	out.numDefaultPrograms = static_cast<uint8_t>(block.start[0xE0]);
 	auto copyIds = [&](uint32_t slot, uint32_t count, std::vector<uint32_t>& ids) {

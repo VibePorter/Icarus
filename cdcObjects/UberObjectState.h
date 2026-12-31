@@ -40,7 +40,7 @@ public:
 	void SendStartEvents(const uint32_t *events, uint32_t count); // before the first update, later calls do nothing
 	bool Test(uint32_t query) const; // one of those for scripts
 	void Signal(uint32_t signal); // from Broadcast
-	enum ScreenTrigger : uint32_t { ScreenClosed = 0x14, CodeValid = 0x15, StartHacking = 0x1A };
+	enum ScreenTrigger : uint32_t { ScreenClosed = 0x14, CodeValid = 0x15, ReaderClosed = 0x15, StartHacking = 0x1A };
 	enum ElevatorTrigger : uint32_t { MotionEnded = 0x27, CallDown = 0x28, CallUp = 0x29, OpenDoor = 0x2C, CloseDoor = 0x2D };
 	void SendTrigger(uint32_t section, uint32_t trigger); // 0x4F3400
 	void Message(const char *name); // to all sections, for example the choice in a menu

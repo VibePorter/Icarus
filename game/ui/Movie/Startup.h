@@ -56,6 +56,8 @@ public:
     bool load(const MovieFile&,std::string& error,StartupLimits limits={});
     bool start(StartupReport&);
     void setHost(MovieHost);
+    // A picture that a MovieClipLoader finds as img://name. `character` is a free one. Before startup only.
+    bool addPicture(const std::string& name,uint16_t character,const Shape&,std::string& error);
     bool setVariable(const std::string&,const MovieValue&,std::string& error);
     bool setArray(const std::string&,const std::vector<MovieValue>&,std::string& error);
     // Install a host-owned object of callable services on a movie object.

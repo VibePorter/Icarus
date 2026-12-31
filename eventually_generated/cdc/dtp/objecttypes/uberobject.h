@@ -256,6 +256,39 @@ struct Keycode {
 	};
 };
 
+// Of an electronic newspaper
+struct NewsImage {
+	const char *name; // 0, by which the movie asks for it
+	uint32_t texture; // 4, section id
+};
+
+struct NewsArticle {
+	uint16_t stridx_headline; // 0
+	uint16_t stridx_text; // 2
+	uint8_t hasCondition; // 4
+	uint8_t pad5[3];
+	uint32_t conditionType; // 8
+	void *condition; // C. TODO: not converted
+	uint32_t dword10;
+};
+
+struct NewsMainArticle : NewsArticle {
+	uint32_t numImages; // 14
+	NewsImage *images; // 18
+};
+
+struct Newspaper { // for example DTP 7CE4
+	uint16_t stridx_name; // 0
+	uint16_t word2;
+	NewsMainArticle *mainArticles; // 4
+	uint32_t numMainArticles; // 8
+	NewsArticle *secondaryArticles; // C
+	uint32_t numSecondaryArticles; // 10
+	uint32_t numAds; // 14
+	NewsImage *ads; // 18
+};
+static_assert(sizeof(void*) != 4 || (sizeof(NewsArticle) == 0x14 && sizeof(NewsMainArticle) == 0x1C && sizeof(Newspaper) == 0x1C));
+
 struct UberObjectLink {
 	uint32_t output; // 0
 	uint32_t target; // 4, unique id of an intro
@@ -295,7 +328,8 @@ struct IntroDataUberObject {
 	uint8_t byte58; // 58, a bool for scripts, see uberobjectbase 15. Only in types with links
 	uint8_t gap59[3];
 	uint32_t keycode; // 5C
-	uint8_t gap60[0x68-0x60];
+	uint8_t gap60[4];
+	uint32_t newspaper; // 64
 	UberObjectLink *links; // 68
 	Loot *loot; // 6C
 	uint8_t gap70[0x78-0x70];

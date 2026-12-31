@@ -272,14 +272,14 @@ void UBEROBJECT_Use(const UberObjectTarget& target) {
 		composite->Use(target.section, target.transition);
 }
 
-static bool isKeypad(const dtp::UberObjectProp::Screen& screen) {
+static bool canShow(const dtp::UberObjectProp::Screen& screen) {
 	auto *description = screen.kind == 1 && screen.description ? cdc::getDtp<dtp::ScaleformScreen>(*screen.description) : nullptr;
-	return description && SCREEN_IsKeypad(description->path);
+	return description && SCREEN_GetKind(description->path) != ObjectScreen::None;
 }
 
 // A computer for example, which would wait forever for its screen to be closed. Not from retail
 static bool needsMissingScreen(const dtp::UberObjectProp::SectionProp& section) {
-	return section.numScreens && std::none_of(section.screens, section.screens + section.numScreens, isKeypad);
+	return section.numScreens && std::none_of(section.screens, section.screens + section.numScreens, canShow);
 }
 
 // Retail also asks whether others are in the way (Transition::flags & 0x20) and whether the player
@@ -411,6 +411,11 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 		return true;
 	case 0x25:
 		return OpenScreen(index, int32_t(action.args[0]));
+	case 0x26: // 0x711F6D, a movie over the picture. The game can also keep one from the last time
+		return OpenScreen(index, int32_t(action.args[0]));
+	case 0x27: // 0x71200B
+		SCREEN_Close(instance->introUniqueID, index);
+		return true;
 	case 0x3A:
 		return StartMotion(index, action.args[0], action.args[1]);
 	case 0x4D: // 0x704FB0
@@ -448,14 +453,21 @@ bool UberObjectComposite::OpenScreen(uint32_t index, int32_t screen) { // 0x708B
 	auto& entry = section.screens[screen];
 	auto *description = entry.kind == 1 && entry.description ? cdc::getDtp<dtp::ScaleformScreen>(*entry.description) : nullptr;
 	const char *file = cdc::objectName(instance->object->dword14);
-	if (!description || !SCREEN_IsKeypad(description->path) || !file)
+	const auto kind = description ? SCREEN_GetKind(description->path) : ObjectScreen::None;
+	if (kind == ObjectScreen::None || !file)
 		return false;
 	std::string code;
 	auto *extra = static_cast<dtp::IntroDataUberObject*>(instance->introData);
 	if (auto *keycode = extra && extra->keycode ? cdc::getDtp<dtp::Keycode>(extra->keycode) : nullptr)
 		if (const char *text = keycode->localized ? localstr_get(keycode->stridx_code) : keycode->code)
 			code = text;
-	SCREEN_Open({uint32_t(instance->introUniqueID), index, description->movie, file, code});
+	ObjectScreen opened {uint32_t(instance->introUniqueID), index, description->movie, file, code, kind};
+	if (kind == ObjectScreen::Newspaper) {
+		auto *paper = extra && extra->newspaper ? cdc::getDtp<dtp::Newspaper>(extra->newspaper) : nullptr;
+		if (!paper || !SCREEN_ChooseNews(*paper, opened.news))
+			fprintf(stderr, "Newspaper %x: it has no articles\n", instance->introUniqueID);
+	}
+	SCREEN_Open(std::move(opened));
 	return true;
 }
 

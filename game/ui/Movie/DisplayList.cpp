@@ -155,6 +155,7 @@ TextField textField(Reader r){
 ColorTransform compose(ColorTransform p,ColorTransform c) {
     ColorTransform out;for(unsigned i=0;i<4;++i) {out.multiply[i]=p.multiply[i]*c.multiply[i];out.add[i]=p.multiply[i]*c.add[i]+p.add[i];}return out;
 }
+uint32_t dword(Reader& r) { uint32_t a=r.word(); return a|(uint32_t(r.word())<<16); }
 void filters(Reader& r) {
     unsigned n=r.byte();
     for(unsigned i=0;i<n;++i)switch(r.byte()) {
@@ -201,9 +202,17 @@ std::map<uint16_t,Placement> frame(const MovieFile& movie,const Timeline& timeli
         if(extra&32)p.visible=r.byte()!=0;
         if(extra&64)color(r,true);
         if(flags&128) {
-            // Preserve event scripts as a known gap; do not execute or guess their contents.
+            // Only the construct event is known. The others are a gap that is reported, not guessed.
             need(version>=5,"clip actions in old movie");
-            p.eventScripts=true;
+            p.eventScripts=false;p.construct={};
+            auto events=[&]{return version>=6?dword(r):uint32_t(r.word());};
+            r.word();events();
+            for(;;){
+                const uint32_t event=events();if(!event)break;
+                size_t size=dword(r);need(size<=tag.size,"clip action size");
+                if(event==0x40000&&!p.construct[1])p.construct={tag.offset+r.bit/8,size};else p.eventScripts=true;
+                r.skip(size);
+            }
         } else need(r.done(),"trailing placement bytes");
         list[depth]=std::move(p);
     }

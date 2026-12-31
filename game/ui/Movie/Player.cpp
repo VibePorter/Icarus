@@ -19,6 +19,17 @@ bool MoviePlayer::load(const std::vector<char>& outer,const std::vector<char>& d
     for(const auto& item:resources.other){if(item.id>=count){error="movie-local string ID out of bounds";return false;}size_t offset=cdc::drm::word(locals.data()+8+size_t(item.id)*4);if(!offset||offset>=locals.size()){error="movie-local string offset out of bounds";return false;}size_t end=offset;while(end<locals.size()&&locals[end])++end;if(end==locals.size()){error="movie-local string terminator missing";return false;}auto key=item.name;if(!key.empty()&&key[0]=='$')key.erase(0,1);host.menuStrings[key]=std::string(locals.data()+offset,end-offset);}
     return runtime.load(movie,error)&&runtime.setFonts(fonts,error)&&host.bind(runtime,error);
 }
+bool MoviePlayer::addPicture(const std::string& name,TexturePixels pixels,std::string& error){
+    if(!pixels.width||!pixels.height||pixels.width>4096||pixels.height>4096||pixels.rgba.size()!=size_t(pixels.width)*pixels.height*4){error="invalid movie picture";return false;}
+    uint32_t id=65535;while(id&&(dictionary.shapes.count(uint16_t(id))||dictionary.sprites.count(uint16_t(id))||dictionary.texts.count(uint16_t(id))||dictionary.other.count(uint16_t(id))||assets.images.count(uint16_t(id))))--id;
+    const int32_t width=int32_t(pixels.width*20),height=int32_t(pixels.height*20);
+    Shape shape;shape.id=uint16_t(id);shape.bounds=shape.edgeBounds={0,width,0,height};
+    Fill fill;fill.type=0x41;fill.bitmap=uint16_t(id);fill.matrix.a=fill.matrix.d=20;shape.fills.push_back(fill);
+    const Point corners[]={{0,0},{width,0},{width,height},{0,height}};
+    for(unsigned i=0;i<4;++i){Edge edge;edge.start=corners[i];edge.end=corners[(i+1)%4];edge.fillRight=1;shape.edges.push_back(edge);}
+    if(!runtime.addPicture(name,uint16_t(id),shape,error))return false;
+    dictionary.shapes.emplace(uint16_t(id),std::move(shape));assets.logicalSizes[uint16_t(id)]={pixels.width,pixels.height};assets.images[uint16_t(id)]=std::move(pixels);return true;
+}
 bool MoviePlayer::start(std::string& error){if(!runtime.start(report)||!host.pump(report)){error=report.status;return false;}return true;}
 bool MoviePlayer::advance(double seconds,std::string& error){if(!runtime.advance(seconds,report)||!host.pump(report)){error=report.status;return false;}return true;}
 bool MoviePlayer::input(const MovieInput& input,std::string& error){MovieInput translated=input;if(input.kind==MovieInput::KeyDown||input.kind==MovieInput::KeyUp){if(input.code==13)translated.code=65;else if(input.code==27)translated.code=66;}if(!runtime.input(translated,report)||!host.pump(report)){error=report.status;return false;}return true;}
