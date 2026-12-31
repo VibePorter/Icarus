@@ -183,7 +183,7 @@ Standing NPCs breathe and shift a little. Before, they were statues: the animati
 
 * The idle animation is at +0x9C of the movement set (+0x9C the list, +0xA0 the number), which the planner returns for an idle request (0x7441C5, 0x740B50). +0x8C/+0x90 is only the start (0x73FB00).
 * It mostly holds movement only (AnimFragment::mHasSubtractedFrame). cdcAnim/AnimNodes/AnimAdditiveNode.cpp plays the start pose, gives bones that it does not mention their place in the model, and adds the movement. For a civilian of det_city_sarif that is 1 frame plus 175 frames, 12 seconds.
-* The offset of the root bone moved the instance in every frame, so people slid across the floor, about 200 units in six seconds. For NPCs it is now part of the pose only (AnimComponentV2::BuildSegTransforms). Retail moves characters with the walking system. Ours is in [MOVEMENT](MOVEMENT.md). Objects are as before.
+* The offset of the root bone moved the instance in every frame, so people slid across the floor, about 200 units in six seconds. For NPCs it is now part of the pose only (AnimComponentV2::BuildSegTransforms). In the builds of 2027-01-01 before this was corrected, a fix for objects brought the same back for people, so Megan turned around while she stood. Retail moves characters with the walking system. Ours is in [MOVEMENT](MOVEMENT.md). Objects are as before.
 
 Assumed or left out: rotations are added as stored, which is exact only for small ones, and how retail combines them was not read. All characters with one animation move in step. Heads turn towards the player since then, see below. So do faces, see the top. Gestures do not move.
 

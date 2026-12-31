@@ -1355,6 +1355,14 @@ static void component() {
             button.BuildTransforms();
             CHECK(near(matrices[1].m[3][0], 20) && near(matrices[1].m[3][1], 5) && near(matrices[0].m[3][0], 0) && near(matrices[0].m[3][1], 5));
         }
+        // A person's root moves in the pose, but not the place where they stand
+        const uint32_t family = w.instance->objectFamilyId;
+        w.instance->objectFamilyId = 0x53;
+        for (int i = 0; i < 10; ++i) {
+            button.BuildTransforms();
+            CHECK(near(matrices[1].m[3][0], 20) && near(matrices[1].m[3][1], 5) && near(matrices[0].m[3][0], 0) && near(matrices[0].m[3][1], 5));
+        }
+        w.instance->objectFamilyId = family;
         // On a wall it is held by that bone, so it stays where it is, however it is turned
         button.heldSegment = 0;
         const Matrix wall {{{0, 1, 0, 0}, {-1, 0, 0, 0}, {0, 0, 1, 0}, {7, 5, 3, 1}}};

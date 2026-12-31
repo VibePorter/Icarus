@@ -304,8 +304,9 @@ void AnimComponentV2::BuildSegTransforms() {
 	// The offset of the root moves everything that hangs on it, but only for this pose: retail makes
 	// this matrix anew from the place of the instance each time (0x60DCBB). A character stands where
 	// it was placed: its offset is part of the pose and no more.
-	Matrix placed = matrices[parent0];
-	BuildSegTransformForRoot(matrices[0], instance->objectFamilyId == 0x53 ? placed : matrices[parent0]);
+	const Matrix placed = matrices[parent0];
+	Matrix ignored = placed;
+	BuildSegTransformForRoot(matrices[0], instance->objectFamilyId == 0x53 ? ignored : matrices[parent0]);
 
 	AnimBuffer *buffer = poseNode->pose.buffer;
 	AnimSegment *animSegments = buffer ? buffer->segments : nullptr;
