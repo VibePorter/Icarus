@@ -62,6 +62,9 @@ public:
 	void Restore(); // like new, but not what scripts have set
 
 	float Total() const { return extra > 0.f ? health + extra : health; } // 0x665C80
+	float Base() const { return health; }
+	float Extra() const { return extra; }
+	float MaxExtra() const { return data.maxExtra; }
 	float Fraction() const { return data.max > 0.f ? health / data.max : 0.f; }
 	float Max() const { return data.max; }
 	bool IsDead() const { return IsSetUp() && Total() <= 0.f; }

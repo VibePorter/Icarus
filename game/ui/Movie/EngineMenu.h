@@ -2,6 +2,7 @@
 #include "Player.h"
 #include "PauseSession.h"
 #include <d3d11.h>
+#include <array>
 #include <string>
 #include "config.h"
 namespace icarus::movie {
@@ -19,7 +20,8 @@ class EngineMenu {
     std::unique_ptr<Dx11MovieRenderer> gpu;
 #endif
     std::string error;
-    bool ready=false,overlay=false,modal=false;
+    bool ready=false,overlay=false,modal=false,healthHud=false,healthInitialized=false;
+    std::array<double,3> lastHealth{};
     std::set<std::string> reported; // missing services, functions and movies already named
     double pointerX=0,pointerY=0;
 public:
@@ -32,6 +34,7 @@ public:
     unsigned soundsStarted=0;
     bool confirmationShowing()const{return pauseSession&&pauseSession->showing();}
     bool capturePreview(const std::string& path,std::string& error);
+    bool setHealth(double base,double extra,double maxExtra);
     void message(uint32_t,uintptr_t,intptr_t);
     void draw(double seconds);
 private:

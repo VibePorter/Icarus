@@ -14,8 +14,8 @@ In short: this is an engine you can start, choose New Game in and walk through a
 
 | Platform | State | Notes |
 |---|---|---|
-| Windows 64-bit | Works | Native data structures and miniaudio. All 42 configured engine tests pass |
-| Windows 32-bit | Works | The reference. Uses game data in place, FMOD or miniaudio. All 44 configured engine tests pass |
+| Windows 64-bit | Works | Native data structures and miniaudio. All 46 configured engine tests pass with DX11 probes enabled |
+| Windows 32-bit | Works | The reference. Uses game data in place, FMOD or miniaudio. All 48 configured engine tests pass with DX11 probes enabled |
 | Linux 32-bit (DXVK) | Unknown | From the original project. Not built since the changes here |
 | Linux 64-bit, ARM64 | Missing | Some audio code and tests were compiled, never run |
 | Nintendo Switch | Missing | Only considered in the design, see [PORTABILITY](PORTABILITY.md) |
@@ -76,9 +76,9 @@ Details in [UI_PROGRESS](UI_PROGRESS.md).
 | Area | State | Notes |
 |---|---|---|
 | Main menu | Works | The retail menu in our own Flash player, without Scaleform. New Game and Exit work by keyboard and mouse |
-| Options | Partly | FOV, mouse sensitivity/inversion, volumes, subtitles and prompt/reticle visibility apply and persist per user. Other values are stored but lack consumers; most video options have no values |
+| Options | Partly | FOV, mouse sensitivity/inversion, volumes, subtitles, prompt/reticle visibility and DX11 brightness/contrast apply and persist per user. Brightness/contrast use an Icarus approximation, not a retail match. Other values are stored but lack consumers; most video options have no values |
 | Load, Tutorials, Credits, Making Of, key bindings | Missing | Nothing opens |
-| HUD and pause menu | Partly | Pause/resume, exit confirmations and return to title run on both widths. Use prompts follow the current target. Health is a plain number, since the health movie can't be sent a value; reticle values, target names, radar and shared popup services remain unfinished |
+| HUD and pause menu | Partly | Pause/resume, exit confirmations and return to title run on both widths. Use prompts follow the current target. The authored health movie receives live base and extra health; its unbound sample energy bar is hidden. Reticle values, target names, radar and shared popup services remain unfinished |
 | Computers, dialogs | Missing | Not integrated into the movie player |
 | Gamepad | Missing | Keyboard and mouse only, in the game too |
 
