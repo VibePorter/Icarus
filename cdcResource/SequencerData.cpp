@@ -23,7 +23,7 @@ struct Reader : GraphReader {
 			return symbol(address, condition.args[0]);
 		uint32_t words = 0;
 		switch (condition.kind) {
-		case C::Output: words = 1; break;
+		case C::Reaction: words = 1; break;
 		case C::Timer: case C::LineEnded: case C::BarkEnded: case C::Graph: words = 2; break;
 		case C::Trigger: case C::TalkedTo: case C::Movie: case C::Unit: case C::Cinematic: words = 3; break;
 		case C::Variable: words = 4; break;
@@ -51,8 +51,8 @@ struct Reader : GraphReader {
 			return known(condition.args[0]) && known(condition.args[3]);
 		case C::LineEnded: case C::BarkEnded: case C::TalkedTo:
 			return known(condition.args[0]);
-		case C::Output:
-			return condition.args[0] < out.outputs.size();
+		case C::Reaction:
+			return condition.args[0] < out.reactions.size();
 		case C::Cinematic:
 			return condition.args[0] < out.cinematics.size();
 		case C::Unit:
@@ -203,7 +203,7 @@ struct Reader : GraphReader {
 		}) && list(head, 0x10, head.raw(0x14), 4, [&](const SharedBlock& block, uint32_t at) {
 			out.instances.push_back(block.raw(at));
 			return true;
-		}) && links(0x30, out.commands) && links(0x38, out.outputs) &&
+		}) && links(0x30, out.commands) && links(0x38, out.reactions) &&
 		list(head, 0x40, head.raw(0x44), 8, [&](const SharedBlock& block, uint32_t at) {
 			out.cinematics.push_back({block.raw(at), uint16_t(block.raw(at + 4))});
 			return true;

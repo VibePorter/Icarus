@@ -10,7 +10,7 @@ public:
 
 	virtual ~UberObjectHost() = default;
 	virtual bool HasScript() = 0; // that handles reactions
-	virtual void React(uint32_t reaction, uint32_t objectId, uint32_t user) = 0; // calls it, zero is this object
+	virtual void React(uint32_t reaction, uint32_t objectId, uint32_t user) = 0; // calls it and tells the graphs, zero is this object
 	virtual void SendOutput(uint32_t output) = 0; // to linked objects
 	virtual void Broadcast(uint32_t signal) = 0; // to all sections of all objects, including this one
 	virtual bool Act(uint32_t section, const dtp::UberObjectProp::Action& action) = 0; // false if not supported

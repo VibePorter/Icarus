@@ -154,7 +154,7 @@ struct UberObjectProp {
 		uint32_t numQueries; // C
 		Query **queries; // 10
 	};
-	// Something that is reported to the script of the object
+	// Something that is reported to the script of the object and to sequencer graphs
 	struct Reaction {
 		enum Kind : uint32_t { Entered = 1, Left = 2, TransitionStarted = 3, TransitionFinished = 4, FlagSet = 5 };
 		uint32_t dword0; // 0

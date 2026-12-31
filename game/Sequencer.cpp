@@ -93,12 +93,12 @@ void Sequencer::SendSymbol(uint32_t id, uint16_t symbol) { // 0x6BB6D0
 			Offer(*runner, [symbol](const Graph&, const Condition& c) { return c.kind == Condition::Symbol && c.args[0] == symbol; });
 }
 
-bool Sequencer::Output(uint32_t instance, uint32_t output) { // 0x6D98A0
+bool Sequencer::Reaction(uint32_t instance, uint32_t reaction) { // 0x6D98A0
 	return Send([=](const Graph& graph, const Condition& c) {
-		if (c.kind != Condition::Output)
+		if (c.kind != Condition::Reaction)
 			return false;
-		auto& link = graph.outputs[c.args[0]];
-		return link.instance == instance && link.number == output;
+		auto& link = graph.reactions[c.args[0]];
+		return link.instance == instance && link.number == reaction;
 	});
 }
 

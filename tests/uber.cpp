@@ -685,6 +685,22 @@ static void newspapers() {
     s.SendTrigger(0, READ), IS(0, 0);
     LOG("a39");
 
+    // An e-book. Graphs tell the first reading from later ones by the number of the reaction, also while it is open
+    Object book;
+    Section pages{{{{0}}, {{1}, {{0x26, {0}}}}, {{2}, {{0x27, {0}}}}, {{3}, {{0x26, {0}}}}}, {{0x13, 1}, {READ, 2}, {0x13, 3}, {READ, 2}}};
+    book.sections = {pages};
+    book.reactions = {{1, 0, 1}, {1, 0, 3}};
+    Run reading(book);
+    auto& b = reading.state;
+    b.Process(0.f), b.Use(0, 0, 1);
+    CHECK(reading.host.take() == "a38 r0");
+    for (int i = 0; i < 2; ++i) {
+        b.SendTrigger(0, READ);
+        CHECK(reading.host.take() == "a39");
+        b.Use(0, 2, 1);
+        CHECK(reading.host.take() == "a38 r1");
+    }
+
     dtp::NewsImage images[] = {{"first", 71}, {"", 72}, {nullptr, 73}, {"none", 0}, {"last", 74}};
     dtp::NewsMainArticle main[2] {};
     main[0].hasCondition = 1, main[0].stridx_headline = 1;

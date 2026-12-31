@@ -326,7 +326,7 @@ void SEQUENCER_UnitDumped(const StreamUnit& unit) {
 	eachOfUnit(unit, [](const dtp::UnitData::Sequencer& entry) { sequencer.Stop(entry.graph); });
 }
 
-void SEQUENCER_Output(uint32_t instance, uint32_t output) { sequencer.Output(instance, output); }
+void SEQUENCER_Reaction(uint32_t instance, uint32_t reaction) { sequencer.Reaction(instance, reaction); }
 bool SEQUENCER_Talk(uint32_t person, bool& usual) { return sequencer.Talk(person, usual); }
 void SEQUENCER_BarkEnded(uint32_t person, uint32_t event) { sequencer.BarkEnded(person, event); }
 void SEQUENCER_TalkEnded(uint32_t talk) { sequencer.TalkEnded(talk); }

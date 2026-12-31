@@ -57,7 +57,7 @@ public:
 	// Things that happen. They return whether anything waits for them, even an entry that is disabled
 	bool Send(const Matches& matches);
 	void SendSymbol(uint32_t id, uint16_t symbol); // to one graph
-	bool Output(uint32_t instance, uint32_t output);
+	bool Reaction(uint32_t instance, uint32_t reaction); // of an uber object
 	bool Talk(uint32_t person, bool& usual); // `usual` is whether the person should also say the usual
 	bool BarkEnded(uint32_t person, uint32_t event);
 	bool TalkEnded(uint32_t talk); // the instance that stands for the conversation

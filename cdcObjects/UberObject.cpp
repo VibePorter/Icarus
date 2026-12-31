@@ -362,10 +362,10 @@ void UberObjectComposite::React(uint32_t reaction, uint32_t objectId, uint32_t u
 	cdc::DataValue argument {};
 	argument.nativeValue = &event;
 	script->CallFunction(script->GetFunction(script->GetState(), function->prototype->vtIndex), 1, &argument, nullptr);
+	SEQUENCER_Reaction(uint32_t(instance->introUniqueID), reaction); // 0x704DF0, always as this object
 }
 
 void UberObjectComposite::SendOutput(uint32_t output) { // 0x711AC0, of the DX3 object
-	SEQUENCER_Output(instance->introUniqueID, output);
 	auto *extra = static_cast<dtp::IntroDataUberObject*>(instance->introData);
 	if (!extra || !extra->HasLinks())
 		return;

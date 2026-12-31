@@ -131,7 +131,7 @@ static Part sample() {
     w.entry({C::Graph, w.words({1, 0})}, {1, 0}, true, false, 2);
     w.entry({C::Trigger, trigger}, {}, false, true, 2);
     w.steps({{A::CallScript, call}, {A::EnableEntries, enable}, {A::Graph, send}, {A::Command, w.words({0})}, {A::Video, w.words({0, 0, 5, 0x7CF7})}, {A::Comment, 0}, {99, 0}, {A::Briefing, w.words({0x205F, 1, 7})}, {A::Cinematic, w.words({1, 5, 1})}},
-        {{0, {C::Timer, w.words({bits(1), bits(2)})}}, {1, w.symbol(C::Symbol, 0x20D4)}, {7, {C::Output, w.words({0})}},
+        {{0, {C::Timer, w.words({bits(1), bits(2)})}}, {1, w.symbol(C::Symbol, 0x20D4)}, {7, {C::Reaction, w.words({0})}},
          {0, {C::Variable, w.words({1, 1, 1, 40})}}, {0, {77, 0}}, {1, {C::Cinematic, w.words({1, 1, 0x2D})}}});
     w.node("Other", w.words({0}), {});
     return w.finish();
@@ -174,7 +174,7 @@ static void layout() {
     const Part part = sample();
     CHECK(read(part, g));
     CHECK(g.script == 0x5D6 && g.functions == (std::vector<uint16_t>{0x2DB, 0x2DC}) && g.instances == (std::vector<uint32_t>{0x5071, 0x5072}));
-    CHECK(g.commands[0].instance == 0x509B && g.commands[0].number == 4 && g.outputs[0].number == 3 && g.variables[1] == 40);
+    CHECK(g.commands[0].instance == 0x509B && g.commands[0].number == 4 && g.reactions[0].number == 3 && g.variables[1] == 40);
     CHECK(g.hasCooldown && g.cooldown == 2.5f && g.nodes.size() == 4);
     CHECK(g.nodes[0].type == Graph::Node::Entry && g.nodes[0].once && !g.nodes[0].startsDisabled && g.nodes[0].exits[0].target == 2);
     CHECK(g.nodes[0].trigger.kind == C::Graph && g.nodes[0].trigger.args[0] == 1 && g.nodes[0].entries.size() == 1);
@@ -349,14 +349,14 @@ static void running() {
     for (int i = 0; i < 2; ++i) { s.SendSymbol(6, 1), s.Update(1), s.Update(1); CHECK(game.take() == "4 "); }
 
     // Things that happen
-    graph(7, {entry(on(C::Output, 0), 9), entry(on(C::TalkedTo, 0, 0, 0), 9), entry(on(C::TalkedTo, 1, 0, 1), 9), entry(on(C::BarkEnded, 0, 5), 9),
+    graph(7, {entry(on(C::Reaction, 0), 9), entry(on(C::TalkedTo, 0, 0, 0), 9), entry(on(C::TalkedTo, 1, 0, 1), 9), entry(on(C::BarkEnded, 0, 5), 9),
         entry(on(C::Unit, 0x10000, 1, Graph::Loaded), 9), entry(on(C::Unit, 3, 0, Graph::Unloaded), 9), entry(on(C::Unit, 0x10000, 0, Graph::Loaded), 10),
         entry(on(C::Unit, 0, 0, Graph::InstanceExists), 11, true), entry(on(C::Unit, 0, 0, Graph::AllLoaded), 11, true),
-        steps({act(9)}), steps({act(10)}), steps({act(11)}), entry(on(C::LineEnded, 1, 0), 9)}).outputs = {{70, 2}};
+        steps({act(9)}), steps({act(10)}), steps({act(11)}), entry(on(C::LineEnded, 1, 0), 9)}).reactions = {{70, 2}};
     s.Start(7);
     auto then = [&] { for (int k = 0; k < 4; ++k) s.Update(1); return game.take(); };
     bool usual = true;
-    CHECK(!s.Output(70, 3) && !s.Output(71, 2) && s.Output(70, 2) && then() == "9 ");
+    CHECK(!s.Reaction(70, 3) && !s.Reaction(71, 2) && s.Reaction(70, 2) && then() == "9 ");
     CHECK(s.Talk(50, usual) && !usual && then() == "9 " && s.Talk(60, usual) && usual && then() == "9 " && !s.Talk(61, usual));
     CHECK(!s.BarkEnded(50, 6) && !s.BarkEnded(60, 5) && s.BarkEnded(50, 5) && then() == "9 ");
     CHECK(!s.TalkEnded(50) && s.TalkEnded(60) && then() == "9 ");

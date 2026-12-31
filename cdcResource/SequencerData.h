@@ -20,7 +20,7 @@ struct SequencerGraph {
 			Trigger = 1, // index, action, 0 or 1, index of the other one
 			Timer = 2, // two floats, a random time between them in seconds
 			LineEnded = 4, // index, 0. The conversation that this instance stands for
-			Output = 10, // index of `outputs`
+			Reaction = 10, // index of `reactions`
 			Symbol = 11, // sent by scripts and graphs
 			TalkedTo = 12, // index, 0 or 1, whether the person also says the usual
 			BarkEnded = 13, // index, event
@@ -101,7 +101,7 @@ struct SequencerGraph {
 	uint32_t script = 0; // id of the type of its own script, or 0
 	std::vector<uint16_t> functions; // symbols of their names
 	std::vector<uint32_t> instances; // ids
-	std::vector<Link> commands, outputs;
+	std::vector<Link> commands, reactions; // handlers and reactions of UberObjectProp
 	std::vector<Cinematic> cinematics;
 	std::vector<uint32_t> variables;
 	bool hasCooldown = false; // cannot start again for some time, or ever

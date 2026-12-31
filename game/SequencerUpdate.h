@@ -17,7 +17,7 @@ void SEQUENCER_UnitLoaded(const StreamUnit& unit);
 void SEQUENCER_LevelEntered(const StreamUnit& unit);
 void SEQUENCER_UnitDumped(const StreamUnit& unit); // while it is still there. 0x82EDF0
 
-void SEQUENCER_Output(uint32_t instance, uint32_t output); // of an uber object
+void SEQUENCER_Reaction(uint32_t instance, uint32_t reaction); // of an uber object
 // Whether a graph takes care of it when the player talks to somebody, and if they also say the usual
 bool SEQUENCER_Talk(uint32_t person, bool& usual);
 void SEQUENCER_BarkEnded(uint32_t person, uint32_t event);
