@@ -213,7 +213,9 @@ if(ICARUS_TESTS)
     add_executable(cinematic_checks cinematic.cpp ../game/Cinematic.cpp ../game/CinematicStream.cpp ../cdcMath/Math.cpp)
     # The camera in front of the screen of an object, and the mouse on it
     add_executable(screen_checks screen.cpp ../cdcObjects/ScreenView.cpp ../cdcRender/MeshTriangles.cpp ../game/CinematicStream.cpp ../cdcMath/Math.cpp)
-    add_executable(intro_checks intro.cpp ../3rdParty/miniz/miniz.c ../cdcWorld/IntroExtraDataConvert.cpp ../cdcResource/GenericSection.cpp)
+    add_executable(intro_checks intro.cpp ../3rdParty/miniz/miniz.c ../cdcWorld/IntroExtraDataConvert.cpp ../cdcResource/GenericSection.cpp
+        ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp ../cdcSound/SoundConvert.cpp)
+    target_compile_features(intro_checks PRIVATE cxx_std_20)
     # The engine's cell group searches what the converter builds.
     add_executable(scene_checks scene.cpp ../3rdParty/miniz/miniz.c ../cdcScene/SceneConvert.cpp
         ../cdcScene/CookedBSP.cpp ../cdcScene/SceneCell.cpp ../cdcScene/SceneCellContainer.cpp

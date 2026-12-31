@@ -463,7 +463,7 @@ bool UberObjectComposite::OpenScreen(uint32_t index, int32_t screen) { // 0x708B
 			code = text;
 	ObjectScreen opened {uint32_t(instance->introUniqueID), index, description->movie, file, code, kind};
 	if (kind == ObjectScreen::Newspaper) {
-		auto *paper = extra && extra->newspaper ? cdc::getDtp<dtp::Newspaper>(extra->newspaper) : nullptr;
+		auto *paper = extra ? extra->newspaper : nullptr;
 		if (!paper || !SCREEN_ChooseNews(*paper, opened.news))
 			fprintf(stderr, "Newspaper %x: it has no articles\n", instance->introUniqueID);
 	}

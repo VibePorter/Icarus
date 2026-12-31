@@ -820,7 +820,7 @@ close it (0x711F6D, 0x71200B). Trigger 0x15 tells the object that the player
 left; 0x14, as for keypads, would leave it waiting. The movie takes the whole
 window, over the picture, and the camera stays.
 
-The level gives the object a record (IntroDataUberObject + 0x64) with the name
+The level gives the object a pointer to a record (IntroDataUberObject + 0x64) with the name
 of the paper, main and secondary articles, and pictures. The first article of
 each kind is shown (0x7F7890). NewsReader.cpp hands them to the movie (0x7F7E70),
 which loads the pictures by name with MovieClipLoader; they are textures of the
@@ -849,5 +849,8 @@ Checks: `uber_objects`, `dtp_layout`, `intro_layout`, `movie_runtime` and
 AddressSanitizer 44/44 and 46/46 (MSVC 19.44, RelWithDebInfo, Rust off). A
 temporary probe ran the installed movie with the texts and pictures of the first
 level: it scrolled with the wheel and closed with Escape and with its button.
-Seven pictures of other menus are the same as before. **It has not been seen in the
-game**, where the textures come from the loaded level.
+Seven pictures of other menus are the same as before. The first try in the game
+showed an empty reader and "it has no articles": the pointer was read as a section
+id, which made it zero. The engine's converters, run on the whole installed level
+file, now find both articles and decode the three pictures. **The page with its
+articles has not been seen in the game yet.**

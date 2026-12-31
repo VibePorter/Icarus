@@ -30,6 +30,7 @@ struct NativeIntroExtraData {
 	std::vector<dtp::UberObjectLink> links;
 	std::vector<dtp::Loot> loot;
 	std::vector<std::vector<dtp::LootItem>> items;
+	std::shared_ptr<void> newspaper;
 	dtp::IntroDataPlayer player {};
 	dtp::IntroDataNpc npc {};
 	dtp::NpcVoice voice {};

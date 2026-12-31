@@ -1,7 +1,10 @@
 #include "render.h"
+#include "cdcFile/FileHelpers.h"
 #include "cdcResource/GenericSection.h"
 #include "cdcWorld/IntroExtraDataConvert.h"
 #include <functional>
+
+char *cdc::FSHelper_ReadFile(const char*) { return nullptr; }
 
 using Extra = NativeIntroExtraData;
 
@@ -147,7 +150,7 @@ int main() {
         uber.local(0x48, 0xE4);
         uber.bytes[0x57] = 5, uber.bytes[0x58] = 1, uber.bytes[0x59] = 6;
         uber.put(0x5C, 41);
-        uber.put(0x64, 0x7CE4);
+        uber.byId(0x64, 0, 0x7CE4); // a pointer, not an id
         uber.local(0x6C, 0xE8);
         uber.local(0x88, 0xF4);
         uber.bytes[0xD9] = 1;
@@ -160,7 +163,11 @@ int main() {
         uber.put(0xFC, 61);
         GenericSection generic;
         ResolveSection* handlers[16] = {&generic};
-        auto file = build({uber});
+        Part paper{0, 0x7CE4, std::vector<char>(0x60)};
+        paper.put(0, 81);
+        paper.local(4, 0x1C), paper.put(8, 1), paper.put(0x1C, 82 | 83 << 16);
+        paper.local(0xC, 0x38), paper.put(0x10, 1), paper.put(0x38, 84 | 85 << 16);
+        auto file = build({uber, paper});
         drm::Plan plan;
         CHECK(drm::decode(file.data(), file.size(), plan));
         SectionRecord record;
@@ -170,8 +177,9 @@ int main() {
         CHECK(!!converted == valid);
         if (converted) {
             const auto& d = converted->uber;
-            CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41 && d.newspaper == 0x7CE4 && d.byte58 == 1);
+            CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41 && d.byte58 == 1);
             CHECK(d.numDefaultPrograms == 1 && d.defaultPrograms[0] == 59);
+            CHECK(d.newspaper && d.newspaper->stridx_name == 81 && d.newspaper->mainArticles[0].stridx_text == 83 && d.newspaper->secondaryArticles[0].stridx_headline == 84);
             CHECK(d.HasLinks() && d.numLinks == 2 && d.links[1].output == 3 && d.links[1].target == 0xABCD && d.links[1].event == 4);
             CHECK(d.numStartEvents == 2 && d.startEvents[0] == 71 && d.startEvents[1] == 73);
             CHECK(d.linkedElevator == d.IsElevator && d.elevatorIds[0] == 71 && d.elevatorIds[1] == 73);

@@ -329,7 +329,7 @@ struct IntroDataUberObject {
 	uint8_t gap59[3];
 	uint32_t keycode; // 5C
 	uint8_t gap60[4];
-	uint32_t newspaper; // 64
+	Newspaper *newspaper; // 64
 	UberObjectLink *links; // 68
 	Loot *loot; // 6C
 	uint8_t gap70[0x78-0x70];

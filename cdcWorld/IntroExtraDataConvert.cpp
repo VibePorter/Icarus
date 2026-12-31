@@ -1,5 +1,6 @@
 #include "IntroExtraDataConvert.h"
 #include "cdcResource/BlockCopy.h"
+#include "cdcResource/DTPTypes.h"
 
 namespace cdc {
 namespace {
@@ -84,7 +85,14 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 	out.numConditionalEMail = block.raw(0x4C);
 	out.byte58 = static_cast<uint8_t>(block.start[0x58]);
 	out.keycode = block.word(0x5C);
-	out.newspaper = block.word(0x64);
+#ifdef ICARUS_NATIVE_RESOURCES
+	// A pointer to the DTP record, unlike the keycode
+	if (const uintptr_t paper = block.address(0x64))
+		native.newspaper = convertDtp(record, paper, static_cast<dtp::Newspaper*>(nullptr));
+	out.newspaper = static_cast<dtp::Newspaper*>(native.newspaper.get());
+#else
+	out.newspaper = reinterpret_cast<dtp::Newspaper*>(block.address(0x64));
+#endif
 	out.numLoot = static_cast<uint8_t>(block.start[0xD9]);
 	out.numDefaultPrograms = static_cast<uint8_t>(block.start[0xE0]);
 	auto copyIds = [&](uint32_t slot, uint32_t count, std::vector<uint32_t>& ids) {
