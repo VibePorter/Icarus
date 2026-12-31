@@ -26,8 +26,8 @@ double unit(double v){return std::clamp(v,0.,1.);}
 double linear(double s){return s<=.04045?s/12.92:std::pow((s+.055)/1.055,2.4);}
 double srgb(double s){return s<=.0031308?s*12.92:1.055*std::pow(s,1./2.4)-.055;}
 std::array<double,4> channels(Color c){return {double(c.r),double(c.g),double(c.b),double(c.a)};}
-std::array<double,4> bitmap(const Fill& fill,const TexturePixels& image,Vertex p,unsigned logicalWidth,unsigned logicalHeight){
-    Matrix inv;need(inverse(fill.matrix,inv),"singular bitmap matrix");p=apply(inv,p);need(std::isfinite(p.x)&&std::isfinite(p.y),"bitmap coordinate overflow");
+std::array<double,4> bitmap(const Fill& fill,Matrix inv,const TexturePixels& image,Vertex p,unsigned logicalWidth,unsigned logicalHeight){
+    p=apply(inv,p);need(std::isfinite(p.x)&&std::isfinite(p.y),"bitmap coordinate overflow");
     p.x*=double(image.width)/logicalWidth;p.y*=double(image.height)/logicalHeight;
     bool repeat=fill.type==0x40||fill.type==0x42,smooth=fill.type==0x40||fill.type==0x41;
     auto coordinate=[&](double v,unsigned size){if(repeat){v=std::fmod(v,double(size));if(v<0)v+=size;}else v=std::clamp(v,0.,double(size-1));return unsigned(std::floor(v));};
@@ -38,9 +38,9 @@ std::array<double,4> bitmap(const Fill& fill,const TexturePixels& image,Vertex p
     double alpha=(a[3]*(1-fx)+b[3]*fx)*(1-fy)+(c[3]*(1-fx)+d[3]*fx)*fy;
     std::array<double,4> out{0,0,0,alpha};if(alpha>0)for(unsigned i=0;i<3;++i)out[i]=((a[i]*a[3]*(1-fx)+b[i]*b[3]*fx)*(1-fy)+(c[i]*c[3]*(1-fx)+d[i]*d[3]*fx)*fy)/alpha;return out;
 }
-std::array<double,4> paint(const Fill& f,Vertex p){
+std::array<double,4> paint(const Fill& f,Matrix inv,Vertex p){
     if(f.type==0)return channels(f.color);
-    Matrix inv;need(inverse(f.matrix,inv),"singular gradient matrix");p=apply(inv,p);
+    p=apply(inv,p);
     need(std::isfinite(p.x)&&std::isfinite(p.y),"gradient coordinate overflow");
     double t=f.type==0x10?(p.x+16384)/32768:std::hypot(p.x,p.y)/16384;
     if(f.spread==1){t=std::fmod(t,2.);if(t<0)t+=2;if(t>1)t=2-t;}
@@ -102,7 +102,7 @@ struct Renderer {
         for(const auto& mesh:found->second.fills){
             need(mesh.fill&&mesh.fill<=s.fills.size(),"mesh fill range");const Fill& fill=s.fills[mesh.fill-1];
             int target=-1;for(size_t i=0;i<masks.size();++i)if(masks[i].building)target=int(i);
-            const TexturePixels* texture=nullptr;
+            const TexturePixels* texture=nullptr;Matrix invFill;
             unsigned logicalWidth=0,logicalHeight=0;
             if(target<0&&fill.type>=0x40&&fill.type<=0x43){
                 if(assets){auto at=assets->images.find(fill.bitmap);if(at!=assets->images.end())texture=&at->second;}
@@ -111,12 +111,12 @@ struct Renderer {
                 logicalWidth=texture->width;logicalHeight=texture->height;
                 auto logical=assets->logicalSizes.find(fill.bitmap);if(logical!=assets->logicalSizes.end()){logicalWidth=logical->second.first;logicalHeight=logical->second.second;}
                 need(logicalWidth&&logicalHeight,"empty logical bitmap size");
-                Matrix test;if(!inverse(fill.matrix,test)){pending.insert("singular bitmap matrix");continue;}
+                if(!inverse(fill.matrix,invFill)){pending.insert("singular bitmap matrix");continue;}
             }else if(target<0 && fill.type!=0 && fill.type!=0x10 && fill.type!=0x12){pending.insert("focal-gradient rendering pending");continue;}
             if(target<0 && fill.type!=0&&!texture){
                 if(fill.stops.empty()||fill.spread>2||fill.interpolation>1){pending.insert("unsupported gradient parameters");continue;}
                 need(std::is_sorted(fill.stops.begin(),fill.stops.end(),[](const GradientStop& a,const GradientStop& b){return a.ratio<b.ratio;}),"unsorted gradient stops");
-                Matrix test;if(!inverse(fill.matrix,test)){pending.insert("singular gradient matrix");continue;}
+                if(!inverse(fill.matrix,invFill)){pending.insert("singular gradient matrix");continue;}
             }
             std::vector<uint8_t> covered(size_t(width)*height);auto bounds=coverage(mesh,command.world,covered);
             for(int y=bounds[1];y<bounds[3];++y)for(int x=bounds[0];x<bounds[2];++x){size_t pixel=size_t(y)*width+x;
@@ -126,7 +126,7 @@ struct Renderer {
                 if(target>=0){masks[size_t(target)].pixels[pixel]=1;continue;}
                 double px=(double(pixel%width)+.5)*(double(movie.bounds[1])-movie.bounds[0])/width+movie.bounds[0];
                 double py=(double(pixel/width)+.5)*(double(movie.bounds[3])-movie.bounds[2])/height+movie.bounds[2];
-                auto color=texture?bitmap(fill,*texture,apply(invWorld,{px,py}),logicalWidth,logicalHeight):paint(fill,apply(invWorld,{px,py}));
+                auto color=texture?bitmap(fill,invFill,*texture,apply(invWorld,{px,py}),logicalWidth,logicalHeight):paint(fill,invFill,apply(invWorld,{px,py}));
                 for(unsigned channel=0;channel<4;++channel)color[channel]=std::clamp(color[channel]*command.color.multiply[channel]+command.color.add[channel],0.,255.);
                 auto& pixels=currentPixels();double alpha=color[3]/255.,dest=pixels[pixel*4+3]/255.,out=alpha+dest*(1-alpha);
                 if(out>0)for(unsigned channel=0;channel<3;++channel)pixels[pixel*4+channel]=uint8_t(std::lround((color[channel]*alpha+pixels[pixel*4+channel]*dest*(1-alpha))/out));
