@@ -62,7 +62,7 @@ struct SequencerGraph {
 			Cinematic = 21, // index of `cinematics`, 0 start, 1 stop, 2, 3 skip, 4 load, 5 with an instance or 6, index of the instance
 			Player = 22, // PlayerCommand, its argument
 			Instance = 23, // index, 0 show or hide, 1 add, 2 remove, 3 of a person; whether to show it
-			Screen = 24, // ScreenCommand, whether to show or mute
+			Screen = 24, // ScreenCommand, whether to show, mute or make black, for fades their seconds
 		};
 		enum PlayerCommand : uint32_t {
 			MoveTo = 0, // where an instance is, its index
@@ -72,7 +72,7 @@ struct SequencerGraph {
 			ResetEffects = 8,
 			ResetActions = 11,
 		};
-		enum ScreenCommand : uint32_t { Level = 0, Dismiss = 1, Hud = 2, Message = 3, Mute = 4 };
+		enum ScreenCommand : uint32_t { Fade = 0, Dismiss = 1, Hud = 2, Message = 3, Mute = 4 };
 		uint32_t kind = Comment;
 		uint32_t args[4] {};
 		std::vector<Enable> entries;

@@ -10,6 +10,12 @@ void GAME_HideHud();
 void GAME_ShowHud();
 bool GAME_IsHudHidden();
 
+// Makes the picture black or clear again over a time, 0 for at once. Later calls go on from what is seen. 0x59EB10
+void GAME_Fade(bool black, float seconds);
+bool GAME_IsFading();
+void GAME_UpdateFade(float seconds); // once per frame, not while the game is paused. 0x59ECD0
+float GAME_GetFade(); // 0 clear to 1 black
+
 // Takes the input of the player away: walking, looking and using things. Not counted. 0x7875B0, 0x7875C0
 void GAME_LockPlayer(bool locked);
 bool GAME_IsPlayerLocked();

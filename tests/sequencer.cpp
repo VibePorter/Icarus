@@ -152,6 +152,9 @@ static void commands() {
         const auto& action = g.nodes[0].actions[0];
         CHECK(action.kind == kind && action.args[0] == a && action.args[1] == b);
     }
+    Writer w;
+    w.steps({{A::Screen, w.words({A::Fade, 1, bits(1.4f)})}}, {});
+    CHECK(read(w.finish(), g) && g.nodes[0].actions[0].args[1] == 1 && g.nodes[0].actions[0].args[2] == bits(1.4f));
     CHECK(!one(A::Person, 2, 1, g) && !one(A::Player, A::MoveTo, 2, g)); // no such instance
 }
 

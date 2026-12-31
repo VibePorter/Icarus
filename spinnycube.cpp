@@ -1854,6 +1854,7 @@ int spinnyCube(HWND window,
 		SCENARIO_Update();
 		BRIEFING_UseCommentary(settings.value("Commentary") != 0);
 		SEQUENCER_Update(fullVideoSmoke && icarus::video::active() ? 0.25f : gameTrackerX.seconds);
+		GAME_UpdateFade(gameTrackerX.seconds);
 		if (fullVideoSmoke) {
 			if (icarus::video::active()) fullVideoSeen = true;
 			else if (fullVideoSeen) {
@@ -1883,7 +1884,7 @@ int spinnyCube(HWND window,
 #endif
             if(found&&!typing){
 #if ENABLE_IMGUI
-                if(!GAME_IsHudHidden()){
+                if(!GAME_IsHudHidden()&&!GAME_GetFade()){ // nothing of the HUD over a black picture
                 const auto key=mouseKeyboard->keybinds.keybinds[cdc::Keyboard_Action].keycode[0];
                 char keyName[80]{};
 #ifdef _WIN32
@@ -2537,6 +2538,13 @@ int spinnyCube(HWND window,
 			ImGui::EndMainMenuBar();
 		}
 
+		// Behind the subtitles, menus and videos. TODO: retail's quad has an alpha of at most 128, taken as opaque
+		if (!mainMenuActive && GAME_GetFade() > 0.f) {
+			const ImGuiViewport *view = ImGui::GetMainViewport();
+			ImGui::GetBackgroundDrawList()->AddRectFilled(view->Pos, {view->Pos.x + view->Size.x, view->Pos.y + view->Size.y},
+				IM_COL32(0, 0, 0, int(GAME_GetFade() * 255.f + .5f)));
+		}
+
 		if (subtitleIndex && settings.value("Subtitle")) {
 			ImGuiWindowFlags window_flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove;
 			const float PAD = 30.0f;
@@ -2698,7 +2706,7 @@ int spinnyCube(HWND window,
                 if(!hudReticle->initialize(renderDevice->getD3DDeviceContext(),false,87499,&settings))hudReticle.reset();
             }
             // The health movie contains an authored sample value of 100. Keep it hidden until real health exists.
-            if(!gamePaused&&!GAME_IsHudHidden()&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
+            if(!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
         }
 		if(gamePaused&&objectivesOpen&&!objectivesFallback&&objectivesMovie){
             objectivesMovie->draw(menuSmoke?1./30:frameSeconds);

@@ -12,6 +12,9 @@ namespace {
 
 int hudHidden = 0;
 bool locked = false;
+struct {
+	float level = 0.f, target = 0.f, from = 0.f, duration = 0.f, elapsed = 0.f;
+} fade; // slot 10 of 12 in retail, 0x197F678
 std::optional<uint32_t> move;
 std::optional<LevelChange> levelChange;
 GCPtr<ScriptObject> globals;
@@ -21,6 +24,27 @@ GCPtr<ScriptObject> globals;
 void GAME_HideHud() { hudHidden++; }
 void GAME_ShowHud() { hudHidden = std::max(hudHidden - 1, 0); }
 bool GAME_IsHudHidden() { return hudHidden != 0; }
+
+void GAME_Fade(bool black, float seconds) {
+	fade.target = black ? 1.f : 0.f;
+	fade.from = fade.level;
+	fade.elapsed = 0.f;
+	fade.duration = seconds;
+	if (!(seconds > 0.001f)) // also not a number
+		fade.level = fade.target;
+}
+
+bool GAME_IsFading() { return fade.level != fade.target; }
+
+void GAME_UpdateFade(float seconds) {
+	if (!GAME_IsFading())
+		return;
+	fade.elapsed += seconds;
+	fade.level = fade.elapsed >= fade.duration ? fade.target :
+		fade.from + (fade.target - fade.from) * (fade.elapsed / fade.duration);
+}
+
+float GAME_GetFade() { return fade.level; }
 
 void GAME_LockPlayer(bool lock) { locked = lock; }
 bool GAME_IsPlayerLocked() { return locked; }
@@ -60,6 +84,7 @@ ScriptObject *GAME_GetGlobals() {
 void GAME_Reset() {
 	hudHidden = 0;
 	locked = false;
+	fade = {};
 	move.reset();
 	levelChange.reset();
 	SetAudioMuted(false);

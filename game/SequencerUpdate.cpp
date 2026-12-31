@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <set>
 #include <unordered_map>
@@ -271,10 +272,10 @@ public:
 		case Action::Screen: // 0x6DA3F0
 			switch (action.args[0]) {
 			case Action::Hud: return uint8_t(action.args[1]) ? GAME_ShowHud() : GAME_HideHud();
+			case Action::Fade: return GAME_Fade(uint8_t(action.args[1]) != 0, std::bit_cast<float>(action.args[2]));
 			case Action::Mute: return SetAudioMuted(uint8_t(action.args[1]) != 0);
 			}
-			return report(action.args[0] == Action::Dismiss ? "closing what the player has open" :
-				action.args[0] == Action::Message ? "a message on the screen" : "a level that changes over time",
+			return report(action.args[0] == Action::Dismiss ? "closing what the player has open" : "a message on the screen",
 				action.kind | action.args[0] << 8);
 		}
 		report(missingAction(action.kind), action.kind);

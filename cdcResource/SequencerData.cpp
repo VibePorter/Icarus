@@ -99,6 +99,13 @@ struct Reader : GraphReader {
 			return known(action.args[0]);
 		case A::Player:
 			return action.args[0] != A::MoveTo || known(action.args[1]);
+		case A::Screen:
+			if (action.args[0] == A::Fade) {
+				if (!open(block, address, 3, 4))
+					return false;
+				action.args[2] = block.raw(8);
+			}
+			return true;
 		case A::EnableEntries:
 			return entries(block, 0, action.entries);
 		case A::Command:

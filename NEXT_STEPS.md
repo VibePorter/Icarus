@@ -22,7 +22,7 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 
 ## Next for gameplay
 
-1. Cinematics of the opening level: trying the camera, the people and the sound in the game ([SCRIPTS](docs/SCRIPTS.md)). Then follow graph `0x7ce7` through the exit to `det_sarif_industries`, which is written but untested in the game. Then fades (`globaleffect` 4).
+1. Cinematics of the opening level: trying the camera, the people and the sound in the game ([SCRIPTS](docs/SCRIPTS.md)). Then follow graph `0x7ce7` through the exit to `det_sarif_industries`, which is written but untested in the game. Fades to black are written and need a look as well.
 2. Conversations with people: try one in a level, then add animations, moods, cameras, shops and social steps one at a time. Then follow the navigable level route to the first objective and exit. More native functions also remain: controller 3 and 5, and applying installed upgrades to objects ([SCRIPTS](docs/SCRIPTS.md)).
 3. Animation graphs now run for objects and calm NPCs, who look at a near player and answer with moving faces. Next remaining blends and the player's body ([ANIMATION](docs/ANIMATION.md)).
 4. Process functions of more object families. Only uber objects have one. Moving objects can carry or push the player, but have no general physics or collisions with each other.

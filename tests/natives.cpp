@@ -38,6 +38,8 @@ static ScriptObject* gameGlobals;
 void GAME_HideHud() { gameCalls += "hide "; }
 void GAME_ShowHud() { gameCalls += "show "; }
 void GAME_ChangeLevel(const LevelChange& to) { gameCalls += "level" + std::to_string(to.unit) + ":" + std::to_string(to.spawnPoint) + " "; }
+void GAME_Fade(bool black, float seconds) { gameCalls += (black ? "black" : "clear") + std::to_string(int(seconds * 1000 + .5f)) + " "; }
+bool GAME_IsFading() { return gameCalls.empty(); }
 ScriptObject* GAME_GetGlobals() { return gameGlobals; }
 
 static std::string sequencerCalls;
@@ -148,6 +150,21 @@ int main() {
                 if (method.index == index) method.function(nullptr, int32_t(args.size()), args.data(), nullptr);
             return std::exchange(gameCalls, {});
         };
+        auto fade = [&](int32_t index, DataValue a, int32_t b = 0) {
+            DataValue args[2]{a};
+            args[1].intValue = b;
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "globaleffect") && method.index == index) method.function(nullptr, 2, args, nullptr);
+            return std::exchange(gameCalls, {});
+        };
+        DataValue frames{}, seconds{}, slot{};
+        frames.intValue = 45, seconds.floatValue = 1.5f, slot.intValue = 10;
+        CHECK(fade(1, seconds) == "black1500 " && fade(2, seconds) == "clear1500 " && fade(4, frames) == "black1500 " && fade(5, frames) == "clear1500 ");
+        CHECK(fade(3, slot, 30) == "clear1000 " && fade(3, slot, -30) == "black1000 " && fade(3, frames, 30).empty());
+        CHECK(call("globaleffect", 0, 0) == 0);
+        gameCalls = "no fade";
+        CHECK(call("globaleffect", 0, 0) == 1);
+        gameCalls.clear();
         CHECK(change(35, {nullptr}) == "hide " && change(34, {nullptr}) == "show ");
         CHECK(change(44, {unit, nullptr, chapter}) == "level14:0 ");
         CHECK(change(45, {unit, spawnPoint, nullptr, chapter}) == "level14:1051 ");

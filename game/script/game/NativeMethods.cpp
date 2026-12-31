@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include "NativeMethods.h"
@@ -164,6 +165,17 @@ static void sequencerIsPlaying(void *value, int32_t, DataValue*, void *result) {
 	returnBool(result, SEQUENCER_IsPlaying(idOf(value)));
 }
 
+// Scripts give the time in seconds or in frames, of which a second has 30
+static void isNotFading(void*, int32_t, DataValue*, void *result) { *static_cast<uint8_t*>(result) = !GAME_IsFading(); }
+template<bool black> static void fadeSeconds(void*, int32_t, DataValue *args, void*) { GAME_Fade(black, args[0].floatValue); }
+template<bool black> static void fadeFrames(void*, int32_t, DataValue *args, void*) { GAME_Fade(black, args[0].intValue / 30.f); }
+static void fadeSlot(void*, int32_t, DataValue *args, void*) {
+	if (args[0].intValue != 10) // the others have other colours
+		return reportSkipped<"an effect on the whole picture">();
+	const float frames = float(args[1].intValue);
+	GAME_Fade(frames <= 0.f, std::abs(frames) / 30.f);
+}
+
 static uint32_t firstWord(const DataValue& value) {
 	uint32_t word = 0;
 	if (value.nativeValue)
@@ -243,8 +255,12 @@ std::vector<NativeMethod> GetPlayerMethods() {
 		{"radarmanager", 2, skipped<"the radar">},
 		{"radarmanager", 3, skipped<"the radar">},
 		{"radarmanager", 4, skipped<"the radar">},
-		{"globaleffect", 4, skipped<"a global effect">},
-		{"globaleffect", 5, skipped<"a global effect">},
+		{"globaleffect", 0, isNotFading}, // 0x4D8990
+		{"globaleffect", 1, fadeSeconds<true>}, // 0x4D89A0
+		{"globaleffect", 2, fadeSeconds<false>}, // 0x4D89C0
+		{"globaleffect", 3, fadeSlot}, // 0x4D89E0
+		{"globaleffect", 4, fadeFrames<true>}, // 0x4D8A10
+		{"globaleffect", 5, fadeFrames<false>}, // 0x4D8A30
 		{"soundgroup", 1, skipped<"the volume of a sound group">},
 		{"soundgroup", 3, skipped<"the volume of a sound group">},
 		{"trophy", 0, skipped<"a trophy">},

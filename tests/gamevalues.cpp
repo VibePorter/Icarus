@@ -389,6 +389,24 @@ int main() {
         GAME_ChangeLevel({14, 7});
         CHECK(GAME_TakeLevelChange(change) && change.unit == 14 && change.spawnPoint == 7 && !GAME_TakeLevelChange(change));
 
+        CHECK(!GAME_IsFading() && !GAME_GetFade());
+        GAME_Fade(true, 2.f);
+        CHECK(GAME_IsFading() && !GAME_GetFade());
+        GAME_UpdateFade(0.5f);
+        CHECK(GAME_GetFade() == 0.25f);
+        GAME_UpdateFade(0.f); // paused
+        CHECK(GAME_GetFade() == 0.25f);
+        GAME_Fade(false, 1.f); // back from there
+        GAME_UpdateFade(0.5f);
+        CHECK(GAME_IsFading() && GAME_GetFade() == 0.125f);
+        GAME_UpdateFade(9.f);
+        CHECK(!GAME_IsFading() && !GAME_GetFade());
+        GAME_Fade(true, 0.f);
+        CHECK(!GAME_IsFading() && GAME_GetFade() == 1.f);
+        GAME_Fade(false, NAN);
+        CHECK(!GAME_IsFading() && !GAME_GetFade());
+        GAME_Fade(true, 0.f);
+
         CHECK(!GAME_GetGlobals()); // no script
         manager.globalsType = USER;
         CHECK(!GAME_GetGlobals());
@@ -401,7 +419,7 @@ int main() {
         GAME_HideHud(), GAME_LockPlayer(true), GAME_MovePlayer(5), GAME_ChangeLevel({14, 7});
         CHECK(GAME_IsPlayerLocked() && audioMuted);
         GAME_Reset();
-        CHECK(!GAME_IsHudHidden() && !GAME_IsPlayerLocked() && !audioMuted && !GAME_TakeMove(place) && !GAME_TakeLevelChange(change));
+        CHECK(!GAME_IsFading() && !GAME_GetFade() && !GAME_IsHudHidden() && !GAME_IsPlayerLocked() && !audioMuted && !GAME_TakeMove(place) && !GAME_TakeLevelChange(change));
         SetAudioBusGain(AudioBus::Dialog, 1.f);
         manager.globalsType = 0;
         CHECK(!GAME_GetGlobals());

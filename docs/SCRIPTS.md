@@ -233,7 +233,7 @@ These work, following the 32-bit DXHRDC.exe:
 
 These give the answer that retail gives when the thing is not there: actor 9 (no controller), 92 and 93 (in no action) and 111 (alive, because nobody has health), briefing 4 and 5 (not playing), scenarioref 1 (no object). Scripts skip calls on a missing object, as in retail.
 
-These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115, actornpc 8, 11 and 21 (30 says a line since 2026-12-31, see [ANIMATION](ANIMATION.md)), briefing 2, globaleffect 4 and 5, soundgroup 1 and 3, trophy 0, reverb 1, reverbpreset 1, globalparams 0, deferredobjgroup 2, deferredlight 2 and light 1. instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
+These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115, actornpc 8, 11 and 21 (30 says a line since 2026-12-31, see [ANIMATION](ANIMATION.md)), briefing 2, soundgroup 1 and 3, trophy 0, reverb 1, reverbpreset 1, globalparams 0, deferredobjgroup 2, deferredlight 2 and light 1. instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
 
 Fixed in PackageBinaryLoader.cpp: scripts were sorted by depth only if more than two were loaded together. With exactly two, a script could be linked before its parent and miss its native type. In the two scenes this removed 167 "instance not registered" messages.
 
@@ -361,18 +361,19 @@ In `det_sarifhq_rail_tutorial` all eight graphs of the level start, and all 240 
 
 ### The player, the HUD and the way to another level
 
-`game/GameState.cpp` keeps what graphs and scripts ask of the whole game, and `spinnycube.cpp` does it. All of it ends when the level is left. Earlier versions of this page called action 20 where people look, 22 what the player can do and 24 fades. That was a guess and wrong.
+`game/GameState.cpp` keeps what graphs and scripts ask of the whole game, and `spinnycube.cpp` does it. All of it ends when the level is left. Earlier versions of this page called action 20 where people look and 22 what the player can do. That was a guess and wrong.
 
-* Action 24 (0x6DA3F0), what the screen and the sound are told: 2 shows or hides the HUD, 4 mutes all sound except that of videos. The rest is reported: 0 (a level that changes over time), 1 (closes something the player has open) and 3 (a message).
+* Action 24 (0x6DA3F0), what the screen and the sound are told: 0 fades the picture, 2 shows or hides the HUD, 4 mutes all sound except that of videos. The rest is reported: 1 (closes something the player has open) and 3 (a message).
 * The HUD counts how often it was hidden, as in retail. `gamebase` 34 shows and 35 hides it. Here it is the reticle and the text of the use key.
 * Action 22 (0x6DA9F0), commands for the player: 0 moves them to where an instance was placed, 3 gives or takes the input, like `actorplayer` 37 and 38. 4, whether they are visible, changes nothing because they are not drawn. The rest is reported: 2 (cannot be hurt), 8 and 11 (end effects and actions) and others.
 * Action 20 (0x6DA860), orders to a person: 1 removes them. Retail also removes what is attached to them, and for good. The rest is reported: 0 (turn to somebody), 2 (a symbol for their health) and 3 (a way to walk).
 * `gamebase` 44, 45 and 46 load another level by its number in the list of units, 45 and 46 at a spawn point with an id. It happens at the start of the next frame. Objectives, equipment and sticky values stay. An unknown level is reported and the player stays. The bool for a clean start is ignored, and a chapter is reported.
 * `globalsref` 0 is an object of the script that `generalbank` names at 0xC4. Retail creates it with the level, here it is created when it is first asked for.
 * The exit of `det_sarifhq_rail_tutorial` is step 3 of graph `0x7ce7`. It calls function 0xd77 of script `0x5d6`, which goes to unit 14, `det_sarif_industries`, spawn point `0x41b`. That spawn point is in the level. What the function calls before that exists or is reported and skipped: the health, energy, ammunition and input maps of the player.
-* Real fades of the screen are `globaleffect` 4, which is skipped.
+* Fades to black and back: action 24 with 0, and `globaleffect` 0 to 5 (is none running, black or clear in seconds, either way, black or clear in frames of 1/30 s). Retail has 12 slots for such layers over the picture (0x59EB10), and all of these use slot 10. `globaleffect` 3 can name another slot, which is reported. A fade goes on from what is seen, stands still while the game is paused, and is gone in the next level. 29 fades in 8 kinds are in the 467 known graphs.
+* The black layer is drawn over the scene and behind subtitles, menus and videos, and the HUD is not drawn during it. Retail's quad has an alpha of at most 128 (0x59EEDF), which is taken as opaque, because slot 7 turns 128 into 1.0; this was not compared with a picture of retail. Conversations also fade in retail when they start, end and change their view (0x6C1730 and others). That is missing, like their cameras.
 
-None of this has been tried in the running game. Tests: `commands` in `sequencer`, and more in `natives`, `values`, `level` and `globals`. CTest: 43/43 x64 and 45/45 Win32 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off, built from scratch). AddressSanitizer: 40/40 and 42/42.
+None of this has been tried in the running game. Tests: `commands` in `sequencer`, and more in `natives`, `values`, `level` and `globals`. CTest: 43/43 x64 and 45/45 Win32 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off). AddressSanitizer: 40/40 and 42/42.
 
 ### Cinematics
 
