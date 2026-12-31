@@ -44,7 +44,6 @@ public:
 
 const char *missingAction(uint32_t kind) {
 	switch (kind) {
-	case 0: return "a conversation";
 	case 4: return "an animation of somebody";
 	case 5: case 11: return "a message on the screen";
 	case 6: return "the objective on the screen";
@@ -189,6 +188,14 @@ public:
 			return action.args[0] < graph.instances.size() ? Instance::Find(graph.instances[action.args[0]]) : nullptr;
 		};
 		switch (action.kind) {
+		case Action::Line: // 0x6D9E50
+			if (Instance *talk = instance(); talk && (action.args[1] == 0 || action.args[1] == 3))
+				TALK_Start(*talk, action.args[1] == 3);
+			else if (talk && action.args[1] == 1)
+				TALK_Stop(uint32_t(talk->introUniqueID));
+			else if (talk && action.args[1] == 2)
+				TALK_Leave(uint32_t(talk->introUniqueID));
+			return;
 		case Action::Bark: // 0x6DA110
 			BARK_Say(instance(), action.args[1]);
 			return;
@@ -263,6 +270,7 @@ void SEQUENCER_UnitDumped(const StreamUnit& unit) {
 void SEQUENCER_Output(uint32_t instance, uint32_t output) { sequencer.Output(instance, output); }
 bool SEQUENCER_Talk(uint32_t person, bool& usual) { return sequencer.Talk(person, usual); }
 void SEQUENCER_BarkEnded(uint32_t person, uint32_t event) { sequencer.BarkEnded(person, event); }
+void SEQUENCER_TalkEnded(uint32_t talk) { sequencer.TalkEnded(talk); }
 
 void SEQUENCER_Update(float seconds) {
 	icarus::video::update(seconds);

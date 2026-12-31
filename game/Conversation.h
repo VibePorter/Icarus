@@ -1,8 +1,10 @@
 #pragma once
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <memory>
 #include <set>
+#include <vector>
 #include "Sequencer.h"
 #include "cdcResource/ConversationData.h"
 
@@ -34,15 +36,17 @@ class ConversationRunner {
 public:
 	using Conversation = cdc::Conversation;
 
-	ConversationRunner(ConversationHost& host, std::shared_ptr<const Conversation> conversation);
+	// It begins at the node `from`, or where it always does
+	ConversationRunner(ConversationHost& host, std::shared_ptr<const Conversation> conversation, uint32_t from = Conversation::none);
 	bool Update(float seconds); // false if it is over
 	void End(); // takes effect with the next update, but its line stops at once
 	bool IsCommentary() const { return commentary; } // so far
 
 	// The Choice that waits for the player, or null. An option has to be active to be accepted
-	const Conversation::Node *Options() const { return choosing && !ended ? &conversation->nodes[current] : nullptr; }
+	const std::vector<const Conversation::Exit*> *Options() const { return choosing && !ended ? &offered : nullptr; }
 	uint32_t ActiveOption() const { return active; } // place, or none
 	void Activate(uint32_t place); // nothing changes if there is no such option
+	uint32_t Place() const { return current; } // node
 	void Accept() { accepted = Options() && active != Conversation::none; }
 
 private:
@@ -55,11 +59,38 @@ private:
 	bool entered = false, said = false, ended = false, commentary = false;
 	bool choosing = false, accepted = false;
 	uint32_t active = Conversation::none;
+	std::vector<const Conversation::Exit*> offered;
 	float left = 0.f;
 
 	Result Step(const Conversation::Node& node, float seconds);
-	bool Fits(const Conversation::Node& node, bool& known);
+	bool Fits(const std::vector<Conversation::Query>& queries, bool& known);
+	bool Offer(const Conversation::Node& node); // false if a condition is not known
 	template<class Match> bool Choose(const Conversation::Node& node, Match match);
+};
+
+// Conversations of people in the level, side by side. Instances stand for them, whose ids are used here
+class Talks {
+public:
+	// Nothing happens if this conversation is running. `resumes` begins where it was left, 0x6B9D70
+	void Start(uint32_t talk, uint32_t conversation, std::unique_ptr<ConversationHost> host, bool resumes); // 0x6B9BB0
+	void Stop(uint32_t talk); // 0x6B93C0. This and Leave take effect with the next update
+	void Leave(uint32_t talk); // 0x6B93F0, but its place is remembered
+	std::vector<uint32_t> Update(float seconds); // those that are over now
+	std::vector<uint32_t> Running() const;
+	ConversationRunner *Choosing() const; // that waits for the player, or null
+	void Reset();
+
+private:
+	struct Talk {
+		uint32_t id, conversation;
+		std::unique_ptr<ConversationHost> host;
+		std::unique_ptr<ConversationRunner> runner; // goes before the host
+		bool ended = false;
+	};
+	std::vector<std::shared_ptr<Talk>> talks;
+	std::map<uint32_t, uint32_t> places; // nodes, by conversation
+
+	void End(uint32_t talk, bool remember);
 };
 
 // One after the other. Commentary by the developers gives way to the others.

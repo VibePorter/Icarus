@@ -59,6 +59,7 @@ public:
 	bool Output(uint32_t instance, uint32_t output);
 	bool Talk(uint32_t person, bool& usual); // `usual` is whether the person should also say the usual
 	bool BarkEnded(uint32_t person, uint32_t event);
+	bool TalkEnded(uint32_t talk); // the instance that stands for the conversation
 	bool Unit(uint32_t number, Graph::UnitEvent event);
 	bool Video(uint32_t id, uint32_t event);
 

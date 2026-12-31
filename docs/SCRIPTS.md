@@ -2,6 +2,18 @@
 
 What runs of the game's scripts, and what is missing. The newest section is first. Test counts are those of the day a section was written.
 
+## Conversations with people (2026-12-31)
+
+A first version. Conversations of people are read by the same code as briefings, and `Talks` in `game/Conversation.cpp` runs them side by side. An instance of its own stands for each; its data names the conversation and who takes part (`readTalk`, 0x6B9BB0). Action 0 of sequencer graphs starts, stops, leaves or resumes it. One that was left goes on at the same step when it is resumed. The graph is told when a conversation is over.
+
+* Works: lines of people, from where they stand and with their faces, lines of the player, their texts, and all steps that briefings have. A person who speaks says nothing else meanwhile. A conversation does not start if somebody who takes part is not there.
+* Options can depend on a function of the conversation's script (193) or on objectives (7). The player answers with the arrow keys and Enter, as in briefings.
+* Reported once and passed over: animations of people, cameras, moods ("Set Emotion"), "Personality", lines that are chosen by their event (100), and options for the social augmentation.
+* Reported once, and the conversation ends: shops, social steps, options with other conditions (25), and what also ends a briefing.
+* Differs from retail: the player can walk away and do anything meanwhile, the camera stays where it is, and options are a plain list. A line is heard from nowhere if the data does not say who speaks (145 of 407 instances name nobody), where retail takes a default person.
+
+Checked without the game: all 803 conversations and briefings of the installed game are read on both widths, with 3,128 lines of people and 1,432 of the player. The reader of the instance data, the runner and the new condition of graphs passed synthetic tests (`conversation`, `sequencer`). CTest 42/42 x64 and 44/44 Win32, AddressSanitizer 39/39 and 41/41 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off). `BriefingUpdate.cpp` and `BarksUpdate.cpp`, which connect this to instances and sounds, were only compiled. No conversation has been started in the game yet, and nobody has listened to one. Not run: Rust, other platforms, levels, and a comparison with retail.
+
 ## Briefings (2026-12-31)
 
 A briefing is somebody speaking over the radio, or a comment by the developers of the game. It has the same data as a conversation: a graph of lines and other steps. `cdcResource/ConversationData.cpp` reads it on both widths, `game/Conversation.cpp` runs it without knowing the game, and `game/BriefingUpdate.cpp` connects it. Traced from the PC executable, addresses are in the code.
@@ -10,7 +22,7 @@ A briefing is somebody speaking over the radio, or a comment by the developers o
 * Steps that work: lines, delays, random choices, questions about objectives, functions of the briefing's own script, "SmartScript", "Choice", and starting or stopping graphs, variables and other briefings.
 * Reported once and not done: choices whose options have conditions, other questions and functions with arguments end the briefing. The objective on the screen and loading units are skipped. `briefing` 3 is not registered.
 * A "SmartScript" step runs no script. It compares a bool or int variable of the game with the numbers of each exit (0x6CB5D0). If none fits, any exit is taken. Each of the 23 in briefings reads a shared variable. The 180 in other conversations are read the same way. Floats are reported, retail has none here.
-* A "Choice" step (0x6C9390) shows up to four options, at the right, top, left and bottom, and waits without a time limit until the player accepts one. The arrow keys choose, which do not move the player then, and Enter accepts. 20 of the 21 in briefings work; `0x2064` has options that ask functions of a script, and a screen of its own.
+* A "Choice" step (0x6C9390) shows up to four options, at the right, top, left and bottom, and waits without a time limit until the player accepts one. The arrow keys choose, which do not move the player then, and Enter accepts. 20 of the 21 in briefings work; `0x2064` has options with a condition that is not known, and a screen of its own.
 * Commentary only plays with the option on. A volume then says that there is some, and F (`actor` 93, action `Trigger_Commentary`) plays or stops it. `actor` 93 is false for every other action.
 * Differs from retail: no movie shows who speaks, so all texts are subtitles and the options a plain list, an option without a text shows its name, and a briefing does not wait for what the player is doing (0x6BD491).
 
@@ -23,8 +35,6 @@ A temporary probe also started the radio message `0x2EE` from the title, on both
 Tests: `conversation` (reader, malformed data and runner), and more in `sequencer`, `natives`, `values` and `dtp`. CTest: 41/41 x64 and 43/43 Win32 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off). AddressSanitizer: 38/38 and 40/40. `tools/level_runs.py`, one cycle: 82 of 94 on both widths, the other 12 have an empty picture as before. Eight menu modes passed on both. Not run: Rust, other platforms, FMOD, two load cycles, and a comparison with retail.
 
 After the "SmartScript" and "Choice" steps and the merge with videos: CTest 42/42 x64 and 44/44 Win32, AddressSanitizer 39/39 and 41/41, and all 803 conversations are still read on both widths. The game itself was not run with these steps.
-
-Conversations with people are not done. They have 13 kinds of steps that nothing runs yet, such as animations, cameras and moods, 225 of their options have conditions, and several chains of steps run at the same time.
 
 ## First New Game level trace (2026-12-31)
 
@@ -342,7 +352,8 @@ Graphs say what happens in a level one after the other and what each step waits 
 
 * A level lists its own graphs at +0x154 of the block at unit data +0x144, each with an optional game variable that has to be true or false. Scripts start others: `sequencergraph` 0 to 6 are equal, start, stop, send a symbol, is playing, pause and resume.
 * Works: entries that switch each other on and off, timers, symbols, variables that are bools or ints, uber object outputs and commands, barks and talking to people, level loaded and unloaded, starting and stopping other graphs, the graph's own script, and showing, hiding and removing instances.
-* Reported once by kind and skipped: conversations (0), animations of people (4), messages and the objective on the screen (5, 6, 11), loading units (7), what people do (8, 9), 16, where people look (20), cinematics (21), what the player can do (22), fades (24), and float variables. Conditions that wait for conversations or cinematics never happen, so such graphs stop there.
+* Conversations (0) came later, see above.
+* Reported once by kind and skipped: animations of people (4), messages and the objective on the screen (5, 6, 11), loading units (7), what people do (8, 9), 16, where people look (20), cinematics (21), what the player can do (22), fades (24), and float variables. Conditions that wait for cinematics never happen, so such graphs stop there.
 * Videos (18) cannot be shown. The log names each one, and its start and end are sent anyway, so that the level goes on. This differs from retail.
 * Assumptions: an interrupted bark does not end, a disabled entry for talking to a person still counts as an answer, and a video that is awaited by id has that id (retail compares names).
 

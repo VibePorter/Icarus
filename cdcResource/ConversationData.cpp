@@ -44,6 +44,33 @@ struct Reader : GraphReader {
 		return true;
 	}
 
+	bool queries(const SharedBlock& owner, std::vector<Conversation::Query>& out) const {
+		return list(owner, 0, owner.raw(4), 16, [&](const SharedBlock& block, uint32_t at) { return query(block, at, out.emplace_back()); });
+	}
+
+	bool option(const SharedBlock& value, Conversation::Option& option) const {
+		using Option = Conversation::Option;
+		uintptr_t address;
+		SharedBlock block;
+		option.place = value.raw(0);
+		std::memcpy(&option.label, value.start + 4, 2);
+		std::memcpy(&option.text, value.start + 6, 2);
+		option.condition = value.raw(0x10);
+		if (!value.follow(8, address) || (address && !text(value, 8, option.name)))
+			return false;
+		if (option.condition != Option::Returns && option.condition != Option::Fits)
+			return true;
+		if (!value.follow(0x14, address))
+			return false;
+		if (option.condition == Option::Fits)
+			return open(block, address, 1, 8) && queries(block, option.queries);
+		if (!open(block, address, 1, 0x10))
+			return false;
+		if (!block.raw(0xC)) // none in retail has arguments
+			option.function = block.raw(4);
+		return option.function == Conversation::none || option.function < out.functions.size();
+	}
+
 	bool action(const SharedBlock& owner, uint32_t offset, Conversation::Action& action) const {
 		using A = Conversation::Action;
 		action.kind = owner.raw(offset);
@@ -73,15 +100,33 @@ struct Reader : GraphReader {
 			node.line.sound = id(block, 0xC);
 			std::memcpy(&node.line.text, block.start + 0x10, 2);
 			return true;
+		case Node::Speech: {
+			if (node.name != "Animation") {
+				if (!open(block, address, 1, 4))
+					return false;
+				node.line.sound = id(block, 0);
+				return true;
+			}
+			if (!open(block, address, 1, 0x18))
+				return false;
+			node.line.isBark = block.raw(0) >> 16 != 1;
+			node.line.waits = block.raw(0xC) != 4;
+			if (node.line.isBark)
+				return true;
+			SharedBlock said;
+			if (!block.follow(4, address) || !open(said, address, 1, 8))
+				return false;
+			node.line.sound = id(said, 0);
+			node.line.hasAnimation = id(said, 4) != 0;
+			return true;
+		}
 		case Node::Delay:
 			if (!open(block, address, 1, 4))
 				return false;
 			node.delay = number(block, 0);
 			return true;
 		case Node::Query:
-			return open(block, address, 1, 8) && list(block, 0, block.raw(4), 16, [&](const SharedBlock& block, uint32_t at) {
-				return query(block, at, node.queries.emplace_back());
-			});
+			return open(block, address, 1, 8) && queries(block, node.queries);
 		case Node::Actions:
 			return open(block, address, 1, 8) && list(block, 0, block.raw(4), 8, [&](const SharedBlock& block, uint32_t at) {
 				return action(block, at, node.actions.emplace_back());
@@ -126,12 +171,7 @@ struct Reader : GraphReader {
 		if (node.type == Node::Choice) {
 			if (!open(value, address, 1, 0x18))
 				return false;
-			auto& option = exit.option;
-			option.place = value.raw(0);
-			std::memcpy(&option.label, value.start + 4, 2);
-			std::memcpy(&option.text, value.start + 6, 2);
-			option.condition = value.raw(0x10);
-			if (!value.follow(8, address) || (address && !text(value, 8, option.name)))
+			if (!option(value, exit.option))
 				return false;
 		}
 		node.exits.push_back(std::move(exit));
@@ -143,6 +183,8 @@ struct Reader : GraphReader {
 			{"Line", Node::Line}, {"Delay", Node::Delay}, {"Random", Node::Random},
 			{"Query", Node::Query}, {"Actions", Node::Actions}, {"Call Function", Node::Call},
 			{"SmartScript", Node::SmartScript}, {"Choice", Node::Choice},
+			{"Animation", Node::Speech}, {"Player", Node::Speech}, {"Sound", Node::Speech},
+			{"Camera Track", Node::Shown}, {"Set Emotion", Node::Shown}, {"Personality", Node::Shown},
 		};
 		Node node;
 		uintptr_t address;
@@ -151,6 +193,11 @@ struct Reader : GraphReader {
 		for (auto& type : types)
 			if (node.name == type.name)
 				node.type = type.type;
+		if (node.type == Node::Speech) { // 0x6C6640. The other two have the same class, 0x6CA160
+			const uint32_t role = owner.raw(offset + 0x1C);
+			node.line.byPlayer = node.name != "Animation" || owner.raw(offset + 0x14) == 1;
+			node.line.role = role == Conversation::none ? 0 : role;
+		}
 		if (!owner.follow(offset + 8, address) || !data(address, node) ||
 			!list(owner, offset + 0x24, owner.raw(offset + 0x20), 4, [&](const SharedBlock& pointers, uint32_t at) { return exit(pointers, at, node); }))
 			return false;
@@ -168,6 +215,8 @@ struct Reader : GraphReader {
 		if (out.kind == Conversation::Briefing) {
 			std::memcpy(&out.number, block.start + 0x72, 2);
 			out.first = block.raw(0x50);
+		} else {
+			out.first = block.raw(0x70);
 		}
 		return list(block, 0x10, block.raw(0x14), 16, [&](const SharedBlock& block, uint32_t at) {
 			out.functions.push_back({uint16_t(block.raw(at)), block.raw(at + 4)});
@@ -184,6 +233,25 @@ bool readConversation(const SectionRecord& record, uintptr_t address, uint32_t s
 		return true;
 	out = {};
 	return false;
+}
+
+bool readTalk(const SectionRecord& record, uintptr_t address, TalkData& out) { // 0x6B9BB0
+	constexpr uint32_t mostPeople = 32;
+	SectionBlock block, list;
+	uintptr_t people;
+	out = {};
+	if (!block.find(record, address, 1, 0x18))
+		return false;
+	const auto *slot = block.slot(0);
+	const uint32_t count = block.raw(0x14);
+	out.conversation = slot && slot->kind == 2 ? block.word(0) : block.raw(0);
+	if (!count)
+		return true;
+	if (count > mostPeople || !block.pointer(0x10, people) || !people || !list.find(record, people, count, 8))
+		return false;
+	for (uint32_t i = 0; i < count; i++)
+		out.people.push_back({list.raw(i * 8), list.raw(i * 8 + 4)});
+	return true;
 }
 
 #ifdef ICARUS_NATIVE_RESOURCES

@@ -2,7 +2,7 @@
 
 What works, what does not, and how sure we are. State of 2026-12-31, on Windows. Plans are in [ROADMAP.md](ROADMAP.md), the next tasks in [NEXT_STEPS.md](../NEXT_STEPS.md).
 
-In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; the level's sequencer graphs run, with briefings and videos, but conversations and cinematics in them are skipped. There are no enemies, weapons, conversations, missions that progress or saved games.
+In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; the level's sequencer graphs run, with briefings, videos and a first version of conversations, but cinematics in them are skipped. There are no enemies, weapons, missions that progress or saved games.
 
 * **Works**: does what is described and was checked, with tests or in an installed level.
 * **Partly**: useful, but with known gaps.
@@ -52,7 +52,8 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Sensors and trigger volumes | Partly | See the player and objects, not enemies or bodies |
 | Object states and timed updates | Partly | Some object animation graphs run; many effects and actions are skipped and reported |
 | Body of the player | Missing | Hidden, no animation |
-| Characters | Partly | Calm animation graphs run so people stand and breathe, and they look at a player who comes near. Those who have lines answer when addressed with Use, with moving faces. They do not walk, fight or hold conversations |
+| Characters | Partly | Calm animation graphs run so people stand and breathe, and they look at a player who comes near. Those who have lines answer when addressed with Use, with moving faces. They do not walk or fight |
+| Conversations with people | Untested | Lines, texts and answers are written and pass synthetic tests, but none was started in the game yet. Animations, moods, cameras, shops and social steps are missing |
 | Weapons, health, augmentations, hacking | Missing | The player starts with items and upgrades, but they have no effect. Inventory and augmentations have debug windows only |
 | Briefings and commentary | Partly | Play with subtitles, F starts commentary if the option is on, arrow keys and Enter answer choices. Few steps are missing, and nobody has listened to them |
 | Objectives | Partly | Scripts can change them; U opens the authored missions movie with live assigned data and falls back to a debug journal on failure. Mouse selection switched details in a two-mission smoke check; keyboard selection is unfinished. No rewards, notifications or saved progression |

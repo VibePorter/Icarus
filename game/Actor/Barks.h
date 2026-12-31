@@ -67,4 +67,9 @@ public:
 bool BARK_Say(Instance *person, uint32_t event);
 // Talks to the person that the player looks at, if somebody is close enough
 bool BARK_TalkTo(const Instance *player, cdc::VectorArg eyes, cdc::VectorArg direction);
+// A line of a conversation with its movement of the face. Meanwhile the person says nothing else.
+// False if nobody of that kind can say it
+bool BARK_SayLine(Instance *person, uint32_t sound);
+bool BARK_IsSayingLine(uint32_t person);
+void BARK_StopLine(uint32_t person);
 void BARK_Update(float seconds); // voices follow the heads

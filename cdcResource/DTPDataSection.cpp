@@ -173,6 +173,17 @@ uint32_t DTPDataSection::getSize(uint32_t id) {
 	return getPointer(id) ? dtpData[id]->payloadSize : 0;
 }
 
+uint32_t DTPDataSection::getId(uint32_t reference) {
+	if (reference < 0x18000)
+		return reference;
+#ifndef ICARUS_NATIVE_RESOURCES
+	for (uint32_t id = 0; id < 0x18000; id++)
+		if (dtpData[id] && reinterpret_cast<uintptr_t>(dtpData[id]->data) == reference)
+			return id;
+#endif
+	return ~0u;
+}
+
 static char *copyLine(char *dst, char *src) {
 	if (*src && *src != '\n') {
 		while (*src && *src != '\r') {

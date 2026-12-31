@@ -32,7 +32,7 @@ Both parts are FaceFX archives, little endian. A string is a 32-bit length and i
 
 ### Missing
 
-Conversations, subtitles for these lines, gestures, blinking of silent people, and lines that people say by themselves, as there is no AI. The sizes of the shapes are in the files but not applied.
+The gestures of conversations, subtitles for these lines, gestures, blinking of silent people, and lines that people say by themselves, as there is no AI. The sizes of the shapes are in the files but not applied.
 
 ### Checks
 

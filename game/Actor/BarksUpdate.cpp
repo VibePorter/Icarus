@@ -34,6 +34,7 @@
 using namespace cdc;
 
 extern GlobalDatabase *globalDatabase;
+extern uint32_t subtitleIndex; // see SoundPlexStream.cpp
 
 namespace {
 
@@ -76,6 +77,8 @@ struct Person : Speaker { // referred to by the sounds that it starts
 	BarkChooser chooser;
 	const BarkTable::Bark *bark = nullptr; // valid while the person exists
 	bool tellsEnd = false; // when it was said
+	bool line = false, stopped = false; // of a conversation, and before its stream started
+	uint32_t text = 0; // that the line shows
 	SoundHandle sound; // until its stream starts
 	std::weak_ptr<Speech> speech;
 
@@ -86,8 +89,21 @@ struct Person : Speaker { // referred to by the sounds that it starts
 		return playing && playing->IsPlaying();
 	}
 
+	void EndLine() {
+		if (text && subtitleIndex == text)
+			subtitleIndex = 0;
+		text = 0;
+		line = false;
+	}
+
 	void Speaks(std::shared_ptr<Speech> next) override {
 		speech = next;
+		if (stopped) {
+			subtitleIndex = 0;
+			return next->Stop();
+		}
+		if (line)
+			text = subtitleIndex; // the sound has just shown it
 		Instance *person = findPerson(id);
 		if (!person)
 			return next->Stop();
@@ -105,6 +121,15 @@ struct Person : Speaker { // referred to by the sounds that it starts
 
 std::unordered_map<int32_t, std::shared_ptr<Person>> people; // those who said something
 BarkHistory history;
+
+std::shared_ptr<Person>& stateOf(int32_t id) {
+	auto& state = people[id];
+	if (!state) {
+		state = std::make_shared<Person>();
+		state->id = id;
+	}
+	return state;
+}
 float now = 0.f;
 
 bool fits(const BarkTable::Condition& condition) {
@@ -145,11 +170,9 @@ bool BARK_Say(Instance *person, uint32_t event) {
 	if (!person || !globalDatabase || person->objectFamilyId != familyNpc || !person->object || !person->object->character)
 		return false;
 	const int32_t id = person->introUniqueID;
-	auto& state = people[id];
-	if (!state) {
-		state = std::make_shared<Person>();
-		state->id = id;
-	}
+	auto& state = stateOf(id);
+	if (state->line)
+		return false;
 	BarkChooser::Speaker speaker {voiceOf(*person), cityOf(*person), state->IsSpeaking() ? state->bark : nullptr,
 		event == globalDatabase->barkPlayerInteract};
 	const BarkTable::Bark *bark = nullptr;
@@ -168,7 +191,51 @@ bool BARK_Say(Instance *person, uint32_t event) {
 	state->sound = sound;
 	state->bark = bark;
 	state->tellsEnd = true;
+	state->stopped = false;
 	return true;
+}
+
+bool BARK_SayLine(Instance *person, uint32_t soundId) { // 0x6C9BA0
+	auto *plex = static_cast<dtp::SoundPlex*>(g_resolveSections[7]->GetBasePointer(soundId));
+	if (!plex || !person || person->objectFamilyId != familyNpc)
+		return false;
+	const uint32_t id = uint32_t(person->introUniqueID);
+	auto& state = stateOf(person->introUniqueID);
+	BARK_StopLine(id);
+	if (const auto speech = state->speech.lock()) // a bark
+		speech->Stop();
+	if (person->animComponentV2)
+		person->animComponentV2->StopSpeaking();
+	state->speech.reset();
+	state->tellsEnd = false;
+	state->bark = nullptr;
+	SoundHandle sound = SOUND_StartPaused(plex, 0.f); // TODO: it starts at once
+	if (!sound.isSet() || !*sound)
+		return false;
+	state->stopped = false;
+	state->line = true;
+	state->sound = sound;
+	sound->speaker = state;
+	return true;
+}
+
+bool BARK_IsSayingLine(uint32_t person) {
+	const auto it = people.find(int32_t(person));
+	return it != people.end() && it->second->line && it->second->IsSpeaking();
+}
+
+void BARK_StopLine(uint32_t id) {
+	const auto it = people.find(int32_t(id));
+	if (it == people.end() || !it->second->line)
+		return;
+	Person& state = *it->second;
+	state.stopped = true;
+	state.sound = SoundHandle();
+	if (const auto speech = state.speech.lock())
+		speech->Stop();
+	if (Instance *person = findPerson(int32_t(id)); person && person->animComponentV2)
+		person->animComponentV2->StopSpeaking();
+	state.EndLine();
 }
 
 bool BARK_TalkTo(const Instance *player, VectorArg eyes, VectorArg direction) {
@@ -194,11 +261,14 @@ void BARK_Update(float seconds) {
 		if (!person) {
 			if (speech)
 				speech->Stop();
+			state.EndLine();
 			it = people.erase(it);
 			continue;
 		}
 		if (speech && speech->IsPlaying())
 			speech->SetPosition(headOf(*person));
+		if (state.line && !state.IsSpeaking())
+			state.EndLine();
 		if (state.tellsEnd && !state.IsSpeaking()) {
 			state.tellsEnd = false;
 			ended.emplace_back(uint32_t(state.id), state.bark->event);

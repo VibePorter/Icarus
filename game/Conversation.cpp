@@ -4,8 +4,8 @@
 using cdc::Conversation;
 using Node = Conversation::Node;
 
-ConversationRunner::ConversationRunner(ConversationHost& host, std::shared_ptr<const Conversation> graph) :
-	host(host), conversation(std::move(graph)), current(conversation->first)
+ConversationRunner::ConversationRunner(ConversationHost& host, std::shared_ptr<const Conversation> graph, uint32_t from) :
+	host(host), conversation(std::move(graph)), current(from == Conversation::none ? conversation->first : from)
 {
 	if (conversation->script)
 		script = host.CreateScript(conversation->script);
@@ -19,9 +19,9 @@ void ConversationRunner::End() {
 }
 
 void ConversationRunner::Activate(uint32_t place) {
-	if (const Node *node = Options())
-		for (auto& exit : node->exits)
-			if (exit.option.place == place)
+	if (const auto *options = Options())
+		for (auto *exit : *options)
+			if (exit->option.place == place)
 				active = place;
 }
 
@@ -34,10 +34,10 @@ template<class Match> bool ConversationRunner::Choose(const Node& node, Match ma
 	return false;
 }
 
-bool ConversationRunner::Fits(const Node& node, bool& known) { // 0x6C3FD0
+bool ConversationRunner::Fits(const std::vector<Conversation::Query>& queries, bool& known) { // 0x6C3FD0
 	bool result = true;
 	uint32_t how = 0;
-	for (auto& query : node.queries) {
+	for (auto& query : queries) {
 		if (query.kind != Conversation::Query::Objective) {
 			host.Missing("a question about people or items");
 			known = false;
@@ -102,6 +102,27 @@ ConversationRunner::Result ConversationRunner::Step(const Node& node, float seco
 			return Running;
 		said = false;
 		return Done;
+	case Node::Speech: // 0x6C9EB0, 0x6CA510
+		if (first) {
+			if (node.line.isBark)
+				host.Missing("a line that is chosen by its event");
+			if (node.line.hasAnimation)
+				host.Missing("an animation of somebody");
+			if (!node.line.sound)
+				return Done;
+			host.Say(node.line);
+			if (!node.line.waits)
+				return Done;
+			said = true;
+			return Running;
+		}
+		if (host.IsSpeaking())
+			return Running;
+		said = false;
+		return Done;
+	case Node::Shown: // 0x6C7DD0, 0x6DB4C0
+		host.Missing(node.name.c_str());
+		return Done;
 	case Node::Delay: // 0x6C9950
 		left = first ? node.delay : left - seconds;
 		return left > 0.f ? Running : DoneAtOnce;
@@ -109,7 +130,7 @@ ConversationRunner::Result ConversationRunner::Step(const Node& node, float seco
 		return DoneAtOnce;
 	case Node::Query: {
 		bool known = true;
-		const uint32_t result = Fits(node, known);
+		const uint32_t result = Fits(node.queries, known);
 		return known && Choose(node, [&](auto& exit) { return uint8_t(exit.second) == result; }) ? DoneAtOnce : Ended;
 	}
 	case Node::Actions:
@@ -154,12 +175,7 @@ ConversationRunner::Result ConversationRunner::Step(const Node& node, float seco
 		if (first) {
 			active = Conversation::none;
 			accepted = false;
-			for (auto& exit : node.exits)
-				if (exit.option.condition || exit.option.place >= Conversation::Option::numPlaces) {
-					host.Missing("a choice whose options have conditions");
-					return Ended;
-				}
-			if (node.exits.empty()) // retail would wait for ever
+			if (!Offer(node) || offered.empty()) // retail would wait for ever if there are none
 				return Ended;
 			choosing = true;
 			return Running;
@@ -167,12 +183,40 @@ ConversationRunner::Result ConversationRunner::Step(const Node& node, float seco
 		if (!accepted)
 			return Running;
 		choosing = false;
-		Choose(node, [&](auto& exit) { return exit.option.place == active; });
+		for (auto *exit : offered)
+			if (exit->option.place == active) {
+				chosen = exit->target;
+				break;
+			}
 		return Done;
 	default:
 		host.Missing(node.name.c_str());
 		return Ended;
 	}
+}
+
+bool ConversationRunner::Offer(const Node& node) { // 0x6C8830
+	using Option = Conversation::Option;
+	offered.clear();
+	for (auto& exit : node.exits) {
+		auto& option = exit.option;
+		bool fits = option.condition == Option::Always, known = true;
+		if (option.condition == Option::Fits)
+			fits = Fits(option.queries, known);
+		else if (option.condition == Option::Returns && option.function != Conversation::none && script)
+			fits = uint8_t(host.Call(*script, conversation->functions[option.function].name)) != 0;
+		else if (!fits)
+			host.Missing("a condition of an option"), known = false;
+		if (!known)
+			return false;
+		if (fits && option.place >= Option::numPlaces) { // needs an augmentation, the others are there without it
+			host.Missing("an option for a social augmentation");
+			continue;
+		}
+		if (fits)
+			offered.push_back(&exit);
+	}
+	return true;
 }
 
 bool ConversationRunner::Update(float seconds) {
@@ -195,6 +239,75 @@ bool ConversationRunner::Update(float seconds) {
 			break;
 	}
 	return current < conversation->nodes.size();
+}
+
+void Talks::Start(uint32_t id, uint32_t conversation, std::unique_ptr<ConversationHost> host, bool resumes) {
+	for (auto& talk : talks)
+		if (talk->conversation == conversation && !talk->ended)
+			return;
+	const auto data = host->Find(conversation);
+	if (!data || data->kind != Conversation::Talk)
+		return host->Missing("a conversation that is not loaded or of another kind");
+	const auto place = resumes ? places.find(conversation) : places.end();
+	auto talk = std::make_shared<Talk>();
+	talk->id = id;
+	talk->conversation = conversation;
+	talk->host = std::move(host);
+	talk->runner = std::make_unique<ConversationRunner>(*talk->host, data, place == places.end() ? Conversation::none : place->second);
+	talks.push_back(std::move(talk));
+}
+
+void Talks::End(uint32_t id, bool remember) {
+	for (auto& talk : talks)
+		if (talk->id == id && !talk->ended) {
+			if (remember)
+				places[talk->conversation] = talk->runner->Place();
+			else
+				places.erase(talk->conversation);
+			talk->ended = true;
+			talk->runner->End();
+		}
+}
+
+void Talks::Stop(uint32_t talk) { End(talk, false); }
+void Talks::Leave(uint32_t talk) { End(talk, true); }
+
+std::vector<uint32_t> Talks::Update(float seconds) {
+	std::vector<uint32_t> over;
+	const auto running = talks; // actions can start and end some
+	for (auto& talk : running) {
+		if (talk->runner->Update(seconds))
+			continue;
+		const auto it = std::find(talks.begin(), talks.end(), talk);
+		if (it == talks.end())
+			continue;
+		if (!talk->ended) // the next time it begins at its start
+			places.erase(talk->conversation);
+		talks.erase(it);
+		over.push_back(talk->id);
+	}
+	return over;
+}
+
+std::vector<uint32_t> Talks::Running() const {
+	std::vector<uint32_t> ids;
+	for (auto& talk : talks)
+		ids.push_back(talk->id);
+	return ids;
+}
+
+ConversationRunner *Talks::Choosing() const {
+	for (auto& talk : talks)
+		if (talk->runner->Options())
+			return talk->runner.get();
+	return nullptr;
+}
+
+void Talks::Reset() {
+	for (auto& talk : talks)
+		talk->runner->End();
+	talks.clear();
+	places.clear();
 }
 
 void Briefings::Play(uint32_t id) {

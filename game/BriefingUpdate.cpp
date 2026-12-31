@@ -14,11 +14,15 @@
 #include "cdcResource/DTPTypes.h"
 #include "cdcResource/ResolveSection.h"
 #include "cdcResource/SectionRecord.h"
+#include "cdcResource/ResolveObject.h"
 #include "cdcSound/SoundPlex.h"
+#include "cdcWorld/Instance.h"
+#include "cdcWorld/stream.h"
+#include "cdcWorld/StreamUnit.h"
+#include "game/Actor/Barks.h"
 
 // Not from retail: there is no movie that shows who speaks, so all texts are normal subtitles
-// and options a plain list, and
-// briefings do not wait for what the player does (0x6BD491).
+// and options a plain list, and briefings do not wait for what the player does (0x6BD491).
 
 using namespace cdc;
 
@@ -50,7 +54,7 @@ struct Voice : Speaker {
 	}
 };
 
-class Host final : public ConversationHost {
+class Host : public ConversationHost {
 	SoundHandle sound; // until its stream starts
 	std::shared_ptr<Voice> voice;
 
@@ -180,6 +184,48 @@ public:
 Host host;
 Briefings briefings(host);
 
+// Not from retail: the player can walk away and do anything meanwhile, and a line is heard from nowhere
+// if the data does not say who speaks, or if it is no person.
+class TalkHost final : public Host {
+	const std::vector<TalkData::Person> people;
+	uint32_t speaker = 0; // instance, 0 if it comes from nowhere
+
+public:
+	explicit TalkHost(std::vector<TalkData::Person> people) : people(std::move(people)) {}
+
+	void Say(const Conversation::Line& line) override {
+		StopSpeaking();
+		if (!line.byPlayer)
+			for (auto& person : people)
+				if (person.role == line.role) {
+					Instance *instance = Instance::Find(person.instance);
+					if (!instance)
+						return;
+					if (!BARK_SayLine(instance, line.sound))
+						break;
+					if (line.waits) // otherwise the next line does not stop it
+						speaker = person.instance;
+					return;
+				}
+		Host::Say(line);
+	}
+	bool IsSpeaking() override { return speaker ? BARK_IsSayingLine(speaker) : Host::IsSpeaking(); }
+	void StopSpeaking() override {
+		if (speaker)
+			BARK_StopLine(speaker);
+		speaker = 0;
+		Host::StopSpeaking();
+	}
+};
+
+Talks talks;
+
+ConversationRunner *choosing() {
+	if (auto *runner = briefings.Current(); runner && runner->Options())
+		return runner;
+	return talks.Choosing();
+}
+
 }
 
 void BRIEFING_Play(uint32_t id) { briefings.Play(id); }
@@ -190,15 +236,35 @@ bool BRIEFING_IsAnyPlaying() { return briefings.IsAnyPlaying(); }
 bool BRIEFING_WasHeard(uint32_t id) { return briefings.WasHeard(id); }
 void BRIEFING_UseCommentary(bool use) { host.commentary = use; }
 void BRIEFING_Trigger() { briefings.Trigger(); }
+void TALK_Start(const Instance& talk, bool resumes) {
+	TalkData data;
+	bool read = false;
+	for (const StreamUnit& unit : StreamTracker)
+		if (!read && talk.introData && unit.used && unit.resolveObject && unit.resolveObject->m_pRecord)
+			read = readTalk(*unit.resolveObject->m_pRecord, reinterpret_cast<uintptr_t>(talk.introData), data);
+	const uint32_t id = uint32_t(talk.introUniqueID), conversation = read ? DTPDataSection::getId(data.conversation) : ~0u;
+	if (!conversation || conversation == ~0u) {
+		fprintf(stderr, "Conversation: instance %u does not say which one it stands for\n", id);
+		return;
+	}
+	for (auto& person : data.people)
+		if (!Instance::Find(person.instance)) {
+			fprintf(stderr, "Conversation: %x cannot start, instance %u is not there\n", conversation, person.instance);
+			return;
+		}
+	talks.Start(id, conversation, std::make_unique<TalkHost>(data.people), resumes);
+}
+void TALK_Stop(uint32_t talk) { talks.Stop(talk); }
+void TALK_Leave(uint32_t talk) { talks.Leave(talk); }
+
 bool BRIEFING_GetOptions(BriefingOption (&options)[4]) { // 0x6C8960
 	for (auto& option : options)
 		option = {};
-	const auto *runner = briefings.Current();
-	const auto *node = runner ? runner->Options() : nullptr;
-	if (!node)
+	const auto *runner = choosing();
+	if (!runner)
 		return false;
-	for (auto& exit : node->exits) {
-		auto& from = exit.option;
+	for (auto *exit : *runner->Options()) {
+		auto& from = exit->option;
 		auto& option = options[from.place];
 		if (option.exists) // the first one is taken
 			continue;
@@ -211,12 +277,22 @@ bool BRIEFING_GetOptions(BriefingOption (&options)[4]) { // 0x6C8960
 	return true;
 }
 void BRIEFING_ActivateOption(uint32_t place) {
-	if (auto *runner = briefings.Current())
+	if (auto *runner = choosing())
 		runner->Activate(place);
 }
 void BRIEFING_AcceptOption() {
-	if (auto *runner = briefings.Current())
+	if (auto *runner = choosing())
 		runner->Accept();
 }
-void BRIEFING_Update(float seconds) { briefings.Update(seconds); }
-void BRIEFING_Destroy() { briefings.Reset(); }
+void BRIEFING_Update(float seconds) {
+	briefings.Update(seconds);
+	for (const uint32_t talk : talks.Running())
+		if (!Instance::Find(talk)) // its level is gone
+			talks.Stop(talk);
+	for (const uint32_t talk : talks.Update(seconds))
+		SEQUENCER_TalkEnded(talk);
+}
+void BRIEFING_Destroy() {
+	briefings.Reset();
+	talks.Reset();
+}

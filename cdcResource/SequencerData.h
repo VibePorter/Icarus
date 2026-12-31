@@ -19,7 +19,7 @@ struct SequencerGraph {
 			Always = 0,
 			Trigger = 1, // index, action, 0 or 1, index of the other one
 			Timer = 2, // two floats, a random time between them in seconds
-			LineEnded = 4, // index, 0. The conversation of that person
+			LineEnded = 4, // index, 0. The conversation that this instance stands for
 			Output = 10, // index of `outputs`
 			Symbol = 11, // sent by scripts and graphs
 			TalkedTo = 12, // index, 0 or 1, whether the person also says the usual
@@ -45,7 +45,8 @@ struct SequencerGraph {
 	};
 	struct Action {
 		enum Kind : uint32_t {
-			Line = 0, EnableEntries = 1,
+			Line = 0, // index, 0 start, 1 stop, 2 leave or 3 resume. The conversation of that instance
+			EnableEntries = 1,
 			Once = 2, // 1 if the entry can be used again after all
 			Finish = 3,
 			Bark = 10, // index, event

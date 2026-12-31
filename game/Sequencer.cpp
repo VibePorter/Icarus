@@ -118,6 +118,12 @@ bool Sequencer::BarkEnded(uint32_t person, uint32_t event) { // 0x6D9A40
 	});
 }
 
+bool Sequencer::TalkEnded(uint32_t talk) {
+	return Send([=](const Graph& graph, const Condition& c) {
+		return c.kind == Condition::LineEnded && c.args[1] == 0 && instanceAt(graph, c.args[0]) == talk;
+	});
+}
+
 bool Sequencer::Video(uint32_t id, uint32_t event) { // 0x6D9B00
 	return Send([=](const Graph&, const Condition& c) {
 		return c.kind == Condition::Movie && c.args[2] == event && (!c.args[0] || c.args[0] == id);

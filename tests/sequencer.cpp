@@ -315,13 +315,14 @@ static void running() {
     graph(7, {entry(on(C::Output, 0), 9), entry(on(C::TalkedTo, 0, 0, 0), 9), entry(on(C::TalkedTo, 1, 0, 1), 9), entry(on(C::BarkEnded, 0, 5), 9),
         entry(on(C::Unit, 0x10000, 1, Graph::Loaded), 9), entry(on(C::Unit, 3, 0, Graph::Unloaded), 9), entry(on(C::Unit, 0x10000, 0, Graph::Loaded), 10),
         entry(on(C::Unit, 0, 0, Graph::InstanceExists), 11, true), entry(on(C::Unit, 0, 0, Graph::AllLoaded), 11, true),
-        steps({act(9)}), steps({act(10)}), steps({act(11)})}).outputs = {{70, 2}};
+        steps({act(9)}), steps({act(10)}), steps({act(11)}), entry(on(C::LineEnded, 1, 0), 9)}).outputs = {{70, 2}};
     s.Start(7);
     auto then = [&] { for (int k = 0; k < 4; ++k) s.Update(1); return game.take(); };
     bool usual = true;
     CHECK(!s.Output(70, 3) && !s.Output(71, 2) && s.Output(70, 2) && then() == "9 ");
     CHECK(s.Talk(50, usual) && !usual && then() == "9 " && s.Talk(60, usual) && usual && then() == "9 " && !s.Talk(61, usual));
     CHECK(!s.BarkEnded(50, 6) && !s.BarkEnded(60, 5) && s.BarkEnded(50, 5) && then() == "9 ");
+    CHECK(!s.TalkEnded(50) && s.TalkEnded(60) && then() == "9 ");
     CHECK(s.Unit(8, Graph::Loaded) && then() == "9 " && !s.Unit(4, Graph::Unloaded) && s.Unit(3, Graph::Unloaded) && then() == "9 ");
     game.exists = true;
     CHECK(then() == "11 ");

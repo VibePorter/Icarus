@@ -35,6 +35,7 @@ struct Writer {
         return at;
     }
     struct Exit { uint32_t target, value = 0, second = 0; std::vector<uint32_t> more; };
+    std::map<uint32_t, uint32_t> words14, words1C; // who speaks, by node
     void node(const char* type, uint32_t data, const std::vector<Exit>& exits) {
         const uint32_t name = add(std::strlen(type) + 1), list = add(exits.size() * 4 + 4);
         std::strcpy(&part.bytes[name], type);
@@ -57,6 +58,7 @@ struct Writer {
         for (uint32_t i = 0; i < nodes.size() / 4; ++i) {
             part.local(at + i * 0x2C + 0xC, nodes[i * 4]);
             if (nodes[i * 4 + 1]) part.local(at + i * 0x2C + 8, nodes[i * 4 + 1]);
+            part.put(at + i * 0x2C + 0x14, words14[i]), part.put(at + i * 0x2C + 0x1C, words1C[i]);
             part.put(at + i * 0x2C + 0x20, nodes[i * 4 + 2]);
             part.local(at + i * 0x2C + 0x24, nodes[i * 4 + 3]);
         }
@@ -108,6 +110,88 @@ static Part sample() {
     w.node("Choice", w.words({0, 0, 0, 0, 1}), {{1, 0, 0x01BA01B9, {0, 602, 0, 0}}, {2, 2, 0x01BB, {0, 602, 5, 0}}});
     w.part.local(w.values[w.firstValue[8]] + 8, w.words({0x534559})); // "YES"
     return w.finish();
+}
+
+// A conversation of people. The Writer makes briefings
+static Part talk() {
+    Writer w;
+    auto speech = [&](uint32_t how, uint32_t lane, uint32_t sound, uint32_t animation) {
+        const uint32_t data = w.words({how, 0, 0, lane, 0, bits(15)});
+        w.part.local(data + 4, w.words({sound, animation}));
+        return data;
+    };
+    w.part.put(w.HEAD + 0x70, 2);
+    w.part.put(w.HEAD + 0x14, 1);
+    w.part.local(w.HEAD + 0x10, w.words({0x24E, 7, 0, 0}));
+    w.words1C = {{0, 1}, {1, Conversation::none}, {2, 5}, {3, Conversation::none}};
+    w.words14 = {{2, 1}};
+    w.node("Animation", speech(0x10001, 0, 0x5CAB, 0), {{1}});
+    w.node("Animation", speech(0x10001, 4, 0x5CAC, 9), {{2}});
+    w.node("Animation", speech(0x20003, 0, 0x5CAD, 0), {{3}});
+    w.node("Player", w.words({0x5CA0, 0, 1}), {{4}});
+    w.node("Sound", w.words({0x5CA1, 0, 1}), {{5}});
+    w.node("Camera Track", 0, {{6}});
+    w.node("Set Emotion", 0, {{7}});
+    w.node("Choice", w.words({1, 0, 0, 0, 0}), {{0, 0, 1, {0, 0, 3, 0}}, {1, 1, 2, {0, 0, 4, 0}}});
+    const uint32_t at = w.firstValue[7];
+    w.part.local(w.values[at] + 0x14, w.words({0, 0, 0, 0}));
+    const uint32_t queries = w.words({0, 1}), query = w.words({2, 0, 0, 0});
+    w.part.local(w.values[at + 1] + 0x14, queries), w.part.local(queries, query), w.part.local(query + 4, w.words({0x666, 1, 3}));
+    Part part = w.finish();
+    part.put(4, Conversation::Talk);
+    return part;
+}
+
+static void people() {
+    Conversation c;
+    const Part part = talk();
+    CHECK(read(part, c) && c.kind == Conversation::Talk && c.first == 2 && c.nodes.size() == 8);
+    auto line = [&](size_t i) { return c.nodes[i].line; };
+    CHECK(c.nodes[0].type == Node::Speech && line(0).sound == 0x5CAB && line(0).role == 1 && !line(0).byPlayer && line(0).waits && !line(0).hasAnimation);
+    CHECK(line(1).sound == 0x5CAC && line(1).role == 0 && !line(1).waits && line(1).hasAnimation);
+    CHECK(line(2).isBark && !line(2).sound && line(2).byPlayer);
+    CHECK(c.nodes[3].type == Node::Speech && line(3).byPlayer && line(3).sound == 0x5CA0 && line(4).byPlayer && line(4).sound == 0x5CA1);
+    CHECK(c.nodes[5].type == Node::Shown && c.nodes[6].type == Node::Shown && c.nodes[6].name == "Set Emotion");
+    const auto& exits = c.nodes[7].exits;
+    CHECK(exits[0].option.condition == 3 && exits[0].option.function == 0);
+    CHECK(exits[1].option.condition == 4 && exits[1].option.queries.size() == 1 && exits[1].option.queries[0].args[0] == 0x666);
+    Part without = part; // the function that the option asks
+    without.put(Writer::HEAD + 0x14, 0);
+    CHECK(!read(without, c));
+    for (size_t i = 0; i < part.fixups[0].size(); i += 2)
+        for (uint32_t before : {0u, 1u, 4u, 8u}) {
+            Part bad = part;
+            bad.fixups[0][i + 1] = uint32_t(part.bytes.size()) - before;
+            read(bad, c);
+        }
+
+    // What an instance knows about it
+    auto instance = [&](Part data, uint32_t at, TalkData& out) {
+        GenericSection generic;
+        ResolveSection* handlers[16] = {};
+        for (auto& handler : handlers) handler = &generic;
+        data.type = 0;
+        auto bytes = build({data});
+        drm::Plan plan;
+        CHECK(drm::decode(bytes.data(), bytes.size(), plan));
+        SectionRecord record;
+        CHECK(record.load<storage>(plan, bytes.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        return readTalk(record, reinterpret_cast<uintptr_t>(record.get(0)->base()) + at, out);
+    };
+    Part data{7, 1, std::vector<char>(0x38)};
+    data.put(8, 0x5CC2), data.put(0x1C, 2), data.local(0x18, 0x20);
+    data.put(0x20, 501), data.put(0x28, 502), data.put(0x2C, 1);
+    TalkData out;
+    CHECK(instance(data, 8, out) && out.conversation == 0x5CC2 && out.people.size() == 2);
+    CHECK(out.people[0].instance == 501 && !out.people[0].role && out.people[1].instance == 502 && out.people[1].role == 1);
+    for (uint32_t count : {4u, 33u, 0x20000001u, UINT32_MAX}) {
+        Part bad = data;
+        bad.put(0x1C, count);
+        CHECK(!instance(bad, 8, out) && out.people.empty());
+    }
+    CHECK(!instance(data, 0x24, out)); // ends too early
+    data.put(0x1C, 0);
+    CHECK(instance(data, 8, out) && out.people.empty());
 }
 
 static void layout() {
@@ -303,8 +387,8 @@ static void running() {
     CHECK(frames(2) == "1 ");
     offer({0, 2}), b.Stop(5);
     CHECK(!b.Current()->Options() && frames(1).empty() && !b.IsAnyPlaying() && !b.Current());
-    CHECK(offer({0, 2}, 5) == "(a choice whose options have conditions) " && !b.IsAnyPlaying());
-    CHECK(offer({0, 4}) == "(a choice whose options have conditions) " && offer({}).empty() && !b.IsAnyPlaying());
+    CHECK(offer({0, 2}, 5) == "(a condition of an option) " && !b.IsAnyPlaying());
+    CHECK(offer({0, 4}) == "(an option for a social augmentation) " && b.IsPlaying(5) && offer({}).empty() && !b.IsAnyPlaying());
     { // the same choice twice in a row starts afresh
         Node n = make(Node::Choice, {{0}});
         game.add(5, {n}), b.Play(5), frames(3);
@@ -377,7 +461,105 @@ static void running() {
     CHECK(!b.IsAnyPlaying() && b.Offered() == 21);
 }
 
+static void talking() {
+    // Each conversation has its own host, which all write to one log here
+    struct Voice : Game {
+        std::string& all;
+        Voice(const Game& game, std::string& all) : Game(game), all(all) {}
+        ~Voice() { all += log; }
+    };
+    Game world;
+    auto say = [](uint32_t sound, std::vector<Conversation::Exit> exits, bool waits = true) {
+        Node n = make(Node::Speech, std::move(exits));
+        n.line.sound = sound, n.line.waits = waits;
+        return n;
+    };
+    auto add = [&](uint32_t id, std::vector<Node> nodes) { world.add(id, std::move(nodes)), world.all[id]->kind = Conversation::Talk; };
+    Talks t;
+    std::map<uint32_t, Voice*> voices;
+    std::string past;
+    auto start = [&](uint32_t talk, uint32_t id, bool resumes = false) {
+        auto host = std::make_unique<Voice>(world, past);
+        Voice* voice = host.get();
+        const auto before = t.Running().size();
+        t.Start(talk, id, std::move(host), resumes);
+        if (t.Running().size() != before) voices[talk] = voice;
+    };
+    using Over = std::vector<uint32_t>;
+    auto next = [&](uint32_t talk) { voices[talk]->speaks = false; return t.Update(1); };
+
+    // Two at once. The end is told once
+    add(1, {say(10, {{1}}), say(11, {})}), add(2, {say(20, {})});
+    start(101, 1), start(102, 2), start(103, 1); // the last one runs already
+    CHECK(t.Update(1).empty() && t.Running() == Over({101, 102}) && voices[101]->take() == "10 " && voices[102]->take() == "20 ");
+    CHECK(next(102) == Over({102}) && t.Running() == Over({101}) && t.Update(1).empty());
+    next(101), t.Update(1);
+    CHECK(voices[101]->take() == "11 " && next(101) == Over({101}) && t.Running().empty() && t.Update(1).empty());
+
+    // Stopping forgets the place, leaving does not, and an end does
+    auto second = [&](bool resumes) { start(101, 1, resumes), t.Update(1), next(101), t.Update(1); };
+    second(false), voices[101]->take(), t.Leave(101), past.clear();
+    CHECK(t.Update(1) == Over({101}) && past == "quiet ");
+    start(101, 1, true), t.Update(1);
+    CHECK(voices[101]->take() == "11 ");
+    t.Leave(101), t.Update(1), start(101, 1), t.Update(1); // only if it resumes
+    CHECK(voices[101]->take() == "10 ");
+    t.Leave(101), t.Update(1), start(101, 1, true), t.Update(1), t.Stop(101), t.Update(1), start(101, 1, true), t.Update(1);
+    CHECK(voices[101]->take() == "10 ");
+    next(101), t.Update(1), t.Leave(101), t.Update(1), start(101, 1, true), t.Update(1);
+    CHECK(voices[101]->take() == "11 " && next(101) == Over({101}));
+    start(101, 1, true), t.Update(1);
+    CHECK(voices[101]->take() == "10 ");
+    t.Stop(101), start(101, 1); // again in the same frame
+    CHECK(t.Update(1) == Over({101}) && t.Running() == Over({101}));
+    t.Reset();
+    CHECK(t.Running().empty() && t.Update(1).empty());
+    past.clear(), start(101, 77), start(101, 6);
+    world.add(6, {}), start(101, 6); // a briefing
+    CHECK(t.Running().empty() && past.find("not loaded") != past.npos);
+
+    // Lines without a wait or a sound, and what is only reported
+    Node bark = say(0, {{3}}), shown = make(Node::Shown, {{2}});
+    bark.line.isBark = true;
+    add(3, {say(30, {{1}}, false), shown, bark, say(31, {})});
+    start(103, 3);
+    for (int i = 0; i < 4; ++i) t.Update(1);
+    CHECK(voices[103]->take() == "30 (Thing) (a line that is chosen by its event) 31 " && t.Running().size() == 1);
+    t.Reset();
+
+    // Options that depend on something
+    using O = Conversation::Option;
+    auto ask = [&](std::vector<O> options, uint32_t result) {
+        Node n = make(Node::Choice);
+        for (auto& option : options) n.exits.push_back({uint32_t(n.exits.size()) + 1}), n.exits.back().option = option;
+        std::vector<Node> nodes{n};
+        for (uint32_t i = 0; i < options.size(); ++i) nodes.push_back(say(40 + i, {}));
+        add(4, nodes), world.all[4]->script = 1, world.all[4]->functions = {{5, Conversation::Function::Bool}};
+        world.objectives[6] = 3, world.result = result;
+        t.Reset(), start(104, 4), t.Update(1);
+        std::string places;
+        if (auto* choosing = t.Choosing())
+            for (auto* exit : *choosing->Options()) places += std::to_string(exit->option.place);
+        return places;
+    };
+    auto option = [](uint32_t place, uint32_t condition = 0) { O o; o.place = place, o.condition = condition, o.function = 0; return o; };
+    O yes = option(2, O::Fits), no = option(2, O::Fits);
+    yes.queries = {{Q::Objective, {6, 0, 3}}}, no.queries = {{Q::Objective, {6, 1, 3}}};
+    CHECK(ask({option(0), option(1, O::Returns)}, 0xAB01) == "01" && ask({option(0), option(1, O::Returns)}, 0xAB00) == "0");
+    CHECK(ask({yes, option(3)}, 0) == "23" && ask({no, option(3)}, 0) == "3" && ask({no}, 0).empty() && t.Running().empty());
+    CHECK(ask({option(0), option(4)}, 0) == "0" && voices[104]->take() == "(an option for a social augmentation) ");
+    CHECK(ask({option(0), option(1, 5)}, 0).empty() && t.Running().empty());
+    CHECK(ask({no, option(2), option(2)}, 0) == "22"); // the first that is offered counts, and no other
+    t.Choosing()->Activate(0);
+    CHECK(t.Choosing()->ActiveOption() == Conversation::none);
+    t.Choosing()->Activate(2), t.Choosing()->Accept(), t.Update(1), t.Update(1);
+    CHECK(!t.Choosing() && voices[104]->take() == "41 ");
+    t.Reset();
+}
+
 int main() {
     layout();
+    people();
+    talking();
     running();
 }

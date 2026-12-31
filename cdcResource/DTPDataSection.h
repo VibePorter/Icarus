@@ -45,6 +45,7 @@ public:
 
 	static void *getPointer(uint32_t);
 	static uint32_t getSize(uint32_t); // of the serialized data, 0 if it is not loaded
+	static uint32_t getId(uint32_t reference); // an id, or on x86 also the address of loaded data. ~0u if it is neither
 	static void ReadIDs();
 	static const char *GetName(uint32_t);
 };

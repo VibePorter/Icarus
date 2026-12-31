@@ -21,6 +21,7 @@ void SEQUENCER_Output(uint32_t instance, uint32_t output); // of an uber object
 // Whether a graph takes care of it when the player talks to somebody, and if they also say the usual
 bool SEQUENCER_Talk(uint32_t person, bool& usual);
 void SEQUENCER_BarkEnded(uint32_t person, uint32_t event);
+void SEQUENCER_TalkEnded(uint32_t talk);
 
 void SEQUENCER_Update(float seconds); // once per frame, after the scripts
 void SEQUENCER_Destroy();
