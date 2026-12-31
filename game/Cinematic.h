@@ -51,6 +51,7 @@ public:
 
 	bool IsLoaded(CinematicId id) const { return Find(id) != nullptr; }
 	bool IsPlaying(CinematicId id) const; // 0x47C820
+	bool IsAnyPlaying() const;
 	float Time(CinematicId id) const; // in frames
 	uint32_t Length(CinematicId id) const; // in frames
 

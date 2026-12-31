@@ -27,16 +27,37 @@ static_assert(sizeof(SmartValue) <= 16 * slotScale);
 
 SmartValue& get(void *value) { return *static_cast<SmartValue*>(value); }
 
+GameVariables restored; // not used yet since then
+std::map<uint32_t, uint8_t*> used; // the resources by id, some of which can be gone
+
+bool isLoaded(uint32_t id, const uint8_t *variable) { return DTPDataSection::getPointer(id) == variable; }
+
+// The first use since the resource was loaded
+void begin(SmartValue& smart) {
+	uint8_t *variable = smart.variable;
+	variable[4] = uint8_t(smart.type);
+	memcpy(variable + 8, &smart.value, 4);
+	for (uint32_t id = 0; id < 0x18000; id++) {
+		if (!isLoaded(id, variable))
+			continue;
+		used[id] = variable;
+		if (const auto it = restored.find(id); it != restored.end()) {
+			variable[4] = it->second.type;
+			memcpy(variable + 8, &it->second.value, 4);
+			restored.erase(it);
+		}
+		return;
+	}
+}
+
 // The current value in the resource. The first byte is its type, zero before it is used.
 struct Current {
 	uint8_t *type, *value;
 	explicit Current(SmartValue& smart) :
 		type(smart.variable ? smart.variable + 4 : nullptr), value(smart.variable ? smart.variable + 8 : nullptr)
 	{
-		if (type && !*type) {
-			*type = uint8_t(smart.type);
-			memcpy(value, &smart.value, 4);
-		}
+		if (type && !*type)
+			begin(smart);
 	}
 };
 
@@ -172,6 +193,25 @@ void SetGameBool(uint32_t id, bool number) {
 void SetGameInt(uint32_t id, int32_t number) {
 	SmartValue value = gameVariable(id);
 	write<NativeSmartInit::INT>(&value, uint32_t(number));
+}
+
+GameVariables SaveGameVariables() {
+	GameVariables values = restored;
+	for (const auto& [id, variable] : used)
+		if (isLoaded(id, variable) && variable[4]) {
+			GameVariable& to = values[id];
+			to.type = variable[4];
+			memcpy(&to.value, variable + 8, 4);
+		}
+	return values;
+}
+
+void RestoreGameVariables(const GameVariables& values) {
+	for (const auto& [id, variable] : used)
+		if (isLoaded(id, variable))
+			variable[4] = 0;
+	used.clear();
+	restored = values;
 }
 
 void RegisterSmartScripts(ScriptManager& manager) {

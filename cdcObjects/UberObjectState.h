@@ -69,7 +69,16 @@ private:
 		bool ready = true; // otherwise it is changing, and further changes are queued
 		bool present = true;
 		bool itemKnown = true; // see trigger 0x1D
+		uint16_t played = 0xFFFF; // the last animation of a transition
 	};
+
+public:
+	// For checkpoints. Restoring shows the states, but does not tell scripts and other objects about them again
+	struct Saved { std::vector<Section> sections; uint32_t reacted = 0; };
+	Saved Save() const { return {sections, reacted}; }
+	void Restore(const Saved& saved); // of the same object
+
+private:
 
 	const Prop& prop;
 	UberObjectHost& host;

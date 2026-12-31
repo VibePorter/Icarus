@@ -192,6 +192,7 @@ void UberObjectState::StartTransition(uint32_t s, int32_t transition) {
 		section.animation = 0.f;
 		if ((t.flags & Prop::Transition::Animate) && t.animation != 0xFFFF) {
 			host.PlayAnimation(s, t.animation);
+			section.played = t.animation;
 			if (t.flags & Prop::Transition::WaitForAnimation)
 				section.animation = host.AnimationLength(s, t.animation);
 		}
@@ -403,6 +404,38 @@ void UberObjectState::React(uint32_t kind, int32_t section, int32_t subject, uin
 		host.React(i, r.objectId, user);
 		if (r.once)
 			reacted |= bitOf(i);
+	}
+}
+
+void UberObjectState::Restore(const Saved& saved) {
+	if (saved.sections.size() != sections.size())
+		return;
+	const auto shows = [](const Prop::Action& action) { return (action.kind >= 1 && action.kind <= 3) || action.kind == 0x21; };
+	reacted = saved.reacted;
+	for (uint32_t s = 0; s < sections.size(); s++) {
+		auto& section = sections[s];
+		auto& from = saved.sections[s];
+		if (section.present && !from.present) {
+			Prop::Action remove {};
+			remove.kind = RemoveThisSection;
+			host.Act(s, remove);
+		}
+		const bool present = section.present && from.present;
+		section = from;
+		section.present = present;
+		if (!present || !section.started)
+			continue;
+		if (section.played != 0xFFFF)
+			host.PlayAnimation(s, section.played); // from its beginning
+		if (section.state < 0)
+			continue;
+		auto& state = StateOf(s);
+		for (uint32_t i = 0; i < state.numEnterActions; i++)
+			if (shows(state.enterActions[i]))
+				host.Act(s, state.enterActions[i]);
+		for (uint32_t i = 0; i < state.numConditionalEnterActions; i++)
+			if (auto& c = state.conditionalEnterActions[i]; shows(c.action) && uint8_t(bool(section.flags & bitOf(c.bit))) == c.wanted)
+				host.Act(s, c.action);
 	}
 }
 

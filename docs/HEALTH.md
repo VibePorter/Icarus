@@ -15,7 +15,7 @@ From retail:
 
 Not from retail:
 
-* Who dies as the player sees the picture go black, and the level starts again at the last spawn point with full health. Retail loads a save. Objectives and values of scripts stay as they are.
+* Who dies as the player sees the picture go black, and the game goes back to the last checkpoint ([CHECKPOINTS](CHECKPOINTS.md)). Retail loads a save.
 * Health is a number in the lower left corner. The authored health movie stays hidden, since nothing can send it a value.
 * The instance window has buttons to hurt, heal and kill somebody.
 

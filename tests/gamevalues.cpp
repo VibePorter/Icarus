@@ -318,6 +318,17 @@ int main() {
         CHECK(GetGameBool(40) && !GetGameInt(40) && GetGameInt(41) == 6 && !GetGameBool(41) && GetGameInt(42) == 9);
         SetGameBool(40, false), SetGameInt(41, -7), SetGameInt(42, 5), SetGameInt(43, 5), SetGameInt(44, 5);
         CHECK(!GetGameBool(40) && GetGameInt(41) == -7 && GetGameInt(42) == 9 && !GetGameInt(43) && !GetGameInt(44) && !GetGameBool(44));
+        // For checkpoints
+        const auto saved = SaveGameVariables();
+        CHECK(saved.size() == 4 && saved.at(41).type == 7);
+        SetGameBool(40, true), SetGameInt(41, 3);
+        RestoreGameVariables(saved);
+        CHECK(!GetGameBool(40) && GetGameInt(41) == -7 && GetGameInt(42) == 9);
+        RestoreGameVariables({{41, {7, 8}}}); // the others begin again, and one that is not used yet is not lost
+        CHECK(SaveGameVariables().at(41).value == 8 && GetGameBool(40) && GetGameInt(41) == 8);
+        RestoreGameVariables({});
+        CHECK(GetGameBool(40) && GetGameInt(41) == 6 && SaveGameVariables().size() == 2);
+        RestoreGameVariables({});
     }
     GarbageCollector::Create();
     ScriptManager manager;
@@ -579,6 +590,11 @@ int main() {
             CHECK(read(v[STEPS]) == 0);
         }
         Values v(game, object);
+        const auto restore = SaveStickyValues();
+        const int32_t steps = read(v[STEPS]);
+        set(v[STEPS], STICKYINT, 50), set(v[OTHERSTEPS], STICKYINT, 51);
+        restore();
+        CHECK(steps && read(v[STEPS]) == steps && read(v[OTHERSTEPS]) == 0 && game.ask(STICKYBOOL, 2, v[DONE]));
         ResetStickyValues();
         CHECK(read(v[STEPS]) == 0 && !game.ask(STICKYBOOL, 2, v[DONE]) && read(v[HEIGHT], STICKYFLOAT) == 0);
         set(v[STEPS], STICKYINT, 2);
@@ -1165,6 +1181,15 @@ int main() {
         CHECK(game.ask(VOLUME, 3, volume) && game.ask(VOLUME, 5, volume) && !game.ask(VOLUME, 7, volume) && !game.ask(VOLUME, 9, volume));
         game.call(VOLUME, 2, volume, nullptr, no);
         CHECK(walk(500, 0, 0) == "" && !game.ask(VOLUME, 3, volume));
+        const auto volumes = SaveTriggerVolumes();
+        game.call(VOLUME, 2, volume, nullptr, yes);
+        RestoreTriggerVolumes(volumes);
+        CHECK(volumes.size() == 1 && !game.ask(VOLUME, 3, volume) && game.ask(VOLUME, 5, volume));
+        CHECK(!GAME_IsCheckpointRequested());
+        game.call(VOLUME, 16, volume);
+        CHECK(GAME_IsCheckpointRequested());
+        GAME_CheckpointTaken();
+        CHECK(!GAME_IsCheckpointRequested());
         game.call(VOLUME, 2, volume, nullptr, yes);
         game.call(VOLUME, 4, volume, nullptr, no);
         CHECK(walk(500, 0, 0) == "");

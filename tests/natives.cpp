@@ -42,6 +42,7 @@ void GAME_HideHud() { gameCalls += "hide "; }
 void GAME_ShowHud() { gameCalls += "show "; }
 void GAME_ChangeLevel(const LevelChange& to) { gameCalls += "level" + std::to_string(to.unit) + ":" + std::to_string(to.spawnPoint) + " "; }
 void GAME_Fade(bool black, float seconds) { gameCalls += (black ? "black" : "clear") + std::to_string(int(seconds * 1000 + .5f)) + " "; }
+void GAME_RequestCheckpoint() { gameCalls += "checkpoint "; }
 bool GAME_IsFading() { return gameCalls.empty(); }
 ScriptObject* GAME_GetGlobals() { return gameGlobals; }
 
@@ -169,6 +170,7 @@ int main() {
         CHECK(call("globaleffect", 0, 0) == 1);
         gameCalls.clear();
         CHECK(change(35, {nullptr}) == "hide " && change(34, {nullptr}) == "show ");
+        CHECK(change(31, {}) == "checkpoint " && change(32, {}) == "checkpoint " && change(33, {}).empty());
         CHECK(change(44, {unit, nullptr, chapter}) == "level14:0 ");
         CHECK(change(45, {unit, spawnPoint, nullptr, chapter}) == "level14:1051 ");
         CHECK(change(46, {unit, spawnPoint}) == "level14:1051 ");
@@ -298,7 +300,9 @@ int main() {
     }
     {
         SectionRecord record;
-        auto file = build({mission(MAIN, 0), mission(SIDE, 1), objective(FIRST, MAIN), objective(SECOND, MAIN), objective(SIDEFIRST, SIDE), objective(SIDESECOND,SIDE,true), located(LOCATED, SIDE)});
+        Part saves = objective(SECOND, MAIN);
+        saves.bytes[4] = 1; // when it ends
+        auto file = build({mission(MAIN, 0), mission(SIDE, 1), objective(FIRST, MAIN), saves, objective(SIDEFIRST, SIDE), objective(SIDESECOND,SIDE,true), located(LOCATED, SIDE)});
         drm::Plan plan;
         CHECK(drm::decode(file.data(), file.size(), plan));
         CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
@@ -323,6 +327,22 @@ int main() {
         CHECK(state("objective", FIRST) == 3);
         call("objective", 7, FIRST); // unless forced
         CHECK(state("objective", FIRST) == 2);
+        gameCalls.clear();
+        objectiveDatabase = {FIRST, SECOND, SIDEFIRST, SIDESECOND, LOCATED};
+        const auto before = journal.save(); // for a checkpoint
+        call("objective", 4, SECOND);
+        CHECK(std::exchange(gameCalls, {}) == "checkpoint ");
+        call("objective", 2, SIDEFIRST);
+        run("objectivescriptablelocator", 2, {0, 1, 0, LOCATED}), run("objectivescriptablelocator", 3, {0, 1, 1, LOCATED});
+        CHECK(state("mission", SIDE) == 1 && journal.m_inProgress.size() == 1);
+        for (int i = 0; i < 2; ++i) {
+            journal.restore(before);
+            CHECK(state("objective", FIRST) == 2 && state("objective", SECOND) == 0 && state("mission", MAIN) == 1);
+            CHECK(state("mission", SIDE) == 0 && state("objective", SIDEFIRST) == 0 && journal.m_inProgress.empty());
+            CHECK(!journal.getObjective(LOCATED)->isLocatorActive(1, 0) && journal.getObjective(LOCATED)->isLocatorActive(1, 1));
+        }
+        CHECK(gameCalls.empty());
+        objectiveDatabase.clear();
         call("objective", 4, SECOND);
         CHECK(state("objective", SECOND) == 3 && state("mission", MAIN) == 3);
         CHECK(icarus::ui::listedMissions(journal,false).empty()&&icarus::ui::listedMissions(journal,true).size()==1);

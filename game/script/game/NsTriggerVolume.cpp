@@ -17,11 +17,12 @@
 #include "cdcWorld/InstanceManager.h"
 #include "cdcWorld/Object.h"
 #include "cdc/dtp/objectbasedata.h"
+#include "game/GameState.h"
 
 // Trigger volumes tell their script while something enters, stays in or leaves a box or sphere: the
 // player, instances the script asks for, and on request all objects that are made for triggers.
 //
-// Missing: trigger planes, functions 16 to 20 (effects) and what happens to the player's effects in
+// Missing: trigger planes, functions 17 to 20 (effects), that a volume can be removed after its checkpoint and what happens to the player's effects in
 // a volume that gets visible.
 
 using namespace cdc;
@@ -108,6 +109,9 @@ bool NsTriggerVolume::contains(
 	return true;
 }
 
+// Retail waits for up to two seconds since the last save. Checkpoints always do
+void requestCheckpoint(void*, int32_t, DataValue*, void*) { GAME_RequestCheckpoint(); } // 0x78B590
+
 class NsTriggerVolumeBase_ScriptType final : public NativeScriptType {
 public:
 	NsTriggerVolumeBase_ScriptType() : NativeScriptType("game/script/game/game", "triggervolumebase") {}
@@ -123,6 +127,7 @@ public:
 		InitFunction(7, get<&NsTriggerVolume::forOthers>);
 		InitFunction(8, set<&NsTriggerVolume::ignoresCloaked>);
 		InitFunction(9, get<&NsTriggerVolume::ignoresCloaked>);
+		InitFunction(16, requestCheckpoint);
 		return true;
 	}
 	ScriptObject *CreateObject(ScriptType *scriptType) override { return new NsTriggerVolume(scriptType); }
@@ -138,6 +143,24 @@ float squaredDistance(const Vector3& a, const Vector3& b) {
 void RegisterTriggerVolumes(ScriptManager& manager) {
 	static NsTriggerVolumeBase_ScriptType type;
 	manager.RegisterNativeScriptType(&type);
+}
+
+std::map<uint32_t, TriggerVolumeFlags> SaveTriggerVolumes() {
+	std::map<uint32_t, TriggerVolumeFlags> saved;
+	for (const NsTriggerVolume *volume : NsTriggerVolume::all)
+		if (volume->m_instance)
+			saved[volume->m_instance->introUniqueID] = {volume->visible, volume->forPlayer, volume->forOthers, volume->ignoresCloaked};
+	return saved;
+}
+
+void RestoreTriggerVolumes(const std::map<uint32_t, TriggerVolumeFlags>& saved) {
+	for (NsTriggerVolume *volume : NsTriggerVolume::all)
+		if (const auto it = volume->m_instance ? saved.find(volume->m_instance->introUniqueID) : saved.end(); it != saved.end()) {
+			volume->visible = it->second.visible;
+			volume->forPlayer = it->second.forPlayer;
+			volume->forOthers = it->second.forOthers;
+			volume->ignoresCloaked = it->second.ignoresCloaked;
+		}
 }
 
 void UpdateTriggerVolumes(Instance *player, const Vector3& playerPosition) { // 0x624D00

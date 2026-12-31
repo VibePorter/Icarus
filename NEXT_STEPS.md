@@ -18,7 +18,7 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 * All levels load and draw, but effects such as smoke, sparks and dripping water show nothing ([SCENE_RUNS](docs/SCENE_RUNS.md)).
 * People answer when addressed with Use. Nobody has tried it by hand ([ANIMATION](docs/ANIMATION.md)).
 * Conversations with people have lines, texts and answers, but only passed synthetic tests: none has been started in the game yet ([SCRIPTS](docs/SCRIPTS.md)).
-* Health, falls, and death with a restart of the level only passed synthetic tests ([HEALTH](docs/HEALTH.md)).
+* Health, falls, death and going back to a checkpoint only passed synthetic tests ([HEALTH](docs/HEALTH.md), [CHECKPOINTS](docs/CHECKPOINTS.md)). Try the Kill button of the player in the Instance window, before and after the console says that a checkpoint was taken. Saves in files and Continue in the menu are missing.
 * People can walk, turn and fall over, but nobody has seen it in the game. Try the buttons in the Instance window in Sarif HQ ([MOVEMENT](docs/MOVEMENT.md)).
 * The same run reported what is still missing there: `actorplayer` 40 and 45, ending the effects and actions of the player (graphs), pickups in the second store, and action 1c of uber object `50fa`.
 * Not run lately: Rust, GNU, Linux, and any comparison with retail at run time.

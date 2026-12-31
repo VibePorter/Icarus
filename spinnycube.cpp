@@ -49,6 +49,8 @@
 #include "game/Actor/LookAtPlayer.h"
 #include "game/Gameloop.h"
 #include "game/GameState.h"
+#include "game/Checkpoint.h"
+#include "game/script/game/NtSmartScript.h"
 #include "game/Actor/HealthUpdate.h"
 #include "game/GlobalData.h"
 #include "game/GlobalParamManager.h"
@@ -1278,6 +1280,7 @@ int spinnyCube(HWND window,
 	bool displayAdjustmentFailed = false;
 	bool gamePaused = false;
 	float deadSeconds = 0.f; // since the player died
+	bool fromCheckpoint = false; // the level is loaded again because of that
 	const char *menuSmoke = std::getenv("ICARUS_MENU_SMOKE");
 	const bool bootVideoSmoke = menuSmoke && !std::strcmp(menuSmoke, "idle") &&
 		std::getenv("ICARUS_VIDEO_SMOKE") && !std::strcmp(std::getenv("ICARUS_VIDEO_SMOKE"), "boot");
@@ -1436,9 +1439,12 @@ int spinnyCube(HWND window,
                 STREAM_SetSpawnPoint(change.spawnPoint);
             }
         }
-        // Retail loads the last save, which are not implemented
-        if (auto* health = startupUnit && !mainMenuActive ? HEALTH_Of(PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer()->instance : nullptr) : nullptr; !health || !health->IsDead())
+        // Back to the last checkpoint, like retail to the last save
+        if (auto* health = startupUnit && !mainMenuActive ? HEALTH_Of(PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer()->instance : nullptr) : nullptr; !health || !health->IsDead()) {
             deadSeconds = 0.f;
+            if (startupUnit && !mainMenuActive && !gamePaused)
+                CHECKPOINT_Update(frameSeconds, {camera.getFeet(), camera.cameraRotation.z, camera.crouches}, !camera.walks || camera.walker.grounded);
+        }
         else if (!gamePaused && menuAction != Gameloop::MainMenuAction::ReturnToTitle) {
             if (deadSeconds == 0.f) {
                 GAME_LockPlayer(true); // until the level is left
@@ -1446,8 +1452,10 @@ int spinnyCube(HWND window,
             }
             deadSeconds += std::max(frameSeconds, 0.001f);
             if (deadSeconds > 3.f) {
-                std::fprintf(stderr, "Health: %s starts again. Objectives and values of scripts stay as they are\n", sceneName);
+                std::fprintf(stderr, "Health: back to the last checkpoint of %s\n", sceneName);
                 leaveLevel();
+                CHECKPOINT_RestorePlayer();
+                fromCheckpoint = true;
                 deadSeconds = 0.f;
             }
         }
@@ -1456,7 +1464,8 @@ int spinnyCube(HWND window,
             STREAM_SetSpawnPoint(0);
             sceneName=nullptr;mainMenuActive=true;gamePaused=false;camera.walks=false;
             titleFrames=0;menuWorldFrames=0;pauseTestFrames=0;++titleReturns;
-            objectiveManager.uninit();ResetStickyValues();
+            CHECKPOINT_Clear();fromCheckpoint=false;
+            objectiveManager.uninit();ResetStickyValues();RestoreGameVariables({});
             if(auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr)player->TakeEquipment();
             mouseLook=false;mouseKeyboard->setCursorGrab(false);
 #if ENABLE_IMGUI
@@ -1471,6 +1480,7 @@ int spinnyCube(HWND window,
 			if (menuSmoke) std::fprintf(stderr, "Menu smoke: StartNewGame received at frame %u\n", menuFrames);
 			mainMenuActive = false;
 			ResetStickyValues();
+			RestoreGameVariables({});
             objectiveManager.loadAll();
 			sceneName = globalDatabase->newGameMap;
 			mouseLook = true;
@@ -1478,6 +1488,7 @@ int spinnyCube(HWND window,
 		}
 
 		if (sceneName && !startupUnit) {
+			if (!fromCheckpoint) CHECKPOINT_LevelStarts();
 			SCENARIO_LoadDatabase(); // TODO: retail does this for the scenariomanager that a script of the game creates
 			startupUnit = STREAM_LevelLoadAndInit(sceneName);
 			const char *wanted = std::getenv("ICARUS_CHAPTER");
@@ -1493,7 +1504,10 @@ int spinnyCube(HWND window,
 				exitCode = 1;
 				goto end;
 			}
-			SEQUENCER_LevelEntered(*startupUnit);
+			CheckpointPlace place;
+			const bool atCheckpoint = fromCheckpoint && CHECKPOINT_RestoreLevel(place);
+			fromCheckpoint = false;
+			if (!atCheckpoint) SEQUENCER_LevelEntered(*startupUnit);
 			const auto *admd = startupUnit->level->admdData;
 			const auto *intro = viewSpawn ? STREAM_GetSceneSpawn(*startupUnit) :
 				admd->numObjects ? admd->objects : nullptr;
@@ -1503,6 +1517,10 @@ int spinnyCube(HWND window,
 				uiact.camTeleport({viewAt[0], viewAt[1], viewAt[2]}, viewAt[3] * 0.0174532925f);
 				camera.cameraRotation.x = viewAt[4] * 0.0174532925f;
 			}
+			camera.crouches = place.crouches;
+			camera.walks = false; // until the floor is found, so that the player is where the camera is
+			if (atCheckpoint)
+				uiact.camTeleport({place.feet.x, place.feet.y, place.feet.z + cdc::walkStanding.eyes}, place.yaw);
 			if (!smoke || (viewSpawn && !placedView)) placePlayer(); // hidden before anything asks for collision
 			CollisionHit floor;
 			camera.walks = !smoke && COLLISION_Floor(camera.cameraPosition, 100.f * cdc::walkMetre, floor);

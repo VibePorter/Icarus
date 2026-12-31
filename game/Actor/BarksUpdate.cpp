@@ -219,6 +219,11 @@ bool BARK_IsSayingLine(uint32_t person) {
 	return it != people.end() && it->second->line && it->second->IsSpeaking();
 }
 
+bool BARK_IsSpeaking(uint32_t person) {
+	const auto it = people.find(int32_t(person));
+	return it != people.end() && it->second->IsSpeaking();
+}
+
 void BARK_StopLine(uint32_t id) {
 	const auto it = people.find(int32_t(id));
 	if (it == people.end() || !it->second->line)

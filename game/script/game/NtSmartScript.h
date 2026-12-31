@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <map>
 
 namespace cdc { class ScriptManager; }
 
@@ -9,5 +10,12 @@ bool GetGameBool(uint32_t id);
 int32_t GetGameInt(uint32_t id);
 void SetGameBool(uint32_t id, bool value);
 void SetGameInt(uint32_t id, int32_t value);
+
+// For checkpoints: the current values by id. Restoring them comes before the level is loaded. A variable gets its
+// value when it is used first, all others begin with their initial ones again
+struct GameVariable { uint8_t type; uint32_t value; };
+using GameVariables = std::map<uint32_t, GameVariable>;
+GameVariables SaveGameVariables();
+void RestoreGameVariables(const GameVariables& values);
 
 void RegisterSmartScripts(cdc::ScriptManager& manager);

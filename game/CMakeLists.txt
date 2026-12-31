@@ -22,6 +22,7 @@ target_sources(dxhr PRIVATE
 	PackedVector.cpp
 	PlayerAugmentations.cpp
 	BriefingUpdate.cpp
+	Checkpoint.cpp
 	Cinematic.cpp
 	CinematicStream.cpp
 	CinematicUpdate.cpp

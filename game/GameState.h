@@ -9,6 +9,7 @@
 void GAME_HideHud();
 void GAME_ShowHud();
 bool GAME_IsHudHidden();
+int GAME_GetHudHides(); // how often
 
 // Makes the picture black or clear again over a time, 0 for at once. Later calls go on from what is seen. 0x59EB10
 void GAME_Fade(bool black, float seconds);
@@ -23,6 +24,7 @@ bool GAME_IsPlayerLocked();
 // To where an instance is placed in its level. 0x789260
 void GAME_MovePlayer(uint32_t instance);
 bool GAME_TakeMove(uint32_t& instance); // once per request
+bool GAME_IsMovePending();
 
 struct LevelChange {
 	uint32_t unit; // number in the list of units
@@ -30,6 +32,11 @@ struct LevelChange {
 };
 void GAME_ChangeLevel(const LevelChange& change); // 0x78A8C0, once the scripts of this frame are done
 bool GAME_TakeLevelChange(LevelChange& change);
+
+// Asks for a checkpoint, which is taken once nothing is in its way (Checkpoint.h). 0x73D0C0 and 0x73BF20
+void GAME_RequestCheckpoint();
+bool GAME_IsCheckpointRequested();
+void GAME_CheckpointTaken();
 
 // The script object with the variables of the game. It is created when it is first asked for, null
 // if its script is not loaded. 0x4E1410

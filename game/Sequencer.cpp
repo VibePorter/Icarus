@@ -157,6 +157,60 @@ bool Sequencer::CanSkip(uint32_t index, uint32_t unit) const {
 	});
 }
 
+bool Sequencer::Waits(const Matches& matches) const {
+	return std::any_of(running.begin(), running.end(), [&](auto& runner) {
+		const Graph& graph = *runner->graph;
+		const int32_t node = runner->next >= 0 ? runner->next : runner->current;
+		return !runner->finished && !runner->stopped && node >= 0 && graph.nodes[node].type == Type::Steps &&
+			std::any_of(graph.nodes[node].exits.begin(), graph.nodes[node].exits.end(), [&](auto& exit) { return matches(graph, exit.condition); });
+	});
+}
+
+Sequencer::Saved Sequencer::Save() const {
+	Saved saved;
+	saved.cooldowns = cooldowns;
+	for (auto& runner : running)
+		if (!runner->stopped)
+			saved.graphs.push_back({runner->id, runner->nodes, runner->current, runner->next, runner->entry, runner->finished, runner->paused});
+	return saved;
+}
+
+void Sequencer::Restore(const Saved& saved) {
+	const auto started = std::move(running); // when the level was loaded
+	running.clear();
+	cooldowns = saved.cooldowns;
+	for (auto& from : saved.graphs) {
+		auto graph = host.Find(from.id);
+		if (!graph || graph->nodes.size() != from.nodes.size())
+			continue;
+		auto runner = std::make_shared<Runner>();
+		runner->id = from.id;
+		runner->graph = graph;
+		runner->nodes = from.nodes;
+		runner->current = from.current, runner->next = from.next, runner->entry = from.entry;
+		runner->finished = from.finished, runner->paused = from.paused;
+		for (auto& other : started)
+			if (other->id == from.id && other->graph == graph)
+				runner->script = std::move(other->script);
+		if (graph->script && !runner->script)
+			runner->script = host.CreateScript(graph->script);
+		running.push_back(runner);
+	}
+	for (auto& runner : std::list(running)) {
+		const Graph& graph = *runner->graph;
+		if (runner->current < 0 || graph.nodes[runner->current].type != Type::Steps)
+			continue;
+		for (auto& exit : graph.nodes[runner->current].exits)
+			if (auto& c = exit.condition; c.kind == Condition::Cinematic && c.args[1] == Graph::CinematicLoaded) {
+				Graph::Action load; // what it waits for went with the level
+				load.kind = Graph::Action::Cinematic;
+				load.args[0] = c.args[0];
+				load.args[1] = 4;
+				host.Act(graph, load);
+			}
+	}
+}
+
 bool Sequencer::Unit(uint32_t number, Graph::UnitEvent event) { // 0x6D9BD0
 	return Send([=, this](const Graph& graph, const Condition& c) {
 		return c.kind == Condition::Unit && c.args[2] == event &&

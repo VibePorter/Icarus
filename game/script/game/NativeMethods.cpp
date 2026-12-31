@@ -199,9 +199,13 @@ static void levelStart(void*, int32_t, DataValue *args, void*) { changeLevel(arg
 static void levelEnter(void*, int32_t, DataValue *args, void*) { changeLevel(args[0], firstWord(args[1]), &args[3]); } // 0x78A9F0
 static void levelGoTo(void*, int32_t, DataValue *args, void*) { changeLevel(args[0], firstWord(args[1]), nullptr); } // 0x78AA20
 
+static void requestCheckpoint(void*, int32_t, DataValue*, void*) { GAME_RequestCheckpoint(); }
+
 std::vector<NativeMethod> GetGameMethods() {
 	return {
-		{"gamebase", 32, skipped<"a setting of the loading screen">}, // 0x73BF20
+		{"gamebase", 31, requestCheckpoint}, // 0x78A690
+		{"gamebase", 32, requestCheckpoint}, // 0x78A6A0, where retail does not wait for a moment without a save
+		{"gamebase", 33, skipped<"the save for a New Game+">}, // 0x78A6B0
 		{"gamebase", 34, hudShow},
 		{"gamebase", 35, hudHide},
 		{"gamebase", 44, levelStart},
