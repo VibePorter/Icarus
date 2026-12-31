@@ -494,6 +494,22 @@ StreamUnit *STREAM_LoadScenarioUnit(const char *name, StreamUnit *parent, uint32
 	return unit;
 }
 
+// HACK: retail loads all levels that portals lead to when the player comes near. Here levels are only
+// changed at once, so that those with rooms and people are left out. The names tell which ones these are.
+void STREAM_LoadBackgrounds(StreamUnit *unit) {
+	const Terrain *terrain = unit->level ? unit->level->terrain : nullptr;
+	for (uint32_t i = 0; terrain && terrain->signalConnections && i < terrain->num_signalConnections; i++) {
+		const StreamUnitPortal& portal = terrain->signalConnections[i];
+		if (!std::memchr(portal.name, 0, sizeof portal.name) || !std::strstr(portal.name, "_background") ||
+			STREAM_GetStreamUnitWithName(portal.name)) // many portals can lead to the same one
+			continue;
+		if (StreamUnit *background = STREAM_LoadScenarioUnit(portal.name, unit, 0))
+			background->hidden = false;
+		else
+			fprintf(stderr, "Could not load %s, which is seen from %s\n", portal.name, unit->name);
+	}
+}
+
 bool STREAM_IsLoading() { // 0x61E720
 	for (auto &unit : StreamTracker)
 		if (unit.used == 1 && unit.coreUnit && !unit.introduced && !unit.hidden)

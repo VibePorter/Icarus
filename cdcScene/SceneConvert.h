@@ -24,6 +24,7 @@ struct NativeCellGroup {
 	std::vector<const char*> symbols;
 	std::vector<CellData*> cells;
 	std::vector<std::unique_ptr<Cell>> cellStorage;
+	std::unique_ptr<char[]> voidTerrain, exteriorTerrain; // CellStreamData
 
 	NativeCellGroup() = default;
 	NativeCellGroup(const NativeCellGroup&) = delete;

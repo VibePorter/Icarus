@@ -1527,6 +1527,7 @@ int spinnyCube(HWND window,
 			if (!smoke && !camera.walks)
 				std::fprintf(stderr, "No floor below the start of %s, flying instead (N to walk)\n", sceneName);
 			if (showScenery) startupUnit->imfShowRange[1] = static_cast<int>(admd->numIMFRefs);
+			STREAM_LoadBackgrounds(startupUnit);
 			if (smoke)
 				std::fprintf(stderr, "Scene smoke loaded %s, unit %d, intros %u, IMF references %u\n",
 					sceneName, startupUnit->StreamUnitID, admd->numObjects, admd->numIMFRefs);
@@ -1844,6 +1845,11 @@ int spinnyCube(HWND window,
 				}
 			}
 
+			for (auto *list : {cellGroupData->void_terrain_maybe, cellGroupData->exterior_terrain_maybe})
+				for (uint32_t i=0; list && i < list->numTerrains; i++)
+					if (cdc::IRenderTerrain *rt = list->terrains[i].pTerrain; rt && !renderTerrainInstances.count(rt))
+						renderTerrainInstances[rt].reset((cdc::CommonRenderTerrainInstance*)renderDevice->createRenderTerrainInstance(rt));
+
 			uint32_t numStreamGroups = cellGroupData->header->numStreamGroups;
 			for (uint32_t i=0; i < numStreamGroups; i++) {
 				cdc::CellStreamGroupData *streamgroup = &cellGroupData->streamgroups[i];
@@ -1896,6 +1902,9 @@ int spinnyCube(HWND window,
         if(menuSmoke&&!std::strcmp(menuSmoke,"prompt")&&menuWorldFrames==30)camera.cameraPosition.x+=100000.f;
 		cdc::Matrix viewMatrix = *cameraManager.getMatrix();
 		renderViewport.nearz = cameraManager.getNearPlane();
+		renderViewport.farz = f;
+		if (startupUnit && startupUnit->IsLoaded() && startupUnit->level->unitData) // some look far over a city
+			renderViewport.farz = std::max(f, startupUnit->level->unitData->depthData.farPlane);
 
 		gameTrackerX.seconds = gamePaused ? 0.f : bootVideoSmoke ? 1/30.f : smoke ? 1/180.f : frameSeconds; // the smoke run has to draw the same frames each time
 		CINEMATIC_SetPaused(gamePaused);
@@ -1971,7 +1980,7 @@ int spinnyCube(HWND window,
 		{
 			const cdc::Vector3 feet = camera.getFeet();
 			auto *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
-			UpdateScriptSensors(player ? player->instance : nullptr, feet);
+			UpdateScriptSensors(player ? player->instance : nullptr, feet, gameTrackerX.seconds);
 			UpdateTriggerVolumes(player ? player->instance : nullptr, feet);
 			BARK_Update(gameTrackerX.seconds);
 			UpdateLookAtPlayer(player ? player->instance : nullptr, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, camera.cameraPosition, gameTrackerX.seconds);
@@ -2339,7 +2348,7 @@ int spinnyCube(HWND window,
 			renderDevice->DrawLineList(&m, lineVerts, 12, 0);
 		}
 
-		auto putTerrain = [&](cdc::IRenderTerrain *renderTerrain, cdc::Matrix& instanceMatrix) {
+		auto putTerrain = [&](cdc::IRenderTerrain *renderTerrain, cdc::Matrix& instanceMatrix, bool cullParts = false) {
 
 			auto rtiIt = renderTerrainInstances.find(renderTerrain);
 			if (rtiIt == renderTerrainInstances.end())
@@ -2370,7 +2379,7 @@ int spinnyCube(HWND window,
 						"[render terrain]",
 						{.renderTerrain=renderTerrain}
 					});
-				static_cast<cdc::PCDX11RenderTerrain*>(renderTerrain)->hackDraw(rti, &instanceMatrix);
+				static_cast<cdc::PCDX11RenderTerrain*>(renderTerrain)->hackDraw(rti, &instanceMatrix, cullParts && useFrustumCulling ? &cullingFrustum : nullptr);
 			}
 		};
 
@@ -2386,6 +2395,11 @@ int spinnyCube(HWND window,
 			cdc::CellGroupData *cellGroupData = level->pSceneData;
 			if (!cellGroupData)
 				continue;
+
+			const bool background = unit.coreUnit; // a whole city in one terrain
+			for (auto *list : {cellGroupData->void_terrain_maybe, cellGroupData->exterior_terrain_maybe})
+				for (uint32_t i=0; list && drawCellMeshes && i < list->numTerrains; i++)
+					putTerrain(list->terrains[i].pTerrain, cdc::identity4x4, background);
 
 			uint32_t numCells = cellGroupData->header->numTotalCells;
 			for (uint32_t i=0; i < numCells; i++) {
@@ -2406,7 +2420,7 @@ int spinnyCube(HWND window,
 				// draw renderterrain
 				if (cell->pTerrainData && drawCellMeshes) {
 					cdc::IRenderTerrain *rt = cell->pTerrainData->pTerrain;
-					putTerrain(rt, cdc::identity4x4);
+					putTerrain(rt, cdc::identity4x4, background);
 				}
 
 				// draw rendermesh (these are for occlusion culling only, presumably)

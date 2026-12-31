@@ -40,7 +40,7 @@ Doors close when the player leaves, and scripts learn who is near. Behavior foll
 Gaps:
 
 * There are no bodies, enemies, cloaking or restricted areas. A sensor that only looks for trespassers therefore senses no player, and one that filters by enemies no NPC. The functions about bodies and rays do nothing.
-* NPCs do not walk, so a sensor with a door width does not notice them.
+* A sensor with a door width notices NPCs who walk so that their line leads through the door, forwards or backwards, and then until they are out of its range (0x7C9DF0). Before 2026-12-31 it noticed none, so the lab doors stayed shut while people of the first cinematic went through them. Retail also counts those who fight wherever they walk, which is missing, and leaves out those who were just moved to another place; here that is anybody faster than 20 m/s.
 * Trigger planes, triggervolumebase 16 to 20 (effects) and the type for teleported actors are missing.
 * Only the original value of a sensor keeps it working. When its script is gone, copies stay valid but sense nobody.
 * stickybool 0 is now the only missing native function that the scene runs report. It also came up once for each object that the temporary code below used.

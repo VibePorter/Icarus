@@ -34,7 +34,7 @@ In short: this is an engine you can start, choose New Game in and walk through a
 
 | Area | State | Notes |
 |---|---|---|
-| Level geometry, models, materials | Partly | Drawn with DX11. Two billboard modes are missing. Not compared with retail |
+| Level geometry, models, materials | Partly | Drawn with DX11. The city and sky behind windows are written but were not seen in the game yet ([RENDERER](RENDERER.md)). Two billboard modes are missing. Not compared with retail |
 | Lights | Partly | Deferred lights are drawn. The functions for shadow maps are empty |
 | Post-processing, FXAA, MLAA | Partly | From the original project, not checked again here |
 | Occlusion culling | Missing | Only frustum culling |
@@ -49,7 +49,7 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Walking, sprinting, jumping, crouching | Works | Tried by hand. Some speeds and heights are assumed |
 | Collision with levels and objects | Partly | NPC bodies, robot parts, corpses and convex hulls have synthetic checks; moving platforms can carry the player. Dynamic objects do not fall or collide with each other |
 | Doors and switches | Partly | Most of those tried open. Objects 5076 to 5078 do not, and may not in retail either |
-| Sensors and trigger volumes | Partly | See the player and objects, not enemies or bodies |
+| Sensors and trigger volumes | Partly | See the player, objects and people who walk through doors, not enemies or bodies |
 | Object states and timed updates | Partly | Some object animation graphs run; many effects and actions are skipped and reported |
 | Body of the player | Missing | Hidden, no animation |
 | Characters | Partly | Calm animation graphs run so people stand and breathe, and they look at a player who comes near. Those who have lines answer when addressed with Use, with moving faces. They can walk over the navigation mesh and turn, but only a debug button sends them; not tried in the game ([MOVEMENT](MOVEMENT.md)). They do not fight |

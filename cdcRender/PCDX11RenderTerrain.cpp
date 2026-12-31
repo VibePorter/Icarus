@@ -5,6 +5,9 @@
 #include "buffers/PCDX11StaticVertexBuffer.h"
 #include "CommonRenderTerrainInstance.h"
 #include "CommonMaterial.h"
+#include "Culling/Primitives.h"
+#include "Culling/Primitives_inlines.h"
+#include "Culling/BasicPrimitives_inlines.h"
 #include "PCDX11RenderDevice.h"
 #include "PCDX11RenderTerrain.h"
 #include "PCDX11StaticPool.h"
@@ -39,7 +42,7 @@ PCDX11RenderTerrain::~PCDX11RenderTerrain() {
 	}
 }
 
-void PCDX11RenderTerrain::hackDraw(CommonRenderTerrainInstance *instance, Matrix *matrix) {
+void PCDX11RenderTerrain::hackDraw(CommonRenderTerrainInstance *instance, Matrix *matrix, const CullingFrustum *frustum) {
 	auto *terrainState = new (renderDevice, 0) PCDX11TerrainState;
 
 	terrainState->renderTerrain = this;
@@ -52,12 +55,12 @@ void PCDX11RenderTerrain::hackDraw(CommonRenderTerrainInstance *instance, Matrix
 
 	// instead of queueing the terrainstate on the renderdevice
 	// build the drawables right now
-	BuildDrawables(terrainState);
+	BuildDrawables(terrainState, frustum);
 }
 
 static PCDX11RenderTerrain::RenderChunk s_mergableChunks[0x10000];
 
-void PCDX11RenderTerrain::BuildDrawables(PCDX11TerrainState *terrainState) {
+void PCDX11RenderTerrain::BuildDrawables(PCDX11TerrainState *terrainState, const CullingFrustum *frustum) {
 
 	uint32_t flags = 0; // TODO
 
@@ -83,6 +86,16 @@ void PCDX11RenderTerrain::BuildDrawables(PCDX11TerrainState *terrainState) {
 		TerrainChunkArray *chunkArray = m_ppGeometry[i];
 		if (!chunkArray)
 			continue;
+		if (frustum) {
+			const IRenderTerrain::Node& node = m_pNodes[i];
+			BasicCullingVolume volume;
+			volume.m_data.box.SetFromCenterAndExtents(
+				Vector3{node.center[0], node.center[1], node.center[2]}, Vector3{node.extents[0], node.extents[1], node.extents[2]});
+			volume.m_type = kVolumeBox;
+			volume.Transform(terrainState->m_toWorld);
+			if (!Intersects(volume, *frustum))
+				continue;
+		}
 
 		for (uint32_t j=0; j<chunkArray->m_numTerrainChunks; j++) {
 			TerrainChunk *chunk = &chunkArray->m_chunks[j];
