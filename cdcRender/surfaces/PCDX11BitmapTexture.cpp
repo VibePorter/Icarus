@@ -108,6 +108,11 @@ void PCDX11BitmapTexture::asyncCreate() {
 	textureDesc.SampleDesc.Count   = 1;
 	textureDesc.Usage              = D3D11_USAGE_IMMUTABLE;
 	textureDesc.BindFlags          = D3D11_BIND_SHADER_RESOURCE;
+	// The six faces of a cube map. Without them the view in createShaderResourceView cannot be created
+	if (shape == kTextureClassCube && PCDX11BitmapTexture::arraySize == 6) {
+		textureDesc.ArraySize = 6;
+		textureDesc.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE;
+	}
 
 	D3D11_SUBRESOURCE_DATA *textureData = new D3D11_SUBRESOURCE_DATA[
 		PCDX11BitmapTexture::arraySize *
