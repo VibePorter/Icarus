@@ -1543,6 +1543,13 @@ int spinnyCube(HWND window,
 #else
 		SDL_Event event;
 		while (SDL_PollEvent(&event)) {
+			if (icarus::video::active() && event.type == SDL_EVENT_KEY_DOWN &&
+				(event.key.key == SDLK_ESCAPE || event.key.key == SDLK_SPACE)) {
+				icarus::video::skip();
+				continue;
+			}
+			if (icarus::video::active() && (event.type == SDL_EVENT_KEY_DOWN ||
+				event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)) continue; // releases pass, or keys would stick
 #if ENABLE_IMGUI
 			ImGui_ImplSDL3_ProcessEvent(&event);
 			if (const auto message = icarus::menu::translate(event); message.message && !menuSmoke) {
