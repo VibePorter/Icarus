@@ -23,6 +23,7 @@
 #include "game/DX3Player.h"
 #include "game/script/game/GameValues.h"
 #include "game/script/game/NtSmartScript.h"
+#include "game/video/VideoPlayer.h"
 
 using namespace cdc;
 
@@ -207,8 +208,11 @@ public:
 				BRIEFING_OfferNext();
 			return;
 		case Action::Video: // 0x6BB110
-			fprintf(stderr, "Sequencer: video %x cannot be shown and counts as over at once\n", action.args[0]);
-			videos.push_back({action.args[0], 0});
+			if (!icarus::video::play(action.args[0])) {
+				fprintf(stderr, "Sequencer: video %x cannot be shown (%s); continuing without it\n",
+					action.args[0], icarus::video::failureReason().c_str());
+				videos.push_back({action.args[0], 0});
+			}
 			return;
 		case Action::Instance:
 			if (action.args[1] == 0)
@@ -261,8 +265,12 @@ bool SEQUENCER_Talk(uint32_t person, bool& usual) { return sequencer.Talk(person
 void SEQUENCER_BarkEnded(uint32_t person, uint32_t event) { sequencer.BarkEnded(person, event); }
 
 void SEQUENCER_Update(float seconds) {
-	// There is nothing that plays videos. Levels wait for their start and end, so both are
-	// sent, with time between them for the graphs to get to their next steps
+	icarus::video::update(seconds);
+	icarus::video::Event event;
+	while (icarus::video::popEvent(event))
+		sequencer.Video(event.id, event.kind);
+	// Unavailable playback retains the old explicit fallback so smoke runs and
+	// unsupported platforms can still advance through a video action.
 	for (auto& video : host.videos)
 		if (++video.updates == 1)
 			sequencer.Video(video.id, SequencerGraph::VideoStarted);

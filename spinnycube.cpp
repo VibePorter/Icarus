@@ -54,6 +54,7 @@
 #include "game/LogicInput.h"
 #include "game/BriefingUpdate.h"
 #include "game/SequencerUpdate.h"
+#include "game/video/VideoPlayer.h"
 #include "game/ObjectiveManager.h"
 #include "game/script/game/GameValues.h"
 #include "game/script/game/NsMainMenuMovieController.h"
@@ -1262,7 +1263,11 @@ int spinnyCube(HWND window,
     auto& settings=settingsStore.values;
 	bool gamePaused = false;
 	const char *menuSmoke = std::getenv("ICARUS_MENU_SMOKE");
+	const bool bootVideoSmoke = menuSmoke && !std::strcmp(menuSmoke, "idle") &&
+		std::getenv("ICARUS_VIDEO_SMOKE") && !std::strcmp(std::getenv("ICARUS_VIDEO_SMOKE"), "boot");
 	const bool firstLevelTrace=menuSmoke&&!std::strcmp(menuSmoke,"first-level");
+	const bool fullVideoSmoke=firstLevelTrace&&std::getenv("ICARUS_VIDEO_SMOKE")&&
+		!std::strcmp(std::getenv("ICARUS_VIDEO_SMOKE"),"full");
 	float traceTargetX=0,traceTargetY=0;char traceExtra=0;
 	const char* traceWalk=firstLevelTrace?std::getenv("ICARUS_FIRST_LEVEL_WALK_TO"):nullptr;
 	const bool traceWalkEnabled=traceWalk&&std::sscanf(traceWalk,"%f,%f%c",&traceTargetX,&traceTargetY,&traceExtra)==2&&std::isfinite(traceTargetX)&&std::isfinite(traceTargetY);
@@ -1338,7 +1343,12 @@ int spinnyCube(HWND window,
 	StreamUnit *masterUnit = nullptr;
 	unsigned smokeFrames = 0;
 	unsigned smokeLoads = 0;
+	bool fullVideoSeen = false;
 	int exitCode = 0;
+	if (!automatic || std::getenv("ICARUS_VIDEO_SMOKE"))
+		icarus::video::initialize(renderDevice->getD3DDeviceContext());
+	if (mainMenuActive && (!automatic || bootVideoSmoke))
+		icarus::video::playBootLogo();
 	if (smoke) {
 		const auto ready = std::count_if(pickupDatabase.begin(), pickupDatabase.end(),
 			[](uint32_t id) { return cdc::getDtp<dtp::Pickup>(id) != nullptr; });
@@ -1379,6 +1389,9 @@ int spinnyCube(HWND window,
 			goto end;
 		}
         if (menuAction == Gameloop::MainMenuAction::ReturnToTitle) {
+            icarus::video::shutdown();
+            if (!automatic || std::getenv("ICARUS_VIDEO_SMOKE"))
+                icarus::video::initialize(renderDevice->getD3DDeviceContext());
             // Processed at the start of the next frame, after the last UI/world submission.
             renderTerrainInstances.clear();
             SEQUENCER_Destroy();
@@ -1460,6 +1473,13 @@ int spinnyCube(HWND window,
 			if (msg.message == WM_QUIT) {
 				goto end;
 			}
+			if (icarus::video::active() && (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) &&
+				(msg.wParam == VK_ESCAPE || msg.wParam == VK_SPACE)) {
+				icarus::video::skip();
+				continue;
+			}
+			if (icarus::video::active() && (msg.message == WM_KEYDOWN || msg.message == WM_KEYUP ||
+				msg.message == WM_MOUSEMOVE || msg.message == WM_LBUTTONDOWN || msg.message == WM_LBUTTONUP)) continue;
 
 			#if ENABLE_IMGUI
 			if (mainMenuActive && !menuSmoke && movieMenu->active()) movieMenu->message(msg.message, msg.wParam, msg.lParam);
@@ -1779,11 +1799,19 @@ int spinnyCube(HWND window,
 		cdc::Matrix viewMatrix = *cameraManager.getMatrix();
 		renderViewport.nearz = cameraManager.getNearPlane();
 
-		gameTrackerX.seconds = gamePaused ? 0.f : smoke ? 1/180.f : frameSeconds; // the smoke run has to draw the same frames each time
+		gameTrackerX.seconds = gamePaused ? 0.f : bootVideoSmoke ? 1/30.f : smoke ? 1/180.f : frameSeconds; // the smoke run has to draw the same frames each time
 		if (!gamePaused) { cdc::ScriptManager::s_instance->Process(gameTrackerX.seconds);
 		SCENARIO_Update();
 		BRIEFING_UseCommentary(settings.value("Commentary") != 0);
-		SEQUENCER_Update(gameTrackerX.seconds);
+		SEQUENCER_Update(fullVideoSmoke && icarus::video::active() ? 0.25f : gameTrackerX.seconds);
+		if (fullVideoSmoke) {
+			if (icarus::video::active()) fullVideoSeen = true;
+			else if (fullVideoSeen) {
+				if (!icarus::video::failureReason().empty()) { std::fprintf(stderr,"Video smoke: %s\n",icarus::video::failureReason().c_str()); exitCode=1; }
+				else std::fprintf(stderr,"Video smoke: opening video reached its natural end\n");
+				goto end;
+			}
+		}
 		if (chapter && Story_ChooseChapter(chapter)) {
 			std::fprintf(stderr, "Chapter %d of this region chosen. ICARUS_CHAPTER sets another, 0 none\n", chapter);
 			chapter = 0;
@@ -3393,6 +3421,7 @@ int spinnyCube(HWND window,
 		if (smoke) ImGui::EndFrame();
 #endif
 
+		icarus::video::draw();
 		renderDevice->drawRenderLists();
 		if (menuSmoke) {
 			++menuFrames;
@@ -3413,7 +3442,10 @@ int spinnyCube(HWND window,
 			if (menuFrames == 60 || menuFrames == 120 || (!std::strcmp(menuSmoke,"prompt")&&menuFrames==140)) {
 				if (!reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), menuFrames)) { exitCode = 1; goto end; }
 			}
-			if (!std::strcmp(menuSmoke, "idle") && menuFrames == 120) { std::fprintf(stderr, "Menu smoke: idle playback passed\n"); goto end; }
+			if (!std::strcmp(menuSmoke, "idle") && menuFrames == (bootVideoSmoke ? 240u : 120u)) {
+				if (bootVideoSmoke && icarus::video::active()) { std::fprintf(stderr, "Video smoke: boot logo did not finish\n"); exitCode = 1; }
+				std::fprintf(stderr, "Menu smoke: idle playback passed\n"); goto end;
+			}
 			#if ENABLE_IMGUI
             if (!mainMenuActive && startupUnit && menuSmoke && pauseSmoke && !gamePaused && menuWorldFrames==5+pauseRounds*10 && pauseRounds<2 && !pauseTestFrames) {
                 pauseMovie=std::make_unique<icarus::movie::EngineMenu>();gamePaused=pauseMovie->initialize(renderDevice->getD3DDeviceContext(),true,0,&settings);
@@ -3429,10 +3461,10 @@ int spinnyCube(HWND window,
                     for(auto* scenario:SCENARIO_GetAll())if(scenario&&scenario->active)++scenarios;
                     const auto feet=camera.getFeet();std::fprintf(stderr,"First-level frame=%u seconds=%.2f map=%s feet=%.1f,%.1f,%.1f assigned_missions=%zu assigned_objectives=%zu active_scenarios=%zu\n",menuWorldFrames,menuWorldFrames/30.f,sceneName,feet.x,feet.y,feet.z,missions,objectives,scenarios);
                 }
-				if(menuWorldFrames==(firstLevelTrace?600u:90u)){if(!firstLevelTrace&&!std::strcmp(menuSmoke,"prompt")&&(!promptFound||!promptLost)){exitCode=1;goto end;}if(firstLevelTrace){if(!reportSceneFrame(baseDevice,baseDeviceContext,renderContext->renderTarget2C->getTextureResource(),600)){exitCode=1;goto end;}if(traceWalkEnabled&&!traceWalkReached){const auto feet=camera.getFeet();std::fprintf(stderr,"First-level walk stopped short x=%.1f y=%.1f target=%.1f,%.1f\n",feet.x,feet.y,traceTargetX,traceTargetY);}}std::fprintf(stderr,"Menu smoke: loaded %s and ran %u world frames\n",sceneName,menuWorldFrames);goto end;}
+				if(menuWorldFrames==(fullVideoSmoke?900u:firstLevelTrace?600u:90u)){if(!firstLevelTrace&&!std::strcmp(menuSmoke,"prompt")&&(!promptFound||!promptLost)){exitCode=1;goto end;}if(firstLevelTrace){if(!reportSceneFrame(baseDevice,baseDeviceContext,renderContext->renderTarget2C->getTextureResource(),600)){exitCode=1;goto end;}if(traceWalkEnabled&&!traceWalkReached){const auto feet=camera.getFeet();std::fprintf(stderr,"First-level walk stopped short x=%.1f y=%.1f target=%.1f,%.1f\n",feet.x,feet.y,traceTargetX,traceTargetY);}}std::fprintf(stderr,"Menu smoke: loaded %s and ran %u world frames\n",sceneName,menuWorldFrames);if(fullVideoSmoke){std::fprintf(stderr,"Video smoke: opening video did not finish\n");exitCode=1;}goto end;}
             }
 			if (pauseSmoke && titleReturns==2 && mainMenuActive && titleFrames==60) { std::fprintf(stderr,"Menu smoke: two title/restart cycles passed\n");goto end;}
-            if (menuFrames >= (firstLevelTrace?900u:pauseSmoke?900u:360u)) { std::fprintf(stderr, "Menu smoke: action timed out\n"); exitCode = 1; goto end; }
+            if (menuFrames >= (fullVideoSmoke?1200u:firstLevelTrace?900u:pauseSmoke?900u:360u)) { std::fprintf(stderr, "Menu smoke: action timed out\n"); exitCode = 1; goto end; }
 		}
 
 		if (smoke && ++smokeFrames == smokeFrameLimit) {
@@ -3484,6 +3516,7 @@ int spinnyCube(HWND window,
 
 	}
 end:
+	icarus::video::shutdown();
     if(!settingsStore.flush())std::fprintf(stderr,"Settings save: %s\n",settingsStore.error.c_str());
 #if ENABLE_IMGUI 
 	ImGui_ImplDX11_Shutdown();

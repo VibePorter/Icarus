@@ -13,6 +13,7 @@ Details by topic, with commands and results:
 * [SCRIPTS.md](SCRIPTS.md): the script interpreter and native functions
 * [ANIMATION.md](ANIMATION.md): animation graphs
 * [AUDIO.md](AUDIO.md): sound banks, the device interface and miniaudio
+* [VIDEO.md](VIDEO.md): USM video, ADX cutscene audio and playback checks
 * [NATIVE_DATA.md](NATIVE_DATA.md): converting 32-bit game data, and loading and unloading sections
 * [SCENE_RUNS.md](SCENE_RUNS.md): running installed scenes, comparing both widths, memory across reloads
 * [UI_PROGRESS.md](UI_PROGRESS.md): milestones of the UI movie player
