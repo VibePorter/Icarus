@@ -89,7 +89,7 @@ constexpr uint32_t LEVEL = 0, ADMDAT = 0x60, INTROS = 0x110, IMFS = 0x260, OVERR
                    POST = 0x528, SEQUENCERS = 0x684, ACTIVE = 0x6A8, LINKS = 0x700, INDICES = 0x720, TERRAINAT = 0x740, PORTAL = 0x770, GROUP = 0x870,
                    GROUPHEADER = 0x890, STREAMS = 0x8AC, CELLS = 0x8C0, CELL = 0x8C4, CELLHEADER = 0x8EC, MARKERS = 0x950,
                    MARKERAT = 0x960, EXTRA = 0x9A0, TEXT = 0x9D0, MESHES = 0x9F0, VERTICES = 0xA80, FACES = 0xAB0, NODES = 0xAD0,
-                   MESHINSTANCES = 0xB24, MESHEND = 0xC20, BYTES = 0xC40;
+                   MESHINSTANCES = 0xB24, MESHEND = 0xC20, NAMES = 0x9E0, BYTES = 0xC40;
 constexpr uint32_t THING = 61, OTHERGROUP = 0x10, THINGBYTES = 0x24;
 constexpr uint32_t introAt(uint32_t i) { return INTROS + i * 0x70; }
 constexpr uint32_t imfAt(uint32_t i) { return IMFS + i * 0x90; }
@@ -149,6 +149,10 @@ static std::vector<Part> fixture() {
 
     p.local(UNIT, TEXT + 6);
     p.local(UNIT + 0x144, POST);
+    p.put(UNIT + 0x6C, 2);
+    p.local(UNIT + 0x78, NAMES);
+    p.local(NAMES, TEXT);
+    p.local(NAMES + 4, TEXT + 6);
     p.local(POST + 0x11C, ACTIVE);
     p.put(POST + 0x154, 2);
     p.local(POST + 0x158, SEQUENCERS);
@@ -289,6 +293,10 @@ static void check(Level& level, const char* bytes, const char* thing, bool conve
     SAME(unit, dword4, UNIT + 4);
     SAME(unit, depthData, UNIT + 0x10);
     SAME(unit, dword50, UNIT + 0x50);
+    CHECK(unit.numCinematics == 2 && !std::strcmp(unit.cinematics[0], "first") && !std::strcmp(unit.cinematics[1], "units\\box"));
+    SAME(unit, dword68, UNIT + 0x68);
+    SAME(unit, dword74, UNIT + 0x74);
+    SAME(unit, dword7C, UNIT + 0x7C);
     SAME(unit, m_scriptTypeID, UNIT + 0x60);
     SAME(unit, dword140, UNIT + 0x140);
     SAME(unit, dword148, UNIT + 0x148);
@@ -429,6 +437,10 @@ static void checkLayout() {
         CHECK(!level.pSceneData && !std::strcmp(level.admdData->objects[0].sceneCellIdent->name, "first"));
         CHECK(level.admdData->objects[1].sceneCellIdent->numCells == 9);
     });
+    edit(true, [](Part& p) { p.put(UNIT + 0x6C, 0); }, [](Level& level, const char*, const char*) { CHECK(!level.unitData->numCinematics); });
+#ifdef ICARUS_NATIVE_RESOURCES // names that are malformed are left out
+    edit(true, [](Part& p) { p.put(UNIT + 0x6C, 100000); }, [](Level& level, const char*, const char*) { CHECK(!level.unitData->numCinematics && !level.unitData->cinematics); });
+#endif
     edit(true, [](Part& p) { unlink(p, UNIT + 0x144); }, [](Level& level, const char*, const char*) { CHECK(!level.unitData->postprocessing); });
     edit(true, [](Part& p) { unlink(p, POST + 0x158); p.put(POST + 0x154, 0); }, [](Level& level, const char*, const char*) { CHECK(!level.unitData->postprocessing->sequencers); });
     edit(true, [](Part& p) { unlink(p, POST + 0x11C); }, [](Level& level, const char*, const char*) { CHECK(!level.unitData->postprocessing->ppactiveset); });

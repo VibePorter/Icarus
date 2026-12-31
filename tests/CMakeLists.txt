@@ -161,7 +161,7 @@ if(ICARUS_TESTS)
         ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
     # Anchors, markers and sounds of scripts, with sounds on the silent audio device
     add_executable(value_checks gamevalues.cpp ../3rdParty/miniz/miniz.c ../game/script/game/NsUberObjectBase.cpp ../cdcObjects/UberObjectState.cpp ../game/script/game/Anchor.cpp ../game/script/game/GameValues.cpp
-        ../game/script/game/NtSound.cpp ../game/script/game/NtCinematic.cpp ../game/script/game/NtMusic.cpp ../cdcWorld/InstanceMarkers.cpp
+        ../game/script/game/NtSound.cpp ../game/script/game/NtCinematic.cpp ../game/Cinematic.cpp ../game/script/game/NtMusic.cpp ../cdcWorld/InstanceMarkers.cpp
         ../game/script/game/NtSmartScript.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/DX3Player.cpp ../game/PlayerAugmentations.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
         ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp ../cdcCollide/Collide.cpp ../game/script/game/NtActorSensor.cpp ../game/script/game/NsTriggerVolume.cpp
         ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexWave.cpp
@@ -203,6 +203,8 @@ if(ICARUS_TESTS)
     # Conversations and briefings, the same way
     add_executable(conversation_checks conversation.cpp ../3rdParty/miniz/miniz.c ../cdcResource/ConversationData.cpp ../game/Conversation.cpp
         ../cdcResource/GenericSection.cpp)
+    # The time of cinematics and what they tell
+    add_executable(cinematic_checks cinematic.cpp ../game/Cinematic.cpp)
     add_executable(intro_checks intro.cpp ../3rdParty/miniz/miniz.c ../cdcWorld/IntroExtraDataConvert.cpp ../cdcResource/GenericSection.cpp)
     # The engine's cell group searches what the converter builds.
     add_executable(scene_checks scene.cpp ../3rdParty/miniz/miniz.c ../cdcScene/SceneConvert.cpp
@@ -256,7 +258,7 @@ if(ICARUS_TESTS)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${fmod}/fmodex.dll" "$<TARGET_FILE_DIR:audio_fmod>")
         list(APPEND audio_targets audio_fmod)
     endif()
-    foreach(target process_checks collide_checks collision_world_checks native_checks value_checks face_checks sequencer_checks conversation_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
+    foreach(target process_checks collide_checks collision_world_checks native_checks value_checks face_checks sequencer_checks conversation_checks cinematic_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
         target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/backend_config" .. ../3rdParty ../eventually_generated)
         target_compile_features(${target} PRIVATE cxx_std_17)
         if(CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -268,6 +270,7 @@ if(ICARUS_TESTS)
     target_compile_features(native_checks PRIVATE cxx_std_20)
     target_compile_features(sequencer_checks PRIVATE cxx_std_20)
     target_compile_features(conversation_checks PRIVATE cxx_std_20)
+    target_compile_features(cinematic_checks PRIVATE cxx_std_20)
     target_compile_features(value_checks PRIVATE cxx_std_20)
     target_compile_features(process_checks PRIVATE cxx_std_20)
     target_compile_features(collision_world_checks PRIVATE cxx_std_20)
@@ -302,6 +305,7 @@ if(ICARUS_TESTS)
     add_test(NAME faces COMMAND face_checks)
     add_test(NAME sequencer COMMAND sequencer_checks)
     add_test(NAME conversation COMMAND conversation_checks)
+    add_test(NAME cinematic COMMAND cinematic_checks)
     add_test(NAME intro_layout COMMAND intro_checks)
     add_test(NAME scene_layout COMMAND scene_checks)
     add_test(NAME sound_layout COMMAND sound_checks)

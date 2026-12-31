@@ -31,6 +31,7 @@ public:
 	virtual float Random(float min, float max) = 0;
 	virtual bool InstanceExists(uint32_t id) = 0;
 	virtual bool AllLoaded() = 0;
+	virtual bool CinematicLoaded(const Graph::Cinematic& cinematic) = 0;
 	virtual uint32_t SpawnPoint() = 0; // where the player came into the level
 	virtual std::unique_ptr<SequencerScript> CreateScript(uint32_t type) = 0;
 	virtual uint32_t Call(SequencerScript& script, uint16_t function, const std::vector<Graph::Argument>& values) = 0; // what it returned
@@ -62,6 +63,7 @@ public:
 	bool TalkEnded(uint32_t talk); // the instance that stands for the conversation
 	bool Unit(uint32_t number, Graph::UnitEvent event);
 	bool Video(uint32_t id, uint32_t event);
+	bool Cinematic(uint32_t index, uint32_t unit, uint32_t event, uint32_t frame);
 
 private:
 	struct Node {

@@ -109,6 +109,7 @@ static Part sample() {
     w.table(0x10, 0x14, 2, {0x5071, 0x5072});
     w.table(0x30, 0x34, 1, {0x509B, 4});
     w.table(0x38, 0x3C, 1, {0x509C, 3});
+    w.table(0x40, 0x44, 2, {5, 114, 4, 0xBEBE0072});
     w.table(0x58, 0x5C, 2, {0, 1, 0, 40});
     w.part.bytes[0x50] = 1;
     w.part.put(0x54, bits(2.5f));
@@ -128,9 +129,9 @@ static Part sample() {
 
     w.entry({C::Graph, w.words({1, 0})}, {1, 0}, true, false, 2);
     w.entry({C::Trigger, trigger}, {}, false, true, 2);
-    w.steps({{A::CallScript, call}, {A::EnableEntries, enable}, {A::Graph, send}, {A::Command, w.words({0})}, {A::Video, w.words({0, 0, 5, 0x7CF7})}, {A::Comment, 0}, {99, 0}, {A::Briefing, w.words({0x205F, 1, 7})}},
+    w.steps({{A::CallScript, call}, {A::EnableEntries, enable}, {A::Graph, send}, {A::Command, w.words({0})}, {A::Video, w.words({0, 0, 5, 0x7CF7})}, {A::Comment, 0}, {99, 0}, {A::Briefing, w.words({0x205F, 1, 7})}, {A::Cinematic, w.words({1, 5, 1})}},
         {{0, {C::Timer, w.words({bits(1), bits(2)})}}, {1, w.symbol(C::Symbol, 0x20D4)}, {7, {C::Output, w.words({0})}},
-         {0, {C::Variable, w.words({1, 1, 1, 40})}}, {0, {77, 0}}});
+         {0, {C::Variable, w.words({1, 1, 1, 40})}}, {0, {77, 0}}, {1, {C::Cinematic, w.words({1, 1, 0x2D})}}});
     w.node("Other", w.words({0}), {});
     return w.finish();
 }
@@ -146,23 +147,25 @@ static void layout() {
     CHECK(g.nodes[0].trigger.kind == C::Graph && g.nodes[0].trigger.args[0] == 1 && g.nodes[0].entries.size() == 1);
     CHECK(g.nodes[1].startsDisabled && g.nodes[1].trigger.args[1] == 6 && g.nodes[1].trigger.args[3] == 1);
     const auto& steps = g.nodes[2];
-    CHECK(steps.type == Graph::Node::Steps && steps.actions.size() == 8 && steps.exits.size() == 5);
+    CHECK(steps.type == Graph::Node::Steps && steps.actions.size() == 9 && steps.exits.size() == 6);
     CHECK(steps.actions[0].values.size() == 2 && steps.actions[0].values[0].value == 5 && !steps.actions[0].values[0].isVariable);
     CHECK(steps.actions[0].values[1].isVariable && steps.actions[0].values[1].variable == 77 && steps.actions[0].values[1].kind == Graph::Argument::Bool);
     CHECK(steps.actions[1].entries.size() == 2 && steps.actions[1].entries[1].node == 99 && steps.actions[2].args[2] == 0x1111);
     CHECK(steps.actions[4].kind == A::Video && steps.actions[4].args[0] == 0x7CF7 && !steps.actions[4].args[2]);
     CHECK(steps.actions[7].kind == A::Briefing && steps.actions[7].args[0] == 0x205F && steps.actions[7].args[1] == 1 && !steps.actions[7].args[2]);
+    CHECK(g.cinematics.size() == 2 && g.cinematics[0].index == 5 && g.cinematics[1].index == 4 && g.cinematics[1].unit == 114);
+    CHECK(steps.actions[8].args[0] == 1 && steps.actions[8].args[1] == 5 && steps.actions[8].args[2] == 1 && steps.exits[5].condition.args[2] == 0x2D);
     CHECK(steps.exits[1].condition.args[0] == 0x20D4 && steps.exits[3].condition.args[3] == 40);
     CHECK(g.nodes[3].type == Graph::Node::Unknown);
 
     // Counts and indices that are too large
-    for (uint32_t field : {0x0C, 0x14, 0x34, 0x3C, 0x5C, 0x60})
+    for (uint32_t field : {0x0C, 0x14, 0x34, 0x3C, 0x44, 0x5C, 0x60})
         for (uint32_t count : {0x4000u, 0x20000001u, UINT32_MAX}) {
             Part bad = part;
             bad.put(field, count);
             CHECK(!read(bad, g) && g.nodes.empty());
         }
-    for (uint32_t field : {0x34, 0x3C, 0x14, 0x0C, 0x5C}) { // what is used is not there
+    for (uint32_t field : {0x34, 0x3C, 0x14, 0x0C, 0x44, 0x5C}) { // what is used is not there
         Part bad = part;
         bad.put(field, 0);
         CHECK(!read(bad, g));
@@ -195,7 +198,7 @@ struct Game : SequencerHost {
     std::map<uint32_t, std::shared_ptr<Graph>> graphs;
     std::map<uint32_t, int32_t> variables;
     std::string log;
-    bool exists = false, loaded = false;
+    bool exists = false, loaded = false, cinematic = false;
     std::function<void()> onAct;
 
     struct Script : SequencerScript {
@@ -210,6 +213,7 @@ struct Game : SequencerHost {
     float Random(float min, float) override { return min; }
     bool InstanceExists(uint32_t id) override { return exists && id == 50; }
     bool AllLoaded() override { return loaded; }
+    bool CinematicLoaded(const Graph::Cinematic& c) override { return cinematic && c.index == 4; }
     uint32_t SpawnPoint() override { return 60; }
     std::unique_ptr<SequencerScript> CreateScript(uint32_t) override { return std::make_unique<Script>(log); }
     uint32_t Call(SequencerScript&, uint16_t function, const std::vector<Graph::Argument>&) override { log += "call" + std::to_string(function) + " "; return 0; }
@@ -334,6 +338,16 @@ static void running() {
     s.Start(13);
     CHECK(!s.Video(6, Graph::VideoStarted) && s.Video(5, Graph::VideoStarted) && then() == "9 ");
     CHECK(!s.Video(5, Graph::VideoSkipped) && s.Video(6, Graph::VideoEnded) && then() == "9 ");
+
+    // Cinematics. A frame counts from when it is reached
+    graph(14, {entry(on(C::Cinematic, 0, Graph::CinematicLoaded), 2, true), entry(on(C::Cinematic, 1, Graph::CinematicStarted), 3),
+        steps({act(1)}, {{3, on(C::Cinematic, 0, Graph::CinematicFrame, 45)}}), steps({act(2)}, {{4, on(C::Cinematic, 0, Graph::CinematicEnded)}}), steps({act(3)})}).cinematics = {{4, 114}, {4, 115}};
+    s.Start(14);
+    CHECK(then().empty() && !s.Cinematic(4, 114, Graph::CinematicStarted, 0) && !s.Cinematic(5, 115, Graph::CinematicStarted, 0));
+    game.cinematic = true;
+    CHECK(then() == "1 " && !s.Cinematic(4, 114, Graph::CinematicFrame, 44) && !s.Cinematic(4, 115, Graph::CinematicFrame, 45) && then().empty());
+    CHECK(s.Cinematic(4, 114, Graph::CinematicFrame, 60) && then() == "2 " && !s.Cinematic(4, 114, Graph::CinematicSkipped, 0));
+    CHECK(s.Cinematic(4, 114, Graph::CinematicEnded, 0) && then() == "3 " && s.Cinematic(4, 115, Graph::CinematicStarted, 0) && then() == "2 ");
 
     // Graphs that start and stop each other, and themselves
     graph(8, {entry(on(C::Graph, 8, 0), 1), steps({action(A::Graph, 9, 0), action(A::Graph, 9, 2, 4)}, {{2, on(C::Graph, 9, 1)}}), steps({action(A::Graph, 8, 1)})});

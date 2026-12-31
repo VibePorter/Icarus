@@ -28,12 +28,13 @@ struct SequencerGraph {
 			Movie = 15, // id or 0 for any, nothing, VideoEvent
 			Unit = 17, // number or 0 for any and in the upper half whether to look at the spawn point, index, UnitEvent
 			Variable = 18, // 0 game or 1 `variables`, Variable or index, 0 bool or 1 int, value
-			Cinematic = 19, // index, event, frame
+			Cinematic = 19, // index of `cinematics`, CinematicEvent, frame that is reached
 		};
 		uint32_t kind = Always;
 		uint32_t args[4] {};
 	};
 	enum VideoEvent : uint32_t { VideoStarted = 0, VideoEnded = 1, VideoSkipped = 2 };
+	enum CinematicEvent : uint32_t { CinematicStarted = 0, CinematicFrame = 1, CinematicEnded = 2, CinematicSkipped = 3, CinematicLoaded = 4 };
 	enum UnitEvent : uint32_t { Loaded = 0, StreamedIn = 1, Unloaded = 2, AllLoaded = 3, InstanceExists = 4 };
 
 	struct Enable { uint32_t node, mode; };
@@ -57,7 +58,7 @@ struct SequencerGraph {
 			Comment = 17,
 			Video = 18, // id
 			Briefing = 19, // id, 0 play, 1 stop or 2 offer the next one, see Briefings
-			Cinematic = 21, // index, command
+			Cinematic = 21, // index of `cinematics`, 0 start, 1 stop, 2, 3 skip, 4 load, 5 with an instance or 6, index of the instance
 			Instance = 23, // index, 0 show or hide, 1 add, 2 remove, 3 of a person; whether to show it
 		};
 		uint32_t kind = Comment;
@@ -82,10 +83,13 @@ struct SequencerGraph {
 	};
 	struct Link { uint32_t instance, number; }; // of an uber object
 
+	struct Cinematic { uint32_t index, unit; }; // in the list of that level
+
 	uint32_t script = 0; // id of the type of its own script, or 0
 	std::vector<uint16_t> functions; // symbols of their names
 	std::vector<uint32_t> instances; // ids
 	std::vector<Link> commands, outputs;
+	std::vector<Cinematic> cinematics;
 	std::vector<uint32_t> variables;
 	bool hasCooldown = false; // cannot start again for some time, or ever
 	float cooldown = 0.f;

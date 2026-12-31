@@ -130,6 +130,15 @@ bool Sequencer::Video(uint32_t id, uint32_t event) { // 0x6D9B00
 	});
 }
 
+bool Sequencer::Cinematic(uint32_t index, uint32_t unit, uint32_t event, uint32_t frame) { // 0x6D9C60
+	return Send([=](const Graph& graph, const Condition& c) {
+		if (c.kind != Condition::Cinematic || c.args[1] != event)
+			return false;
+		auto& cinematic = graph.cinematics[c.args[0]];
+		return cinematic.index == index && cinematic.unit == unit && (event != Graph::CinematicFrame || frame >= c.args[2]);
+	});
+}
+
 bool Sequencer::Unit(uint32_t number, Graph::UnitEvent event) { // 0x6D9BD0
 	return Send([=, this](const Graph& graph, const Condition& c) {
 		return c.kind == Condition::Unit && c.args[2] == event &&
@@ -255,6 +264,8 @@ bool Sequencer::Update(Runner& runner, float seconds) { // 0x6D8B70
 	if (runner.stopped || host.Find(runner.id) != runner.graph)
 		return false;
 	Offer(runner, [this](const Graph& graph, const Condition& c) { // 0x6D9E50, asked each time
+		if (c.kind == Condition::Cinematic) // 0x6D935E
+			return c.args[1] == Graph::CinematicLoaded && host.CinematicLoaded(graph.cinematics[c.args[0]]);
 		if (c.kind != Condition::Unit)
 			return false;
 		return c.args[2] == Graph::AllLoaded ? host.AllLoaded() :

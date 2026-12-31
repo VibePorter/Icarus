@@ -353,10 +353,24 @@ Graphs say what happens in a level one after the other and what each step waits 
 * A level lists its own graphs at +0x154 of the block at unit data +0x144, each with an optional game variable that has to be true or false. Scripts start others: `sequencergraph` 0 to 6 are equal, start, stop, send a symbol, is playing, pause and resume.
 * Works: entries that switch each other on and off, timers, symbols, variables that are bools or ints, uber object outputs and commands, barks and talking to people, level loaded and unloaded, starting and stopping other graphs, the graph's own script, and showing, hiding and removing instances.
 * Conversations (0) came later, see above.
-* Reported once by kind and skipped: animations of people (4), messages and the objective on the screen (5, 6, 11), loading units (7), what people do (8, 9), 16, where people look (20), cinematics (21), what the player can do (22), fades (24), and float variables. Conditions that wait for cinematics never happen, so such graphs stop there.
+* Reported once by kind and skipped: animations of people (4), messages and the objective on the screen (5, 6, 11), loading units (7), what people do (8, 9), 16, where people look (20), what the player can do (22), fades (24), and float variables.
 * Videos (18) cannot be shown. The log names each one, and its start and end are sent anyway, so that the level goes on. This differs from retail.
 * Assumptions: an interrupted bark does not end, a disabled entry for talking to a person still counts as an answer, and a video that is awaited by id has that id (retail compares names).
 
 In `det_sarifhq_rail_tutorial` all eight graphs of the level start, and all 240 of the 467 known graphs that are loaded there are read, with the same checksum of their contents on x64 and Win32. The opening graph `0x7ce6` starts at spawn point `0x5071`, calls its script and comes to video `0x7cf7` and finishes. Two of its functions stop at the missing `gamebase` 34 and 35. 35 broadcasts a text; what listens to it is not known. No mission starts.
+
+### Cinematics
+
+A graph names a cinematic by its index in the list of a level (`UnitData` 0x6C and 0x78) and the id of that level. The file is `art\cinematics\cinstream\<name>.mul`: sound, and cinematic segments. The first segment has the magic number `CINE`, version 13, the number of frames, and who takes part. The others have one frame each: its number from 1, compressed channels, and a text that retail reads but does not show. The last one has the number -1. All 61 files that were checked are like that.
+
+`game/Cinematic.cpp` runs only the time, at 30 frames per second, and tells graphs about it: started, each frame, ended, skipped (ended follows), and loaded, which graphs ask for. A stop also sends ended. At most eight are loaded, as in retail. Scripts use the same ones, with the waits for the start, a time, a time before the end, and the end.
+
+* Nothing is seen or heard: no people, objects, camera or sound. Each start says so on the console. The player is not held and can walk around meanwhile.
+* Retail takes the time from the sound, here it is the time of the game.
+* Commands 2 and 6 are about what is shown and do nothing. Command 5, somebody else in a role, is reported. So the script functions 8 and 9 do nothing.
+* Files are read at once, so one is ready as soon as it is loaded.
+* After a long update the last frame still comes before the end, so no graph misses a frame it waits for.
+
+Tests: `cinematic` (time, events and header), and more in `sequencer`, `level` and `values`. CTest: 43/43 x64 and 45/45 Win32 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off). AddressSanitizer: 40/40 and 42/42. In an offline check of 467 retail graphs every cinematic is in its table, and the eight frames that the opening level waits for are all reached. The game itself was not run.
 
 Tests: `sequencer` (reader, malformed data and runner), and more in `level`, `natives` and `values`. CTest: 40/40 x64 and 42/42 Win32. AddressSanitizer: 37/37 and 39/39. `tools/level_runs.py`, one cycle: 82 of 94 on both widths, the other 12 have an empty picture as before. The graph steps of the New Game trace, standing and walking, are the same on both widths. Not run after this change: two load cycles, the menu modes, and a comparison with retail.

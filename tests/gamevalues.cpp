@@ -27,6 +27,7 @@
 #include "cdcWorld/stream.h"
 #include "cdcWorld/Intro.h"
 #include "cdcWorld/InstanceProcess.h"
+#include "game/Cinematic.h"
 #include "game/script/game/NtSmartScript.h"
 #include "game/DX3Player.h"
 #include "game/dtp/objecttypes/globalplayerinfo.h"
@@ -1152,7 +1153,7 @@ int main() {
         UpdateScriptSounds();
     }
 
-    { // cinematic, which is always as if it could not be loaded
+    { // cinematic, as if none could be loaded
         Values v(game);
         Value none(game.native(CINEMATIC)), copy(game.native(CINEMATIC));
         uint8_t result = 7;
@@ -1173,6 +1174,43 @@ int main() {
             sequence->Process(0.5f);
             CHECK(!sequence->IsActive());
         }
+
+        struct Host : CinematicHost {
+            bool Open(CinematicId, uint32_t& frames) override { frames = 61; return true; }
+            void Started(CinematicId) override {}
+            bool UnitLoaded(uint16_t) override { return true; }
+            void Happened(CinematicId, uint32_t, uint32_t) override {}
+        } host;
+        Cinematics cinematics(host);
+        g_cinematics = &cinematics;
+        const auto state = [&] { return int(game.ask(CINEMATIC, 2, v[CINEMATIC1])) + game.ask(CINEMATIC, 3, v[CINEMATIC1]) + game.ask(CINEMATIC, 4, v[CINEMATIC1]); };
+        const auto wait = [&](uint32_t i, float frames) {
+            std::unique_ptr<NativeSequence> sequence;
+            DataValue arg{};
+            arg.floatValue = frames;
+            game.call(CINEMATIC, i, v[CINEMATIC1], &sequence, arg);
+            return sequence;
+        };
+        game.call(CINEMATIC, 1, v[CINEMATIC1], &result, no); CHECK(result == 0 && state() == 0);
+        CHECK(game.ask(CINEMATIC, 0, v[CINEMATIC1]) && state() == 2 && !game.ask(CINEMATIC, 2, v[CINEMATIC2]));
+        game.call(CINEMATIC, 6, v[CINEMATIC1]); CHECK(state() == 2); // only stops one that plays
+        game.call(CINEMATIC, 1, v[CINEMATIC1], &result, no); CHECK(result == 1 && state() == 2);
+        auto start = wait(12, 0), after = wait(13, 30), before = wait(14, 16), end = wait(15, 0);
+        const auto waiting = [&](float seconds) {
+            int count = 0;
+            for (auto* s : {&start, &after, &before, &end}) {
+                if ((*s)->IsActive()) (*s)->Process(seconds);
+                count += (*s)->IsActive();
+            }
+            return count;
+        };
+        CHECK(waiting(1) == 4);
+        cinematics.Update(0); CHECK(state() == 3 && waiting(0) == 3 && !start->IsActive());
+        cinematics.Update(1); CHECK(waiting(1) == 2 && !after->IsActive());
+        cinematics.Update(.5f); CHECK(waiting(9) == 1 && !before->IsActive()); // no limit once it plays
+        game.call(CINEMATIC, 6, v[CINEMATIC1]); CHECK(state() == 0 && waiting(0) == 0);
+        game.ask(CINEMATIC, 0, v[CINEMATIC1]); game.call(CINEMATIC, 7, v[CINEMATIC1]); CHECK(state() == 0);
+        g_cinematics = nullptr;
     }
 
     { // a sound follows its anchor

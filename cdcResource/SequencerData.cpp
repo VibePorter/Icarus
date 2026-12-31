@@ -53,6 +53,8 @@ struct Reader : GraphReader {
 			return known(condition.args[0]);
 		case C::Output:
 			return condition.args[0] < out.outputs.size();
+		case C::Cinematic:
+			return condition.args[0] < out.cinematics.size();
 		case C::Unit:
 			return !(condition.args[0] >> 16 & 0xFF || condition.args[2] == Graph::InstanceExists) || known(condition.args[1]);
 		case C::Variable:
@@ -77,8 +79,8 @@ struct Reader : GraphReader {
 		uint32_t words = 0;
 		switch (action.kind) {
 		case A::Command: case A::Once: words = 1; break;
-		case A::Line: case A::EnableEntries: case A::Bark: case A::Briefing: case A::Cinematic: words = 2; break;
-		case A::SetVariable: case A::Graph: case A::Instance: words = 3; break;
+		case A::Line: case A::EnableEntries: case A::Bark: case A::Briefing: words = 2; break;
+		case A::SetVariable: case A::Graph: case A::Instance: case A::Cinematic: words = 3; break;
 		case A::CallScript: case A::Video: words = 4; break;
 		default: return true; // without data that is used here
 		}
@@ -98,6 +100,8 @@ struct Reader : GraphReader {
 			return entries(block, 0, action.entries);
 		case A::Command:
 			return action.args[0] < out.commands.size();
+		case A::Cinematic:
+			return action.args[0] < out.cinematics.size() && (action.args[1] != 5 || known(action.args[2]));
 		case A::Graph:
 			action.args[2] = 0;
 			return action.args[1] != 2 || (block.follow(8, address) && symbol(address, action.args[2]));
@@ -180,6 +184,10 @@ struct Reader : GraphReader {
 			out.instances.push_back(block.raw(at));
 			return true;
 		}) && links(0x30, out.commands) && links(0x38, out.outputs) &&
+		list(head, 0x40, head.raw(0x44), 8, [&](const SharedBlock& block, uint32_t at) {
+			out.cinematics.push_back({block.raw(at), uint16_t(block.raw(at + 4))});
+			return true;
+		}) &&
 		list(head, 0x58, head.raw(0x5C), 8, [&](const SharedBlock& block, uint32_t at) {
 			out.variables.push_back(block.raw(at + 4));
 			return true;

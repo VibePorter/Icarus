@@ -3,6 +3,8 @@
 #include <set>
 #include <unordered_map>
 #include "BriefingUpdate.h"
+#include "Cinematic.h"
+#include "CinematicUpdate.h"
 #include "Sequencer.h"
 #include "SequencerUpdate.h"
 #include "cdc/dtp/unitdata.h"
@@ -51,7 +53,6 @@ const char *missingAction(uint32_t kind) {
 	case 8: case 9: return "what somebody does";
 	case 16: return "a change of an instance";
 	case 20: return "where somebody looks";
-	case 21: return "a cinematic";
 	case 22: return "what the player can do";
 	case 24: return "a fade";
 	}
@@ -119,6 +120,8 @@ public:
 	float Random(float min, float max) override { return min + (max - min) * AnimGraphRun::Random(); }
 	bool InstanceExists(uint32_t id) override { return Instance::Find(id); }
 	bool AllLoaded() override { return !STREAM_IsLoading(); }
+
+	bool CinematicLoaded(const Graph::Cinematic& c) override { return g_cinematics->IsLoaded({c.index, uint16_t(c.unit)}); }
 
 	uint32_t SpawnPoint() override {
 		DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
@@ -221,6 +224,18 @@ public:
 				videos.push_back({action.args[0], 0});
 			}
 			return;
+		case Action::Cinematic: { // 0x6DA270
+			auto& cinematic = graph.cinematics[action.args[0]];
+			const CinematicId id {cinematic.index, uint16_t(cinematic.unit)};
+			switch (action.args[1]) {
+			case 0: g_cinematics->Start(id); return;
+			case 1: return g_cinematics->Stop(id);
+			case 2: case 6: return; // about what it shows
+			case 3: return g_cinematics->Skip(id);
+			case 4: g_cinematics->Load(id); return;
+			}
+			return report("somebody else in a cinematic", action.kind | action.args[1] << 8);
+		}
 		case Action::Instance:
 			if (action.args[1] == 0)
 				return SetInstanceVisible(instance(), uint8_t(action.args[2]) != 0);
@@ -271,6 +286,7 @@ void SEQUENCER_Output(uint32_t instance, uint32_t output) { sequencer.Output(ins
 bool SEQUENCER_Talk(uint32_t person, bool& usual) { return sequencer.Talk(person, usual); }
 void SEQUENCER_BarkEnded(uint32_t person, uint32_t event) { sequencer.BarkEnded(person, event); }
 void SEQUENCER_TalkEnded(uint32_t talk) { sequencer.TalkEnded(talk); }
+void SEQUENCER_Cinematic(uint32_t index, uint32_t unit, uint32_t event, uint32_t frame) { sequencer.Cinematic(index, unit, event, frame); }
 
 void SEQUENCER_Update(float seconds) {
 	icarus::video::update(seconds);
@@ -285,6 +301,7 @@ void SEQUENCER_Update(float seconds) {
 		else if (video.updates == 3)
 			sequencer.Video(video.id, SequencerGraph::VideoEnded);
 	std::erase_if(host.videos, [](auto& video) { return video.updates >= 3; });
+	CINEMATIC_Update(seconds);
 	sequencer.Update(seconds);
 	BRIEFING_Update(seconds);
 }
@@ -293,6 +310,7 @@ SequencerHost& SEQUENCER_Host() { return host; }
 
 void SEQUENCER_Destroy() {
 	BRIEFING_Destroy();
+	CINEMATIC_Destroy();
 	sequencer.Reset();
 	host.Clear();
 }

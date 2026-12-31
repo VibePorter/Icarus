@@ -65,10 +65,10 @@ struct UnitData {
 	uint32_t m_scriptTypeID; // 60
 	uint32_t dword64;
 	uint32_t dword68;
-	uint32_t dword6C;
+	uint32_t numCinematics; // 6C
 	uint32_t dword70;
 	uint32_t dword74;
-	uint32_t dword78;
+	const char **cinematics; // 78, their names, see game/Cinematic.h
 	uint32_t dword7C;
 	uint32_t dword80;
 	uint32_t dword84;

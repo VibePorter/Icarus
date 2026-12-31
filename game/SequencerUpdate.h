@@ -22,6 +22,7 @@ void SEQUENCER_Output(uint32_t instance, uint32_t output); // of an uber object
 bool SEQUENCER_Talk(uint32_t person, bool& usual);
 void SEQUENCER_BarkEnded(uint32_t person, uint32_t event);
 void SEQUENCER_TalkEnded(uint32_t talk);
+void SEQUENCER_Cinematic(uint32_t index, uint32_t unit, uint32_t event, uint32_t frame);
 
 void SEQUENCER_Update(float seconds); // once per frame, after the scripts
 void SEQUENCER_Destroy();

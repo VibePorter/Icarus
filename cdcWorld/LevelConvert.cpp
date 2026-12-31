@@ -111,9 +111,21 @@ struct Converter {
 		{
 			UnitData& out = native.unitData;
 			const Block& block = unit;
-			COPY_WORDS(UnitData, dword4, dword140, 0x04, 0x144);
+			COPY_WORDS(UnitData, dword4, dword68, 0x04, 0x6C);
+			COPY_WORDS(UnitData, dword70, dword74, 0x70, 0x78);
+			COPY_WORDS(UnitData, dword7C, dword140, 0x7C, 0x144);
 			COPY_WORDS(UnitData, dword148, startIntro, 0x148, 0x154);
 		}
+		// A level does without its cinematics if their names are malformed
+		const uint32_t numCinematics = unit.raw(0x6C);
+		if (numCinematics && !forEach(record, unit, 0x78, numCinematics, 4, [&](const Block& item, uint32_t) {
+			return item.string(record, 0, native.cinematics.emplace_back());
+		})) {
+			fprintf(stderr, "Level: malformed names of cinematics\n");
+			native.cinematics.clear();
+		}
+		native.unitData.numCinematics = uint32_t(native.cinematics.size());
+		native.unitData.cinematics = native.cinematics.empty() ? nullptr : native.cinematics.data();
 		// The neighbours, 16 bytes each with the name at 12. Nothing else needs them yet.
 		const uint32_t numNeighbours = unit.raw(0x64);
 		const uintptr_t neighbours = unit.address(0x68);

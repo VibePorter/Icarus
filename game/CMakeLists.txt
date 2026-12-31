@@ -22,6 +22,8 @@ target_sources(dxhr PRIVATE
 	PackedVector.cpp
 	PlayerAugmentations.cpp
 	BriefingUpdate.cpp
+	Cinematic.cpp
+	CinematicUpdate.cpp
 	Conversation.cpp
 	Sequencer.cpp
 	SequencerUpdate.cpp

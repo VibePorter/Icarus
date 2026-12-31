@@ -1,4 +1,3 @@
-#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <set>
@@ -7,57 +6,97 @@
 #include "cdcScript/NativeScriptType.h"
 #include "cdcScript/ScriptExec.h"
 #include "cdcScript/ScriptManager.h"
+#include "game/Cinematic.h"
 
-// Icarus cannot play cinematics. The functions do what they do in retail when a cinematic does not
-// load: it never exists, and a script that waits for it goes on after five seconds. Each attempt
-// to load one is reported.
-//
-// TODO: a player. It has to report whether a cinematic exists, is ready (3) and has ended (12 to
-// 15), and handle 6 to 9, which do nothing without one.
+// Scripts play cinematics through game/Cinematic.h, which only runs their time so far. One that does not
+// load never exists, and a script that waits for it goes on after five seconds.
 
 using namespace cdc;
 
 namespace {
 
-using Cinematic = std::pair<uint32_t, uint16_t>; // the index in an object and the id of the object
+using Cinematic = std::pair<uint32_t, uint16_t>; // the index in a level and the id of the level
 
 const Cinematic *get(const void *value) { return *static_cast<const Cinematic* const*>(value); }
-
-bool load(const void *value) { // 0x4D8080
-	if (const Cinematic *cinematic = get(value))
-		fprintf(stderr, "Script: cinematic %u of object %u is skipped, there is no player for it yet\n", cinematic->first, cinematic->second);
-	return false;
-}
+CinematicId idOf(const Cinematic *cinematic) { return {cinematic->first, cinematic->second}; }
+bool exists(const Cinematic *cinematic) { return cinematic && g_cinematics && g_cinematics->IsLoaded(idOf(cinematic)); }
+bool playing(const Cinematic *cinematic) { return cinematic && g_cinematics && g_cinematics->IsPlaying(idOf(cinematic)); }
 
 void returnBool(void *result, bool value) { *static_cast<uint8_t*>(result) = value; }
 
-void loadNow(void *value, int32_t, DataValue*, void *result) { returnBool(result, load(value)); }
-
-void start(void *value, int32_t, DataValue *args, void *result) { // 0x4D8480
-	const bool loadFirst = args[0].int8Value != 0;
-	if (loadFirst)
-		load(value);
-	returnBool(result, loadFirst && get(value)); // also if it did not load
+void load(void *value, int32_t, DataValue*, void *result) { // 0x4D8080
+	const Cinematic *cinematic = get(value);
+	returnBool(result, cinematic && g_cinematics && g_cinematics->Load(idOf(cinematic)));
 }
 
-void no(void*, int32_t, DataValue*, void *result) { returnBool(result, false); }
+void start(void *value, int32_t, DataValue *args, void *result) { // 0x4D8480
+	const Cinematic *cinematic = get(value);
+	const bool can = cinematic && (exists(cinematic) || args[0].int8Value);
+	if (can && g_cinematics)
+		g_cinematics->Start(idOf(cinematic));
+	returnBool(result, can); // also if it did not load
+}
 
-void nothing(void*, int32_t, DataValue*, void*) {}
+void isThere(void *value, int32_t, DataValue*, void *result) { returnBool(result, exists(get(value))); } // 0x4D80D0, 0x4D80F0
+void isPlaying(void *value, int32_t, DataValue*, void *result) { returnBool(result, playing(get(value))); } // 0x4D8520
+
+void no(void*, int32_t, DataValue*, void *result) { returnBool(result, false); }
 
 void equal(void *value, int32_t, DataValue *args, void *result) { // 0x834F40
 	if (const void *other = args[0].nativeValue)
 		returnBool(result, get(value) == get(other));
 }
 
-// Until a moment of the cinematic. Gives up if there is none after a while. 0x4D82F0
+void stopPlaying(void *value, int32_t, DataValue*, void*) { // 0x4D8550
+	if (playing(get(value)))
+		g_cinematics->Stop(idOf(get(value)));
+}
+
+void stop(void *value, int32_t, DataValue*, void*) { // 0x4D8130
+	if (exists(get(value)))
+		g_cinematics->Stop(idOf(get(value)));
+}
+
+void nothing(void*, int32_t, DataValue*, void*) {} // about what it shows
+
+// Until a moment of the cinematic, or its end. Gives up if it does not begin after a while. 0x4D82F0
 class WaitForCinematic final : public NativeSequence {
+public:
+	enum Moment { Started, After, BeforeEnd, Ended };
+	WaitForCinematic(const Cinematic *cinematic, Moment moment, float frames) : cinematic(cinematic), moment(moment), frames(frames) {}
+
+private:
+	const Cinematic *cinematic; // these are never deleted
+	const Moment moment;
+	const float frames;
 	float left = 5.0f;
-	void Process(float seconds) override { left -= seconds; }
-	bool IsActive() override { return left > 0.0f; }
+	bool began = false, done = false;
+
+	void Process(float seconds) override {
+		const bool plays = playing(cinematic);
+		if (!began && !plays) {
+			left -= seconds;
+			done = left <= 0.0f;
+			return;
+		}
+		began = true;
+		if (!plays || moment == Started) {
+			done = true;
+			return;
+		}
+		const float time = g_cinematics->Time(idOf(cinematic));
+		if (moment == After)
+			done = time >= frames;
+		else if (moment == BeforeEnd)
+			done = frames == 0.0f || time >= float(g_cinematics->Length(idOf(cinematic))) - frames; // no time is the start in retail too
+	}
+	bool IsActive() override { return !done; }
 };
 
-void wait(void*, int32_t, DataValue*, void *result) {
-	static_cast<std::unique_ptr<NativeSequence>*>(result)->reset(new WaitForCinematic);
+template<WaitForCinematic::Moment moment, bool hasTime>
+void wait(void *value, int32_t, DataValue *args, void *result) { // 0x4D7F00, 0x4D8180, 0x4D8200, 0x4D7F50
+	const float frames = hasTime ? args[0].floatValue : 0.0f;
+	static_cast<std::unique_ptr<NativeSequence>*>(result)->reset(new WaitForCinematic(get(value), moment, frames > 0.0f ? frames : 0.0f));
 }
 
 class NtCinematic_ScriptType final : public NativeScriptType {
@@ -66,15 +105,22 @@ public:
 
 	bool InitType(ScriptType *scriptType) override {
 		NativeScriptType::InitType(scriptType);
-		InitFunction(0, loadNow);
+		InitFunction(0, load);
 		InitFunction(1, start);
-		for (int32_t query : {2, 3, 4, 10, 11}) // the last two are always false in retail
-			InitFunction(query, no);
+		InitFunction(2, isThere);
+		InitFunction(3, isThere); // whether it is ready, here at once
+		InitFunction(4, isPlaying);
 		InitFunction(5, equal);
-		for (int32_t command : {6, 7, 8, 9})
-			InitFunction(command, nothing);
-		for (int32_t sequence : {12, 13, 14, 15})
-			InitFunction(sequence, wait);
+		InitFunction(6, stopPlaying);
+		InitFunction(7, stop);
+		InitFunction(8, nothing);
+		InitFunction(9, nothing); // with an instance
+		InitFunction(10, no); // always false in retail
+		InitFunction(11, no);
+		InitFunction(12, wait<WaitForCinematic::Started, false>);
+		InitFunction(13, wait<WaitForCinematic::After, true>);
+		InitFunction(14, wait<WaitForCinematic::BeforeEnd, true>);
+		InitFunction(15, wait<WaitForCinematic::Ended, false>);
 		return true;
 	}
 
