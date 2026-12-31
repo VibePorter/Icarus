@@ -2,7 +2,7 @@
 
 What works, what does not, and how sure we are. State of 2026-12-31, on Windows. Plans are in [ROADMAP.md](ROADMAP.md), the next tasks in [NEXT_STEPS.md](../NEXT_STEPS.md).
 
-In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; the level's sequencer graphs run, with briefings, videos and a first version of conversations, and cinematics with their camera, people and objects, but without sound or faces. There are no enemies, weapons, missions that progress or saved games.
+In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; the level's sequencer graphs run, with briefings, videos and a first version of conversations, and cinematics with their camera, people, objects and sound, but without faces. There are no enemies, weapons, missions that progress or saved games.
 
 * **Works**: does what is described and was checked, with tests or in an installed level.
 * **Partly**: useful, but with known gaps.
@@ -89,7 +89,7 @@ Details in [AUDIO](AUDIO.md).
 |---|---|---|
 | Sound effects, music, streams | Partly | miniaudio matches FMOD in synthetic tests. Several sound node types do nothing, music does not fade |
 | Menu sounds | Partly | They start. Nobody has listened to them yet |
-| Cinematics | Partly | Those played in a level run their time, camera, people and objects, and tell graphs and scripts about it: no sound, faces or player. The camera and the people were not tried in the game ([SCRIPTS](SCRIPTS.md)). Videos: boot AMD logo and opening sequencer USM play on DX11; ADX soundtrack channel 0 decodes and plays through XAudio2. Subtitles and other audio tracks are not implemented. See [VIDEO](VIDEO.md) |
+| Cinematics | Partly | Those played in a level run their time, camera, people, objects and sound, and tell graphs and scripts about it: no faces, subtitles or player. None of this was tried in the game ([SCRIPTS](SCRIPTS.md)). Videos: boot AMD logo and opening sequencer USM play on DX11; ADX soundtrack channel 0 decodes and plays through XAudio2. Subtitles and other audio tracks are not implemented. See [VIDEO](VIDEO.md) |
 
 ## Rust
 

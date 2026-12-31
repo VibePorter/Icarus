@@ -116,6 +116,18 @@ static void checkEngineCalls() {
     voices.Update(0);
     CHECK(!ca->paused && !cb->paused && ca->start == 0x1FFFFFFFFull && cb->start == ca->start);
 
+    // Held ones wait, and go on together
+    auto *heldA = static_cast<VoiceImpl*>(a), *heldB = static_cast<VoiceImpl*>(b);
+    heldA->Hold(true), heldB->Hold(true);
+    voices.Update(0);
+    CHECK(ca->paused && cb->paused);
+    ca->start = cb->start = 0;
+    heldA->Hold(false), heldB->Hold(false);
+    voices.Update(0);
+    CHECK(!ca->paused && !cb->paused && ca->start == 0x1FFFFFFFFull && cb->start == ca->start);
+    heldA->Hold(false); // changes nothing
+    CHECK(!ca->paused);
+
     a->setVolumeLeftRight(0.5f, 0.5f);
     CHECK((ca->mix == std::vector<float>{0.5f, 0.5f, 0.5f, 0, 0, 0, 0, 0}) && !ca->positional);
     for (int i = 0; i < 4; ++i) g_microphone.m_viewMatrix.m[i][i] = 1;
@@ -135,7 +147,7 @@ static void checkEngineCalls() {
     ca->events->OnEnd();
     CHECK(a->m_bStoppedFMOD && !b->m_bStoppedFMOD);
     voices.Update(0);
-    CHECK(ca->updates == updates && cb->updates == 5); // an ended voice is left alone
+    CHECK(ca->updates == updates && cb->updates == 7); // an ended voice is left alone
     delete b;
     CHECK(device.stopped == 1 && voices.m_nVoices == 1);
     device.full = true;

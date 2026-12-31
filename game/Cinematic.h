@@ -22,6 +22,8 @@ public:
 	virtual bool Open(CinematicId id, uint32_t& frames) = 0;
 	virtual void Started(CinematicId id) = 0;
 	virtual bool UnitLoaded(uint16_t unit) = 0;
+	// How much of its sound was played. False without sound, or after its end
+	virtual bool SoundTime(CinematicId, float& /*seconds*/) { return false; }
 	// `event` is a CinematicEvent of a sequencer graph. It must not start or stop any
 	virtual void Happened(CinematicId id, uint32_t event, uint32_t frame) = 0;
 	// Those who are in it stay where it leaves them, instead of going back to where they were

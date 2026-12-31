@@ -88,6 +88,17 @@ MultiplexStream *MultiplexStream::CreateSoundStream( // line 2676
 	return nullptr;
 }
 
+MultiplexStream *MultiplexStream::CreateCinematicStream( // 0x5E8E00
+	const char *name
+) {
+	auto stream = new MultiplexStreamImpl();
+	if (stream->Init(kCinematicStream, 100, name))
+		return stream;
+
+	// TODO: cleanup
+	return nullptr;
+}
+
 MultiplexStream *MultiplexStream::CreateMusicStream( // line 2729
 	const char *name
 ) {

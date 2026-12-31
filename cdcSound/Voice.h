@@ -51,6 +51,7 @@ public:
 		SoundTypes::Controls *controls,
 		SoundTypes::Controls3d *controls3d);
 	void setVolumeLeftRight(float, float);
+	void Hold(bool held); // stands still. Those that go on in the same frame do so together
 	UpdateCode Update();
 	float Update3D(float& directOcclusion, float& reverbOcclusion);
 	~VoiceImpl();
@@ -62,6 +63,7 @@ public:
 	SoundTypes::Controls3d *m_controls3d = nullptr; // 20
 	bool m_bPreventVol0Virtual = false; // 25
 	bool m_bStoppedFMOD = false; // 26
+	bool m_held = false;
 
 	friend class VoiceCollection;
 };

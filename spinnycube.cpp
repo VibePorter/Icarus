@@ -1821,6 +1821,7 @@ int spinnyCube(HWND window,
 		renderViewport.nearz = cameraManager.getNearPlane();
 
 		gameTrackerX.seconds = gamePaused ? 0.f : bootVideoSmoke ? 1/30.f : smoke ? 1/180.f : frameSeconds; // the smoke run has to draw the same frames each time
+		CINEMATIC_SetPaused(gamePaused);
 		if (!gamePaused) { cdc::ScriptManager::s_instance->Process(gameTrackerX.seconds);
 		SCENARIO_Update();
 		BRIEFING_UseCommentary(settings.value("Commentary") != 0);

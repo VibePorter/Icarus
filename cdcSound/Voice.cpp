@@ -37,6 +37,12 @@ void VoiceImpl::setVolumeLeftRight(float left, float right) {
 		0.f, 0.f);
 }
 
+void VoiceImpl::Hold(bool held) {
+	m_held = held;
+	if (held && !m_bStoppedFMOD)
+		m_channel->SetPaused(true); // VoiceCollection::Update starts it again
+}
+
 Voice::UpdateCode VoiceImpl::Update() { // 498
 	if (m_bStoppedFMOD)
 		return kNormal;
@@ -48,7 +54,7 @@ Voice::UpdateCode VoiceImpl::Update() { // 498
 	bool isVirtual = m_channel->IsVirtual();
 	bool isPaused = m_channel->IsPaused();
 	// TODO
-	if (isPaused) {
+	if (isPaused && !m_held) {
 		if (isVirtual)
 			return kSyncStalled;
 		else

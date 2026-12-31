@@ -12,6 +12,7 @@
 #include "cdcFile/FileHelpers.h"
 #include "cdcFile/FileUserBufferReceiver.h"
 #include "cdcResource/Resolve.h"
+#include "cdcSound/CinematicSound.h"
 #include "cdcResource/SequencerData.h"
 #include "cdcResource/ResolveObject.h"
 #include "cdcObjects/UberObject.h"
@@ -82,6 +83,7 @@ struct Playing final : CinematicSource {
 	std::string path;
 	ResolveObject *resource = nullptr; // with the ids of the objects, and later their models and animations
 	CinematicStream stream;
+	std::unique_ptr<CinematicSound> sound; // null without
 	std::vector<uint32_t> ids;
 	std::vector<std::vector<uint32_t>> boneIds; // of each actor
 	std::vector<Body> bodies;
@@ -258,7 +260,13 @@ struct Playing final : CinematicSource {
 	}
 };
 
-std::vector<std::unique_ptr<Playing>> playing; // in the order in which they were loaded
+// Not destroyed at the end of the program, when the audio is already gone
+auto& playing = *new std::vector<std::unique_ptr<Playing>>; // in the order in which they were loaded
+struct Tail {
+	CinematicId id;
+	std::unique_ptr<CinematicSound> sound;
+};
+auto& tails = *new std::vector<Tail>; // sounds that are longer than their picture, and end by themselves (0x604460)
 CinematicView view;
 bool hasView = false;
 
@@ -281,6 +289,8 @@ void dropOver() {
 		if (g_cinematics->IsLoaded(p->id))
 			return false;
 		p->ReleaseAll();
+		if (p->sound && !p->skipped && p->frame >= p->stream.frames - 1)
+			tails.push_back({p->id, std::move(p->sound)});
 		return true;
 	});
 }
@@ -308,15 +318,26 @@ class Host final : public CinematicHost {
 			cinematic->resource = ResolveObject::create(resource.c_str(), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, FileRequest::NORMAL);
 		else
 			cinematic->Report("has no resource, so it isn't moved to its place and shows nobody");
+		cinematic->sound = CinematicSound::Open(name);
+		if (!cinematic->sound)
+			fprintf(stderr, "Cinematic: %s has no usable sound\n", path.c_str());
 		dropOver(); // the same one can still be here if it was just stopped
+		std::erase_if(tails, [&](auto& tail) { return tail.id == id; });
 		playing.push_back(std::move(cinematic));
 		return true;
 	}
 
 	void Started(CinematicId id) override {
 		const char *name = nameOf(id);
-		fprintf(stderr, "Cinematic: %s takes %.1f s. Its sound and faces are not implemented\n",
+		fprintf(stderr, "Cinematic: %s takes %.1f s. Faces are not implemented\n",
 			name ? name : "?", float(g_cinematics->Length(id) - 1) / Cinematics::framesPerSecond);
+		if (Playing *p = find(id); p && p->sound)
+			p->sound->Play();
+	}
+
+	bool SoundTime(CinematicId id, float& seconds) override {
+		Playing *p = find(id);
+		return p && p->sound && p->sound->GetTime(seconds);
 	}
 
 	bool UnitLoaded(uint16_t unit) override {
@@ -361,6 +382,10 @@ const bool registered = (g_cinematics = &cinematics, g_poseInstance = pose, true
 void CINEMATIC_Update(float seconds) {
 	cinematics.Update(seconds);
 	dropOver();
+	std::erase_if(tails, [](auto& tail) {
+		const StreamUnit *unit = STREAM_GetStreamUnitWithID(tail.id.unit);
+		return !unit || unit->used != 2 || !tail.sound->IsPlaying();
+	});
 	hasView = false;
 	for (auto& p : playing) { // the last one with a camera wins, 0x47D300
 		p->Place(); // its resource can arrive before the start
@@ -389,5 +414,14 @@ const CinematicView *CINEMATIC_GetView() { return hasView ? &view : nullptr; }
 void CINEMATIC_Destroy() {
 	cinematics.Reset();
 	playing.clear();
+	tails.clear();
 	hasView = false;
+}
+
+void CINEMATIC_SetPaused(bool paused) {
+	for (auto& p : playing)
+		if (p->sound)
+			p->sound->Hold(paused);
+	for (auto& tail : tails)
+		tail.sound->Hold(paused);
 }

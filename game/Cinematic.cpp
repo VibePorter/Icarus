@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include "Cinematic.h"
 #include "cdcResource/SequencerData.h"
 
@@ -76,8 +77,17 @@ void Cinematics::Update(float seconds) {
 			continue;
 		}
 		const bool first = !cinematic.frame;
-		if (!first)
+		if (!first) {
+			// The sound tells the time, and after its end the clock goes on (0x5E7120, 0x5FAE70). Its position
+			// moves in steps, which would show in the picture, so small differences are made up for slowly.
+			const float before = cinematic.seconds;
 			cinematic.seconds += seconds;
+			float sound;
+			if (host.SoundTime(id, sound)) {
+				const float ahead = sound - cinematic.seconds;
+				cinematic.seconds = std::max(before, cinematic.seconds + (std::fabs(ahead) > .1f ? ahead : ahead * .1f));
+			}
+		}
 		const uint32_t last = cinematic.frames - 1;
 		const float now = cinematic.seconds * framesPerSecond;
 		if (cinematic.frame == last && now >= float(last)) {

@@ -40,6 +40,7 @@ public:
 	static void SetSoundDirectory(const char *dir);
 	static void SetCinematicDirectory(const char *dir);
 	static MultiplexStream *CreateSoundStream(const char *name, uint8_t priority);
+	static MultiplexStream *CreateCinematicStream(const char *name);
 	static MultiplexStream *CreateMusicStream(const char *name);
 
 	inline void Play() override;

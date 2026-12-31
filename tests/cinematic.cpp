@@ -29,6 +29,8 @@ struct Game : CinematicHost {
         if (event == G::CinematicFrame) log += "@" + std::to_string(frame);
         log += " ";
     }
+    float sound = -1; // no sound
+    bool SoundTime(CinematicId, float& seconds) override { seconds = sound; return sound >= 0; }
     std::string take() { std::string r; std::swap(r, log); return r; }
 };
 
@@ -157,6 +159,36 @@ struct File : CinematicSource {
     }
     bool open(CinematicStream& s) { return s.Open(*this, uint32_t(bytes.size())); }
 };
+
+static void sound() {
+    Game game;
+    Cinematics c(game);
+    const CinematicId one{1, 114};
+    auto time = [&] { return c.Time(one) / Cinematics::framesPerSecond; };
+    auto close = [](float a, float b) { return std::fabs(a - b) < 1e-4f; };
+    game.sound = 0;
+    CHECK(c.Start(one));
+    c.Update(.5f);
+    CHECK(time() == 0);
+    game.sound = .52f; // a small difference is made up for slowly
+    c.Update(.5f);
+    CHECK(close(time(), .502f));
+    game.sound = .8f; // a large one at once
+    c.Update(.02f);
+    CHECK(close(time(), .8f));
+    game.sound = .2f; // the time never goes back, it waits
+    c.Update(.02f);
+    CHECK(close(time(), .8f));
+    game.sound = .82f;
+    c.Update(.02f);
+    CHECK(close(time(), .82f));
+    game.sound = -1; // over before the picture
+    c.Update(.5f);
+    CHECK(close(time(), 1.32f) && c.IsPlaying(one));
+    game.take();
+    c.Update(1), c.Update(1);
+    CHECK(game.take() == "1:1@60 1:2 " && !c.IsPlaying(one));
+}
 
 static bool near(float a, float b) { return std::fabs(a - b) < 1e-3f; }
 static bool at(const CinematicView& v, float x, float y, float z) { return near(v.position.x, x) && near(v.position.y, y) && near(v.position.z, z); }
@@ -391,6 +423,7 @@ static void ids() {
 }
 
 int main() {
+    sound();
     running();
     camera();
     place();
