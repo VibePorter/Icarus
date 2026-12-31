@@ -18,6 +18,7 @@ target_sources(dxhr PRIVATE
 
 if (ENABLE_IMGUI)
 	target_sources(dxhr PRIVATE
+		DeviceScreen.cpp
 		ObjectivesView.cpp
 		Movie/EngineMenu.cpp
 		FakeScaleform/mainmenu.cpp

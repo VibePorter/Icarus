@@ -9,6 +9,7 @@ target_sources(dxhr PRIVATE
 
 	MaterialConvert.cpp
 	MeshData.cpp
+	MeshTriangles.cpp
 	TerrainConvert.cpp
 
 	drawables/PCDX11ClearDrawable.cpp

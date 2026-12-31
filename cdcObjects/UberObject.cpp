@@ -459,6 +459,15 @@ bool UberObjectComposite::OpenScreen(uint32_t index, int32_t screen) { // 0x708B
 	return true;
 }
 
+const dtp::UberObjectProp::SectionProp *UBEROBJECT_GetSectionProp(uint32_t object, uint32_t section, uint32_t& instance) {
+	auto *composite = UberObjectComposite::Get(Instance::Find(object));
+	Instance *part = composite ? composite->GetSection(section) : nullptr;
+	if (!part)
+		return nullptr;
+	instance = uint32_t(part->introUniqueID);
+	return &static_cast<dtp::UberObjectProp*>(Instance::Find(object)->object->data)->sectionList[section];
+}
+
 void UBEROBJECT_LeaveScreen(uint32_t object, uint32_t section, uint32_t trigger) {
 	SCREEN_Close(object, section);
 	if (auto *composite = UberObjectComposite::Get(Instance::Find(object))) {

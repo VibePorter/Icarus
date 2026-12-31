@@ -123,7 +123,11 @@ struct UberObjectProp {
 		uint8_t padBC[0xE8-0xBC];
 		uint32_t isAttached; // E8, it moves with another section. Known from shipped objects only
 		uint32_t attachedTo; // EC
-		uint8_t padF0[0x120-0xF0]; // the bone seems to be at F4
+		uint8_t padF0[0x110-0xF0]; // the bone seems to be at F4
+		uint32_t cameraBone; // 110, where the camera is while the player uses its screen. 0x6A1C50
+		uint32_t fovBone; // 114, how far it is from the next one along x tells the field of view
+		uint32_t fovOriginBone; // 118
+		uint8_t pad11C[0x120-0x11C];
 		Use use; // 120, that of the object counts if there is none
 		uint8_t pad148[0x2F0-0x148];
 	};

@@ -3,6 +3,7 @@
 #include "PauseSession.h"
 #include <d3d11.h>
 #include <array>
+#include <functional>
 #include <string>
 #include "config.h"
 namespace icarus::movie {
@@ -27,6 +28,8 @@ class EngineMenu {
     std::array<double,3> lastHealth{};
     std::set<std::string> reported; // missing services, functions and movies already named
     double pointerX=0,pointerY=0;
+    std::function<bool(float,float,float*)> worldPointer;
+    ID3D11ShaderResourceView* shown=nullptr;
 public:
     EngineMenu();
     ~EngineMenu();
@@ -45,6 +48,11 @@ public:
     std::string missionDetailText();
     std::vector<std::string> missionRowTitles(); // top to bottom
     void message(uint32_t,uintptr_t,intptr_t);
+    // Shows the movie on something in the world. `pointer` gets a place of the window from 0,0 to 1,1, and returns
+    // where that is on the movie. Without it the movie is shown in the middle of the window
+    using Pointer=std::function<bool(float x,float y,float uv[2])>;
+    void showInWorld(Pointer pointer){worldPointer=std::move(pointer);}
+    ID3D11ShaderResourceView* image()const; // null before the first draw
     void draw(double seconds);
 private:
     bool startKeypad();

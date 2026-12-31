@@ -38,6 +38,8 @@ void UBEROBJECT_Use(const UberObjectTarget& target);
 
 // From the screen of a section, which is closed. Triggers are those of UberObjectState::ScreenTrigger
 void UBEROBJECT_LeaveScreen(uint32_t object, uint32_t section, uint32_t trigger);
+// Null if it isn't there, else also the id of the section's instance
+const dtp::UberObjectProp::SectionProp *UBEROBJECT_GetSectionProp(uint32_t object, uint32_t section, uint32_t& instance);
 
 class UberObjectComposite : public ObjState, private UberObjectHost {
 	Instance *instance; // 54

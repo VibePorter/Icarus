@@ -107,6 +107,7 @@ struct Writer {
             part.put(m + 0x10, bits(motion.speed)), part.put(m + 0x14, bits(motion.acceleration));
         });
         if (s.attachedTo >= 0) part.put(at + 0xE8, 1), part.put(at + 0xEC, uint32_t(s.attachedTo));
+        part.put(at + 0x110, 7), part.put(at + 0x114, 8), part.put(at + 0x118, 9);
         part.put(at + 0x2EC, 0xCAFE);
     }
     void queries(uint32_t at, const std::vector<std::optional<Query>>& list) {
@@ -575,6 +576,8 @@ static void motions() {
     auto& section = l.prop->sectionList[0];
     CHECK(section.numMotions == 2 && section.motions[1].bone == 3 && section.motions[1].axis == 1 && !section.isAttached);
     CHECK(l.prop->sectionList[1].isAttached && !l.prop->sectionList[1].attachedTo && !l.prop->sectionList[1].numMotions);
+
+    CHECK(section.cameraBone == 7 && section.fovBone == 8 && section.fovOriginBone == 9);
 
     auto lift = MotionPath::Make(section, 0, 0, nullptr);
     CHECK(lift.from == 0.f && lift.to == 100.f && lift.speed == 20.f && lift.acceleration == 10.f && lift.deceleration == 10.f);

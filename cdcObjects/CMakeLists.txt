@@ -3,6 +3,7 @@ target_sources(dxhr PRIVATE
 	ObjectManager.cpp
 	ObjectTracker.cpp
 	ObjectScreen.cpp
+	ScreenView.cpp
 	SectionMotion.cpp
 	UberObject.cpp
 	UberObjectConvert.cpp

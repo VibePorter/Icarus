@@ -102,7 +102,7 @@ bool EngineMenu::startKeypad(){
 }
 EngineMenu::Placement EngineMenu::placement(double width,double height)const{
     double stageWidth=1280,stageHeight=720,part=1;
-    if(keypad){ // made for the device itself, so it is a square. TODO: retail shows it on the model
+    if(keypad){ // made for the device itself, so it is a square. Only used if that has no place for it, see DeviceScreen
         const auto& bounds=player.file().bounds;
         if(bounds[1]>bounds[0]&&bounds[3]>bounds[2]){stageWidth=(double(bounds[1])-bounds[0])/20;stageHeight=(double(bounds[3])-bounds[2])/20;}
         part=.8;
@@ -114,7 +114,7 @@ void EngineMenu::message(uint32_t message,uintptr_t wparam,intptr_t lparam){
 #ifdef _WIN32
     if(!ready)return;if(message==WM_KILLFOCUS){if(pauseSession)pauseSession->releaseInput();return;}MovieInput input;
     if(message==WM_KEYDOWN||message==WM_SYSKEYDOWN||message==WM_KEYUP||message==WM_SYSKEYUP){input.kind=message==WM_KEYDOWN||message==WM_SYSKEYDOWN?MovieInput::KeyDown:MovieInput::KeyUp;input.code=unsigned(wparam);}
-    else if(message==WM_MOUSEMOVE||message==WM_LBUTTONDOWN||message==WM_LBUTTONUP){input.kind=message==WM_MOUSEMOVE?MovieInput::MouseMove:message==WM_LBUTTONDOWN?MovieInput::MouseDown:MovieInput::MouseUp;auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);if(place.width<=0||place.height<=0)return;pointerX=(GET_X_LPARAM(lparam)-place.x)*place.stageWidth/place.width;pointerY=(GET_Y_LPARAM(lparam)-place.y)*place.stageHeight/place.height;input.x=pointerX;input.y=pointerY;}
+    else if(message==WM_MOUSEMOVE||message==WM_LBUTTONDOWN||message==WM_LBUTTONUP){input.kind=message==WM_MOUSEMOVE?MovieInput::MouseMove:message==WM_LBUTTONDOWN?MovieInput::MouseDown:MovieInput::MouseUp;auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);if(place.width<=0||place.height<=0)return;pointerX=(GET_X_LPARAM(lparam)-place.x)*place.stageWidth/place.width;pointerY=(GET_Y_LPARAM(lparam)-place.y)*place.stageHeight/place.height;if(worldPointer){float uv[2]{-1,-1};if(!worldPointer(GET_X_LPARAM(lparam)/viewport->Size.x,GET_Y_LPARAM(lparam)/viewport->Size.y,uv))uv[0]=uv[1]=-1;pointerX=uv[0]*place.stageWidth;pointerY=uv[1]*place.stageHeight;}input.x=pointerX;input.y=pointerY;}
     else if(message==WM_MOUSEWHEEL){input.kind=MovieInput::MouseWheel;input.wheel=GET_WHEEL_DELTA_WPARAM(wparam)/WHEEL_DELTA;input.x=pointerX;input.y=pointerY;}else return;
     if(pauseSession&&pauseSession->showing()&&input.kind==MovieInput::KeyDown&&(input.code==13||input.code==65)&&(lparam&(intptr_t(1)<<30)))return;
     if(pauseSession&&!pauseSession->allowInput(input))return;
@@ -132,6 +132,7 @@ bool EngineMenu::pumpPause(){
     if(action==PauseSession::Action::ReturnToTitle)Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::ReturnToTitle);
     return true;
 }
+ID3D11ShaderResourceView* EngineMenu::image()const{return shown;}
 void EngineMenu::draw(double seconds){
     if(!ready)return;
     if(subtitleHud&&subtitle.empty()&&(subtitleQuiet+=seconds)>.5)return; // faded out
@@ -146,7 +147,10 @@ void EngineMenu::draw(double seconds){
     RasterImage image;if(!player.render(1280,720,image,error)){std::fprintf(stderr,"Movie menu render: %s\n",error.c_str());ready=false;return;}
     D3D11_MAPPED_SUBRESOURCE mapped{};if(FAILED(context->Map(texture,0,D3D11_MAP_WRITE_DISCARD,0,&mapped))){error="UI presentation texture upload failed";ready=false;return;}for(unsigned y=0;y<image.height;++y)std::memcpy(static_cast<char*>(mapped.pData)+size_t(y)*mapped.RowPitch,image.rgba.data()+size_t(y)*image.width*4,size_t(image.width)*4);context->Unmap(texture,0);
     }
+    shown=presentation;
+    if(!worldPointer){
     auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);const ImVec2 start{viewport->Pos.x+float(place.x),viewport->Pos.y+float(place.y)};auto* drawList=modal?ImGui::GetForegroundDrawList():ImGui::GetBackgroundDrawList();if(!overlay||keypad)drawList->AddRectFilled(viewport->Pos,{viewport->Pos.x+viewport->Size.x,viewport->Pos.y+viewport->Size.y},keypad?IM_COL32(0,0,0,130):IM_COL32_BLACK);drawList->AddImage(presentation,start,{start.x+float(place.width),start.y+float(place.height)});
+    }
     // What the movie asks for and does not get, each named once.
     auto missing=[&](const char* what,const auto& names){for(const auto& name:names)if(reported.insert(what+name).second)std::fprintf(stderr,"Movie menu: %s %s\n",what,name.c_str());};
     missing("no such service:",player.host.unsupported);missing("no such function:",player.report.missingCallables);missing("movie not loaded:",player.report.missingMovies);missing("no such frame label:",player.report.missingLabels);

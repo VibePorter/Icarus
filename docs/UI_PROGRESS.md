@@ -788,11 +788,26 @@ The movie player needed some fixes for it: frame labels ignore the case, a
 `goto` without a target does nothing, a clip as text is its path, fonts of
 imported libraries, and the face, letter spacing and kerning of HTML text.
 
-Differs from retail, which draws the screen on the device: ours is a square in
-front of a dimmed picture. Hacking is missing, and so are all other screens of
-devices, such as computers. A build without ImGui closes a screen at once.
+As in retail the movie is on the device itself and the camera moves in front of
+it (game/ui/DeviceScreen.cpp, 0x6A1C50). SectionProp says where: + 0x110 is the
+bone of the camera, which looks along its -y, and the distance between the bones
++ 0x114 and + 0x118 along x is the field of view, 1 cm for each degree (0x6A4CF0).
+For the keypad of Sarif HQ that is about a metre away with 50 degrees. The
+movie is instance texture 1 of the materials that ask for it. The mouse is a ray
+at the triangles with these materials, whose texture coordinates say what it
+points at (cdcObjects/ScreenView.cpp, cdcRender/MeshTriangles.cpp). If an object
+has no such bones or material, the movie is a square in the window and the
+console says so.
 
-Checks: `uber_objects`, `dtp_layout`, `movie_startup` and `movie_script` have synthetic
-cases. A temporary probe ran the installed movie: a wrong code was refused and
+Differs from retail: the camera takes 0.4 s, a made-up time, the mouse doesn't
+turn it, and bones that move the screen on its model aren't followed. Hacking is
+missing, and so are all other screens of devices, such as computers. A build
+without ImGui closes a screen at once.
+
+Checks: `uber_objects`, `dtp_layout`, `device_screen`, `movie_startup` and `movie_script`
+have synthetic cases. The movie on the device has not been seen in the game yet:
+CTest passed 48/48 on x64 and 50/50 on Win32, AddressSanitizer 44/44 and 46/46
+(MSVC 19.44, RelWithDebInfo, Rust off).
+A temporary probe ran the installed movie: a wrong code was refused and
 0451 accepted, and 14 pictures of the main and pause menu are the same as
 before. For the game itself see [GAMEPLAY](GAMEPLAY.md).

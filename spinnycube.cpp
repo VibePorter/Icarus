@@ -70,6 +70,7 @@
 #include "game/ui/Scaleform/ScaleformManager.h"
 #include "game/ui/Scaleform/ScaleformMovieInstance.h"
 #if ENABLE_IMGUI
+#include "game/ui/DeviceScreen.h"
 #include "game/ui/DisplayAdjustment.h"
 #include "game/ui/Movie/EngineMenu.h"
 #include "game/ui/ObjectivesView.h"
@@ -1333,6 +1334,7 @@ int spinnyCube(HWND window,
 	std::unique_ptr<icarus::movie::EngineMenu> hudSubtitles;
 	std::unique_ptr<icarus::movie::EngineMenu> keypadMovie; // open while the player uses a keypad
 	std::pair<uint32_t, uint32_t> keypadOwner; // object and section
+	DeviceScreen deviceScreen; // the same keypad in the world
 	bool hudAttempted=false;
 	bool healthHudReported=false;
     bool objectivesOpen=false,objectivesFallback=false,objectivesPreviousMouseLook=true;
@@ -2045,10 +2047,25 @@ int spinnyCube(HWND window,
 
 		// Everything above depends on where the player looks, only what is seen and heard on the cinematic
 		cdc::Vector eyes = camera.cameraPosition;
+#if ENABLE_IMGUI
+		if (mainMenuActive)
+			deviceScreen.ResetCamera();
+#endif
 		if (const CinematicView *cinematic = mainMenuActive ? nullptr : CINEMATIC_GetView()) {
 			viewMatrix = cinematic->matrix;
 			eyes = cinematic->position;
 			renderViewport.fov = cinematic->VerticalFov(renderViewport.aspect);
+#if ENABLE_IMGUI
+			deviceScreen.ResetCamera();
+		} else if (!mainMenuActive) {
+			deviceScreen.Update(gamePaused ? 0.f : float(frameSeconds));
+			if (deviceScreen.Camera().IsAway()) {
+				const CinematicView shown = deviceScreen.Camera().View({viewMatrix, eyes, SCREEN_HorizontalFov(renderViewport.fov, renderViewport.aspect)});
+				viewMatrix = shown.matrix;
+				eyes = shown.position;
+				renderViewport.fov = shown.VerticalFov(renderViewport.aspect);
+			}
+#endif
 		}
 
 		renderDevice->resetRenderLists(1.f/60);
@@ -2818,7 +2835,7 @@ int spinnyCube(HWND window,
         // The keypad that the player uses. The world goes on behind it
         const ObjectScreen* screen=mainMenuActive?nullptr:SCREEN_Get();
         if(keypadMovie&&(!screen||keypadOwner!=std::make_pair(screen->object,screen->section))){
-            keypadMovie.reset();mouseKeyboard->setCursorGrab(mouseLook);
+            deviceScreen.Close();keypadMovie.reset();mouseKeyboard->setCursorGrab(mouseLook);
         }
         if(screen&&!gamePaused){
             uint32_t trigger=0;
@@ -2826,16 +2843,21 @@ int spinnyCube(HWND window,
 #ifdef _WIN32
             if(!keypadMovie){
                 keypadOwner=owner;keypadMovie=std::make_unique<icarus::movie::EngineMenu>();
-                if(keypadMovie->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings,nullptr,screen))mouseKeyboard->setCursorGrab(false);
+                if(keypadMovie->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings,nullptr,screen)){
+                    mouseKeyboard->setCursorGrab(false);
+                    if(deviceScreen.Open(renderDevice,screen->object,screen->section,SCREEN_HorizontalFov(renderViewport.fov,renderViewport.aspect)))
+                        keypadMovie->showInWorld([&](float x,float y,float uv[2]){return deviceScreen.Point(renderViewport.aspect,x,y,uv);});
+                }
             }
             keypadMovie->draw(frameSeconds);
+            deviceScreen.SetImage(keypadMovie->image());
             trigger=keypadMovie->screenTrigger;
             if(!trigger&&(!keypadMovie->active()||CINEMATIC_GetView()||GAME_IsPlayerLocked()||deadSeconds>0.f))trigger=UberObjectState::ScreenClosed;
 #else
             trigger=UberObjectState::ScreenClosed; // TODO: the movies get no input here
 #endif
             if(trigger){
-                keypadMovie.reset();mouseKeyboard->setCursorGrab(mouseLook);
+                deviceScreen.Close();keypadMovie.reset();mouseKeyboard->setCursorGrab(mouseLook);
                 UBEROBJECT_LeaveScreen(owner.first,owner.second,trigger);
             }
         }
@@ -3784,6 +3806,9 @@ int spinnyCube(HWND window,
 	}
 end:
 	icarus::video::shutdown();
+#if ENABLE_IMGUI
+	deviceScreen.Close();
+#endif
     if(!settingsStore.flush())std::fprintf(stderr,"Settings save: %s\n",settingsStore.error.c_str());
 #if ENABLE_IMGUI 
 	ImGui_ImplDX11_Shutdown();
