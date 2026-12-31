@@ -162,7 +162,7 @@ if(ICARUS_TESTS)
     # Anchors, markers and sounds of scripts, with sounds on the silent audio device
     add_executable(value_checks gamevalues.cpp ../3rdParty/miniz/miniz.c ../game/script/game/NsUberObjectBase.cpp ../cdcObjects/UberObjectState.cpp ../game/script/game/Anchor.cpp ../game/script/game/GameValues.cpp
         ../game/script/game/NtSound.cpp ../game/script/game/NtCinematic.cpp ../game/Cinematic.cpp ../game/script/game/NtMusic.cpp ../cdcWorld/InstanceMarkers.cpp
-        ../game/script/game/NtSmartScript.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/DX3Player.cpp ../game/PlayerAugmentations.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
+        ../game/script/game/NtSmartScript.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/GameState.cpp ../game/DX3Player.cpp ../game/PlayerAugmentations.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
         ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp ../cdcCollide/Collide.cpp ../game/script/game/NtActorSensor.cpp ../game/script/game/NsTriggerVolume.cpp
         ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexWave.cpp
         ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp

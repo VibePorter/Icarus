@@ -870,6 +870,7 @@ static void checkStream() {
     CHECK(intros[1].objectListIndex == 2);
     checkExtraData(intros);
 
+    CHECK(STREAM_LevelExists("other") && !STREAM_LevelExists("missing") && !STREAM_LevelExists("") && !STREAM_LevelExists(nullptr));
     for (auto name : {"broken", "missing"}) {
         if (!native && *name == 'b') continue; // x86 does not check
         for (int i = 0; i < 2; ++i) {
@@ -903,6 +904,15 @@ static void checkStream() {
         STREAM_DumpUnit(unit, false);
         STREAM_FreeResources();
         CHECK(!getByObjectListIndex(2)->resolveObject);
+        for (uint32_t wanted : {100u, 101u, 999u}) { // or the one that is asked for, if it is there
+            STREAM_SetSpawnPoint(wanted);
+            unit = STREAM_LevelLoadAndInit(named ? "named" : "first");
+            const auto* spawn = unit ? STREAM_GetSceneSpawn(*unit) : nullptr;
+            CHECK(spawn && spawn->uniqueID == (wanted == 999 ? 100u + named : wanted));
+            STREAM_DumpUnit(unit, false);
+            STREAM_FreeResources();
+        }
+        STREAM_SetSpawnPoint(0);
         GarbageCollector::s_instance->Collect();
     }
     CHECK(!GarbageCollector::s_instance->NumObjects());

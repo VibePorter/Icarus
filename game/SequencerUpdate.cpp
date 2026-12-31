@@ -5,11 +5,13 @@
 #include "BriefingUpdate.h"
 #include "Cinematic.h"
 #include "CinematicUpdate.h"
+#include "GameState.h"
 #include "Sequencer.h"
 #include "SequencerUpdate.h"
 #include "cdc/dtp/unitdata.h"
 #include "cdcAnim/AnimGraphRun.h"
 #include "cdcNative/game/NsInstance.h"
+#include "cdcSound/AudioMix.h"
 #include "cdcObjects/UberObject.h"
 #include "cdcResource/DTPTypes.h"
 #include "cdcResource/ScriptSection.h"
@@ -32,13 +34,6 @@ using namespace cdc;
 
 namespace {
 
-// Their scripts extend gamebase or quest, which have no objects otherwise
-class NsGraphScript final : public NsGameBase {
-public:
-	explicit NsGraphScript(ScriptType *type) : NsGameBase(type) {}
-	void OnSequences() override { ScriptManager::s_instance->AddActiveObject(this); }
-};
-
 class Script final : public SequencerScript {
 public:
 	GCPtr<ScriptObject> object;
@@ -53,9 +48,6 @@ const char *missingAction(uint32_t kind) {
 	case 7: return "loading other units";
 	case 8: case 9: return "what somebody does";
 	case 16: return "a change of an instance";
-	case 20: return "where somebody looks";
-	case 22: return "what the player can do";
-	case 24: return "a fade";
 	}
 	return "unknown";
 }
@@ -137,7 +129,7 @@ public:
 			return nullptr;
 		}
 		auto script = std::make_unique<Script>();
-		script->object = new NsGraphScript(type);
+		script->object = new NsGameObject(type);
 		script->object->Start();
 		return script;
 	}
@@ -258,6 +250,32 @@ public:
 				return;
 			}
 			return report("a change of a person", action.kind | action.args[1] << 8);
+		case Action::Person: // 0x6DA860
+			if (action.args[1] == 1) // TODO: with what is attached to them, and for good. 0x780430
+				return RemoveInstance(instance());
+			return report(action.args[1] == 0 ? "turning a person to somebody" : action.args[1] == 3 ? "the way of a person" :
+				"what the health of a person is told", action.kind | action.args[1] << 8);
+		case Action::Player: // 0x6DA9F0
+			switch (action.args[0]) {
+			case Action::MoveTo:
+				if (action.args[1] < graph.instances.size())
+					GAME_MovePlayer(graph.instances[action.args[1]]);
+				return;
+			case Action::Input: return GAME_LockPlayer(!uint8_t(action.args[1]));
+			case Action::Visible: return; // the player is never drawn
+			}
+			return report(action.args[0] == Action::Protect ? "whether the player can be hurt" :
+				action.args[0] == Action::ResetEffects ? "ending the effects on the player" :
+				action.args[0] == Action::ResetActions ? "ending what the player does" : "a command for the player",
+				action.kind | action.args[0] << 8);
+		case Action::Screen: // 0x6DA3F0
+			switch (action.args[0]) {
+			case Action::Hud: return uint8_t(action.args[1]) ? GAME_ShowHud() : GAME_HideHud();
+			case Action::Mute: return SetAudioMuted(uint8_t(action.args[1]) != 0);
+			}
+			return report(action.args[0] == Action::Dismiss ? "closing what the player has open" :
+				action.args[0] == Action::Message ? "a message on the screen" : "a level that changes over time",
+				action.kind | action.args[0] << 8);
 		}
 		report(missingAction(action.kind), action.kind);
 	}
@@ -322,6 +340,7 @@ void SEQUENCER_Update(float seconds) {
 SequencerHost& SEQUENCER_Host() { return host; }
 
 void SEQUENCER_Destroy() {
+	GAME_Reset();
 	BRIEFING_Destroy();
 	CINEMATIC_Destroy();
 	sequencer.Reset();

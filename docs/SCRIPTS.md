@@ -231,7 +231,7 @@ These work, following the 32-bit DXHRDC.exe:
 * objectivescriptablelocator 0, 2 and 3 show and hide the locators of objectives. Nothing draws them yet.
 * The values of inventoryitem, action, aifaction, npcinteraction and objectivescriptablelocator, with their records.
 
-These give the answer that retail gives when the thing is not there: actor 9 (no controller), 92 and 93 (in no action) and 111 (alive, because nobody has health), briefing 4 and 5 (not playing), scenarioref 1 and globalsref 0 (no object). Scripts skip calls on a missing object, as in retail.
+These give the answer that retail gives when the thing is not there: actor 9 (no controller), 92 and 93 (in no action) and 111 (alive, because nobody has health), briefing 4 and 5 (not playing), scenarioref 1 (no object). Scripts skip calls on a missing object, as in retail.
 
 These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115, actornpc 8, 11 and 21 (30 says a line since 2026-12-31, see [ANIMATION](ANIMATION.md)), briefing 2, globaleffect 4 and 5, soundgroup 1 and 3, trophy 0, reverb 1, reverbpreset 1, globalparams 0, deferredobjgroup 2, deferredlight 2 and light 1. instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
 
@@ -353,11 +353,26 @@ Graphs say what happens in a level one after the other and what each step waits 
 * A level lists its own graphs at +0x154 of the block at unit data +0x144, each with an optional game variable that has to be true or false. Scripts start others: `sequencergraph` 0 to 6 are equal, start, stop, send a symbol, is playing, pause and resume.
 * Works: entries that switch each other on and off, timers, symbols, variables that are bools or ints, uber object outputs and commands, barks and talking to people, level loaded and unloaded, starting and stopping other graphs, the graph's own script, and showing, hiding and removing instances.
 * Conversations (0) came later, see above.
-* Reported once by kind and skipped: animations of people (4), messages and the objective on the screen (5, 6, 11), loading units (7), what people do (8, 9), 16, where people look (20), what the player can do (22), fades (24), and float variables.
+* Reported once by kind and skipped: animations of people (4), messages and the objective on the screen (5, 6, 11), loading units (7), what people do (8, 9), 16, float variables, and parts of 20, 22 and 24, see below.
 * Videos (18) cannot be shown. The log names each one, and its start and end are sent anyway, so that the level goes on. This differs from retail.
 * Assumptions: an interrupted bark does not end, a disabled entry for talking to a person still counts as an answer, and a video that is awaited by id has that id (retail compares names).
 
-In `det_sarifhq_rail_tutorial` all eight graphs of the level start, and all 240 of the 467 known graphs that are loaded there are read, with the same checksum of their contents on x64 and Win32. The opening graph `0x7ce6` starts at spawn point `0x5071`, calls its script and comes to video `0x7cf7` and finishes. Two of its functions stop at the missing `gamebase` 34 and 35. 35 broadcasts a text; what listens to it is not known. No mission starts.
+In `det_sarifhq_rail_tutorial` all eight graphs of the level start, and all 240 of the 467 known graphs that are loaded there are read, with the same checksum of their contents on x64 and Win32. The opening graph `0x7ce6` starts at spawn point `0x5071`, calls its script and comes to video `0x7cf7` and finishes. No mission starts.
+
+### The player, the HUD and the way to another level
+
+`game/GameState.cpp` keeps what graphs and scripts ask of the whole game, and `spinnycube.cpp` does it. All of it ends when the level is left. Earlier versions of this page called action 20 where people look, 22 what the player can do and 24 fades. That was a guess and wrong.
+
+* Action 24 (0x6DA3F0), what the screen and the sound are told: 2 shows or hides the HUD, 4 mutes all sound except that of videos. The rest is reported: 0 (a level that changes over time), 1 (closes something the player has open) and 3 (a message).
+* The HUD counts how often it was hidden, as in retail. `gamebase` 34 shows and 35 hides it. Here it is the reticle and the text of the use key.
+* Action 22 (0x6DA9F0), commands for the player: 0 moves them to where an instance was placed, 3 gives or takes the input, like `actorplayer` 37 and 38. 4, whether they are visible, changes nothing because they are not drawn. The rest is reported: 2 (cannot be hurt), 8 and 11 (end effects and actions) and others.
+* Action 20 (0x6DA860), orders to a person: 1 removes them. Retail also removes what is attached to them, and for good. The rest is reported: 0 (turn to somebody), 2 (a symbol for their health) and 3 (a way to walk).
+* `gamebase` 44, 45 and 46 load another level by its number in the list of units, 45 and 46 at a spawn point with an id. It happens at the start of the next frame. Objectives, equipment and sticky values stay. An unknown level is reported and the player stays. The bool for a clean start is ignored, and a chapter is reported.
+* `globalsref` 0 is an object of the script that `generalbank` names at 0xC4. Retail creates it with the level, here it is created when it is first asked for.
+* The exit of `det_sarifhq_rail_tutorial` is step 3 of graph `0x7ce7`. It calls function 0xd77 of script `0x5d6`, which goes to unit 14, `det_sarif_industries`, spawn point `0x41b`. That spawn point is in the level. What the function calls before that exists or is reported and skipped: the health, energy, ammunition and input maps of the player.
+* Real fades of the screen are `globaleffect` 4, which is skipped.
+
+None of this has been tried in the running game. Tests: `commands` in `sequencer`, and more in `natives`, `values`, `level` and `globals`. CTest: 43/43 x64 and 45/45 Win32 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off, built from scratch). AddressSanitizer: 40/40 and 42/42.
 
 ### Cinematics
 

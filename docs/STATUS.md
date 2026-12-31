@@ -89,6 +89,7 @@ Details in [AUDIO](AUDIO.md).
 |---|---|---|
 | Sound effects, music, streams | Partly | miniaudio matches FMOD in synthetic tests. Several sound node types do nothing, music does not fade |
 | Menu sounds | Partly | They start. Nobody has listened to them yet |
+| Level change | Partly | Scripts can load another level at a spawn point, hide the HUD, and move or hold the player. Not tried in the game; the state of a level left is not kept ([SCRIPTS](SCRIPTS.md)) |
 | Cinematics | Partly | Those played in a level run their time, camera, people, objects and sound, and tell graphs and scripts about it: no faces, subtitles or player. None of this was tried in the game ([SCRIPTS](SCRIPTS.md)). Videos: boot AMD logo and opening sequencer USM play on DX11; ADX soundtrack channel 0 decodes and plays through XAudio2. Subtitles and other audio tracks are not implemented. See [VIDEO](VIDEO.md) |
 
 ## Rust

@@ -10,6 +10,7 @@
 #include "cdcWorld/Intro.h"
 #include "cdcWorld/stream.h"
 #include "game/DX3Player.h"
+#include "game/GameState.h"
 #include "game/ObjectiveManager.h"
 #include "game/dtp/objecttypes/globalplayerinfo.h"
 #include "game/dtp/objecttypes/playerintro.h"
@@ -31,6 +32,13 @@ dtp::Intro* IntroManager::FindIntroUniqueID(int32_t, int32_t*) { return nullptr;
 StreamUnit* STREAM_GetStreamUnitWithID(int32_t) { return nullptr; }
 void ScenarioRefGet(void*, int32_t, DataValue*, void*) { std::abort(); } // see level.cpp
 UserDataComponent* UserDataComponent::CreateIfNeeded(Instance*) { std::abort(); }
+
+static std::string gameCalls; // see gamevalues.cpp for what they do
+static ScriptObject* gameGlobals;
+void GAME_HideHud() { gameCalls += "hide "; }
+void GAME_ShowHud() { gameCalls += "show "; }
+void GAME_ChangeLevel(const LevelChange& to) { gameCalls += "level" + std::to_string(to.unit) + ":" + std::to_string(to.spawnPoint) + " "; }
+ScriptObject* GAME_GetGlobals() { return gameGlobals; }
 
 static std::string sequencerCalls;
 void SEQUENCER_Start(uint32_t id) { sequencerCalls += "start" + std::to_string(id) + " "; }
@@ -129,6 +137,22 @@ int main() {
     GCObject* object = nullptr;
     run("globalsref", 0, {1}, &object);
     CHECK(!object);
+    {
+        uint8_t unit[12 * slotScale]{}, spawnPoint[8 * slotScale]{}, chapter[4 * slotScale]{};
+        const uint32_t words[] = {0xBEBE000E, 0x41B};
+        std::memcpy(unit, &words[0], 4), std::memcpy(spawnPoint, &words[1], 4);
+        auto change = [&](int32_t index, std::vector<void*> values) {
+            std::vector<DataValue> args(values.size());
+            for (size_t i = 0; i < values.size(); ++i) args[i].nativeValue = values[i];
+            for (auto& method : GetGameMethods())
+                if (method.index == index) method.function(nullptr, int32_t(args.size()), args.data(), nullptr);
+            return std::exchange(gameCalls, {});
+        };
+        CHECK(change(35, {nullptr}) == "hide " && change(34, {nullptr}) == "show ");
+        CHECK(change(44, {unit, nullptr, chapter}) == "level14:0 ");
+        CHECK(change(45, {unit, spawnPoint, nullptr, chapter}) == "level14:1051 ");
+        CHECK(change(46, {unit, spawnPoint}) == "level14:1051 ");
+    }
     CHECK(call("sequencergraph", 4, 0) == 0);
     CHECK(call("briefing", 4, 6) == 0 && call("briefing", 4, 7) == 1 && call("briefing", 5, 0) == 1 && call("briefing", 6, 7) == 0 && call("briefing", 6, 8) == 1);
     for (int32_t i : {1, 2, 7}) run("briefing", i, {0, 7});

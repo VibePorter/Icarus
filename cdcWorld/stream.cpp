@@ -77,8 +77,14 @@ static bool isPlayer(uint16_t objectListIndex) {
 
 // Levels can have many spawn points. Retail creates the player at the one that the level names,
 // or else at the first (0x630223).
+static uint32_t wantedSpawnPoint = 0;
+void STREAM_SetSpawnPoint(uint32_t id) { wantedSpawnPoint = id; }
+
 static dtp::Intro *findPlayerIntro(const Level& level) {
 	auto *admd = level.admdData;
+	for (uint32_t i = 0; wantedSpawnPoint && i < admd->numObjects; ++i)
+		if (admd->objects[i].uniqueID == wantedSpawnPoint && isPlayer(admd->objects[i].objectListIndex))
+			return &admd->objects[i];
 	if (level.unitData && uint32_t(level.unitData->startIntro) < admd->numObjects)
 		return &admd->objects[level.unitData->startIntro];
 	for (uint32_t i = 0; i < admd->numObjects; ++i)
@@ -456,6 +462,14 @@ StreamUnit *STREAM_LoadLevel(const char *baseAreaName, StreamUnitPortal *streamP
 			loadUnit(unit, streamPortal ? &STREAM_StreamLoadLevelReturn : &STREAM_LoadLevelReturn);
 		return unit;
 	}
+}
+
+bool STREAM_LevelExists(const char *name) {
+	char filename[256];
+	if (!name || !*name || std::strlen(name) >= sizeof(StreamUnit::name))
+		return false;
+	GameShell::LOAD_UnitFileName(filename, name);
+	return getDefaultFileSystem()->FileExists(filename);
 }
 
 StreamUnit *STREAM_LoadScenarioUnit(const char *name, StreamUnit *parent, uint32_t scenarioId) { // 0x61F640

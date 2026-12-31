@@ -8,6 +8,7 @@
 #include "cdcScript/Skipped.h"
 #include "game/Actor/Barks.h"
 #include "game/DX3Player.h"
+#include "game/GameState.h"
 #include "NsActor.h"
 
 using namespace cdc;
@@ -46,6 +47,7 @@ static void isInAction(void *self, int32_t, DataValue *args, void *result) {
 }
 
 // Retail: it has no health, or some is left. Nobody has health here. 0x830DC0
+static void hasDied(void*, int32_t, DataValue*, void *result) { returnBool(result, false); } // 0x830DA0
 static void isAlive(void*, int32_t, DataValue*, void *result) { returnBool(result, true); }
 
 // Inventory. Only the player has one, others would need the items of their object.
@@ -105,6 +107,8 @@ void InitActorMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(92, isInActionState);
 	type.InitFunction(93, isInAction);
 	type.InitFunction(104, skipped<"damage of an actor">);
+	type.InitFunction(106, skipped<"whether an actor can be hurt">);
+	type.InitFunction(110, hasDied);
 	type.InitFunction(111, isAlive);
 	type.InitFunction(115, skipped<"the removal of an actor">);
 }
@@ -112,10 +116,34 @@ void InitActorMethods(NativeScriptType& type) { // TODO: the others
 // "AI/Ignore Player", a setting of the debug menu of retail, which is off by default. 0x7882C0
 static void isIgnoredByAi(void*, int32_t, DataValue*, void *result) { returnBool(result, false); }
 
+static void moveTo(void*, int32_t, DataValue *args, void*) { // 0x789260
+	if (args[0].nativeValue)
+		GAME_MovePlayer(wordOf(args[0].nativeValue, 0));
+}
+
+template<bool locked> static void lock(void*, int32_t, DataValue*, void*) { GAME_LockPlayer(locked); }
+
+// How much there is and can be. The player has no energy yet, which counts as none
+static void getEnergy(void*, int32_t, DataValue*, void *result) {
+	reportSkipped<"the energy of the player">();
+	const float none = 0.f;
+	memcpy(result, &none, 4);
+}
+
 void InitActorPlayerMethods(NativeScriptType& type) { // TODO: the others
-	type.InitFunction(1, skipped<"moving the player to another place">); // 0x789260
+	type.InitFunction(1, moveTo);
+	type.InitFunction(6, getEnergy); // 0x8321A0
+	type.InitFunction(10, getEnergy); // 0x832220
+	type.InitFunction(15, skipped<"energy for the player">);
 	type.InitFunction(16, skipped<"a reset of the player">); // 0x8322F0
+	type.InitFunction(17, skipped<"healing the player">); // 0x832310
+	type.InitFunction(37, lock<false>);
+	type.InitFunction(38, lock<true>);
 	type.InitFunction(42, isIgnoredByAi);
+	type.InitFunction(43, skipped<"endless ammunition">); // 0x787AF0
+	type.InitFunction(46, skipped<"ending some actions of the player">); // 0x787BB0
+	type.InitFunction(49, skipped<"another input map for the player">); // 0x787D60
+	type.InitFunction(50, skipped<"another input map for the player">); // 0x787DA0
 }
 
 static void bark(void *self, int32_t, DataValue *args, void*) { // 0x835860

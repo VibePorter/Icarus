@@ -178,7 +178,7 @@ void Init_NativeScripts() { // line 44434
 	methods.push_back({"unitref", 10, NtUnitRef_Get});
 	RegisterNativeValues(*scriptManager, std::move(methods));
 	RegisterGameValues(*scriptManager);
-	RegisterNativeFunctions(*scriptManager);
+	RegisterNativeFunctions(*scriptManager, GetGameMethods());
 	// scriptManager->RegisterNativeScriptType(new NsSmartFunction_Actor_Action_Request_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NsSmartFunction_Actor_Movement_Teleport_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NsSmartBool_Actor_Action_IsPerforming_ScriptType());

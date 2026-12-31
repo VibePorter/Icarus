@@ -47,6 +47,9 @@ StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName);
 StreamUnit *STREAM_LoadScenarioUnit(const char *name, StreamUnit *parent, uint32_t scenarioId);
 void STREAM_UpdateScenarioUnits(); // finishes loading them and adds the objects of those not hidden
 bool STREAM_IsLoading(); // whether units still have to come that a scenario shows
+bool STREAM_LevelExists(const char *name);
+// The levels that are loaded from now on start at the spawn point with this id, if they have it. 0 for none
+void STREAM_SetSpawnPoint(uint32_t id);
 const dtp::Intro *STREAM_GetSceneSpawn(const StreamUnit& unit);
 // Intro::extraData1 in the layout that the object family expects. Null if absent or malformed.
 void *STREAM_GetIntroExtraData(dtp::Intro *intro, uint32_t family);

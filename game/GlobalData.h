@@ -24,6 +24,7 @@ GlobalPlayerInfo *getGlobalPlayerInfo(cdc::ObjectTracker *tracker);
 struct DefaultScripts {
 	uint32_t instance = 0;
 	uint32_t unit = 0;
+	uint32_t globals = 0; // of the object with the variables of the game
 };
 DefaultScripts getDefaultScripts(cdc::ObjectTracker *generalBank); // zeros if it is missing or malformed
 

@@ -48,6 +48,7 @@
 #include "game/Actor/Barks.h"
 #include "game/Actor/LookAtPlayer.h"
 #include "game/Gameloop.h"
+#include "game/GameState.h"
 #include "game/GlobalData.h"
 #include "game/GlobalParamManager.h"
 #include "game/LensFlareAndCoronaID.h"
@@ -143,6 +144,7 @@
 #include "cdcWorld/GameTracker.h"
 #include "cdcWorld/Inspector.h"
 #include "cdcWorld/Instance.h"
+#include "cdcWorld/Intro.h"
 #include "cdcWorld/InstncG2.h"
 #include "cdcWorld/InstanceDrawable.h"
 #include "cdcWorld/InstanceManager.h"
@@ -1026,6 +1028,7 @@ int spinnyCube(HWND window,
 	const auto defaultScripts = getDefaultScripts(cdc::getByObjectListIndex(cdc::objectIdByName("generalbank")));
 	cdc::ScriptManager::s_instance->defaultUnitType = defaultScripts.unit;
 	cdc::ScriptManager::s_instance->defaultInstanceType = defaultScripts.instance;
+	cdc::ScriptManager::s_instance->globalsType = defaultScripts.globals;
 
 	auto bottleTexture = (cdc::PCDX11Texture*)cdc::g_resolveSections[5]->GetBasePointer(0x0396);
 	printf("have bottle cdc texture: %p\n", bottleTexture);
@@ -1390,27 +1393,46 @@ int spinnyCube(HWND window,
 			if (menuSmoke) std::fprintf(stderr, "Menu smoke: ExitGame received at frame %u, %u sounds started\n", menuFrames, movieMenu->soundsStarted);
 			goto end;
 		}
-        if (menuAction == Gameloop::MainMenuAction::ReturnToTitle) {
+        // Called at the start of a frame, after the last UI/world submission.
+        const auto leaveLevel=[&]{
             icarus::video::shutdown();
             if (!automatic || std::getenv("ICARUS_VIDEO_SMOKE"))
                 icarus::video::initialize(renderDevice->getD3DDeviceContext());
-            // Processed at the start of the next frame, after the last UI/world submission.
             renderTerrainInstances.clear();
             SEQUENCER_Destroy();
 			SCENARIO_Destroy();
             STREAM_DumpAllLevels(-1,false);
             STREAM_FreeResources();
-            startupUnit=nullptr;sceneName=nullptr;mainMenuActive=true;gamePaused=false;camera.walks=false;
+            startupUnit=nullptr;masterUnit=nullptr;chapter=0;chapterTries=0;
+#if ENABLE_IMGUI
+            uiact.selectedRenderTerrain=nullptr;uiact.selectedModel=nullptr;uiact.selectedBatch=nullptr;uiact.selectedVertexDecl=nullptr;
+            uiact.selectedMaterial=nullptr;uiact.selectedSubMaterial=nullptr;uiact.selectedScriptType=nullptr;
+            uiact.selectedIntro=nullptr;uiact.selectedIMFRef=nullptr;uiact.selectedInstance=nullptr;uiact.selectedMovable=nullptr;
+#endif
+        };
+        // Scripts ask for another level. Objectives, equipment and sticky values come along
+        if (LevelChange change; startupUnit && !mainMenuActive && menuAction != Gameloop::MainMenuAction::ReturnToTitle && GAME_TakeLevelChange(change)) {
+            const char *name = unitNameById(change.unit);
+            if (smoke || !STREAM_LevelExists(name))
+                std::fprintf(stderr, "Level change: %s %u (%s), so the player stays\n", smoke ? "not in this run, to unit" : "cannot find unit", change.unit, name ? name : "no name");
+            else {
+                std::fprintf(stderr, "Level change: to %s, spawn point %x\n", name, change.spawnPoint);
+                leaveLevel();
+                sceneName = name;
+                STREAM_SetSpawnPoint(change.spawnPoint);
+            }
+        }
+        if (menuAction == Gameloop::MainMenuAction::ReturnToTitle) {
+            leaveLevel();
+            STREAM_SetSpawnPoint(0);
+            sceneName=nullptr;mainMenuActive=true;gamePaused=false;camera.walks=false;
             titleFrames=0;menuWorldFrames=0;pauseTestFrames=0;++titleReturns;
             objectiveManager.uninit();ResetStickyValues();
             if(auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr)player->TakeEquipment();
             mouseLook=false;mouseKeyboard->setCursorGrab(false);
 #if ENABLE_IMGUI
             pauseMovie.reset();objectivesMovie.reset();objectivesFallback=false;hudReticle.reset();hudAttempted=false;objectivesOpen=false;objectivesView.reset();
-            uiact.selectedRenderTerrain=nullptr;uiact.selectedModel=nullptr;uiact.selectedBatch=nullptr;uiact.selectedVertexDecl=nullptr;
-            uiact.selectedMaterial=nullptr;uiact.selectedSubMaterial=nullptr;uiact.selectedScriptType=nullptr;
             selectedMission=nullptr;
-            uiact.selectedIntro=nullptr;uiact.selectedIMFRef=nullptr;uiact.selectedInstance=nullptr;uiact.selectedMovable=nullptr;
             movieMenu=std::make_unique<icarus::movie::EngineMenu>();
             if(!movieMenu->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings)){exitCode=1;goto end;}
 #endif
@@ -1692,7 +1714,7 @@ int spinnyCube(HWND window,
 		cdc::Matrix bottleTranslate = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, modelTranslation.x, modelTranslation.y, modelTranslation.z, 1 };
 		cdc::Matrix lightScaleTranslate = { lightRadius * 2.0f, 0, 0, 0, 0, lightRadius * 2.0f, 0, 0, 0, 0, lightRadius * 2.0f, 0, 1, 1, 1, 1 };
 
-		if (mouseLook && (mainMenuActive || !CINEMATIC_GetView())) {
+		if (mouseLook && (mainMenuActive || (!CINEMATIC_GetView() && !GAME_IsPlayerLocked()))) {
 			if (false) {
 				camera.applyMouseDelta(
 					mouseKeyboard->state.deltaX,
@@ -1710,7 +1732,13 @@ int spinnyCube(HWND window,
 			if(std::hypot(dx,dy)<100.f){if(traceViaEnabled&&!traceViaReached){traceViaReached=true;std::fprintf(stderr,"First-level walk reached via x=%.1f y=%.1f frame=%u\n",feet.x,feet.y,menuWorldFrames);}else{traceWalkReached=true;std::fprintf(stderr,"First-level walk reached x=%.1f y=%.1f frame=%u\n",feet.x,feet.y,menuWorldFrames);}}
 			else{camera.cameraRotation.z=std::atan2(dx,-dy);forward=1;sideways=0;sprint=false;jump=false;}
 		}
-		if(gamePaused||(CINEMATIC_GetView()&&!mainMenuActive)){forward=sideways=0;sprint=jump=false;} // nobody walks unseen during a cinematic
+		if(gamePaused||((CINEMATIC_GetView()||GAME_IsPlayerLocked())&&!mainMenuActive)){forward=sideways=0;sprint=jump=false;} // nobody walks unseen during a cinematic
+		if (uint32_t place; startupUnit && !mainMenuActive && !gamePaused && GAME_TakeMove(place)) {
+			if (const dtp::Intro *intro = IntroManager::FindIntroUniqueID(int32_t(place), nullptr))
+				uiact.camTeleport({intro->position[0], intro->position[1], intro->position[2] + 580.f}, intro->rotation[2]); // as at the start
+			else
+				std::fprintf(stderr, "The player cannot be moved to instance %x, it is not in the level\n", place);
+		}
 		if (camera.walks) {
 			camera.walk(forward, sideways, sprint, jump, gamePaused?0.f:frameSeconds);
 		} else {
@@ -1846,7 +1874,7 @@ int spinnyCube(HWND window,
 			// TODO: retail has other keys for the other inputs
 			const cdc::Vector direction {viewMatrix.m[0][2], viewMatrix.m[1][2], viewMatrix.m[2][2], 0.f};
 			UberObjectTarget target;
-            const bool found=settings.value("ShowPrompts")&&mouseLook&&!gamePaused&&!mainMenuActive&&!CINEMATIC_GetView()&&UBEROBJECT_FindTarget(camera.cameraPosition,direction,target);
+            const bool found=settings.value("ShowPrompts")&&mouseLook&&!gamePaused&&!mainMenuActive&&!CINEMATIC_GetView()&&!GAME_IsPlayerLocked()&&UBEROBJECT_FindTarget(camera.cameraPosition,direction,target);
 			if(firstLevelTrace&&startupUnit&&menuWorldFrames%60==0)std::fprintf(stderr,"First-level use-target frame=%u found=%d object=%x section=%u\n",menuWorldFrames,int(found),found?target.object:0,found?target.section:0);
 #if ENABLE_IMGUI
             const bool typing=io.WantCaptureKeyboard;
@@ -1855,6 +1883,7 @@ int spinnyCube(HWND window,
 #endif
             if(found&&!typing){
 #if ENABLE_IMGUI
+                if(!GAME_IsHudHidden()){
                 const auto key=mouseKeyboard->keybinds.keybinds[cdc::Keyboard_Action].keycode[0];
                 char keyName[80]{};
 #ifdef _WIN32
@@ -1869,11 +1898,12 @@ int spinnyCube(HWND window,
                 list->AddRectFilled({point.x-10,point.y-6},{point.x+size.x+10,point.y+size.y+6},IM_COL32(0,0,0,210),4);
                 list->AddText(point,IM_COL32(255,200,80,255),hint.c_str());
                 if(menuSmoke&&!std::strcmp(menuSmoke,"prompt")&&menuWorldFrames==20)std::fprintf(stderr,"Prompt smoke: visible '%s' for %x\n",hint.c_str(),target.object);
+                }
 #endif
                 if(inputSystem.IsKeyPressed(cdc::Input_Action))UBEROBJECT_Use(target);
             }
             // Who is addressed answers. Retail has the same key for that
-            if(!found&&!typing&&!CINEMATIC_GetView()&&mouseLook&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_Action)){
+            if(!found&&!typing&&!CINEMATIC_GetView()&&!GAME_IsPlayerLocked()&&mouseLook&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_Action)){
                 auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr;
                 BARK_TalkTo(player?player->instance:nullptr,camera.cameraPosition,direction);
             }
@@ -2668,7 +2698,7 @@ int spinnyCube(HWND window,
                 if(!hudReticle->initialize(renderDevice->getD3DDeviceContext(),false,87499,&settings))hudReticle.reset();
             }
             // The health movie contains an authored sample value of 100. Keep it hidden until real health exists.
-            if(!gamePaused&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
+            if(!gamePaused&&!GAME_IsHudHidden()&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
         }
 		if(gamePaused&&objectivesOpen&&!objectivesFallback&&objectivesMovie){
             objectivesMovie->draw(menuSmoke?1./30:frameSeconds);

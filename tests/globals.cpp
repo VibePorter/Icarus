@@ -451,7 +451,8 @@ static void checkEngine() {
 
         // Reads two words of any data
         const auto scripts = getDefaultScripts(getByObjectListIndex(1));
-        CHECK(!std::memcmp(&scripts.instance, database()[0].bytes.data() + 0xBC, 4) && !std::memcmp(&scripts.unit, database()[0].bytes.data() + 0xC0, 4));
+        CHECK(!std::memcmp(&scripts.instance, database()[0].bytes.data() + 0xBC, 4) && !std::memcmp(&scripts.unit, database()[0].bytes.data() + 0xC0, 4) &&
+            !std::memcmp(&scripts.globals, database()[0].bytes.data() + 0xC4, 4));
         CHECK(!getDefaultScripts(nullptr).instance && !getDefaultScripts(nullptr).unit);
 
         ScaleformManager::Initialize();

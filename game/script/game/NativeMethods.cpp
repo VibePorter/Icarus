@@ -10,6 +10,7 @@
 #include "cdcWorld/Instance.h"
 #include "game/BriefingUpdate.h"
 #include "game/DX3Player.h"
+#include "game/GameState.h"
 #include "game/ObjectiveManager.h"
 #include "game/SequencerUpdate.h"
 #include "game/dtp/objective.h"
@@ -129,8 +130,7 @@ static void offerNextBriefing(void*, int32_t, DataValue*, void*) { BRIEFING_Offe
 static void isAnyBriefingPlaying(void*, int32_t, DataValue*, void *result) { returnBool(result, BRIEFING_IsAnyPlaying()); } // 0x7CC470
 
 static void globalsGet(void*, int32_t, DataValue*, void *result) {
-	reportSkipped<"the script object with the variables of the game">();
-	GCAssign<GCObject>(*static_cast<GCObject**>(result), nullptr);
+	GCAssign<GCObject>(*static_cast<GCObject**>(result), GAME_GetGlobals()); // 0x4D4FB0
 }
 
 // Adds the instance if it is not there. Here all are added with their level. 0x4D8FA0
@@ -162,6 +162,40 @@ static void sequencerSend(void *value, int32_t, DataValue *args, void*) {
 
 static void sequencerIsPlaying(void *value, int32_t, DataValue*, void *result) {
 	returnBool(result, SEQUENCER_IsPlaying(idOf(value)));
+}
+
+static uint32_t firstWord(const DataValue& value) {
+	uint32_t word = 0;
+	if (value.nativeValue)
+		memcpy(&word, value.nativeValue, 4);
+	return word;
+}
+
+// The HUD keeps the reason that a script gives, but only for debugging. Units and instances come as references
+static void hudShow(void*, int32_t, DataValue*, void*) { GAME_ShowHud(); } // 0x78A6C0
+static void hudHide(void*, int32_t, DataValue*, void*) { GAME_HideHud(); } // 0x78A710
+
+static void changeLevel(const DataValue& unit, uint32_t spawnPoint, const DataValue *chapter) {
+	if (chapter && int32_t(firstWord(*chapter)) > 0)
+		reportSkipped<"the chapter that a change of the level starts">();
+	GAME_ChangeLevel({uint16_t(firstWord(unit)), spawnPoint});
+}
+
+// The bool is for a clean start: retail drops the saved state of instances. There is none here, apart
+// from sticky values, which stay. TODO
+static void levelStart(void*, int32_t, DataValue *args, void*) { changeLevel(args[0], 0, &args[2]); } // 0x78A9D0
+static void levelEnter(void*, int32_t, DataValue *args, void*) { changeLevel(args[0], firstWord(args[1]), &args[3]); } // 0x78A9F0
+static void levelGoTo(void*, int32_t, DataValue *args, void*) { changeLevel(args[0], firstWord(args[1]), nullptr); } // 0x78AA20
+
+std::vector<NativeMethod> GetGameMethods() {
+	return {
+		{"gamebase", 32, skipped<"a setting of the loading screen">}, // 0x73BF20
+		{"gamebase", 34, hudShow},
+		{"gamebase", 35, hudHide},
+		{"gamebase", 44, levelStart},
+		{"gamebase", 45, levelEnter},
+		{"gamebase", 46, levelGoTo},
+	};
 }
 
 std::vector<NativeMethod> GetPlayerMethods() {

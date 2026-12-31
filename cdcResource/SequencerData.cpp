@@ -79,7 +79,8 @@ struct Reader : GraphReader {
 		uint32_t words = 0;
 		switch (action.kind) {
 		case A::Command: case A::Once: words = 1; break;
-		case A::Line: case A::EnableEntries: case A::Bark: case A::Briefing: words = 2; break;
+		case A::Line: case A::EnableEntries: case A::Bark: case A::Briefing:
+		case A::Person: case A::Player: case A::Screen: words = 2; break;
 		case A::SetVariable: case A::Graph: case A::Instance: case A::Cinematic: words = 3; break;
 		case A::CallScript: case A::Video: words = 4; break;
 		default: return true; // without data that is used here
@@ -94,8 +95,10 @@ struct Reader : GraphReader {
 			action.args[0] = action.args[3];
 			action.args[1] = action.args[2] = action.args[3] = 0;
 			return true;
-		case A::Line: case A::Bark: case A::Instance:
+		case A::Line: case A::Bark: case A::Instance: case A::Person:
 			return known(action.args[0]);
+		case A::Player:
+			return action.args[0] != A::MoveTo || known(action.args[1]);
 		case A::EnableEntries:
 			return entries(block, 0, action.entries);
 		case A::Command:

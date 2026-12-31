@@ -26,6 +26,7 @@ target_sources(dxhr PRIVATE
 	CinematicStream.cpp
 	CinematicUpdate.cpp
 	Conversation.cpp
+	GameState.cpp
 	Sequencer.cpp
 	SequencerUpdate.cpp
 	video/Usm.cpp

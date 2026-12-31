@@ -95,12 +95,15 @@ const Entry gameFunctions[] = {
 // Has functions, but creates no objects. Derived native types do that.
 template<size_t count> class BaseType final : public NativeScriptType {
 	const Entry (&entries)[count];
+	std::vector<NativeMethod> others; // of the game
 public:
-	BaseType(const char *package, const char *name, const Entry (&entries)[count]) :
-		NativeScriptType(package, name), entries(entries) {}
+	BaseType(const char *package, const char *name, const Entry (&entries)[count], std::vector<NativeMethod> others = {}) :
+		NativeScriptType(package, name), entries(entries), others(std::move(others)) {}
 	bool InitType(ScriptType *scriptType) override {
 		NativeScriptType::InitType(scriptType);
 		for (auto& entry : entries)
+			InitFunction(entry.index, entry.function);
+		for (auto& entry : others)
 			InitFunction(entry.index, entry.function);
 		return true;
 	}
@@ -108,9 +111,9 @@ public:
 
 }
 
-void RegisterNativeFunctions(ScriptManager& manager) {
+void RegisterNativeFunctions(ScriptManager& manager, std::vector<NativeMethod> gameMethods) {
 	static BaseType core("game/script/core/core", "corebase", coreFunctions);
-	static BaseType game("game/script/game/game", "gamebase", gameFunctions);
+	static BaseType game("game/script/game/game", "gamebase", gameFunctions, std::move(gameMethods));
 	manager.RegisterNativeScriptType(&core);
 	manager.RegisterNativeScriptType(&game);
 }

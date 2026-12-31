@@ -208,14 +208,14 @@ DefaultScripts getDefaultScripts(ObjectTracker *tracker) {
 #ifdef ICARUS_NATIVE_RESOURCES
 	SectionBlock block;
 	if (!tracker->resolveObject || !tracker->resolveObject->m_pRecord ||
-		!block.find(*tracker->resolveObject->m_pRecord, reinterpret_cast<uintptr_t>(data), 1, 0xC4)) {
+		!block.find(*tracker->resolveObject->m_pRecord, reinterpret_cast<uintptr_t>(data), 1, 0xC8)) {
 		fprintf(stderr, "Global data: malformed generalbank\n");
 		return {};
 	}
-	return {block.raw(0xBC), block.raw(0xC0)};
+	return {block.raw(0xBC), block.raw(0xC0), block.raw(0xC4)};
 #else
 	auto *words = static_cast<uint32_t*>(data);
-	return {words[0xBC / 4], words[0xC0 / 4]};
+	return {words[0xBC / 4], words[0xC0 / 4], words[0xC4 / 4]};
 #endif
 }
 

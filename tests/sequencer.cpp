@@ -2,6 +2,7 @@
 #include "cdcResource/GenericSection.h"
 #include "cdcResource/SectionRecord.h"
 #include "game/Sequencer.h"
+#include <array>
 #include <bit>
 #include <functional>
 #include <map>
@@ -134,6 +135,24 @@ static Part sample() {
          {0, {C::Variable, w.words({1, 1, 1, 40})}}, {0, {77, 0}}, {1, {C::Cinematic, w.words({1, 1, 0x2D})}}});
     w.node("Other", w.words({0}), {});
     return w.finish();
+}
+
+// What the player, a person and the screen are told
+static void commands() {
+    auto one = [](uint32_t kind, uint32_t a, uint32_t b, Graph& g) {
+        Writer w;
+        w.table(0x10, 0x14, 2, {0x5071, 0x5072});
+        w.steps({{kind, w.words({a, b})}}, {});
+        return read(w.finish(), g);
+    };
+    Graph g;
+    for (auto [kind, a, b] : {std::array<uint32_t, 3>{A::Person, 1, 1}, {A::Player, A::MoveTo, 1}, {A::Player, A::Input, 0}, {A::Player, A::ResetEffects, 500},
+                              {A::Screen, A::Hud, 1}, {A::Screen, A::Mute, 0}, {A::Screen, 77, 77}}) {
+        CHECK(one(kind, a, b, g));
+        const auto& action = g.nodes[0].actions[0];
+        CHECK(action.kind == kind && action.args[0] == a && action.args[1] == b);
+    }
+    CHECK(!one(A::Person, 2, 1, g) && !one(A::Player, A::MoveTo, 2, g)); // no such instance
 }
 
 static void layout() {
@@ -394,6 +413,7 @@ static void running() {
 }
 
 int main() {
+    commands();
     layout();
     running();
 }

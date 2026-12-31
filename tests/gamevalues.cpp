@@ -13,6 +13,8 @@
 #include "cdcScript/NativeValues.h"
 #include "cdcScript/ScriptExec.h"
 #include "cdcScript/ScriptManager.h"
+#include "cdcSound/AudioMix.h"
+#include "game/GameState.h"
 #include "cdcScript/ScriptStorage.h"
 #include "cdcSound/Sound.h"
 #include "cdcSound/SoundPlexEnvelope.h"
@@ -371,6 +373,45 @@ int main() {
         game.call(ACTORNPC, 30, static_cast<ScriptObject*>(person)); // without an event
         CHECK(!barkSpeaker);
         person->m_instance = nullptr;
+    }
+
+    { // the state of the whole game
+        uint32_t place = 0;
+        LevelChange change{};
+        CHECK(!GAME_IsHudHidden() && !GAME_IsPlayerLocked() && !GAME_TakeMove(place) && !GAME_TakeLevelChange(change));
+        GAME_ShowHud(); // not below zero
+        GAME_HideHud(), GAME_HideHud(), GAME_ShowHud();
+        CHECK(GAME_IsHudHidden());
+        GAME_ShowHud();
+        CHECK(!GAME_IsHudHidden());
+        GAME_MovePlayer(5), GAME_MovePlayer(6);
+        CHECK(GAME_TakeMove(place) && place == 6 && !GAME_TakeMove(place));
+        GAME_ChangeLevel({14, 7});
+        CHECK(GAME_TakeLevelChange(change) && change.unit == 14 && change.spawnPoint == 7 && !GAME_TakeLevelChange(change));
+
+        CHECK(!GAME_GetGlobals()); // no script
+        manager.globalsType = USER;
+        CHECK(!GAME_GetGlobals());
+        g_resolveSections[8] = &game.handlers.scripts;
+        ScriptObject* globals = GAME_GetGlobals();
+        CHECK(globals && GAME_GetGlobals() == globals);
+
+        SetAudioBusGain(AudioBus::Dialog, 0.5f);
+        SetAudioMuted(true);
+        GAME_HideHud(), GAME_LockPlayer(true), GAME_MovePlayer(5), GAME_ChangeLevel({14, 7});
+        CHECK(GAME_IsPlayerLocked() && audioMuted);
+        GAME_Reset();
+        CHECK(!GAME_IsHudHidden() && !GAME_IsPlayerLocked() && !audioMuted && !GAME_TakeMove(place) && !GAME_TakeLevelChange(change));
+        SetAudioBusGain(AudioBus::Dialog, 1.f);
+        manager.globalsType = 0;
+        CHECK(!GAME_GetGlobals());
+        g_resolveSections[8] = nullptr;
+    }
+
+    { // an actor has not died
+        uint8_t result = 9;
+        game.call(ACTOR, 110, self, &result);
+        CHECK(result == 0);
     }
 
     { // instance 17 and anchors
