@@ -1,4 +1,5 @@
 #include "Startup.h"
+#include "ParseDouble.h"
 #include <optional>
 #include <algorithm>
 #include <charconv>
@@ -42,7 +43,7 @@ double numericString(const std::string& text){
     if(first==last)return 0;s=text.substr(first,last-first);
     const double nan=std::numeric_limits<double>::quiet_NaN(),infinity=std::numeric_limits<double>::infinity();
     if(s.size()>2&&s[0]=='0'&&(s[1]=='x'||s[1]=='X')){for(size_t i=2;i<s.size();++i){unsigned char c=s[i];if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')||(c>='A'&&c<='F')))return nan;}
-        double n=0;auto result=std::from_chars(s.data()+2,s.data()+s.size(),n,std::chars_format::hex);if(result.ec==std::errc::result_out_of_range)return infinity;return result.ec==std::errc()&&result.ptr==s.data()+s.size()?n:nan;}
+        double n=0;auto result=parseDouble(s.data()+2,s.data()+s.size(),n,std::chars_format::hex);if(result.ec==std::errc::result_out_of_range)return infinity;return result.ec==std::errc()&&result.ptr==s.data()+s.size()?n:nan;}
     size_t at=0;bool negative=s[0]=='-';if(s[0]=='+'||negative)++at;
     if(s.compare(at,std::string::npos,"Infinity")==0)return negative?-infinity:infinity;
     auto digit=[](char c){return c>='0'&&c<='9';};
@@ -52,7 +53,7 @@ double numericString(const std::string& text){
     int exponent=0;if(at<s.size()&&(s[at]=='e'||s[at]=='E')){++at;bool minus=at<s.size()&&s[at]=='-';if(at<s.size()&&(s[at]=='+'||minus))++at;size_t start=at;while(at<s.size()&&digit(s[at])){exponent=std::min(100000000,exponent*10+(s[at]-'0'));++at;}if(at==start)return nan;if(minus)exponent=-exponent;}
     if(at!=s.size())return nan;
     if(significant==std::string::npos)return negative?-0.0:0.0;
-    const char* begin=s.data()+(s[0]=='+'?1:0);double n=0;auto result=std::from_chars(begin,s.data()+s.size(),n);
+    const char* begin=s.data()+(s[0]=='+'?1:0);double n=0;auto result=parseDouble(begin,s.data()+s.size(),n);
     if(result.ec==std::errc::result_out_of_range){int64_t order=int64_t(before)-int64_t(significant)-1+exponent;n=order>=0?infinity:0;return negative?-n:n;}
     return result.ec==std::errc()&&result.ptr==s.data()+s.size()?n:nan;
 }
