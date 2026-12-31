@@ -77,3 +77,11 @@ void SECTION_Shift(Matrix& place, uint32_t axis, float distance) {
 	for (uint32_t i = 0; i < 3; i++)
 		place.m[3][i] += place.m[axis][i] * distance;
 }
+
+void SECTION_Carry(const cdc::Matrix *section, uint32_t numSection, cdc::Matrix *object, uint32_t numObject) {
+	if (!section || !object)
+		return;
+	// Retail copies all segments of the section, no matter how many the object has
+	for (uint32_t i=0; i<numSection && i<numObject; i++)
+		object[i] = section[i];
+}

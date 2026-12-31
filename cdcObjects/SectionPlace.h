@@ -19,3 +19,7 @@ cdc::Matrix SECTION_Point(dtp::Model *model, uint32_t kind, int32_t point, const
 
 // Moves a place along one of its own axes
 void SECTION_Shift(cdc::Matrix& place, uint32_t axis, float distance);
+
+// A section that can move takes the points of the whole object along, segment by segment. The scripts
+// of lifts have their sensors there. 0x70FD1E
+void SECTION_Carry(const cdc::Matrix *section, uint32_t numSection, cdc::Matrix *object, uint32_t numObject);

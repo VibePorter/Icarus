@@ -685,6 +685,16 @@ static void attached() {
     auto part = cabin * point;
     CHECK(std::fabs(part.m[3][0] - 490.f) < 0.01f && std::fabs(part.m[3][1] - 580.f) < 0.01f && std::fabs(part.m[3][2] - 730.f) < 0.01f);
     CHECK(close(cabin * point * SECTION_Inverse(point), cabin)); // the same point on both: nothing moves
+
+    // A lift takes the points of the object along, but only as many segments as there are
+    cdc::Matrix object[3] {cdc::identity4x4, cdc::identity4x4, cdc::identity4x4};
+    SECTION_Carry(pose, 2, object, 1);
+    CHECK(close(object[0], cabin) && close(object[1], cdc::identity4x4));
+    SECTION_Carry(pose, 2, object, 3);
+    CHECK(close(SECTION_Point(model.get(), Prop::AtMarker, 1, object), cabin * point) && close(object[2], cdc::identity4x4));
+    SECTION_Carry(nullptr, 2, object, 3);
+    SECTION_Carry(pose, 2, nullptr, 3);
+    CHECK(close(object[0], cabin));
     SECTION_Shift(part, 0, 5.f); // along its own x, which is -y here
     CHECK(std::fabs(part.m[3][0] - 490.f) < 0.01f && std::fabs(part.m[3][1] - 575.f) < 0.01f);
 }

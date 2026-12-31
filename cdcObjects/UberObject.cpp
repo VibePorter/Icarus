@@ -229,6 +229,16 @@ void UberObjectComposite::PlaceSections() {
 		places[i] = now[i];
 		cdc::G2Instance_Place(section, {now[i].m[3][0], now[i].m[3][1], now[i].m[3][2], instance->position.w}, SECTION_Angles(now[i]));
 	}
+
+	// The object isn't drawn, but its script has anchors there. The last section wins, as in retail
+	dtp::Model *model = instance->GetNumModels() ? instance->GetMeshComponent().GetBaseModel() : nullptr;
+	for (uint32_t i=0; i<numSections && model; i++) {
+		Instance *section = motions[i].empty() ? nullptr : GetSection(i);
+		dtp::Model *from = section && section->GetNumModels() ? section->GetMeshComponent().GetBaseModel() : nullptr;
+		if (from)
+			SECTION_Carry(section->GetTransformComponent().m_matrix, from->GetNumSegments(),
+				instance->GetTransformComponent().m_matrix, model->GetNumSegments());
+	}
 }
 
 void UberObjectComposite::MoveSections(float seconds) { // 0x70E7A0
