@@ -147,7 +147,7 @@ bool fits(const BarkTable::Condition& condition) {
 	return false;
 }
 
-uint32_t random(uint32_t count) {
+uint32_t randomBelow(uint32_t count) {
 	return std::min(uint32_t(AnimGraphRun::Random() * count), count - 1);
 }
 
@@ -176,7 +176,7 @@ bool BARK_Say(Instance *person, uint32_t event) {
 	BarkChooser::Speaker speaker {voiceOf(*person), cityOf(*person), state->IsSpeaking() ? state->bark : nullptr,
 		event == globalDatabase->barkPlayerInteract};
 	const BarkTable::Bark *bark = nullptr;
-	const uint32_t soundId = state->chooser.Choose(person->object->character->barks, event, speaker, history, now, fits, random, bark);
+	const uint32_t soundId = state->chooser.Choose(person->object->character->barks, event, speaker, history, now, fits, randomBelow, bark);
 	auto *plex = soundId ? static_cast<dtp::SoundPlex*>(g_resolveSections[7]->GetBasePointer(soundId)) : nullptr;
 	if (!plex)
 		return false;

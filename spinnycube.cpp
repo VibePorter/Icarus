@@ -14,7 +14,9 @@
 #include "config.h" // for ENABLE_IMGUI and ENABLE_D3DCOMPILER
 
 #include <windows.h>
+#ifdef _WIN32
 #include <windowsx.h>
+#endif
 #ifdef _WIN32
 #include <psapi.h>
 #endif
@@ -171,8 +173,9 @@ extern HCURSOR ImGui_ImplWin32_Arrow;
 #include "ImGuizmo.h"
 #endif
 
-#ifdef __linux__
+#ifndef _WIN32
 #include <SDL3/SDL.h>
+#include "input/MenuMessages.h"
 #endif
 
 extern std::vector<uint32_t> pickupDatabase;
@@ -1520,6 +1523,11 @@ int spinnyCube(HWND window,
 		while (SDL_PollEvent(&event)) {
 #if ENABLE_IMGUI
 			ImGui_ImplSDL3_ProcessEvent(&event);
+			if (const auto message = icarus::menu::translate(event); message.message && !menuSmoke) {
+				if (mainMenuActive && movieMenu->active()) movieMenu->message(message.message, message.wparam, message.lparam);
+				if (gamePaused && objectivesOpen && objectivesMovie && objectivesMovie->active()) objectivesMovie->message(message.message, message.wparam, message.lparam);
+				if (gamePaused && !objectivesOpen && pauseMovie) pauseMovie->message(message.message, message.wparam, message.lparam);
+			}
 #endif
 			mouseKeyboard->processSDLEvent(&event);
 
@@ -1575,7 +1583,9 @@ int spinnyCube(HWND window,
             if((!objectivesOpen&&menuWorldFrames==5+journalRounds*10&&journalRounds<2)||(objectivesOpen&&journalFrames==60&&journalRounds==0))mouseKeyboard->state.keys[cdc::Input_Objectives]=127;
             if(objectivesOpen&&journalFrames==60&&journalRounds==1)io.AddKeyEvent(ImGuiKey_Escape,true);
             else io.AddKeyEvent(ImGuiKey_Escape,false);
+#ifdef _WIN32
             if(objectivesOpen&&journalRounds==1&&journalFrames==5&&objectivesMovie){const LPARAM point=MAKELPARAM(170,145);objectivesMovie->message(WM_MOUSEMOVE,0,point);objectivesMovie->message(WM_LBUTTONDOWN,MK_LBUTTON,point);objectivesMovie->message(WM_LBUTTONUP,0,point);}
+#endif
         }
 #endif
 		inputSystem.CombineInputs(0);
@@ -1889,7 +1899,7 @@ int spinnyCube(HWND window,
                 char keyName[80]{};
 #ifdef _WIN32
                 if(key)GetKeyNameTextA(LONG(MapVirtualKeyW(key,MAPVK_VK_TO_VSC)<<16),keyName,sizeof(keyName));
-#elif defined(__linux__)
+#else
                 if(key)std::snprintf(keyName,sizeof(keyName),"%s",SDL_GetScancodeName(SDL_Scancode(key)));
 #endif
                 const char* action=localstr_get(13744); // shipped localization entry: Use

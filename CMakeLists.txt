@@ -1,8 +1,15 @@
 cmake_minimum_required(VERSION 3.20)
 
-option(NATIVE_BUILD "Target linux using dxvk" OFF)
+option(NATIVE_BUILD "Target linux using dxvk, or macOS using dxmt" OFF)
 
-if (NATIVE_BUILD)
+# 64-bit macOS without Wine. DXMT provides Direct3D 11 on top of Metal, see docs/MACOS.md
+if (NATIVE_BUILD AND (CMAKE_HOST_APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Darwin"))
+	set(MACOS_BUILD ON)
+	set(NOT_NATIVE_BUILD OFF)
+	if (NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+		set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0)
+	endif()
+elseif (NATIVE_BUILD)
 	set(triple i386-pc-linux-gnu)
 	set(NOT_NATIVE_BUILD OFF)
 elseif(CMAKE_HOST_WIN32)
@@ -16,7 +23,7 @@ else()
 	ENABLE_LANGUAGE(RC)
 endif()
 
-if (CMAKE_HOST_WIN32)
+if (CMAKE_HOST_WIN32 OR MACOS_BUILD)
 else()
 	set(CMAKE_C_COMPILER clang)
 	set(CMAKE_C_COMPILER_TARGET ${triple})
@@ -52,7 +59,41 @@ configure_file(res/DXHRDC.shad DXHRDC.shad COPYONLY)
 configure_file(res/DX11SimplePrimVS3D.shaderlib DX11SimplePrimVS3D.shaderlib COPYONLY)
 configure_file(res/dtpdata.ids dtpdata.ids COPYONLY)
 
-if (NATIVE_BUILD)
+if (MACOS_BUILD)
+	if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+		message(FATAL_ERROR "The macOS build is 64-bit only")
+	endif()
+	set(DXMT_SOURCE_DIR "" CACHE PATH "Checkout of https://github.com/3Shain/dxmt with submodules")
+	set(DXMT_BUILD_DIR "${DXMT_SOURCE_DIR}/build" CACHE PATH "Native meson build directory of DXMT")
+	if (NOT EXISTS "${DXMT_SOURCE_DIR}/include/native/directx/d3d11.h")
+		message(FATAL_ERROR "Set DXMT_SOURCE_DIR to a DXMT checkout, with its submodules")
+	endif()
+
+	add_compile_options(-g -Wno-deprecated-declarations -Wno-ignored-attributes)
+	if (ENABLE_ASAN)
+		add_compile_options(-fsanitize=address)
+		add_link_options(-fsanitize=address)
+	endif()
+
+	add_executable(dxhr
+		spinnycube.cpp)
+	set_target_properties(dxhr PROPERTIES
+		CXX_STANDARD 20
+		# DXMT looks up macdrv_functions in the executable with dlsym
+		ENABLE_EXPORTS ON
+		BUILD_RPATH "${DXMT_BUILD_DIR}/src/d3d11;${DXMT_BUILD_DIR}/src/dxgi;${DXMT_BUILD_DIR}/src/nativemetal")
+	target_compile_definitions(dxhr PRIVATE ICARUS_NATIVE_RESOURCES)
+	target_include_directories(dxhr SYSTEM PRIVATE
+		${DXMT_SOURCE_DIR}/include/native/directx
+		${DXMT_SOURCE_DIR}/include/native/windows)
+
+	find_library(DXMT_D3D11 NAMES d3d11.dylib d3d11 libd3d11
+		PATHS ${DXMT_BUILD_DIR}/src/d3d11 NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+	find_package(SDL3 REQUIRED CONFIG)
+	target_link_libraries(dxhr PRIVATE
+		${DXMT_D3D11} SDL3::SDL3 objc)
+
+elseif (NATIVE_BUILD)
 	add_compile_options(-g)
 
 	if (ENABLE_ASAN)

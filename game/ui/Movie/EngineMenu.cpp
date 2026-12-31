@@ -19,6 +19,21 @@
 #include <fstream>
 #ifdef _WIN32
 #include <windowsx.h>
+#else
+#include "input/MenuMessages.h"
+#define WM_KILLFOCUS icarus::menu::KillFocus
+#define WM_KEYDOWN icarus::menu::KeyDown
+#define WM_KEYUP icarus::menu::KeyUp
+#define WM_SYSKEYDOWN icarus::menu::SysKeyDown
+#define WM_SYSKEYUP icarus::menu::SysKeyUp
+#define WM_MOUSEMOVE icarus::menu::MouseMove
+#define WM_LBUTTONDOWN icarus::menu::LeftDown
+#define WM_LBUTTONUP icarus::menu::LeftUp
+#define WM_MOUSEWHEEL icarus::menu::MouseWheel
+#define GET_X_LPARAM(value) int(int16_t(uint32_t(value) & 0xffff))
+#define GET_Y_LPARAM(value) int(int16_t(uint32_t(value) >> 16))
+#define GET_WHEEL_DELTA_WPARAM(value) int(int16_t(uint32_t(value) >> 16))
+#define WHEEL_DELTA 120
 #endif
 namespace icarus::movie {
 EngineMenu::EngineMenu()=default;
@@ -59,7 +74,6 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
     HRESULT hr=device->CreateTexture2D(&desc,nullptr,&texture);if(SUCCEEDED(hr))hr=device->CreateShaderResourceView(texture,nullptr,&view);device->Release();if(FAILED(hr)){error="UI presentation texture allocation failed";std::fprintf(stderr,"%s\n",error.c_str());return false;}ready=true;return true;
 }
 void EngineMenu::message(uint32_t message,uintptr_t wparam,intptr_t lparam){
-#ifdef _WIN32
     if(!ready)return;if(message==WM_KILLFOCUS){if(pauseSession)pauseSession->releaseInput();return;}MovieInput input;
     if(message==WM_KEYDOWN||message==WM_SYSKEYDOWN||message==WM_KEYUP||message==WM_SYSKEYUP){input.kind=message==WM_KEYDOWN||message==WM_SYSKEYDOWN?MovieInput::KeyDown:MovieInput::KeyUp;input.code=unsigned(wparam);}
     else if(message==WM_MOUSEMOVE||message==WM_LBUTTONDOWN||message==WM_LBUTTONUP){input.kind=message==WM_MOUSEMOVE?MovieInput::MouseMove:message==WM_LBUTTONDOWN?MovieInput::MouseDown:MovieInput::MouseUp;auto* viewport=ImGui::GetMainViewport();double width=viewport->Size.x,height=viewport->Size.y,scale=std::min(width/1280.,height/720.);if(scale<=0)return;pointerX=(GET_X_LPARAM(lparam)-(width-1280*scale)/2)/scale;pointerY=(GET_Y_LPARAM(lparam)-(height-720*scale)/2)/scale;input.x=pointerX;input.y=pointerY;}
@@ -70,7 +84,6 @@ void EngineMenu::message(uint32_t message,uintptr_t wparam,intptr_t lparam){
     if(!player.input(input,error)){std::fprintf(stderr,"Movie menu input: %s\n",error.c_str());ready=false;}
     else if(wasModal&&!pauseSession->pointer(input,player.report)){std::fprintf(stderr,"Pause pointer: %s\n",player.report.status.c_str());ready=false;}
     else pumpPause();
-#endif
 }
 bool EngineMenu::pumpPause(){
     if(!pauseSession)return true;
