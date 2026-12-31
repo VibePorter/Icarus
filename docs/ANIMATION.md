@@ -49,7 +49,7 @@ The gestures of conversations, gestures, blinking of silent people, and lines th
 
 ## Occupations (2026-12-31)
 
-What people do while nothing happens: Megan waits, others talk, write or stand at a window. A level names it in the data of a person (+0x50), as a graph in a section of its own whose animations are all of one `occupation_*` object. These objects are loaded with the level.
+What people do while nothing happens: Megan waits, others talk, write or stand at a window. A level names it in the data of a person (+0x50), as a graph in a section of its own whose animations are all of one `occupation_*` object. These objects are not placed in the level: `objlist.dat` names them among the objects of its unit (a count and object numbers per unit), and `ObjectStreamingCallback` in `stream.cpp` loads all of those with the unit. Without that nobody was animated.
 
 `OccupationData` reads the graph, `AnimOccupationNode` plays it over the usual way to stand, `Occupations.cpp` finds it for a person. Walking, looking, speaking, cinematics and falling work as before.
 
@@ -70,7 +70,7 @@ What people do while nothing happens: Megan waits, others talk, write or stand a
 
 ### Checks
 
-tests/anim_graphs.h covers the graph from serialized data, also malformed, and playing it: blends, weights, both sexes, dead ends, circles, missing animations and walking. tests/intro.cpp covers the data of a person, tests/health.cpp the flag. The seven graphs that people of the opening level use without an anchor were followed offline: all lead on without end, and the first animations of five of their objects (up to eight each) leave the root bone in place. MSVC 19.44, RelWithDebInfo, Rust off: 47/47 x64 and 49/49 Win32 CTests, 43/43 and 45/45 under AddressSanitizer. The game was not started.
+tests/anim_graphs.h covers the graph from serialized data, also malformed, and playing it: blends, weights, both sexes, dead ends, circles, missing animations and walking. tests/intro.cpp covers the data of a person, tests/health.cpp the flag. The seven graphs that people of the opening level use without an anchor were followed offline: all lead on without end, and the first animations of five of their objects (up to eight each) leave the root bone in place. MSVC 19.44, RelWithDebInfo, Rust off: 47/47 x64 and 49/49 Win32 CTests, 43/43 and 45/45 under AddressSanitizer. tests/level.cpp covers the objects that come with a unit. In an automatic x64 New Game run of 50 s all seven objects loaded, people went on from state to state, and Megan and a person near her changed their pose between two pictures.
 
 ## Graphs run
 

@@ -171,13 +171,22 @@ void InitActorPlayerMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(15, skipped<"energy for the player">);
 	type.InitFunction(16, skipped<"a reset of the player">); // 0x8322F0
 	type.InitFunction(17, skipped<"healing the player">); // 0x832310
+	// 22 to 24 change a list of 65 values at +0x130 of the player. TODO: find out what they are
+	type.InitFunction(22, skipped<"a change of 65 values of the player">); // 0x65C490
+	type.InitFunction(23, skipped<"a change of 65 values of the player">); // 0x65C550
+	type.InitFunction(24, skipped<"a change of 65 values of the player">); // 0x65BAA0
+	type.InitFunction(34, skipped<"function 34 of the player">); // 0x787A80
 	type.InitFunction(37, lock<false>);
 	type.InitFunction(38, lock<true>);
+	type.InitFunction(39, skipped<"function 39 of the player">); // 0x7875D0
+	type.InitFunction(40, skipped<"function 40 of the player">); // 0x787610, sets a flag at +0x12F1
 	type.InitFunction(42, isIgnoredByAi);
 	type.InitFunction(43, skipped<"endless ammunition">); // 0x787AF0
+	type.InitFunction(45, skipped<"function 45 of the player">); // 0x787BA0
 	type.InitFunction(46, skipped<"ending some actions of the player">); // 0x787BB0
 	type.InitFunction(49, skipped<"another input map for the player">); // 0x787D60
 	type.InitFunction(50, skipped<"another input map for the player">); // 0x787DA0
+	type.InitFunction(51, skipped<"function 51 of the player">); // 0x7882D0
 }
 
 static void bark(void *self, int32_t, DataValue *args, void*) { // 0x835860

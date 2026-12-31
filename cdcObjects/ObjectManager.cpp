@@ -175,6 +175,10 @@ static void requestObject(uint32_t id, uint8_t priority) {
 
 	if (!objectTracker) {
 		objectTracker = allocObjectSlot(id, 1);
+		if (!objectTracker) {
+			fprintf(stderr, "Object %u: too many objects are loaded, or it does not exist\n", id);
+			return;
+		}
 
 	} else if (objectTracker->resolveObject) {
 		objectTracker->increaseCountOnResolveObject(); // increase m_ref
