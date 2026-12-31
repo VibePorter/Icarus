@@ -133,7 +133,15 @@ std::unique_ptr<NativeGlobalLoading> convertGlobalLoading(const SectionRecord& r
 	SectionBlock block;
 	if (!block.find(record, address, 1, loadingBytes))
 		return malformed<NativeGlobalLoading>("GlobalLoading");
-	COPY_WORDS(GlobalLoading, unknown, unknown, 0x00, 0x144);
+	COPY_WORDS(GlobalLoading, unknown, unknown, 0x00, 0x08);
+	out.numMarks = block.raw(0x08);
+	COPY_WORDS(GlobalLoading, unknown10, unknown10, 0x10, 0x144);
+	if (!forEach(record, block, 0x0C, out.numMarks, 4, [&](const SectionBlock& block, uint32_t) {
+		native->marks.push_back(block.opaque<IMaterial>(0));
+		return true;
+	}))
+		return malformed<NativeGlobalLoading>("list of marks");
+	out.marks = native->marks.empty() ? nullptr : native->marks.data();
 	out.pp_defaultInputs = block.opaque<dtp::PPDefaultInputs>(0x144); // unknown layout, not used
 	COPY_WORDS(GlobalLoading, dword14C, dword150, 0x14C, 0x154);
 	COPY_WORDS(GlobalLoading, inputIndex158, dword16C, 0x158, 0x170);

@@ -1,5 +1,38 @@
 # Weapons
 
+## Shots push the camera and leave marks (2026-12-31)
+
+`game/Weapon/CameraShakes.cpp` moves the picture after a shot, `game/Weapon/BulletMarks.cpp` keeps up to 128 marks in the level. Both know only numbers. `BulletMarksDraw.cpp` draws the marks with the materials of the game, there are no new shaders.
+
+From the installed files and the code of retail:
+
+* **Push**: `wfx_smallarm_light.camshake` (data 7643). It holds seven curves of 128 samples over 1 s. For the pistol only one is not flat: forward, 10 cm at most. The curves are read as at 0x7719F0 and 0x771A60, in centimeters, along the axes of the camera. Shots that overlap add up. Where the player aims does not change.
+* **Kind of mark**: a table in the settings of the weapon (+0x6A0) goes from the surface to a picture and a size. The surface is a byte of the collision face (0x761DDE). Surfaces that are not in the table get the entry of surface 0 (0x772960), and some get no mark.
+* **Pictures**: a list of materials in GlobalLoading (+0x8).
+* **Size and turn** are random, the size from half to the whole.
+* **Copy of the picture**: these materials take the color of the wall from what is drawn so far. The pass for them ("Predator") now makes that copy as 0x5453F0 does. Before, they were black. All other materials of that pass get it too.
+
+Assumed:
+
+* The push lasts as long as its file says. The script of the effect could give another time.
+* The arms stay where they are while the camera moves, so the pistol comes closer to the eyes.
+
+Missing:
+
+* A mark is a flat square where the bullet hit the collision geometry. Retail cuts it out of the faces that are drawn. So a mark can stick out over an edge, and hangs in the air where the collision is larger than what is seen. This was seen at a tree and in front of a street in `det_city_sarif`.
+* Marks on objects and people. They have a table of their own (+0x6A8).
+* Smoke, sparks and sounds where a bullet hits.
+* Of the shakes: turning, waves, random strength, fading in and with the distance, repeating. A shake that needs one of these is not started.
+* Nothing was compared with retail side by side.
+
+### Checks
+
+Tests: `weapon` has the pushes and the marks, `dtp` and `globals` their data. On macOS, in a copy as below, 41 of 43 tests pass, the other two were not built.
+
+In the game, on macOS: `ICARUS_WEAPON_SMOKE=1` also fails if the picture of a mark is missing. It passed in `det_sarifhq_rail_tutorial` and `det_city_sarif`. In a temporary run three shots were fired at each of ten surfaces in `det_city_sarif`, and pictures of the marks and of the push were looked at. The six menu modes passed, and the run of the first level, with the same checksum as before.
+
+Not run: Windows, Linux and 32-bit builds.
+
 ## The arms move while walking, and shots flash (2026-12-31)
 
 `game/Weapon/ArmsMovement.cpp` mixes the poses for standing, walking, running, sprinting, being in the air and landing. It knows only speeds and times. `game/Weapon/MuzzleFlash.cpp` draws the flash. Both use what the game has, there are no new shaders.

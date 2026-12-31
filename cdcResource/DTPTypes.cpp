@@ -8,6 +8,7 @@
 #include "cdcWorld/Scenario.h"
 #include "game/LogicInput.h"
 #include "game/dtp/augmentation.h"
+#include "game/dtp/camerashake.h"
 #include "game/dtp/objective.h"
 #include "game/dtp/pickup.h"
 #include "game/dtp/weaponsettings.h"
@@ -217,7 +218,18 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 }
 
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::WeaponSettings*) {
-	return convert<dtp::WeaponSettings>(record, address, sizeof(dtp::WeaponSettings), [](const auto& block, auto& out, Blocks&) {
+	return convert<dtp::WeaponSettings>(record, address, 0x6A8, [&](const auto& block, auto& out, Blocks& storage) {
+		copyWords(block, 0, 0x6A4, reinterpret_cast<char*>(&out));
+		return array(record, block, 0x6A4, out.numMarks, sizeof(dtp::BulletMark), storage, out.marks,
+			[](const SectionBlock& mark, dtp::BulletMark& dst) {
+				copyWords(mark, 0, sizeof(dst), reinterpret_cast<char*>(&dst));
+				return true;
+			});
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::CameraShake*) {
+	return convert<dtp::CameraShake>(record, address, sizeof(dtp::CameraShake), [](const auto& block, auto& out, Blocks&) {
 		copyWords(block, 0, sizeof(out), reinterpret_cast<char*>(&out));
 		return true;
 	});

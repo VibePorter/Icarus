@@ -45,7 +45,7 @@ char* FSHelper_ReadFile(const char*) {
 constexpr uint32_t DATABASE = 5, PLAYER = 6, LOADING = 7, EFFECTS = 0x5A0, THING = 61, OTHERTHING = 62;
 constexpr uint32_t GOALS = 0x5B0, STRINGS = 0x6A0, BARKS = 0x6B0, DBTEXT = 0x6C0, RULES = 0x6E0, TUNINGS = 0x728, FACTS = 0x778, FACTVALUES = 0x7A8, DBBYTES = 0x7B4;
 constexpr uint32_t UPGRADES = 0xE50, VALUES = 0xE60, MODELS = 0xE70, AUGMENTATIONS = 0xE78, PLBYTES = 0xE80;
-constexpr uint32_t SETS = 0x1D0, LOTEXT = 0x280, LOBYTES = 0x290;
+constexpr uint32_t SETS = 0x1D0, LOTEXT = 0x280, LOMARKS = 0x290, LOBYTES = 0x298;
 constexpr uint32_t VARS = 0x20, PASSES = 0x50, PREPASSES = 0x190, TEXTURES = 0x2D0, FXTEXT = 0x308, FXBYTES = 0x320;
 constexpr uint32_t setSites[] = {0x148, 0x154, 0x170, 0x174, 0x17C, 0x184, 0x18C, 0x194, 0x19C, 0x1A0, 0x1C0};
 
@@ -123,6 +123,9 @@ static std::vector<Part> player() {
 }
 static std::vector<Part> loading() {
     Part p = filled(LOADING, LOBYTES);
+    p.put(0x08, 2), p.local(0x0C, LOMARKS);
+    p.byId(LOMARKS, 0, THING);
+    p.put(LOMARKS + 4, 0);
     p.local(0x10, LOTEXT); // unknown, but a pointer
     p.cross(0x144, 1, 4);  // unknown layout
     for (uint32_t i = 0; i < 11; ++i) // the first and the third share a set, the last has none
@@ -221,8 +224,9 @@ static void check(GlobalPlayerInfo& d, const char* bytes, const char*, bool conv
 }
 static void check(GlobalLoading& d, const char* bytes, const char* thing, bool converted) {
     const auto source = loading()[0].bytes;
-    CHECK(!std::memcmp(d.unknown, source.data(), 0x10) && !std::memcmp(d.unknown + 0x14, source.data() + 0x14, 0x130));
-    if (converted) CHECK(!drm::word(d.unknown + 0x10));
+    CHECK(!std::memcmp(d.unknown, source.data(), 8) && !std::memcmp(d.unknown10 + 4, source.data() + 0x14, 0x130));
+    if (converted) CHECK(!drm::word(d.unknown10));
+    CHECK(d.numMarks == 2 && is(d.marks[0], thing) && !d.marks[1]);
     CHECK(is(d.pp_defaultInputs, thing + 4));
     dtp::PPActiveSet* sets[] = {d.pp_cinefx, d.pp_animation, d.pp_scaleform, d.pp_health, d.pp_concussion, d.pp_gas,
                                 d.pp_alcohol, d.pp_emp, d.pp_gamemenu, d.pp_xray};

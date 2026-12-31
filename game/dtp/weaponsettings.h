@@ -4,6 +4,14 @@
 
 namespace dtp {
 
+struct BulletMark { // on one kind of surface
+	uint16_t surface; // CollisionFace::surface, 0 for all others
+	uint16_t pad2;
+	int32_t picture; // 4, in GlobalLoading::marks, or -1 for none
+	int32_t second; // 8, always -1 for guns
+	float size; // C, from the middle to a side, at most
+};
+
 // How a primary weapon shoots, design_database/weaponsettings/*.weapon. The data goes on after what is here, and
 // what the pads hold is not known or not used. Pointers in them are zero in native builds.
 struct WeaponSettings {
@@ -30,9 +38,13 @@ struct WeaponSettings {
 	uint32_t damageTypeSilenced; // 56C
 	uint32_t pad570[4];
 	float damage; // 580. 0x750590
+	uint32_t pad584[71];
+	uint32_t numMarks; // 6A0, what bullets leave in the level. 0x75388B
+	BulletMark *marks; // 6A4
 };
 
 static_assert(offsetof(WeaponSettings, spreadMin) == 0x118 && offsetof(WeaponSettings, interval) == 0x504);
-static_assert(offsetof(WeaponSettings, range) == 0x564 && sizeof(WeaponSettings) == 0x584);
+static_assert(offsetof(WeaponSettings, range) == 0x564 && offsetof(WeaponSettings, numMarks) == 0x6A0);
+static_assert(sizeof(BulletMark) == 0x10 && (sizeof(void*) != 4 || sizeof(WeaponSettings) == 0x6A8));
 
 }

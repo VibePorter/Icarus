@@ -1,6 +1,7 @@
 #include "render.h"
 #include "cdcFile/FileHelpers.h"
 #include "cdcResource/DTPTypes.h"
+#include "game/dtp/camerashake.h"
 #include "game/dtp/weaponsettings.h"
 #include "cdcScript/NativeInit.h"
 #include "cdcResource/GenericSection.h"
@@ -115,7 +116,18 @@ static std::vector<Part> fixture() {
     weapon.put(0x504, 0x3F000000); // 0.5
     weapon.put(0x568, 1);
     weapon.put(0x580, 0x41400000); // 12
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, weapon};
+    weapon.put(0x6A0, 2);
+    weapon.local(0x6A4, 0x6C0);
+    weapon.put(0x6C0, 7);
+    weapon.put(0x6C4, 6);
+    weapon.put(0x6D4, uint32_t(-1));
+    weapon.put(0x6DC, 0x41A00000); // 20
+    Part shake{7, 18, std::vector<char>(0x488)};
+    shake.put(0, 1);
+    shake.put(0x134 + 0x80, 0x41200000); // 10
+    shake.put(0x42C, 0x3F800000); // 1
+    shake.put(0x484, 1);
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, weapon, shake};
 }
 
 int main() {
@@ -140,6 +152,9 @@ int main() {
         CHECK(logic && !std::strcmp(logic->name, "fixture"));
         auto *weapon = getDtp<dtp::WeaponSettings>(17);
         CHECK(weapon && weapon->flags == 3 && weapon->magazine == 10 && weapon->spreadMax == 8 && weapon->interval == .5f && weapon->damageType == 1 && weapon->damage == 12);
+        CHECK(weapon->numMarks == 2 && weapon->marks[0].surface == 7 && weapon->marks[0].picture == 6 && weapon->marks[1].picture == -1 && weapon->marks[1].size == 20);
+        auto *shake = getDtp<dtp::CameraShake>(18);
+        CHECK(shake && shake->kind == 1 && shake->forward.amplitude == 10 && shake->seconds == 1 && shake->keepsOld == 1);
         CHECK(logic->mainNode.asGateNode()->nodes[0].asIndirectNode()->dtpIndex == 710);
         auto *pickup = getDtp<dtp::Pickup>(2);
         CHECK(pickup && !std::strcmp(pickup->scaleformPath4, logic->name) && !pickup->scaleformPathC);

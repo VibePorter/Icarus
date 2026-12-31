@@ -1222,6 +1222,7 @@ int spinnyCube(HWND window,
 	const auto [globalLoading, ppEffects] = getGlobalLoading(globalLoadingResolveObject);
 	if (!globalLoading)
 		exit(1); // the game can't run without it
+	WEAPON_Initialize(*globalLoading);
 
 	///////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -2026,7 +2027,7 @@ int spinnyCube(HWND window,
             if(commentaryKey)BRIEFING_Trigger();
             if(!smoke&&!gamePaused&&!mainMenuActive&&startupUnit){
                 static const bool weaponSmoke=std::getenv("ICARUS_WEAPON_SMOKE");
-                const bool armed=!typing&&mouseLook&&!CINEMATIC_GetView()&&!GAME_IsPlayerLocked();
+                const bool armed=!typing&&mouseLook&&!usesKeypad&&!CINEMATIC_GetView()&&!GAME_IsPlayerLocked();
                 const auto axis=[&](int i){return cdc::Vector{viewMatrix.m[0][i],viewMatrix.m[1][i],viewMatrix.m[2][i],0.f};};
                 WEAPON_Update(gameTrackerX.seconds,{camera.cameraPosition,direction,axis(0),axis(1),std::tan(renderViewport.fov*.5f),camera.getMovement()},
                     {armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponFire),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponReload),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponHolster)});
@@ -2084,6 +2085,8 @@ int spinnyCube(HWND window,
 		if (mainMenuActive)
 			deviceScreen.ResetCamera();
 #endif
+		const cdc::Matrix aimMatrix = viewMatrix;
+		bool fromPlayer = !mainMenuActive && !CINEMATIC_GetView(); // and not in front of a keypad
 		if (const CinematicView *cinematic = mainMenuActive ? nullptr : CINEMATIC_GetView()) {
 			viewMatrix = cinematic->matrix;
 			eyes = cinematic->position;
@@ -2096,10 +2099,13 @@ int spinnyCube(HWND window,
 				const CinematicView shown = deviceScreen.Camera().View({viewMatrix, eyes, SCREEN_HorizontalFov(renderViewport.fov, renderViewport.aspect)});
 				viewMatrix = shown.matrix;
 				eyes = shown.position;
+				fromPlayer = false;
 				renderViewport.fov = shown.VerticalFov(renderViewport.aspect);
 			}
 #endif
 		}
+		if (fromPlayer && !editorMode)
+			WEAPON_ShakeCamera(viewMatrix, eyes);
 
 		renderDevice->resetRenderLists(1.f/60);
 		renderDevice->beginRenderList(nullptr);
@@ -2391,7 +2397,7 @@ int spinnyCube(HWND window,
 		if (!editorMode)
 			g_scene->RenderWithoutCellTracing(renderViewport);
 		if (!smoke && !editorMode && startupUnit && !mainMenuActive && !CINEMATIC_GetView())
-			WEAPON_Draw(viewMatrix, camera.cameraPosition);
+			WEAPON_Draw(fromPlayer ? aimMatrix : viewMatrix, fromPlayer ? camera.cameraPosition : eyes, fromPlayer);
 
 		{
 			// draw red/green/blue X/Y/Z lines

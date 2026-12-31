@@ -20,6 +20,7 @@ struct Augmentation;
 struct AugmentationUpgrade;
 struct NpcSettings;
 struct WeaponSettings;
+struct CameraShake;
 }
 
 namespace cdc {
@@ -47,6 +48,7 @@ std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::Augmentat
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::AugmentationUpgrade*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::NpcSettings*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::WeaponSettings*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::CameraShake*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, NativeSmartInit*); // of a game variable
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, DeferredRenderingExtraData*); // of an effect, in IntroExtraDataConvert.cpp
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, NativeAction*);

@@ -275,16 +275,31 @@ void PCDX11AlphaBloomFSXPassCallbacks::post(
 }
 
 
+static constexpr uint32_t sceneColorTexture = 9; // in RenderGlobalState::tex14
+
+// Materials can't read what they are drawn into, so they get a copy of what is there so far. 0x5453F0
+static void shareSceneColor(PCDX11RenderDevice *renderDevice, CommonScene *scene) {
+	auto *source = static_cast<PCDX11RenderTarget*>(scene->getRenderTarget());
+	if (!source || scene->globalState.tex14[sceneColorTexture])
+		return;
+	auto *copy = static_cast<PCDX11RenderTarget*>(renderDevice->createRenderTarget(
+		source->getWidth(), source->getHeight(), 0x11, 0, 0, kTextureClass2D)); // lives for a frame
+	copy->getRenderTexture11()->createRenderTargetView(); // HACK
+	copy->copyFromTexture(source);
+	scene->globalState.tex14[sceneColorTexture] = copy->getRenderTexture();
+	PCDX11Material::invalidate(); // the copy changed the state
+}
+
 bool PCDX11PredatorPassCallbacks::pre(
 	CommonRenderDevice *renderDevice,
 	uint32_t passId,
 	uint32_t drawableCount,
 	uint32_t priorPassesBitfield)
 {
-	// TODO
 	if (drawableCount == 0)
 		return false;
 	CommonScene *commonScene = renderDevice->scene78;
+	shareSceneColor(static_cast<PCDX11RenderDevice*>(renderDevice), commonScene);
 	commonScene->m_isUseAlphaForBloom = 1; // TODO
 	return true;
 }
@@ -293,8 +308,8 @@ void PCDX11PredatorPassCallbacks::post(
 	CommonRenderDevice *renderDevice,
 	uint32_t passId)
 {
-	// TODO
 	CommonScene *commonScene = renderDevice->scene78;
+	commonScene->globalState.tex14[sceneColorTexture] = nullptr;
 	commonScene->m_isUseAlphaForBloom = 0;
 }
 

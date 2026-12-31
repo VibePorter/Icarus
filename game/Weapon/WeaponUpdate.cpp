@@ -2,6 +2,8 @@
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include "BulletMarks.h"
+#include "CameraShakes.h"
 #include "MuzzleFlash.h"
 #include "WeaponModel.h"
 #include "WeaponUpdate.h"
@@ -14,7 +16,9 @@
 #include "cdcWorld/Object.h"
 #include "game/Actor/HealthUpdate.h"
 #include "game/DX3Player.h"
+#include "game/dtp/camerashake.h"
 #include "game/dtp/objecttypes/globaldatabase.h"
+#include "game/dtp/objecttypes/globalloading.h"
 #include "game/dtp/weaponsettings.h"
 
 using namespace cdc;
@@ -29,6 +33,7 @@ namespace {
 constexpr uint32_t pistolPickup = 1531, pistolAmmo = 1532, pistolSettings = 7811;
 constexpr const char *pistolObject = "weapon_pistol_equip"; // brings the sounds
 constexpr uint32_t fireSound = 7621, dryFireSounds[] = {7627, 7628};
+constexpr uint32_t fireShake = 7643; // wfx_smallarm_light.camshake
 constexpr float dryFireSecond = 7 / 30.f; // when the trigger comes back, frame 7 of wpn_dryfire
 
 // wpn_reload of the pistol: 27 keys of 200 ticks, 3000 ticks are a second. Its effects are placed by frame.
@@ -45,6 +50,9 @@ float sinceShot = 1000.f;
 uint32_t shots = 0;
 float motionClock = 0.f;
 bool isShown = false; // the model, in the last picture
+CameraShakes shakes;
+BulletMarks marks;
+const GlobalLoading *globalLoading = nullptr;
 
 const Object *objectInHands() { // null until it is loaded
 	const ObjectTracker *tracker = requestedObject ? getByObjectListIndex(requestedObject) : nullptr;
@@ -80,10 +88,14 @@ void shoot(const dtp::WeaponSettings& settings, const Weapon& weapon, const Weap
 			continue;
 		}
 		const float metres = hit.fraction * settings.range / 316.0556f;
+		if (const auto *mark = hit.instance ? nullptr : BulletMarks::Find(settings.marks, settings.numMarks, hit.face ? hit.face->surface : 0)) {
+			const Vector at {p.x + (end.x - p.x) * hit.fraction, p.y + (end.y - p.y) * hit.fraction, p.z + (end.z - p.z) * hit.fraction, p.w};
+			marks.Add(*mark, at, hit.normal, random01(), random01());
+		}
 		Instance *target = hit.instance ? Instance::Find(hit.instance) : nullptr;
 		HealthSystem *health = HEALTH_Of(target);
 		if (!health) {
-			fprintf(stderr, "Weapon: shot hits %s %x after %.1f m\n", target ? "object" : "the level", hit.instance, metres);
+			fprintf(stderr, "Weapon: shot hits %s %x after %.1f m, surface %d\n", target ? "object" : "the level", hit.instance, metres, hit.face ? hit.face->surface : 0);
 			continue;
 		}
 		const float factor = globalDatabase && target->object->character ?
@@ -97,7 +109,10 @@ void shoot(const dtp::WeaponSettings& settings, const Weapon& weapon, const Weap
 
 }
 
+void WEAPON_Initialize(const GlobalLoading& loading) { globalLoading = &loading; }
+
 void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys) {
+	shakes.Update(seconds);
 	DX3Player *player = getPlayer();
 	if (!player || !player->instance)
 		return;
@@ -142,6 +157,8 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 			fired = true;
 			play(fireSound);
 			shoot(*settings, weapon, view, player->instance);
+			if (const auto *shake = getDtp<dtp::CameraShake>(fireShake))
+				shakes.Start(*shake);
 			break;
 		case Weapon::Empty:
 			if (!reserve()) {
@@ -166,14 +183,27 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 	movement.Update(WEAPON_GetMovementLengths(objectInHands()), view.moves, motion.Now() != WeaponMotion::Idle, seconds);
 }
 
-void WEAPON_Draw(const Matrix& view, const Vector& eyes) {
+void WEAPON_Draw(const Matrix& view, const Vector& eyes, bool withArms) {
 	DX3Player *player = getPlayer();
 	isShown = false;
-	if (const Object *object = objectInHands(); object && player && player->instance)
-		isShown = WEAPON_DrawModel({object, motion.Now(), motion.Seconds(), motionClock, !player->pistol.Loaded(), movement, sinceShot, shots}, view, eyes);
+	const bool allMarks = !globalLoading || MARKS_Draw(marks, *globalLoading, eyes);
+	if (const Object *object = objectInHands(); withArms && object && player && player->instance)
+		isShown = WEAPON_DrawModel({object, motion.Now(), motion.Seconds(), motionClock, !player->pistol.Loaded(), movement, sinceShot, shots}, view, eyes) && allMarks;
+}
+
+void WEAPON_ShakeCamera(Matrix& view, Vector& eyes) {
+	const Vector offset = shakes.Offset(); // to the right, down and forward
+	const float to[3] {offset.x, -offset.y, offset.z}; // the matrix has y up
+	eyes.x += view.m[0][0] * to[0] + view.m[0][1] * to[1] + view.m[0][2] * to[2];
+	eyes.y += view.m[1][0] * to[0] + view.m[1][1] * to[1] + view.m[1][2] * to[2];
+	eyes.z += view.m[2][0] * to[0] + view.m[2][1] * to[1] + view.m[2][2] * to[2];
+	for (int i = 0; i < 3; i++)
+		view.m[3][i] -= to[i];
 }
 
 void WEAPON_LeaveLevel() {
+	shakes.Clear();
+	marks.Clear();
 	motion.Hide();
 	movement.Reset();
 	sinceShot = 1000.f;

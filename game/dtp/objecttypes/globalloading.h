@@ -1,9 +1,14 @@
 #pragma once
 #include "cdc/dtp/postprocessing.h"
 
+namespace cdc { class IMaterial; }
+
 // The layout is the serialized one on x86 only. Elsewhere game/GlobalData.cpp fills it.
 struct GlobalLoading {
-	char unknown[0x144];
+	char unknown[8];
+	uint32_t numMarks; // 8
+	cdc::IMaterial **marks; // C, pictures of what bullets leave behind
+	char unknown10[0x134];
 	dtp::PPDefaultInputs *pp_defaultInputs; // 144
 	dtp::PPActiveSet *pp_cinefx;     // 148
 	uint32_t dword14C;

@@ -39,6 +39,9 @@ target_sources(dxhr PRIVATE
 	Subtitles.cpp
 	Weapon/Weapon.cpp
 	Weapon/ArmsMovement.cpp
+	Weapon/BulletMarks.cpp
+	Weapon/BulletMarksDraw.cpp
+	Weapon/CameraShakes.cpp
 	Weapon/MuzzleFlash.cpp
 	Weapon/WeaponModel.cpp
 	Weapon/WeaponMotion.cpp

@@ -13,7 +13,7 @@ struct CollisionFace {
 	uint8_t flags; // 6
 	uint8_t mask; // 7
 	uint16_t word8;
-	uint8_t byteA; // looks like a surface
+	uint8_t surface; // A, a number for its material. 0x761DDE
 	uint8_t padB; // missing after the last face
 
 	enum : uint8_t { NO_LINES = 0x40 }; // in flags. The lower bits seem to describe the edges

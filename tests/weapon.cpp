@@ -6,8 +6,11 @@
 #include "cdcAnim/PoseMatrices.h"
 #include "cdcCollide/Walk.h"
 #include "game/Weapon/ArmsMovement.h"
+#include "game/Weapon/BulletMarks.h"
+#include "game/Weapon/CameraShakes.h"
 #include "game/Weapon/Weapon.h"
 #include "game/Weapon/WeaponMotion.h"
+#include "game/dtp/camerashake.h"
 #include "game/dtp/objecttypes/globaldatabase.h"
 #include "game/dtp/weaponsettings.h"
 #include <cmath>
@@ -232,7 +235,69 @@ static void reader() {
     read(false, [](Part& p) { p.bytes.resize(OWN); });
 }
 
+static void shakes() {
+    dtp::CameraShake s{};
+    s.kind = 1, s.seconds = 2;
+    for (auto* channel : {&s.right, &s.down, &s.forward, &s.angles[0], &s.angles[1], &s.angles[2], &s.angles[3]})
+        std::fill_n(channel->samples, 128, uint8_t(127));
+    s.forward.amplitude = 10;
+    s.forward.samples[0] = 255, s.forward.samples[1] = 0; // from the far end to the near one
+    CameraShakes shakes;
+    CHECK(shakes.Offset().z == 0 && shakes.Start(s));
+    CHECK(near(shakes.Offset().z, 31.605f) && shakes.Offset().x == 0 && shakes.Offset().y == 0);
+    shakes.Update(1 / 127.f); // half of a sample
+    CHECK(std::fabs(shakes.Offset().z) < 1e-3f);
+    shakes.Update(1 / 127.f);
+    CHECK(near(shakes.Offset().z, -31.605f) || std::fabs(shakes.Offset().z + 31.605f) < 1e-2f);
+    CHECK(shakes.Start(s) && std::fabs(shakes.Offset().z) < 1e-2f); // they add up
+    shakes.Update(1);
+    CHECK(shakes.Offset().z == 0);
+    s.forward.samples[127] = 255;
+    shakes.Update(.98f); // the first one is at its end
+    CHECK(shakes.Offset().z > 0);
+    shakes.Update(1);
+    CHECK(shakes.Offset().z == 0);
+    for (size_t i = 0; i < CameraShakes::most; i++) CHECK(shakes.Start(s));
+    CHECK(!shakes.Start(s));
+    shakes.Clear();
+    CHECK(shakes.Offset().z == 0);
+    auto refuses = [&](auto change) {
+        auto other = s;
+        change(other);
+        CHECK(!shakes.Start(other) && shakes.Offset().z == 0);
+    };
+    refuses([](auto& o) { o.kind = dtp::CameraShake::Waves; });
+    refuses([](auto& o) { o.seconds = 0; });
+    refuses([](auto& o) { o.repeats = 1; });
+    refuses([](auto& o) { o.fades = 1; });
+    refuses([](auto& o) { o.forward.random[1] = 1; });
+    refuses([](auto& o) { o.angles[1].amplitude = 1, o.angles[1].samples[5] = 0; });
+}
+
+static void marks() {
+    const dtp::BulletMark kinds[] {{7, 0, 6, -1, 10}, {0, 0, 5, -1, 20}, {3, 0, -1, -1, 20}};
+    CHECK(BulletMarks::Find(kinds, 3, 7) == kinds && BulletMarks::Find(kinds, 3, 99) == kinds + 1 && BulletMarks::Find(kinds, 3, 3) == kinds + 2);
+    CHECK(!BulletMarks::Find(kinds, 1, 99) && !BulletMarks::Find(nullptr, 0, 0));
+    BulletMarks marks;
+    CHECK(!marks.Add(kinds[2], {}, {0, 0, 1, 0}, 1, 0) && !marks.Add(kinds[0], {}, {}, 1, 0) && marks.All().empty());
+    auto dot = [](const cdc::Vector& a, const cdc::Vector& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    for (cdc::Vector n : {cdc::Vector{0, 0, 1, 0}, {0, 0, -1, 0}, {1, 0, 0, 0}, {0, -1, 0, 0}, {.6f, 0, .8f, 0}, {.48f, .6f, .64f, 0}})
+        for (float turn : {0.f, .3f, .9f})
+            for (float size : {0.f, 1.f}) {
+                CHECK(marks.Add(kinds[0], {1, 2, 3, 1}, n, size, turn));
+                const auto& m = marks.All().back();
+                const float side = size ? 10.f : 5.f;
+                CHECK(m.picture == 6 && m.center.y == 2 && near(dot(m.across, n) / side, 0) && near(dot(m.along, n) / side, 0));
+                CHECK(near(dot(m.across, m.along) / side, 0) && near(dot(m.across, m.across) / side / side, 1) && near(dot(m.along, m.along) / side / side, 1));
+            }
+    marks.Clear();
+    for (size_t i = 0; i < BulletMarks::most + 2; i++) CHECK(marks.Add(kinds[1], {float(i), 0, 0, 1}, {0, 0, 1, 0}, 1, 0));
+    CHECK(marks.All().size() == BulletMarks::most && marks.All().front().center.x == 2 && marks.All().back().center.x == BulletMarks::most + 1);
+}
+
 int main() {
+    shakes();
+    marks();
     rounds();
     motion();
     movement();
