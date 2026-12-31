@@ -59,7 +59,7 @@ The player can use uber objects: look at one from close by and press the action 
 * Trigger 0x13 works. UBEROBJECT_FindTarget (cdcObjects/UberObject.cpp) casts a ray from the camera against the boxes of the sections, checks range, facing side, flags and the script (uberobjectbase 19), and UBEROBJECT_Use runs uberobjectbase 18 and the transition. Reactions now name the user. spinnycube.cpp shows "[E]" in the middle of the screen while there is a target.
 * The data for this is UberObjectProp::Use, one for the object and one for each section, also converted on x64.
 * Sections play the animations of their transitions, and actions 2 (once) and 3 (repeat) work. A section with such animations holds its first frame until then, where it used to repeat it all the time.
-* actorplayer 44 (is a briefing running) and gamebase 41 (is the game being saved or loaded) return false, because neither exists here. Each door asks for both before it can be used.
+* gamebase 41 (is the game being saved or loaded) returns false, because that does not exist here. actorplayer 44 says whether a [briefing](SCRIPTS.md#briefings-2026-12-31) is running. Each door asks for both before it can be used.
 * instance 7 to 10 and 17, anchor 0 and 2, modelmarker 0 and 1, playerref 4 and sound 0 to 6, 8 and 10 (game/script/game) work. Sounds follow the anchor they play at.
 * music 0, 2 and 3 (NtMusic.cpp) compare, play and stop. A song that already plays in its slot goes on. A missing song is reported.
 * cinematic values work, but there is no player: each cinematic is reported and skipped, and a script that waits for one goes on after five seconds, as in retail when one does not load.

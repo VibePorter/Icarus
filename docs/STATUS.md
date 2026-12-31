@@ -2,7 +2,7 @@
 
 What works, what does not, and how sure we are. State of 2026-12-31, on Windows. Plans are in [ROADMAP.md](ROADMAP.md), the next tasks in [NEXT_STEPS.md](../NEXT_STEPS.md).
 
-In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; the level's sequencer graphs run, but conversations, cinematics, videos and briefings in them are skipped. There are no enemies, weapons, conversations, missions that progress or saved games.
+In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; the level's sequencer graphs run, with briefings, but conversations, cinematics and videos in them are skipped. There are no enemies, weapons, conversations, missions that progress or saved games.
 
 * **Works**: does what is described and was checked, with tests or in an installed level.
 * **Partly**: useful, but with known gaps.
@@ -14,8 +14,8 @@ In short: this is an engine you can start, choose New Game in and walk through a
 
 | Platform | State | Notes |
 |---|---|---|
-| Windows 64-bit | Works | Native data structures and miniaudio. All 39 tests pass |
-| Windows 32-bit | Works | The reference. Uses game data in place, FMOD or miniaudio. All 41 tests pass |
+| Windows 64-bit | Works | Native data structures and miniaudio. All 41 tests pass |
+| Windows 32-bit | Works | The reference. Uses game data in place, FMOD or miniaudio. All 43 tests pass |
 | Linux 32-bit (DXVK) | Unknown | From the original project. Not built since the changes here |
 | Linux 64-bit, ARM64 | Missing | Some audio code and tests were compiled, never run |
 | Nintendo Switch | Missing | Only considered in the design, see [PORTABILITY](PORTABILITY.md) |
@@ -54,6 +54,7 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Body of the player | Missing | Hidden, no animation |
 | Characters | Partly | Calm animation graphs run so people stand and breathe, and they look at a player who comes near. Those who have lines answer when addressed with Use, with moving faces. They do not walk, fight or hold conversations |
 | Weapons, health, augmentations, hacking | Missing | The player starts with items and upgrades, but they have no effect. Inventory and augmentations have debug windows only |
+| Briefings and commentary | Partly | Play with subtitles, F starts commentary if the option is on. Some steps are missing, and nobody has listened to them |
 | Objectives | Partly | Scripts can change them; U opens the authored missions movie with live assigned data and falls back to a debug journal on failure. Mouse selection switched details in a two-mission smoke check; keyboard selection is unfinished. No rewards, notifications or saved progression |
 
 ## Scripts

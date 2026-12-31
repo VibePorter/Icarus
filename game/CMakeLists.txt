@@ -21,6 +21,8 @@ target_sources(dxhr PRIVATE
 	ObjectiveManager.cpp
 	PackedVector.cpp
 	PlayerAugmentations.cpp
+	BriefingUpdate.cpp
+	Conversation.cpp
 	Sequencer.cpp
 	SequencerUpdate.cpp
 	objects/objects.cpp

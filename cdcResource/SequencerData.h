@@ -55,6 +55,7 @@ struct SequencerGraph {
 			CallScript = 15, // index of `functions`
 			Comment = 17,
 			Video = 18, // id
+			Briefing = 19, // id, 0 play, 1 stop or 2 offer the next one, see Briefings
 			Cinematic = 21, // index, command
 			Instance = 23, // index, 0 show or hide, 1 add, 2 remove, 3 of a person; whether to show it
 		};

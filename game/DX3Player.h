@@ -38,6 +38,7 @@ public:
 	ObjectiveManager *objectiveManager = nullptr; // 30
 	PlayerPickups pickups;
 	PlayerAugmentations augmentations;
+	bool triggersCommentary = false; // the key went down in this frame
 	bool hasEquipment = false; // of the first spawn point. It stays when the player goes to another level
 
 	bool init();

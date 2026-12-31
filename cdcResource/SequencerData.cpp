@@ -1,6 +1,6 @@
 #include "SequencerData.h"
 #include <memory>
-#include "SectionBlock.h"
+#include "GraphReader.h"
 
 namespace cdc {
 
@@ -8,45 +8,9 @@ namespace {
 
 using Graph = SequencerGraph;
 
-struct Reader {
-	const SectionRecord& record;
-	const uintptr_t start;
-	const uint32_t size;
+struct Reader : GraphReader {
 	Graph& out;
 
-	static constexpr uint32_t maxItems = 0x4000;
-
-	bool open(SharedBlock& block, uintptr_t address, uint32_t count, uint32_t stride, uint32_t alignment = 4) const {
-		return count <= maxItems && address >= start && address - start <= size &&
-			count <= (size - (address - start)) / stride && block.open(record, address, count, stride, alignment);
-	}
-	// The id of another resource. A pointer to one has its id in the file, which stays there except on x86
-	static uint32_t id(const SharedBlock& block, uint32_t offset) {
-		const auto *slot = block.at ? block.slot(offset) : nullptr;
-		return slot && slot->kind == 2 ? slot->resolved && slot->value < UINT32_MAX ? uint32_t(slot->value) : 0 : block.raw(offset);
-	}
-	// Calls read(block, offset) for each element of the list at `offset`
-	template<class Read> bool list(const SharedBlock& owner, uint32_t offset, uint32_t count, uint32_t stride, Read read) const {
-		uintptr_t address;
-		SharedBlock block;
-		if (!count)
-			return true;
-		if (!owner.follow(offset, address) || !open(block, address, count, stride))
-			return false;
-		for (uint32_t i = 0; i < count; i++)
-			if (!read(block, i * stride))
-				return false;
-		return true;
-	}
-	bool symbol(uintptr_t address, uint32_t& value) const {
-		SharedBlock block;
-		uint16_t number;
-		if (!open(block, address, 1, 2, 2))
-			return false;
-		std::memcpy(&number, block.start, 2);
-		value = number;
-		return true;
-	}
 	bool known(uint32_t index) const { return index < out.instances.size() || index == Graph::none; }
 
 	bool condition(const SharedBlock& owner, uint32_t offset, Graph::Condition& condition) const {
@@ -113,7 +77,7 @@ struct Reader {
 		uint32_t words = 0;
 		switch (action.kind) {
 		case A::Command: case A::Once: words = 1; break;
-		case A::Line: case A::EnableEntries: case A::Bark: case A::Cinematic: words = 2; break;
+		case A::Line: case A::EnableEntries: case A::Bark: case A::Briefing: case A::Cinematic: words = 2; break;
 		case A::SetVariable: case A::Graph: case A::Instance: words = 3; break;
 		case A::CallScript: case A::Video: words = 4; break;
 		default: return true; // without data that is used here
@@ -227,7 +191,7 @@ struct Reader {
 
 bool readSequencer(const SectionRecord& record, uintptr_t address, uint32_t size, SequencerGraph& out) {
 	out = {};
-	if (Reader{record, address, size, out}.read())
+	if (Reader{{record, address, size}, out}.read())
 		return true;
 	out = {};
 	return false;

@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <set>
 #include <unordered_map>
+#include "BriefingUpdate.h"
 #include "Sequencer.h"
 #include "SequencerUpdate.h"
 #include "cdc/dtp/unitdata.h"
@@ -49,7 +50,6 @@ const char *missingAction(uint32_t kind) {
 	case 7: return "loading other units";
 	case 8: case 9: return "what somebody does";
 	case 16: return "a change of an instance";
-	case 19: return "a briefing";
 	case 20: return "where somebody looks";
 	case 21: return "a cinematic";
 	case 22: return "what the player can do";
@@ -138,7 +138,7 @@ public:
 		return script;
 	}
 
-	void Call(SequencerScript& script, uint16_t name, const std::vector<Graph::Argument>& values) override { // 0x6BADA0
+	uint32_t Call(SequencerScript& script, uint16_t name, const std::vector<Graph::Argument>& values) override { // 0x6BADA0
 		GCPtr<ScriptObject> object = static_cast<Script&>(script).object;
 		Prototype *prototype = nullptr;
 		for (ScriptType *type = object->GetType(); type && !prototype; type = type->getParentType())
@@ -151,7 +151,7 @@ public:
 		Function *function = prototype ? object->GetFunction(object->GetState(), prototype->vtIndex) : nullptr;
 		if (!function || function->prototype->GetNumArgs() != values.size()) {
 			fprintf(stderr, "Sequencer: function %x of a graph's script is not there\n", name);
-			return;
+			return 0;
 		}
 		std::vector<DataValue> args(values.size() + 1);
 		for (size_t i = 0; i < values.size(); i++) {
@@ -177,8 +177,9 @@ public:
 				args[i].int32Value = value;
 			}
 		}
-		uint64_t result[16] {}; // ignored
+		uint64_t result[16] {};
 		object->CallFunction(function, int32_t(values.size()), args.data(), result);
+		return uint32_t(result[0]);
 	}
 
 	void Act(const Graph& graph, const Graph::Action& action) override {
@@ -197,6 +198,14 @@ public:
 				composite->GetState()->Event(command.number);
 			return;
 		}
+		case Action::Briefing: // 0x6BAF10
+			if (action.args[1] == 0)
+				BRIEFING_Play(action.args[0]);
+			else if (action.args[1] == 1)
+				BRIEFING_Stop(action.args[0]);
+			else if (action.args[1] == 2)
+				BRIEFING_OfferNext();
+			return;
 		case Action::Video: // 0x6BB110
 			fprintf(stderr, "Sequencer: video %x cannot be shown and counts as over at once\n", action.args[0]);
 			videos.push_back({action.args[0], 0});
@@ -261,9 +270,13 @@ void SEQUENCER_Update(float seconds) {
 			sequencer.Video(video.id, SequencerGraph::VideoEnded);
 	std::erase_if(host.videos, [](auto& video) { return video.updates >= 3; });
 	sequencer.Update(seconds);
+	BRIEFING_Update(seconds);
 }
 
+SequencerHost& SEQUENCER_Host() { return host; }
+
 void SEQUENCER_Destroy() {
+	BRIEFING_Destroy();
 	sequencer.Reset();
 	host.Clear();
 }

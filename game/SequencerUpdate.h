@@ -2,6 +2,7 @@
 #include <cstdint>
 
 struct StreamUnit;
+class SequencerHost;
 
 // The sequencer graphs of the game, see Sequencer.h. The ids are those of the graphs' data.
 void SEQUENCER_Start(uint32_t id);
@@ -23,3 +24,4 @@ void SEQUENCER_BarkEnded(uint32_t person, uint32_t event);
 
 void SEQUENCER_Update(float seconds); // once per frame, after the scripts
 void SEQUENCER_Destroy();
+SequencerHost& SEQUENCER_Host(); // for conversations, whose steps do the same things

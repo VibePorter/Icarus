@@ -38,6 +38,13 @@ void SEQUENCER_Stop(uint32_t id) { sequencerCalls += "stop" + std::to_string(id)
 void SEQUENCER_Pause(uint32_t id, bool paused) { sequencerCalls += (paused ? "pause" : "resume") + std::to_string(id) + " "; }
 void SEQUENCER_SendSymbol(uint32_t id, uint16_t symbol) { sequencerCalls += "send" + std::to_string(id) + ":" + std::to_string(symbol) + " "; }
 bool SEQUENCER_IsPlaying(uint32_t id) { return id == 6; }
+static std::string briefingCalls;
+void BRIEFING_Play(uint32_t id) { briefingCalls += "play" + std::to_string(id) + " "; }
+void BRIEFING_Stop(uint32_t id) { briefingCalls += "stop" + std::to_string(id) + " "; }
+void BRIEFING_OfferNext() { briefingCalls += "offer "; }
+bool BRIEFING_IsPlaying(uint32_t id) { return id == 7; }
+bool BRIEFING_IsAnyPlaying() { return true; }
+bool BRIEFING_WasHeard(uint32_t id) { return id == 8; }
 
 enum : uint32_t { MAIN = 1, SIDE = 2, FIRST = 3, SECOND = 4, SIDEFIRST = 5, LOCATED = 6, SIDESECOND = 7, MISSING = 99 };
 
@@ -122,8 +129,11 @@ int main() {
     GCObject* object = nullptr;
     run("globalsref", 0, {1}, &object);
     CHECK(!object);
-    CHECK(call("briefing", 4, 0) == 0 && call("briefing", 5, 0) == 0 && call("sequencergraph", 4, 0) == 0);
-    for (int32_t i : {2, 7}) run("briefing", i, {1});
+    CHECK(call("sequencergraph", 4, 0) == 0);
+    CHECK(call("briefing", 4, 6) == 0 && call("briefing", 4, 7) == 1 && call("briefing", 5, 0) == 1 && call("briefing", 6, 7) == 0 && call("briefing", 6, 8) == 1);
+    for (int32_t i : {1, 2, 7}) run("briefing", i, {0, 7});
+    for (int32_t i : {2, 7}) run("briefing", i, {0, UINT32_MAX}); // none
+    CHECK(briefingCalls == "offer play7 stop7 ");
     run("instanceref", 3, {5});
 
     for (int32_t i : {1, 2, 5, 6}) run("sequencergraph", i, {0, 6});

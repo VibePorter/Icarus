@@ -18,6 +18,7 @@ target_sources(dxhr PRIVATE
 	RenderResourceSection.cpp
 	ScriptSection.cpp
 	SequencerData.cpp
+	ConversationData.cpp
 	ShaderLibSection.cpp
 	StreamGroupSection.cpp
 	WaveSection.cpp)

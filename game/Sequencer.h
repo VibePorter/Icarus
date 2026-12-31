@@ -33,7 +33,7 @@ public:
 	virtual bool AllLoaded() = 0;
 	virtual uint32_t SpawnPoint() = 0; // where the player came into the level
 	virtual std::unique_ptr<SequencerScript> CreateScript(uint32_t type) = 0;
-	virtual void Call(SequencerScript& script, uint16_t function, const std::vector<Graph::Argument>& values) = 0;
+	virtual uint32_t Call(SequencerScript& script, uint16_t function, const std::vector<Graph::Argument>& values) = 0; // what it returned
 	// Everything else. It can use the functions of the sequencer, except Update and Reset
 	virtual void Act(const Graph& graph, const Graph::Action& action) = 0;
 };

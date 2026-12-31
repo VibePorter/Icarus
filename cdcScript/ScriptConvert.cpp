@@ -253,11 +253,14 @@ class Converter {
 			auto *action = static_cast<NativeActionInit*>(allocate(sizeof(NativeActionInit)));
 			if (const auto actionAddress = value.pointer(0)) {
 				View target;
-				if (!find(actionAddress, target) || !target.fits(0, 1, 4)) return false;
 				uintptr_t text;
-				if (!string(target, 0, text)) return false;
-				action->actionDtp = static_cast<NativeActionInit::Action*>(allocate(sizeof(NativeActionInit::Action)));
-				action->actionDtp->name = reinterpret_cast<const char*>(text);
+				if (!find(actionAddress, target)) {
+					action->id = value.raw(0); // the file has the id in place of the pointer
+				} else {
+					if (!target.fits(0, 1, 4) || !string(target, 0, text)) return false;
+					action->actionDtp = static_cast<NativeAction*>(allocate(sizeof(NativeAction)));
+					action->actionDtp->name = reinterpret_cast<const char*>(text);
+				}
 			} else if (value.strayPointer(0)) {
 				return false;
 			}

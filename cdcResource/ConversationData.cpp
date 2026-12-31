@@ -1,0 +1,174 @@
+#include "ConversationData.h"
+#include <memory>
+#include "GraphReader.h"
+
+namespace cdc {
+
+namespace {
+
+struct Reader : GraphReader {
+	Conversation& out;
+
+	using Node = Conversation::Node;
+
+	bool text(const SharedBlock& owner, uint32_t offset, std::string& value) const {
+		uintptr_t address;
+		SharedBlock block;
+		if (!owner.follow(offset, address))
+			return false;
+		for (value.clear(); value.size() < 64; value += *block.start) {
+			if (!open(block, address + value.size(), 1, 1, 1))
+				return false;
+			if (!*block.start)
+				return true;
+		}
+		return false;
+	}
+	static float number(const SharedBlock& block, uint32_t offset) {
+		float value;
+		std::memcpy(&value, block.start + offset, 4);
+		return value;
+	}
+
+	bool query(const SharedBlock& owner, uint32_t offset, Conversation::Query& query) const {
+		query.kind = owner.raw(offset);
+		query.then = owner.raw(offset + 8);
+		uintptr_t address;
+		SharedBlock block;
+		if (query.kind != Conversation::Query::Objective)
+			return true;
+		if (!owner.follow(offset + 4, address) || !open(block, address, 3, 4))
+			return false;
+		for (uint32_t i = 0; i < 3; i++)
+			query.args[i] = id(block, i * 4);
+		return true;
+	}
+
+	bool action(const SharedBlock& owner, uint32_t offset, Conversation::Action& action) const {
+		using A = Conversation::Action;
+		action.kind = owner.raw(offset);
+		const uint32_t words = action.kind == A::Graph || action.kind == A::SetVariable ? 3 : action.kind == A::Briefing ? 2 : 0;
+		uintptr_t address;
+		SharedBlock block;
+		if (!words)
+			return true;
+		if (!owner.follow(offset + 4, address) || !open(block, address, words, 4))
+			return false;
+		for (uint32_t i = 0; i < words; i++)
+			action.args[i] = id(block, i * 4);
+		if (action.kind != A::Graph)
+			return true;
+		action.args[2] = 0;
+		return action.args[1] != 2 || (block.follow(8, address) && symbol(address, action.args[2]));
+	}
+
+	bool data(uintptr_t address, Node& node) const {
+		SharedBlock block;
+		switch (node.type) {
+		case Node::Line:
+			if (!open(block, address, 1, 0x14))
+				return false;
+			node.line.speaker = id(block, 0);
+			node.line.delay = number(block, 8);
+			node.line.sound = id(block, 0xC);
+			std::memcpy(&node.line.text, block.start + 0x10, 2);
+			return true;
+		case Node::Delay:
+			if (!open(block, address, 1, 4))
+				return false;
+			node.delay = number(block, 0);
+			return true;
+		case Node::Query:
+			return open(block, address, 1, 8) && list(block, 0, block.raw(4), 16, [&](const SharedBlock& block, uint32_t at) {
+				return query(block, at, node.queries.emplace_back());
+			});
+		case Node::Actions:
+			return open(block, address, 1, 8) && list(block, 0, block.raw(4), 8, [&](const SharedBlock& block, uint32_t at) {
+				return action(block, at, node.actions.emplace_back());
+			});
+		case Node::Call:
+			if (!open(block, address, 1, 0x14))
+				return false;
+			node.function = block.raw(4);
+			node.numArguments = block.raw(0x10);
+			return node.function == Conversation::none || node.function < out.functions.size(); // two in retail have none
+		default:
+			return true;
+		}
+	}
+
+	bool exit(const SharedBlock& pointers, uint32_t offset, Node& node) const {
+		uintptr_t address;
+		SharedBlock block, value;
+		if (!pointers.follow(offset, address) || !open(block, address, 1, 0x14) || !block.follow(0x10, address))
+			return false;
+		Conversation::Exit exit;
+		exit.target = block.raw(4);
+		// Only these are compared. The words of others can be pointers
+		if (node.type == Node::Query || node.type == Node::Actions || node.type == Node::Call) {
+			if (!open(value, address, node.type == Node::Query ? 2 : 1, 4))
+				return false;
+			exit.value = value.raw(0);
+			exit.second = node.type == Node::Query ? value.raw(4) : 0;
+		}
+		node.exits.push_back(exit);
+		return true;
+	}
+
+	bool node(const SharedBlock& owner, uint32_t offset) const {
+		static constexpr struct { const char *name; Node::Type type; } types[] {
+			{"Line", Node::Line}, {"Delay", Node::Delay}, {"Random", Node::Random},
+			{"Query", Node::Query}, {"Actions", Node::Actions}, {"Call Function", Node::Call},
+		};
+		Node node;
+		uintptr_t address;
+		if (!text(owner, offset + 0xC, node.name))
+			return false;
+		for (auto& type : types)
+			if (node.name == type.name)
+				node.type = type.type;
+		if (!owner.follow(offset + 8, address) || !data(address, node) ||
+			!list(owner, offset + 0x24, owner.raw(offset + 0x20), 4, [&](const SharedBlock& pointers, uint32_t at) { return exit(pointers, at, node); }))
+			return false;
+		out.nodes.push_back(std::move(node));
+		return true;
+	}
+
+	bool read() {
+		SharedBlock head, block;
+		uintptr_t address;
+		if (!open(head, start, 1, 0xC) || !head.follow(8, address) || !open(block, address, 1, 0x74))
+			return false;
+		out.kind = head.raw(4);
+		out.script = id(block, 0xC);
+		if (out.kind == Conversation::Briefing) {
+			std::memcpy(&out.number, block.start + 0x72, 2);
+			out.first = block.raw(0x50);
+		}
+		return list(block, 0x10, block.raw(0x14), 16, [&](const SharedBlock& block, uint32_t at) {
+			out.functions.push_back({uint16_t(block.raw(at)), block.raw(at + 4)});
+			return true;
+		}) && list(block, 0x64, block.raw(0x60), 0x2C, [&](const SharedBlock& block, uint32_t at) { return node(block, at); });
+	}
+};
+
+}
+
+bool readConversation(const SectionRecord& record, uintptr_t address, uint32_t size, Conversation& out) {
+	out = {};
+	if (Reader{{record, address, size}, out}.read())
+		return true;
+	out = {};
+	return false;
+}
+
+#ifdef ICARUS_NATIVE_RESOURCES
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, Conversation*) {
+	auto conversation = std::make_shared<Conversation>();
+	if (!readConversation(record, address, UINT32_MAX, *conversation)) // the record knows the size
+		return {};
+	return conversation;
+}
+#endif
+
+}

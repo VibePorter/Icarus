@@ -1,6 +1,7 @@
 #include "render.h"
 #include "cdcFile/FileHelpers.h"
 #include "cdcResource/DTPTypes.h"
+#include "cdcScript/NativeInit.h"
 #include "cdcResource/GenericSection.h"
 #include "cdcWorld/Scenario.h"
 #include "cdc/dtp/objectproperties/intermediatemesh.h"
@@ -87,7 +88,10 @@ static std::vector<Part> fixture() {
     augmentation.put(0x10 + 2 * 0x5C + 4, 1);
     Part upgrade{7, 13, std::vector<char>(0x20)};
     upgrade.put(0, 3500);
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade};
+    Part action{7, 14, std::vector<char>(12)}; // starts with its name
+    action.local(0, 4);
+    std::memcpy(&action.bytes[4], "crouch", 7);
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action};
 }
 
 int main() {
@@ -125,6 +129,7 @@ int main() {
         CHECK(mesh && mesh->m_type == 66 && mesh->pRenderModel == first.get(9)->wrapped());
         CHECK(getDtp<dtp::Keycode>(6)->stridx_code == 49);
         CHECK(getDtp<dtp::EMail>(7)->stridx_body == 57);
+        CHECK(!std::strcmp(getDtp<NativeAction>(14)->name, "crouch"));
         CHECK(getDtp<dtp::TvProgram>(8)->entries[0].showDtpId == 9);
         auto *scenario = getDtp<dtp::Scenario>(11);
         CHECK(scenario && scenario->scriptTypeId == 77 && scenario->count == 2 && scenario->keepsState == 1);

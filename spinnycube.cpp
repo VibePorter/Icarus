@@ -52,6 +52,7 @@
 #include "game/GlobalParamManager.h"
 #include "game/LensFlareAndCoronaID.h"
 #include "game/LogicInput.h"
+#include "game/BriefingUpdate.h"
 #include "game/SequencerUpdate.h"
 #include "game/ObjectiveManager.h"
 #include "game/script/game/GameValues.h"
@@ -1781,6 +1782,7 @@ int spinnyCube(HWND window,
 		gameTrackerX.seconds = gamePaused ? 0.f : smoke ? 1/180.f : frameSeconds; // the smoke run has to draw the same frames each time
 		if (!gamePaused) { cdc::ScriptManager::s_instance->Process(gameTrackerX.seconds);
 		SCENARIO_Update();
+		BRIEFING_UseCommentary(settings.value("Commentary") != 0);
 		SEQUENCER_Update(gameTrackerX.seconds);
 		if (chapter && Story_ChooseChapter(chapter)) {
 			std::fprintf(stderr, "Chapter %d of this region chosen. ICARUS_CHAPTER sets another, 0 none\n", chapter);
@@ -1825,6 +1827,9 @@ int spinnyCube(HWND window,
                 auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr;
                 BARK_TalkTo(player?player->instance:nullptr,camera.cameraPosition,direction);
             }
+            const bool commentaryKey=!typing&&mouseLook&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_TriggerCommentary);
+            if(commentaryKey)BRIEFING_Trigger();
+            if(auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr)player->triggersCommentary=commentaryKey;
             if(menuSmoke&&!std::strcmp(menuSmoke,"prompt")&&menuWorldFrames==40){promptLost=!found;if(!promptLost){std::fprintf(stderr,"Prompt smoke: stale target after leaving range\n");exitCode=1;goto end;}std::fprintf(stderr,"Prompt smoke: hidden after leaving range\n");}
 
 		}

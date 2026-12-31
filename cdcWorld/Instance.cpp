@@ -103,7 +103,9 @@ Instance *Instance::IntroduceInstance(dtp::Intro *intro, int16_t streamUnitID, /
 	// TODO
 
 	uint32_t scriptTypeId = 0;
-	if ((instance->flags & 1) == 0 && intro)
+	// HACK: retail creates the player next to the spawn point, which has a script of its own. Here
+	// the player takes its place, and needs the script of the player object.
+	if ((instance->flags & 1) == 0 && intro && instance->objectFamilyId != /*Player*/ 3)
 		scriptTypeId = intro->m_scriptTypeID;
 
 	instance->ScriptAndUberInitCommon(scriptTypeId, /*TODO*/scriptObject, nullptr);

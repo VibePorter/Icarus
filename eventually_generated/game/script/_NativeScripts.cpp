@@ -13,6 +13,7 @@
 #include "game/_NsScaleformMovieController.h"
 #include "game/script/game/GameValues.h"
 #include "game/script/game/NativeMethods.h"
+#include "game/BriefingUpdate.h"
 #include "game/script/game/NsActor.h"
 #include "game/script/game/NsScaleformMovieController.h"
 #include "game/script/game/NsScenario.h"
@@ -59,8 +60,8 @@ public:
 	ScriptObject *CreateObject(ScriptType *type) override { return new NsInstance(type); }
 };
 
-// Whether the player is in a briefing, a kind of conversation. They are missing here, so none is running.
-static void NsActorPlayer_IsInBriefing(void*, int32_t, DataValue*, void *retVal) { *(uint8_t*)retVal = false; }
+// 0x787B90
+static void NsActorPlayer_IsInBriefing(void*, int32_t, DataValue*, void *retVal) { *(uint8_t*)retVal = BRIEFING_IsAnyPlaying(); }
 
 class NsActorPlayer_ScriptType : public NativeScriptType {
 public:

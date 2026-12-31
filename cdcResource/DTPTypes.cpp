@@ -249,6 +249,12 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 	});
 }
 
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, NativeAction*) {
+	return convert<NativeAction>(record, address, 4, [&](const auto& block, auto& out, Blocks& storage) {
+		return storage.string(record, block, 0, out.name);
+	});
+}
+
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::AugmentationUpgrade*) {
 	return scalarDtp<dtp::AugmentationUpgrade>(record, address, 4);
 }

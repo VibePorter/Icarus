@@ -7,6 +7,7 @@
 #include "cdcResource/DTPDataSection.h"
 #include "cdcResource/Specialisation.h"
 #include "cdcResource/WaveSection.h"
+#include "cdcScript/NativeInit.h"
 #include "cdcScript/GarbageCollector.h"
 #include "cdcScript/NativeScriptType.h"
 #include "cdcScript/NativeValues.h"
@@ -568,6 +569,15 @@ int main() {
         CHECK(act(63, pickup, 1) == 0);
         for (uint32_t i : {63, 64, 65, 68}) CHECK(act(i, nullptr, 1) == 7); // like retail
         CHECK(act(111, nullptr, 0) == 1 && act(92, nullptr, 0) == 0 && act(93, nullptr, 0) == 0);
+        NativeAction key{"Trigger_Commentary"}, other{"crouch"}; // the only action of the player that is known
+        NativeActionInit keyInit{&key}, otherInit{&other}, noInit{};
+        void *is[3] = {&keyInit}, *isOther[3] = {&otherInit}, *isNone[3] = {&noInit}, *isEmpty[3] = {};
+        CHECK(act(93, is, 0) == 0);
+        player.triggersCommentary = true;
+        CHECK(act(93, is, 0) == 1 && act(92, is, 0) == 0 && act(93, isOther, 0) == 0 && act(93, isNone, 0) == 0 && act(93, isEmpty, 0) == 0);
+        player.instance = nullptr; // somebody else
+        CHECK(act(93, is, 0) == 0);
+        player.instance = instance, player.triggersCommentary = false;
         GCObject* controller = nullptr;
         game.call(ACTOR, 9, self, &controller);
         CHECK(!controller);

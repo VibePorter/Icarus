@@ -1,0 +1,191 @@
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <set>
+#include <string>
+#include "BriefingUpdate.h"
+#include "Conversation.h"
+#include "ObjectiveManager.h"
+#include "SequencerUpdate.h"
+#include "DX3Player.h"
+#include "cdc/dtp/soundplex.h"
+#include "cdcLocale/localstr.h"
+#include "cdcResource/DTPTypes.h"
+#include "cdcResource/ResolveSection.h"
+#include "cdcResource/SectionRecord.h"
+#include "cdcSound/SoundPlex.h"
+
+// Not from retail: there is no movie that shows who speaks, so all texts are normal subtitles, and
+// briefings do not wait for what the player does (0x6BD491).
+
+using namespace cdc;
+
+extern uint32_t subtitleIndex; // see SoundPlexStream.cpp
+
+namespace {
+
+// 0xE10E5C. Lines of these people are commentary
+constexpr const char *developers[] {
+	"Antoine Thisdale", "Francois McCann", "Hubert Corriveau", "Mary DeMarle", "Steve Szczepkowski", "Steven Ciciola",
+	"Jean-Francois Dugas", "Jonathan Jacques-Belletete", "Patrick Garon", "Yannick Tabone", "Louis-\xC3\x89tienne Rivet",
+};
+
+struct Voice : Speaker {
+	std::weak_ptr<Speech> speech;
+	uint32_t text = 0; // 0 for that of the sound
+	bool stopped = false; // before the stream started
+
+	void Speaks(std::shared_ptr<Speech> next) override {
+		speech = next;
+		if (stopped) {
+			subtitleIndex = 0;
+			return next->Stop();
+		}
+		if (text) // the sound has just shown its own
+			subtitleIndex = text;
+		else
+			text = subtitleIndex;
+	}
+};
+
+class Host final : public ConversationHost {
+	SoundHandle sound; // until its stream starts
+	std::shared_ptr<Voice> voice;
+
+public:
+	bool commentary = false;
+
+	std::shared_ptr<const Conversation> Find(uint32_t id) override {
+		const void *payload = DTPDataSection::getPointer(id);
+		if (!payload)
+			return nullptr;
+		auto conversation = std::make_shared<Conversation>();
+#ifdef ICARUS_NATIVE_RESOURCES
+		const auto *data = getDtp<Conversation>(id);
+		if (data)
+			*conversation = *data;
+#else
+		const bool data = readConversation(SectionRecord(), reinterpret_cast<uintptr_t>(payload), DTPDataSection::getSize(id), *conversation);
+#endif
+		if (!data)
+			fprintf(stderr, "Briefing: %x is malformed and cannot start\n", id);
+		return data ? conversation : nullptr;
+	}
+
+	bool UsesCommentary() override { return commentary; }
+
+	bool IsDeveloper(uint32_t speaker) override { // 0x7DA7A0
+		const void *profile = DTPDataSection::getPointer(speaker);
+		uint16_t name;
+		if (!profile || DTPDataSection::getSize(speaker) < 2)
+			return false;
+		memcpy(&name, profile, 2);
+		const char *text = localstr_get(name);
+		return text && std::any_of(std::begin(developers), std::end(developers), [&](const char *known) { return !strcmp(known, text); });
+	}
+
+	void Say(const Conversation::Line& line) override { // 0x6C7880
+		StopSpeaking();
+		if (const char *trace = std::getenv("ICARUS_BRIEFING_TRACE"); trace && *trace == '1')
+			fprintf(stderr, "Briefing: line with sound %x and text %u\n", line.sound, line.text);
+		if (!line.sound) // it is only a pause, without its text
+			return;
+		voice = std::make_shared<Voice>();
+		voice->text = line.text == 0xFFFF ? 0 : line.text;
+		if (voice->text)
+			subtitleIndex = voice->text;
+		auto *plex = static_cast<dtp::SoundPlex*>(g_resolveSections[7]->GetBasePointer(line.sound));
+		if (!plex)
+			return;
+		sound = SOUND_StartPaused(plex, 0.f); // TODO: it starts at once
+		if (sound.isSet() && *sound)
+			sound->speaker = voice;
+	}
+
+	bool IsSpeaking() override {
+		if (sound.isSet() && *sound)
+			return true;
+		const auto speech = voice ? voice->speech.lock() : nullptr;
+		if (speech && speech->IsPlaying())
+			return true;
+		StopSpeaking();
+		return false;
+	}
+
+	void StopSpeaking() override {
+		sound = SoundHandle();
+		if (!voice)
+			return;
+		voice->stopped = true;
+		if (const auto speech = voice->speech.lock())
+			speech->Stop();
+		if (voice->text && subtitleIndex == voice->text)
+			subtitleIndex = 0;
+		voice = nullptr;
+	}
+
+	uint32_t Random(uint32_t count) override {
+		return std::min(uint32_t(SEQUENCER_Host().Random(0.f, float(count))), count - 1);
+	}
+
+	int32_t ObjectiveState(uint32_t id) override {
+		DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+		return player && player->objectiveManager ? int32_t(player->objectiveManager->getObjectiveState(id)) : 0;
+	}
+
+	std::unique_ptr<SequencerScript> CreateScript(uint32_t type) override { return SEQUENCER_Host().CreateScript(type); }
+	uint32_t Call(SequencerScript& script, uint16_t function) override { return SEQUENCER_Host().Call(script, function, {}); }
+
+	void Act(const Conversation::Action& action) override {
+		using Action = Conversation::Action;
+		const uint32_t id = action.args[0], operation = action.args[1];
+		switch (action.kind) {
+		case Action::Graph: // 0x6BAB40
+			if (operation == 0)
+				SEQUENCER_Start(id);
+			else if (operation == 1)
+				SEQUENCER_Stop(id);
+			else if (operation == 2)
+				SEQUENCER_SendSymbol(id, uint16_t(action.args[2]));
+			return;
+		case Action::SetVariable: { // 0x6BAB90
+			SequencerGraph::Action same;
+			same.kind = SequencerGraph::Action::SetVariable;
+			std::copy(std::begin(action.args), std::end(action.args), same.args);
+			return SEQUENCER_Host().SetVariable(same);
+		}
+		case Action::Briefing: // 0x6BAF10
+			if (operation == 0)
+				BRIEFING_Play(id);
+			else if (operation == 1)
+				BRIEFING_Stop(id);
+			else if (operation == 2)
+				BRIEFING_OfferNext();
+			return;
+		}
+		Missing(action.kind == 6 ? "the objective on the screen" : action.kind == 7 ? "loading other units" : "an action of another kind");
+	}
+
+	void Missing(const char *what) override {
+		static std::set<std::string> known;
+		if (known.insert(what).second)
+			fprintf(stderr, "Briefing: %s is not implemented or not there, also in others\n", what);
+	}
+};
+
+Host host;
+Briefings briefings(host);
+
+}
+
+void BRIEFING_Play(uint32_t id) { briefings.Play(id); }
+void BRIEFING_Stop(uint32_t id) { briefings.Stop(id); }
+void BRIEFING_OfferNext() { briefings.OfferNext(); }
+bool BRIEFING_IsPlaying(uint32_t id) { return briefings.IsPlaying(id); }
+bool BRIEFING_IsAnyPlaying() { return briefings.IsAnyPlaying(); }
+bool BRIEFING_WasHeard(uint32_t id) { return briefings.WasHeard(id); }
+void BRIEFING_UseCommentary(bool use) { host.commentary = use; }
+void BRIEFING_Trigger() { briefings.Trigger(); }
+void BRIEFING_Update(float seconds) { briefings.Update(seconds); }
+void BRIEFING_Destroy() { briefings.Reset(); }

@@ -2,6 +2,26 @@
 
 What runs of the game's scripts, and what is missing. The newest section is first. Test counts are those of the day a section was written.
 
+## Briefings (2026-12-31)
+
+A briefing is somebody speaking over the radio, or a comment by the developers of the game. It has the same data as a conversation: a graph of lines and other steps. `cdcResource/ConversationData.cpp` reads it on both widths, `game/Conversation.cpp` runs it without knowing the game, and `game/BriefingUpdate.cpp` connects it. Traced from the PC executable, addresses are in the code.
+
+* Works: `briefing` natives 1, 2 and 4 to 7 (offer the next one, play, is this one playing, is any, was it heard, stop), `actorplayer` 44, and action 19 of sequencer graphs. One plays after the other. Lines have a sound and a text, wait for their delay and last at least as long. A line without a sound is only a pause, and its text is not shown, like in retail.
+* Steps that work: lines, delays, random choices, questions about objectives, functions of the briefing's own script, and starting or stopping graphs, variables and other briefings.
+* Reported once and not done: the steps "Choice" and "SmartScript", other questions and functions with arguments end the briefing. The objective on the screen and loading units are skipped. `briefing` 3 is not registered.
+* Commentary only plays with the option on. A volume then says that there is some, and F (`actor` 93, action `Trigger_Commentary`) plays or stops it. `actor` 93 is false for every other action.
+* Differs from retail: no movie shows who speaks, so all texts are subtitles, and a briefing does not wait for what the player is doing (0x6BD491).
+
+Two errors showed up on the way. The player ran the script of the spawn point, which is empty, instead of its own, so scripts did not recognize it as `actorplayer`. And on x64 a script lost an action whose data is in a file that the level does not name; now its id is kept and looked up when it is needed.
+
+All 803 conversations and briefings of the installed game are read on both widths. 439 are briefings, of which 279 are commentary. All briefings of the opening level are commentary, so they do not lead to the first mission. In `det_sarifhq_rail_tutorial`, with the option on, walking to `(3082,20079)` with a simulated key press gave the same on x64 and Win32: the offered briefing `0x7CC5` begins, its first line plays for 77 s with text 4995, which then goes away, and after the 18 s that its data asks for the second one follows. The commentary of the volume, `0x7CBD`, comes after it; it was only reached with the silent device, which ends some sounds at once. With the option off nothing is said.
+
+A temporary probe also started the radio message `0x2EE` from the title, on both widths and before loading three different levels. It went on during the loading, and five of its eight lines played with their texts. Then it came to a "SmartScript" step and ended, so the rest is missing. No script or graph has started a radio message in a run yet. Nobody has listened to any of this or pressed the key by hand.
+
+Tests: `conversation` (reader, malformed data and runner), and more in `sequencer`, `natives`, `values` and `dtp`. CTest: 41/41 x64 and 43/43 Win32 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off). AddressSanitizer: 38/38 and 40/40. `tools/level_runs.py`, one cycle: 82 of 94 on both widths, the other 12 have an empty picture as before. Eight menu modes passed on both. Not run: Rust, other platforms, FMOD, two load cycles, and a comparison with retail.
+
+Conversations with people are not done. They have 15 kinds of steps that nothing runs yet, such as animations, cameras, moods and choices of the player, and several chains of steps run at the same time.
+
 ## First New Game level trace (2026-12-31)
 
 `ICARUS_MENU_SMOKE=first-level` selects New Game at the title, advances `det_sarifhq_rail_tutorial` for 600 fixed 1/30-second world frames, and records the player's feet, assigned mission and objective counts, active scenario count, trigger crossings, and relevant native calls. It exits after a GPU readback. `ICARUS_FIRST_LEVEL_WALK_TO=x,y` optionally walks toward a point using normal collision; `ICARUS_FIRST_LEVEL_WALK_VIA=x,y` supplies a first waypoint. The diagnostic only runs with this smoke mode. Give `BIGFILE` the installed archive path and `ICARUS_SETTINGS_FILE` a temporary file outside the repository. For example, from a configured build directory in PowerShell:
@@ -318,7 +338,7 @@ Graphs say what happens in a level one after the other and what each step waits 
 
 * A level lists its own graphs at +0x154 of the block at unit data +0x144, each with an optional game variable that has to be true or false. Scripts start others: `sequencergraph` 0 to 6 are equal, start, stop, send a symbol, is playing, pause and resume.
 * Works: entries that switch each other on and off, timers, symbols, variables that are bools or ints, uber object outputs and commands, barks and talking to people, level loaded and unloaded, starting and stopping other graphs, the graph's own script, and showing, hiding and removing instances.
-* Reported once by kind and skipped: conversations (0), animations of people (4), messages and the objective on the screen (5, 6, 11), loading units (7), what people do (8, 9), 16, briefings (19), where people look (20), cinematics (21), what the player can do (22), fades (24), and float variables. Conditions that wait for conversations or cinematics never happen, so such graphs stop there.
+* Reported once by kind and skipped: conversations (0), animations of people (4), messages and the objective on the screen (5, 6, 11), loading units (7), what people do (8, 9), 16, where people look (20), cinematics (21), what the player can do (22), fades (24), and float variables. Conditions that wait for conversations or cinematics never happen, so such graphs stop there.
 * Videos (18) cannot be shown. The log names each one, and its start and end are sent anyway, so that the level goes on. This differs from retail.
 * Assumptions: an interrupted bark does not end, a disabled entry for talking to a person still counts as an answer, and a video that is awaited by id has that id (retail compares names).
 

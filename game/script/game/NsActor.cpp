@@ -1,6 +1,8 @@
 #include <cstdio>
 #include <cstring>
 #include "cdcNative/game/NsInstance.h"
+#include "cdcResource/DTPTypes.h"
+#include "cdcScript/NativeInit.h"
 #include "cdcScript/NativeScriptType.h"
 #include "cdcScript/ScriptStorage.h"
 #include "cdcScript/Skipped.h"
@@ -17,8 +19,31 @@ static void getController(void*, int32_t, DataValue*, void *result) {
 	GCAssign<GCObject>(*static_cast<GCObject**>(result), nullptr);
 }
 
-// Actions are up to the controller. Retail returns false without one.
-static void isInAction(void*, int32_t, DataValue*, void *result) { returnBool(result, false); }
+// Actions are up to the controller. Retail returns false without one. 0x830B50
+static void isInActionState(void*, int32_t, DataValue*, void *result) { returnBool(result, false); }
+
+static const char *nameOf(const void *action) {
+	const NativeActionInit *init = nullptr;
+	if (action)
+		memcpy(&init, action, sizeof(init));
+	if (!init)
+		return nullptr;
+	const NativeAction *data = init->actionDtp;
+#ifdef ICARUS_NATIVE_RESOURCES
+	if (!data && init->id)
+		data = getDtp<NativeAction>(init->id);
+#endif
+	return data ? data->name : nullptr;
+}
+
+// 0x830B70. Of the actions of the player only this one is known, which is a key and not a movement
+static void isInAction(void *self, int32_t, DataValue *args, void *result) {
+	DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+	const Instance *instance = static_cast<NsInstance*>(static_cast<ScriptObject*>(self))->m_instance;
+	const bool pressed = player && instance && player->instance == instance && player->triggersCommentary;
+	const char *name = pressed ? nameOf(args[0].nativeValue) : nullptr;
+	returnBool(result, name && !strcmp(name, "Trigger_Commentary"));
+}
 
 // Retail: it has no health, or some is left. Nobody has health here. 0x830DC0
 static void isAlive(void*, int32_t, DataValue*, void *result) { returnBool(result, true); }
@@ -77,7 +102,7 @@ void InitActorMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(65, removePickup);
 	type.InitFunction(66, skipped<"a setting of an NPC">); // 0x830740, of its AI
 	type.InitFunction(68, giveItem);
-	type.InitFunction(92, isInAction);
+	type.InitFunction(92, isInActionState);
 	type.InitFunction(93, isInAction);
 	type.InitFunction(104, skipped<"damage of an actor">);
 	type.InitFunction(111, isAlive);

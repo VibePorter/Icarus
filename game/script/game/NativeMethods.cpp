@@ -8,6 +8,7 @@
 #include "cdcScript/ScriptStorage.h"
 #include "cdcScript/Skipped.h"
 #include "cdcWorld/Instance.h"
+#include "game/BriefingUpdate.h"
 #include "game/DX3Player.h"
 #include "game/ObjectiveManager.h"
 #include "game/SequencerUpdate.h"
@@ -115,9 +116,17 @@ static void installUpgrade(void *value, int32_t, DataValue*, void*) { // 0x7CC0C
 		player->augmentations.Install(words[0], words[1]);
 }
 
-// Briefings, a kind of conversation in a movie, cannot be played yet. So none is running.
-static void isNotPlaying(void*, int32_t, DataValue*, void *result) { returnBool(result, false); }
-static void dismissBriefing(void*, int32_t, DataValue*, void*) {} // stops it, if it is running or was to come
+// Briefings, conversations over the radio. The second word is the id of their data
+
+template<void (*function)(uint32_t)> void onBriefing(void *value, int32_t, DataValue*, void*) {
+	if (idOf(value) != UINT32_MAX)
+		function(idOf(value));
+}
+
+template<bool (*test)(uint32_t)> void testBriefing(void *value, int32_t, DataValue*, void *result) { returnBool(result, test(idOf(value))); }
+
+static void offerNextBriefing(void*, int32_t, DataValue*, void*) { BRIEFING_OfferNext(); } // 0x7CC3F0
+static void isAnyBriefingPlaying(void*, int32_t, DataValue*, void *result) { returnBool(result, BRIEFING_IsAnyPlaying()); } // 0x7CC470
 
 static void globalsGet(void*, int32_t, DataValue*, void *result) {
 	reportSkipped<"the script object with the variables of the game">();
@@ -183,10 +192,13 @@ std::vector<NativeMethod> GetPlayerMethods() {
 		{"augmentationupgrade", 2, testUpgrade<&PlayerAugmentations::CanInstall>},
 		{"augmentationupgrade", 3, installUpgrade},
 
-		{"briefing", 2, skipped<"a briefing">},
-		{"briefing", 4, isNotPlaying},
-		{"briefing", 5, isNotPlaying},
-		{"briefing", 7, dismissBriefing},
+		// 3 also tells an instance when it is over
+		{"briefing", 1, offerNextBriefing},
+		{"briefing", 2, onBriefing<BRIEFING_Play>}, // 0x7CC410
+		{"briefing", 4, testBriefing<BRIEFING_IsPlaying>}, // 0x7CC440
+		{"briefing", 5, isAnyBriefingPlaying},
+		{"briefing", 6, testBriefing<BRIEFING_WasHeard>}, // 0x7CC490
+		{"briefing", 7, onBriefing<BRIEFING_Stop>}, // 0x7CC4C0
 
 		{"scenarioref", 1, ScenarioRefGet},
 		{"globalsref", 0, globalsGet},

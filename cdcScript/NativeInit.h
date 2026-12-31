@@ -4,9 +4,13 @@
 
 namespace cdc {
 
+struct NativeAction { const char *name; }; // the start of the data of an action
 struct NativeActionInit {
-	struct Action { const char *name; };
+	using Action = NativeAction;
 	Action *actionDtp;
+#ifdef ICARUS_NATIVE_RESOURCES
+	uint32_t id; // if actionDtp is null, because the action belongs to a file that the script does not name
+#endif
 };
 
 // These two have the serialized layout on x86, where they are used in place

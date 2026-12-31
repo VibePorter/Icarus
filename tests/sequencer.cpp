@@ -128,7 +128,7 @@ static Part sample() {
 
     w.entry({C::Graph, w.words({1, 0})}, {1, 0}, true, false, 2);
     w.entry({C::Trigger, trigger}, {}, false, true, 2);
-    w.steps({{A::CallScript, call}, {A::EnableEntries, enable}, {A::Graph, send}, {A::Command, w.words({0})}, {A::Video, w.words({0, 0, 5, 0x7CF7})}, {A::Comment, 0}, {99, 0}},
+    w.steps({{A::CallScript, call}, {A::EnableEntries, enable}, {A::Graph, send}, {A::Command, w.words({0})}, {A::Video, w.words({0, 0, 5, 0x7CF7})}, {A::Comment, 0}, {99, 0}, {A::Briefing, w.words({0x205F, 1, 7})}},
         {{0, {C::Timer, w.words({bits(1), bits(2)})}}, {1, w.symbol(C::Symbol, 0x20D4)}, {7, {C::Output, w.words({0})}},
          {0, {C::Variable, w.words({1, 1, 1, 40})}}, {0, {77, 0}}});
     w.node("Other", w.words({0}), {});
@@ -146,11 +146,12 @@ static void layout() {
     CHECK(g.nodes[0].trigger.kind == C::Graph && g.nodes[0].trigger.args[0] == 1 && g.nodes[0].entries.size() == 1);
     CHECK(g.nodes[1].startsDisabled && g.nodes[1].trigger.args[1] == 6 && g.nodes[1].trigger.args[3] == 1);
     const auto& steps = g.nodes[2];
-    CHECK(steps.type == Graph::Node::Steps && steps.actions.size() == 7 && steps.exits.size() == 5);
+    CHECK(steps.type == Graph::Node::Steps && steps.actions.size() == 8 && steps.exits.size() == 5);
     CHECK(steps.actions[0].values.size() == 2 && steps.actions[0].values[0].value == 5 && !steps.actions[0].values[0].isVariable);
     CHECK(steps.actions[0].values[1].isVariable && steps.actions[0].values[1].variable == 77 && steps.actions[0].values[1].kind == Graph::Argument::Bool);
     CHECK(steps.actions[1].entries.size() == 2 && steps.actions[1].entries[1].node == 99 && steps.actions[2].args[2] == 0x1111);
     CHECK(steps.actions[4].kind == A::Video && steps.actions[4].args[0] == 0x7CF7 && !steps.actions[4].args[2]);
+    CHECK(steps.actions[7].kind == A::Briefing && steps.actions[7].args[0] == 0x205F && steps.actions[7].args[1] == 1 && !steps.actions[7].args[2]);
     CHECK(steps.exits[1].condition.args[0] == 0x20D4 && steps.exits[3].condition.args[3] == 40);
     CHECK(g.nodes[3].type == Graph::Node::Unknown);
 
@@ -211,7 +212,7 @@ struct Game : SequencerHost {
     bool AllLoaded() override { return loaded; }
     uint32_t SpawnPoint() override { return 60; }
     std::unique_ptr<SequencerScript> CreateScript(uint32_t) override { return std::make_unique<Script>(log); }
-    void Call(SequencerScript&, uint16_t function, const std::vector<Graph::Argument>&) override { log += "call" + std::to_string(function) + " "; }
+    uint32_t Call(SequencerScript&, uint16_t function, const std::vector<Graph::Argument>&) override { log += "call" + std::to_string(function) + " "; return 0; }
     void Act(const Graph&, const Graph::Action& a) override {
         log += std::to_string(a.args[0]) + " ";
         if (onAct) onAct();

@@ -1,0 +1,71 @@
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace cdc {
+
+struct SectionRecord;
+
+// A conversation or a briefing, which somebody holds over the radio: a graph of lines and other steps.
+// Owned on both widths, nothing points into the payload.
+struct Conversation {
+	static constexpr uint32_t none = ~0u;
+	enum Kind : uint32_t { Talk = 1, Social = 2, Briefing = 3 };
+
+	struct Line {
+		uint32_t speaker = 0; // id of a profile, whose first half word is the text with the name
+		float delay = 0.f; // seconds before it
+		uint32_t sound = 0; // id or 0
+		uint16_t text = 0xFFFF; // 0xFFFF if it has none
+	};
+	struct Query {
+		enum Kind : uint32_t { Objective = 2 }; // id, 0 equal or 1 not, state. The others are not read
+		uint32_t kind = 0;
+		uint32_t args[3] {};
+		uint32_t then = 0; // how the next one is added: 1 and, 2 or
+	};
+	struct Action {
+		enum Kind : uint32_t { // numbers differ from those of SequencerGraph, the data does not
+			Graph = 10, // id, 0 start, 1 stop or 2 send a symbol, symbol
+			SetVariable = 11, // variable, operation, value
+			Comment = 13,
+			Briefing = 15, // id, 0 play, 1 stop or 2 offer the next one
+		};
+		uint32_t kind = Comment;
+		uint32_t args[3] {};
+	};
+	struct Function {
+		enum Returns : uint32_t { Bool = 3, Int = 4, Void = 7 };
+		uint16_t name = 0; // symbol
+		uint32_t returns = Void;
+	};
+	struct Exit {
+		uint32_t target = none; // node
+		uint32_t value = 0, second = 0; // what it is for, depends on the node
+	};
+	struct Node {
+		enum Type : uint8_t { Unknown, Line, Delay, Random, Query, Actions, Call };
+		Type type = Unknown;
+		std::string name; // of its type
+		std::vector<Exit> exits;
+		Conversation::Line line;
+		float delay = 0.f; // seconds
+		std::vector<Conversation::Query> queries;
+		std::vector<Action> actions;
+		uint32_t function = 0; // index of `functions`
+		uint32_t numArguments = 0; // which are not read
+	};
+
+	uint32_t kind = 0;
+	uint16_t number = 0;
+	uint32_t script = 0; // id of the type of its own script, or 0
+	std::vector<Function> functions;
+	uint32_t first = 0; // node, only briefings say which
+	std::vector<Node> nodes;
+};
+
+// False if it is malformed, see readSequencer
+bool readConversation(const SectionRecord& record, uintptr_t address, uint32_t size, Conversation& out);
+
+}
