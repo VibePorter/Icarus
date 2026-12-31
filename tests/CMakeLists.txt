@@ -216,7 +216,7 @@ if(ICARUS_TESTS)
         ../cdcScene/CookedBSP.cpp ../cdcScene/SceneCell.cpp ../cdcScene/SceneCellContainer.cpp
         ../cdcScene/SceneCellGroup.cpp ../cdcMath/Math.cpp ../cdcResource/GenericSection.cpp)
     # Sounds and markers are played by the engine on the silent audio device.
-    add_executable(sound_checks sound.cpp ../3rdParty/miniz/miniz.c ../cdcSound/SoundConvert.cpp ../cdcSound/StreamSegments.cpp
+    add_executable(sound_checks sound.cpp ../3rdParty/miniz/miniz.c ../cdcSound/CinematicCues.cpp ../cdcSound/SoundConvert.cpp ../cdcSound/StreamSegments.cpp
         ../cdcSound/SfxMarkerConvert.cpp ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp
         ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexWave.cpp ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp
         ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp ../cdcSound/SilentAudioDevice.cpp ../cdcSound/sfxmarker.cpp

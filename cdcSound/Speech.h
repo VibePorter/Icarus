@@ -13,6 +13,7 @@ public:
 	virtual bool IsPlaying() = 0;
 	virtual bool GetTime(float& seconds) = 0; // since its start. False if the audio device does not know
 	virtual void SetPosition(const Vector& position) = 0; // from now on it comes from there
+	virtual void Hold(bool held) = 0; // while the game is paused
 	virtual void Stop() = 0;
 	std::vector<char> face; // see StreamSegments
 };

@@ -33,6 +33,7 @@ public:
 	~StreamSpeech() override { stream->Stop(); } // the voices use the samples
 
 	void Play() { stream->Play(); }
+	void Hold(bool held) override { forVoices([&](VoiceImpl& voice) { voice.Hold(held); }); }
 	void Stop() override { stream->Stop(); }
 	bool IsPlaying() override {
 		bool plays = false;

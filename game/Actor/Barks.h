@@ -1,11 +1,13 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 #include "cdcMath/Math.h"
 
 class Instance;
+namespace cdc { class Speech; }
 
 // The short lines that people say when something happens to them or around them. The table is
 // data of their object, which people of a kind share. Read by cdcResource/CharacterData.cpp.
@@ -72,4 +74,7 @@ bool BARK_TalkTo(const Instance *player, cdc::VectorArg eyes, cdc::VectorArg dir
 bool BARK_SayLine(Instance *person, uint32_t sound);
 bool BARK_IsSayingLine(uint32_t person);
 void BARK_StopLine(uint32_t person);
+// Lets a voice come from the head of somebody and move their face
+void BARK_Speak(Instance *person, const std::shared_ptr<cdc::Speech>& speech);
+void BARK_Follow(const Instance *person, cdc::Speech& speech); // each frame
 void BARK_Update(float seconds); // voices follow the heads

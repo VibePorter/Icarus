@@ -1,5 +1,5 @@
 target_sources(dxhr PRIVATE
-	CinematicSound.cpp
+	CinematicCues.cpp
 	CinematicSound.cpp
 	HackMultiplexStream.cpp
 	Microphone.cpp
