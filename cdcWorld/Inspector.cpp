@@ -16,6 +16,7 @@
 #include "cdcWorld/Object.h"
 #include "cdcWorld/stream.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
+#include "cdcMath/VectorInlines.h"
 #include "game/DeferredRenderingObject.h"
 #include "game/LensFlareAndCoronaID.h"
 #include "game/dtp/pickup.h"
