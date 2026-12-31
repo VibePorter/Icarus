@@ -29,13 +29,13 @@ In short: this is an engine you can start, choose New Game in and walk through a
 | Levels | Works | All 73 load, draw the same on both widths and unload, see [SCENE_RUNS](SCENE_RUNS.md). Only two were walked through |
 | Game data on 64-bit | Works | Converted from the 32-bit files. Some layouts are still unknown, see [NATIVE_DATA](NATIVE_DATA.md) |
 | Moving from one level to the next | Missing | Units can be loaded by hand. Reload is tested, travelling as in the game is not |
-| Saved games | Missing | |
+| Saved games | Partly | Checkpoints in memory for when the player dies, not tried in the game. No files, and nothing to load from the menu ([CHECKPOINTS](CHECKPOINTS.md)) |
 
 ## Graphics
 
 | Area | State | Notes |
 |---|---|---|
-| Level geometry, models, materials | Partly | Drawn with DX11. Two billboard modes are missing. Not compared with retail |
+| Level geometry, models, materials | Partly | Drawn with DX11. The city and sky behind windows are written but were not seen in the game yet ([RENDERER](RENDERER.md)). Two billboard modes are missing. Not compared with retail |
 | Lights | Partly | Deferred lights are drawn. The functions for shadow maps are empty |
 | Post-processing, FXAA, MLAA | Partly | From the original project, not checked again here |
 | Occlusion culling | Missing | Only frustum culling |
@@ -50,15 +50,15 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Walking, sprinting, jumping, crouching | Works | Tried by hand. Some speeds and heights are assumed |
 | Collision with levels and objects | Partly | NPC bodies, robot parts, corpses and convex hulls have synthetic checks; moving platforms can carry the player. Dynamic objects do not fall or collide with each other |
 | Doors and switches | Partly | Most of those tried open. Objects 5076 to 5078 do not, and may not in retail either |
-| Sensors and trigger volumes | Partly | See the player and objects, not enemies or bodies |
+| Sensors and trigger volumes | Partly | See the player, objects and people who walk through doors, not enemies or bodies |
 | Object states and timed updates | Partly | Some object animation graphs run; many effects and actions are skipped and reported |
 | Body of the player | Missing | Hidden, no animation |
 | Characters | Partly | Calm animation graphs run so people stand and breathe, and they look at a player who comes near. Those who have lines answer when addressed with Use, with moving faces. They can walk over the navigation mesh and turn, but only a debug button sends them; not tried in the game ([MOVEMENT](MOVEMENT.md)). They do not fight |
 | Conversations with people | Untested | Lines, texts and answers are written and pass synthetic tests, but none was started in the game yet. Animations, moods, cameras, shops and social steps are missing |
-| Health and damage | Partly | The player and people have health as in retail, and falls and scripts can hurt them. Death of the player starts the level again; people fall over stiffly, without a ragdoll. Not tried in the game ([HEALTH](HEALTH.md)) |
+| Health and damage | Partly | The player and people have health as in retail, and falls and scripts can hurt them. Death of the player leads back to the last checkpoint ([CHECKPOINTS](CHECKPOINTS.md)); people fall over stiffly, without a ragdoll. Not tried in the game ([HEALTH](HEALTH.md)) |
 | Weapons, augmentations, hacking | Missing | The player starts with items and upgrades, but they have no effect. Inventory and augmentations have debug windows only |
 | Briefings and commentary | Partly | Play with subtitles, F starts commentary if the option is on, arrow keys and Enter answer choices. Few steps are missing, and nobody has listened to them |
-| Objectives | Partly | Scripts can change them; U opens the authored missions movie with live assigned data and falls back to a debug journal on failure. Mouse selection switched details in a two-mission smoke check; keyboard selection is unfinished. No rewards, notifications or saved progression |
+| Objectives | Partly | Scripts can change them; U opens the authored missions movie with live assigned data and falls back to a debug journal on failure. The mouse and the arrow keys select a mission and show its details. Manual input and refresh while open remain unchecked. No rewards, notifications or saved progression |
 
 ## Scripts
 

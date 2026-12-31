@@ -533,7 +533,54 @@ static void malformed() {
     refuse(cut);
 }
 
+// The states come back without telling anybody
+static void checkpoints() {
+    Object o;
+    Section leaf{{{{0}, {{1, {1}}}, {{2, {}}}}, {{}, {{1, {3}}, {EVENT, {0}}}, {}, {{0, true, {2, {}}}, {1, true, {3, {}}}}}}, {{LOCAL, 1, 50, {}, ANIMATE | WAIT, 7}}};
+    leaf.flags = {0, 0};
+    Section gone{{{{}, {}}}, {}};
+    o.sections = {leaf, gone};
+    o.handlers = {{}, {{{0, 4, 50}, {0, 6, 0, 1}}}};
+    o.reactions = {{0, 0, 1}, {1, 0, 0, 0, 0, true}};
+    Run run(o);
+    run.host.length = 1.f;
+    run.state.Process(.1f);
+    const auto closed = run.state.Save();
+    run.state.Event(1);
+    run.state.Process(.25f);
+    const auto opening = run.state.Save();
+    run.state.Process(1.f);
+    IS(0, 1);
+    run.state.RemoveSection(1);
+    const auto open = run.state.Save();
+    run.host.take();
+
+    Run fresh(o); // the first update has not come yet
+    fresh.host.length = 1.f;
+    fresh.state.Restore(open);
+    CHECK(fresh.state.GetState(0) == 1 && !fresh.state.HasSection(1) && fresh.state.GetFlags(0) == run.state.GetFlags(0));
+    const auto shown = fresh.host.take();
+    CHECK(shown.find("p7") != std::string::npos && shown.find("a1") != std::string::npos && shown.find("a1005") != std::string::npos);
+    CHECK(shown.find('r') == std::string::npos && shown.find('o') == std::string::npos);
+    fresh.state.Process(.1f);
+    CHECK(fresh.host.take().empty() && fresh.state.GetState(0) == 1);
+
+    Run between(o); // goes on with the rest of the transition
+    between.state.Restore(opening);
+    CHECK(between.state.GetState(0) == -1 && between.state.GetTransition(0) == 0 && between.host.take() == "p7");
+    between.state.Process(.25f);
+    CHECK(between.state.GetState(0) == -1);
+    between.state.Process(.6f);
+    CHECK(between.state.GetState(0) == 1);
+
+    Run other(o);
+    other.state.Restore({}); // of something else
+    CHECK(other.state.GetState(0) == -1 && other.state.HasSection(1));
+    other.state.Restore(closed);
+    CHECK(other.state.GetState(0) == 0 && other.host.take() == "a1");
+}
+
 int main() {
-    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed();
+    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), checkpoints();
     std::puts("states, queries, commands, nesting, transitions, signals, uses, rays and malformed data checked");
 }

@@ -65,6 +65,8 @@ movie_startup mainmenu.cfx
 * `MenuHost` answers what the movie asks the game. Starting a game and exiting go to the engine. Anything nobody answers gives undefined, and `unsupported` keeps its name.
 * `MenuSettings` holds the option values with the names, starting values and ranges of DXHRDC.exe. They last until the program ends. Nothing saves them, and the engine does not act on them.
 * `Startup` is the interpreter: functions, classes, properties, timers, `try`/`catch`, clip loading, key and mouse listeners. A function or class it lacks gives undefined and is named once in `StartupReport::missingCallables`. An unknown opcode, damaged code or an exceeded limit stops the movie.
+* `for..in` gives the newest property first, and the newest clip gets `onEnterFrame` first, as in Flash. The rows of the missions list depend on both.
+* Going to a frame label that a clip lacks does nothing. `missingLabels` keeps the name.
 * A `MovieClipLoader` never loads anything. Its listeners get `onLoadError`, and `missingMovies` keeps the name.
 * `ScalingGrid` cuts shapes in clips with a nine-part grid, so that corners keep their size. Only plain rectangles are cut. Others stretch and are reported.
 * `EngineMenu` draws 1280 by 720 with `Dx11MovieRenderer`, fits that into the window with black bars, turns window messages into input and starts sounds. If the movie fails, the engine shows its older ImGui menu.

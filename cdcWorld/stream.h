@@ -45,6 +45,9 @@ StreamUnit *STREAM_LevelLoadAndInit(const char *baseAreaName);
 // Loads a unit of a scenario into a level that is loaded. It is hidden at first. Returns the unit if
 // it is there already, and null if it has no file or there are too many units.
 StreamUnit *STREAM_LoadScenarioUnit(const char *name, StreamUnit *parent, uint32_t scenarioId);
+// Loads the levels next to this one that are only there to be seen, such as the city behind windows. Like
+// units of scenarios they get their objects from STREAM_UpdateScenarioUnits, and go with the level.
+void STREAM_LoadBackgrounds(StreamUnit *unit);
 void STREAM_UpdateScenarioUnits(); // finishes loading them and adds the objects of those not hidden
 bool STREAM_IsLoading(); // whether units still have to come that a scenario shows
 bool STREAM_LevelExists(const char *name);

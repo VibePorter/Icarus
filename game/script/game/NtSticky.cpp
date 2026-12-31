@@ -19,7 +19,7 @@ namespace {
 // there when a level is loaded again.
 //
 // Retail also calls virtual functions 16 to 18 of gamebase when a value is set. They are empty and no
-// shipped script has its own, so this is left out. Saved games keep the values there, which is missing.
+// shipped script has its own, so this is left out.
 
 struct Key {
 	enum Kind : uint8_t { INSTANCE = 0, UNIT = 1, TYPE = 2 };
@@ -141,4 +141,12 @@ void ResetStickyValues() { // 0x4E2C10
 	values<bool>.clear();
 	values<int32_t>.clear();
 	values<float>.clear();
+}
+
+std::function<void()> SaveStickyValues() {
+	return [bools = values<bool>, ints = values<int32_t>, floats = values<float>] {
+		values<bool> = bools;
+		values<int32_t> = ints;
+		values<float> = floats;
+	};
 }

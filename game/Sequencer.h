@@ -67,6 +67,8 @@ public:
 	// Not from retail. False if a graph waits for a later frame of it and for neither its end nor a skip, and so would
 	// wait for ever
 	bool CanSkip(uint32_t index, uint32_t unit) const;
+	// Whether a graph is at steps that have such an exit
+	bool Waits(const Matches& matches) const;
 
 private:
 	struct Node {
@@ -87,6 +89,19 @@ private:
 		float left; // negative for ever
 	};
 
+public:
+	// Where the graphs are, for a checkpoint. Members of their scripts are not in it
+	class Saved {
+		friend class Sequencer;
+		struct Graph { uint32_t id; std::vector<Node> nodes; int32_t current, next, entry; bool finished, paused; };
+		std::vector<Graph> graphs;
+		std::vector<Cooldown> cooldowns;
+	};
+	Saved Save() const;
+	// Once the data is loaded again. Replaces the graphs that run, and does not do the actions of their steps again
+	void Restore(const Saved& saved);
+
+private:
 	SequencerHost& host;
 	std::list<std::shared_ptr<Runner>> running; // newest first
 	std::vector<Cooldown> cooldowns;

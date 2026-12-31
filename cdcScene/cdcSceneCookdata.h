@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 
 namespace cdc {
@@ -30,7 +31,7 @@ struct CellGroupData { // 61
 	CellStreamGroupData *streamgroups; // C
 	const char **symbols; // 10
 	CellData **cells; // 14
-	CellStreamData *void_terrain_maybe; // 18
+	CellStreamData *void_terrain_maybe; // 18, null without. Retail draws both like cells (0x5CA3FC)
 	CellStreamData *exterior_terrain_maybe; // 1C
 };
 
@@ -79,6 +80,12 @@ struct CellTerrainData {
 	void *pUserData;
 };
 
+// Terrains that belong to no cell
+struct CellStreamData {
+	uint32_t numTerrains;
+	CellTerrainData terrains[1]; // as many as numTerrains says, which can be none
+};
+
 struct CellData { // line 157
 	CellDataHeader *pHeader;
 	CellTerrainData *pTerrainData;
@@ -93,6 +100,6 @@ struct CellData { // line 157
 };
 
 static_assert(sizeof(void*) != 4 || (sizeof(CellData) == 0x28 && sizeof(CellGroupData) == 0x20 &&
-	sizeof(CellStreamGroupData) == 0x14 && sizeof(CellTerrainData) == 0x10));
+	sizeof(CellStreamGroupData) == 0x14 && sizeof(CellTerrainData) == 0x10 && offsetof(CellStreamData, terrains) == 4));
 
 }

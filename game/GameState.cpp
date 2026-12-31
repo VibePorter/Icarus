@@ -17,6 +17,7 @@ struct {
 } fade; // slot 10 of 12 in retail, 0x197F678
 std::optional<uint32_t> move;
 std::optional<LevelChange> levelChange;
+bool checkpointRequested = false;
 GCPtr<ScriptObject> globals;
 
 }
@@ -24,6 +25,7 @@ GCPtr<ScriptObject> globals;
 void GAME_HideHud() { hudHidden++; }
 void GAME_ShowHud() { hudHidden = std::max(hudHidden - 1, 0); }
 bool GAME_IsHudHidden() { return hudHidden != 0; }
+int GAME_GetHudHides() { return hudHidden; }
 
 void GAME_Fade(bool black, float seconds) {
 	fade.target = black ? 1.f : 0.f;
@@ -59,6 +61,12 @@ bool GAME_TakeMove(uint32_t& instance) {
 	return true;
 }
 
+bool GAME_IsMovePending() { return move.has_value(); }
+
+void GAME_RequestCheckpoint() { checkpointRequested = true; }
+bool GAME_IsCheckpointRequested() { return checkpointRequested; }
+void GAME_CheckpointTaken() { checkpointRequested = false; }
+
 void GAME_ChangeLevel(const LevelChange& change) { levelChange = change; }
 
 bool GAME_TakeLevelChange(LevelChange& change) {
@@ -87,6 +95,7 @@ void GAME_Reset() {
 	fade = {};
 	move.reset();
 	levelChange.reset();
+	checkpointRequested = false;
 	SetAudioMuted(false);
 	if (globals)
 		globals->Stop(); // its script goes with the level

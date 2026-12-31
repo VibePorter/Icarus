@@ -40,6 +40,9 @@ public:
     bool confirmationShowing()const{return pauseSession&&pauseSession->showing();}
     bool capturePreview(const std::string& path,std::string& error);
     bool setHealth(double base,double extra,double maxExtra);
+    // Read-only diagnostics for the opt-in two-mission input smoke check.
+    std::string missionDetailText();
+    std::vector<std::string> missionRowTitles(); // top to bottom
     void message(uint32_t,uintptr_t,intptr_t);
     void draw(double seconds);
 private:

@@ -437,8 +437,63 @@ static void running() {
     CHECK(!s.NumRunning() && game.take() == "new delete ");
 }
 
+// A graph goes on where it was when the level was loaded again
+static void checkpoints() {
+    Game game;
+    Sequencer s(game);
+    auto& graph = *(game.graphs[1] = std::make_shared<Graph>());
+    graph.instances = {50}, graph.cinematics = {{4, 1}}, graph.script = 5, graph.hasCooldown = true, graph.cooldown = -1;
+    graph.nodes = {entry(on(C::Graph, 1, 0), 1, true), steps({act(1)}, {{2, on(C::Timer, bits(1))}}),
+        steps({act(2)}, {{3, on(C::BarkEnded, 0, 7)}}), steps({act(3)}, {{4, on(C::Cinematic, 0, Graph::CinematicLoaded)}}), steps({act(4)}, {{5, on(C::Symbol, 9)}}),
+        steps({act(5), action(A::Finish)}), entry(on(C::Symbol, 8), 4)};
+    game.graphs[2] = std::make_shared<Graph>(graph);
+    game.graphs[2]->nodes[0].trigger = on(C::Graph, 2, 0), game.graphs[2]->hasCooldown = false;
+    auto load = [&] { s.Reset(), s.Start(1), s.Start(2), game.take(); }; // as the level does it
+    const auto bark = [](const Graph&, const C& c) { return c.kind == C::BarkEnded; };
+
+    s.Start(1), s.Update(.5f), s.Update(.7f);
+    CHECK(game.take() == "new 1 " && !s.Waits(bark));
+    const auto early = s.Save();
+    s.Update(.4f);
+    CHECK(game.take() == "2 " && s.Waits(bark));
+    s.BarkEnded(50, 7), s.Update(.1f);
+    CHECK(game.take() == "3 " && !s.Waits(bark));
+    const auto late = s.Save();
+
+    for (int again = 0; again < 2; ++again) {
+        load();
+        s.Restore(early); // the second one did not run then
+        CHECK(s.NumRunning() == 1 && s.IsPlaying(1) && game.take() == "delete ");
+        s.Update(.2f);
+        CHECK(game.take().empty()); // neither the start nor the first steps again
+        s.Update(.2f);
+        CHECK(game.take() == "2 ");
+    }
+    load();
+    s.Restore(late);
+    CHECK(game.take() == "0 delete "); // loads its cinematic again
+    game.cinematic = true, s.Update(.1f);
+    CHECK(game.take() == "4 ");
+    const auto last = s.Save();
+    s.Reset(), game.take();
+    s.Restore(last); // before the level has started it
+    CHECK(game.take() == "new ");
+    s.SendSymbol(1, 9), s.Update(.1f), s.Update(.1f);
+    CHECK(game.take() == "5 delete " && !s.IsPlaying(1));
+    s.Start(1);
+    CHECK(!s.IsPlaying(1)); // it cannot start again
+
+    graph.nodes.pop_back(); // other data, or none
+    s.Restore(last);
+    CHECK(!s.NumRunning());
+    game.graphs.clear();
+    s.Restore(last);
+    CHECK(!s.NumRunning());
+}
+
 int main() {
     commands();
     layout();
     running();
+    checkpoints();
 }

@@ -770,6 +770,47 @@ static void checkScenarios(ScriptManager& manager) {
         CHECK(DeleteFileA(path(pathPrefix, name).c_str()));
 }
 
+// Levels that are only there to be seen come with the one that has portals to them
+static void checkBackgrounds() {
+    const auto collect = [] { GarbageCollector::s_instance->Collect(); return GarbageCollector::s_instance->NumObjects(); };
+    const auto named = STREAM_GetStreamUnitWithName;
+    auto level = flareUnit(), city = flareUnit();
+    Part& p = level[0];
+    const char *names[] = {"x_background", "next", "x_background", "gone_background", "a__masterunit", nullptr};
+    p.bytes.resize(BYTES + std::size(names) * 0x100);
+    unlink(p, TERRAINAT + 4);
+    p.local(TERRAINAT + 4, BYTES);
+    p.put(TERRAINAT, uint32_t(std::size(names)) << 16);
+    for (uint32_t i = 0; i < std::size(names); ++i) {
+        char *name = p.bytes.data() + BYTES + i * 0x100;
+        names[i] ? void(std::strcpy(name, names[i])) : void(std::memset(name, 'x', 128)); // has no end
+    }
+    city[0].id = 650;
+    city[0].put(LEVEL + 0x18, 50);
+    writeFile(path(pathPrefix, "view.drm"), build(level));
+    writeFile(path(pathPrefix, "x_background.drm"), build(city));
+    writeFile(path(pathPrefix, "next.drm"), build(city)); // must stay alone
+    for (int pass = 0; pass < 2; ++pass) {
+        introduced.clear();
+        StreamUnit *unit = STREAM_LevelLoadAndInit("view");
+        CHECK(unit && introduced.size() == 3 && !STREAM_IsLoading());
+        unit->imfShowRange[1] = 1;
+        introduced.clear();
+        for (int i = 0; i < 2; ++i) STREAM_LoadBackgrounds(unit);
+        StreamUnit *background = named("x_background");
+        CHECK(background && background->coreUnit == unit && !background->hidden && !background->scenarioId && STREAM_IsLoading());
+        CHECK(!named("next") && !named("gone_background") && !named("a__masterunit"));
+        for (int i = 0; i < 2; ++i) STREAM_UpdateScenarioUnits();
+        CHECK(background->StreamUnitID == 50 && background->imfShowRange[1] == 2 && !STREAM_IsLoading());
+        CHECK((introduced == std::vector<std::string>{"100/1/50", "102/3/50"})); // the player is for the level
+        STREAM_DumpUnit(unit, false);
+        CHECK(background->used == 4 && !named("x_background"));
+        STREAM_FreeResources();
+        CHECK(!background->used && !collect());
+    }
+    for (auto name : {"view.drm", "x_background.drm", "next.drm"}) CHECK(DeleteFileA(path(pathPrefix, name).c_str()));
+}
+
 // Loads units from files through stream.cpp
 static void checkStream() {
     std::snprintf(buildType, sizeof buildType, "icl%lu", GetCurrentProcessId());
@@ -925,6 +966,7 @@ static void checkStream() {
     CHECK(!GarbageCollector::s_instance->NumObjects());
     if (native) CHECK(!ResolveObject::find(path(pathPrefix, "broken.drm").c_str()));
     checkScenarios(manager);
+    checkBackgrounds();
 
     for (auto name : {"objectlist.txt", "objlist.dat", "box.drm", "jensen.drm", "lamp.drm", "player.drm", "unit.drm", "other.drm", "plain.drm", "named.drm", "first.drm"})
         CHECK(DeleteFileA(path(pathPrefix, name).c_str()));

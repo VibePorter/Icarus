@@ -5,7 +5,7 @@
 #include <functional>
 
 constexpr uint32_t GROUP = 0, HEADER = 0x20, NODES = 0x40, STREAMS = 0xA0, SYMBOLS = 0xC8, TABLE = 0xD0,
-                   CELLS = 0x100, HEADERS = 0x1A0, TERRAIN = 0x320, INNER = 0x330, TEXT = 0x350, BYTES = 0x360;
+                   CELLS = 0x100, HEADERS = 0x1A0, TERRAIN = 0x320, INNER = 0x330, VOIDS = 0x350, NONE = 0x378, TEXT = 0x380, BYTES = 0x390;
 constexpr uint32_t THING = 61, OTHER = 0x10, FILENAME = 0x24, THINGBYTES = 0x2C;
 constexpr uint32_t LEAF = UINT32_MAX, NOCELL = UINT32_MAX - 1;
 constexpr uint32_t cellAt(uint32_t i) { return CELLS + i * 0x28; }
@@ -29,7 +29,8 @@ static std::vector<Part> fixture() {
     p.local(GROUP + 0xC, STREAMS);
     p.local(GROUP + 0x10, SYMBOLS);
     p.local(GROUP + 0x14, TABLE);
-    p.cross(GROUP + 0x18, 1, 4); // unknown layout
+    p.local(GROUP + 0x18, VOIDS);
+    p.local(GROUP + 0x1C, NONE);
     put(p, HEADER, {5, 3, 3, 2, 2, 7, 8});
     node(p, NODES, 0, {1, 0, LEAF, 0});                  // x > 0 : node 1, cell 0
     node(p, NODES + 0x20, 1, {2, 0, LEAF, 0x80000000});  // y > 0 : node 2, nothing
@@ -70,6 +71,10 @@ static std::vector<Part> fixture() {
     p.cross(headerAt(2) + 0x58, 1, 12);
     p.byId(TERRAIN, 0, THING);
     put(p, TERRAIN + 4, {0xF1, 0xF2, 0});
+    p.put(VOIDS, 2);
+    p.byId(VOIDS + 4, 0, THING);
+    put(p, VOIDS + 8, {0xE1, 0xE2, 0});
+    p.byId(VOIDS + 0x14, 0, 999); // absent terrain
     node(p, INNER, 2, {LEAF, 1, LEAF, 0}); // z > 0 : cell 4, cell 3
     std::memcpy(p.bytes.data() + TEXT, "first\0cell\0last", 16);
     x.put(OTHER + 4, 9);
@@ -81,7 +86,9 @@ static std::vector<Part> fixture() {
 static void check(CellGroupData& g, const char* bytes, const char* thing) {
     auto is = [](const void* a, const char* b) { return a == b; };
     CHECK(is(g.header, bytes + HEADER) && is(g.bspNodes, bytes + NODES));
-    CHECK(is(g.void_terrain_maybe, thing + 4) && !g.exterior_terrain_maybe);
+    const CellStreamData& v = *g.void_terrain_maybe;
+    CHECK(v.numTerrains == 2 && is(v.terrains[0].pTerrain, thing) && v.terrains[0].flags == 0xE1 && v.terrains[0].lightMask == 0xE2);
+    CHECK(!v.terrains[0].pUserData && !v.terrains[1].pTerrain && g.exterior_terrain_maybe && !g.exterior_terrain_maybe->numTerrains);
     CHECK(g.header->numTotalCells == 5 && g.header->numPortalSymbols == 7);
     CHECK(!std::strcmp(g.symbols[0], "cell") && !std::strcmp(g.symbols[1], "last"));
     CHECK(!std::strcmp(g.streamgroups[0].name, "first") && !g.streamgroups[0].streamFileName && g.streamgroups[0].numCells == 3);
@@ -181,6 +188,12 @@ int main() {
     edit(true, [](Part& p) { p.bytes.resize(TEXT + 16); }); // text ends with the section
     edit(true, [](Part& p) { p.put(INNER + 0x14, 7); half(p, headerAt(0) + 0x44, 0); }); // BSP of a cell without children
 
+    edit(true, [&](Part& p) { // neither, and one that ends with the section
+        unlink(p, GROUP + 0x18);
+        p.bytes.resize(BYTES + 4);
+        move(p, GROUP + 0x1C, BYTES);
+    }, [](CellGroupData& g, const char*, const char*) { CHECK(!g.void_terrain_maybe && !g.exterior_terrain_maybe->numTerrains); });
+
     auto pool = [&](Part& p, uint32_t second) {
         unlink(p, SYMBOLS);
         unlink(p, SYMBOLS + 4);
@@ -223,8 +236,12 @@ int main() {
     bad([](Part& p) { half(p, headerAt(3) + 0x44, 1); half(p, headerAt(3) + 0x48, 0); }); // 4 contains 0
     bad([](Part& p) { half(p, headerAt(2) + 0x48, 3); });                 // 3 contains itself
     bad([](Part& p) { p.put(INNER + 0x14, 2); });                         // leaf of a cell
-    bad([](Part& p) { half(p, headerAt(0) + 0x42, 3); });                 // nodes of a cell
+    bad([](Part& p) { half(p, headerAt(0) + 0x42, 4); });                 // nodes of a cell
     bad([&](Part& p) { move(p, headerAt(0) + 0x50, BYTES - 0x10); });     // stream group of a cell
     bad([&](Part& p) { move(p, cellAt(0) + 4, BYTES - 0xC); });           // terrain
+    bad([](Part& p) { p.put(VOIDS, 4); });                                // terrains without a cell
+    bad([](Part& p) { p.put(VOIDS, UINT32_MAX); });
+    bad([&](Part& p) { move(p, GROUP + 0x1C, VOIDS + 2); });
+    bad([&](Part& p) { unlink(p, GROUP + 0x1C); p.put(GROUP + 0x1C, NONE); });
     std::printf("%zu-bit scene conversion passed, %d malformed groups\n", sizeof(void*) * 8, malformed);
 }

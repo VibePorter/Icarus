@@ -13,6 +13,7 @@ class CommonRenderTerrainInstance;
 class PCDX11DeferredLight;
 class PCDX11StaticIndexBuffer;
 class PCDX11StaticVertexBuffer;
+struct CullingFrustum;
 struct PCDX11LightSet;
 struct PCDX11TerrainState;
 struct RenderTerrainData;
@@ -51,8 +52,9 @@ public:
 	PCDX11RenderTerrain(PCDX11RenderDevice *renderDevice, uint32_t size);
 	~PCDX11RenderTerrain();
 
-	void hackDraw(CommonRenderTerrainInstance*, Matrix*);
-	void BuildDrawables(PCDX11TerrainState *terrainState);
+	// With a frustum the parts outside of it are left out
+	void hackDraw(CommonRenderTerrainInstance*, Matrix*, const CullingFrustum* = nullptr);
+	void BuildDrawables(PCDX11TerrainState *terrainState, const CullingFrustum *frustum = nullptr);
 	void ProcessSinglePassList(
 		PCDX11RenderTerrain::RenderChunk *beginChunk,
 		PCDX11RenderTerrain::RenderChunk *endChunk,

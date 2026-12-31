@@ -73,6 +73,7 @@ bool BARK_TalkTo(const Instance *player, cdc::VectorArg eyes, cdc::VectorArg dir
 // False if nobody of that kind can say it
 bool BARK_SayLine(Instance *person, uint32_t sound);
 bool BARK_IsSayingLine(uint32_t person);
+bool BARK_IsSpeaking(uint32_t person); // also the usual
 void BARK_StopLine(uint32_t person);
 // Lets a voice come from the head of somebody and move their face
 // `face` is for people without an animation component, and may be null

@@ -1,8 +1,8 @@
 #pragma once
 #include <cstdint>
+#include "Sequencer.h"
 
 struct StreamUnit;
-class SequencerHost;
 
 // The sequencer graphs of the game, see Sequencer.h. The ids are those of the graphs' data.
 void SEQUENCER_Start(uint32_t id);
@@ -24,6 +24,11 @@ void SEQUENCER_BarkEnded(uint32_t person, uint32_t event);
 void SEQUENCER_TalkEnded(uint32_t talk);
 void SEQUENCER_Cinematic(uint32_t index, uint32_t unit, uint32_t event, uint32_t frame);
 bool SEQUENCER_CanSkip(uint32_t index, uint32_t unit); // a cinematic, see Sequencer.h
+
+// For checkpoints. False while a graph waits for something that a checkpoint does not keep
+bool SEQUENCER_CanSave();
+Sequencer::Saved SEQUENCER_Save();
+void SEQUENCER_Restore(const Sequencer::Saved& saved); // instead of SEQUENCER_LevelEntered
 
 void SEQUENCER_Update(float seconds); // once per frame, after the scripts
 void SEQUENCER_Destroy();

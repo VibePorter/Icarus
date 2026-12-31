@@ -23,8 +23,9 @@ void RemoveInstance(Instance *instance); // at the end of the frame
 void UpdateScriptSounds();
 
 // Tell scripts who comes near their actor sensors and what is in their trigger volumes. Once per frame,
-// after the scripts. The position is that of the player's feet, `player` can be null.
-void UpdateScriptSensors(Instance *player, const cdc::Vector3& position);
+// after the scripts. The position is that of the player's feet, `player` can be null. The others went from
+// their oldPosition to their position in `seconds`. Call the one for sensors first, the other sets oldPosition.
+void UpdateScriptSensors(Instance *player, const cdc::Vector3& position, float seconds);
 void UpdateTriggerVolumes(Instance *player, const cdc::Vector3& position);
 
 // The value of a script with the type anchor. It is empty by default.

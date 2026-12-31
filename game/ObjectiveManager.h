@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 #include <list>
+#include <utility>
+#include <vector>
 #include "cdcMath/Math.h"
 #include "dtp/objective.h"
 
@@ -141,6 +143,18 @@ public:
 	void moveMissionToFront(Mission*);
 	Objective *getObjective(uint32_t dtpIndex);
 	ObjectiveState getObjectiveState(uint32_t dtpIndex);
+
+	// For checkpoints. Only valid until uninit
+	struct Saved {
+		struct ObjectiveState { Objective *objective; ::ObjectiveState state; bool notSeen, noAlarm; std::vector<bool> locators; };
+		std::list<Mission*> order, active;
+		std::list<Objective*> inProgress;
+		std::vector<std::pair<Mission*, Mission>> missions;
+		std::vector<ObjectiveState> objectives;
+	};
+	Saved save();
+	void restore(const Saved&);
+
 	void enterInProgress(Objective*);
 	void leaveInProgress(Objective*);
 	void serialize(cdc::BinaryWriter&);

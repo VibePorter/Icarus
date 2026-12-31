@@ -7,7 +7,7 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 ## Open problems
 
 * FOV, mouse, volumes, subtitles and DX11 brightness/contrast now apply and persist. The brightness/contrast curve needs a retail comparison. Unsupported gameplay options still lack consumers. Load, Tutorials, Credits and key bindings open nothing. Nobody has listened to the menu sounds yet.
-* U opens the authored missions movie with live assigned data. Mission and objective details render on both Windows widths; an opt-in two-mission smoke check switched details by mouse. Keyboard selection, live updates while open, and manual input checks remain; `showMissionInfo` is a stub. A debug journal is used if the movie fails to load.
+* U opens the authored missions movie with live assigned data. Up and Down go through the missions and the details follow, checked in the movie player without the engine. Live updates while open, the tab of finished missions and manual input checks remain. A debug journal is used if the movie fails to load.
 * Walking was tried by hand and found good, but only the hangar and Sarif HQ were ever loaded for it.
 * People now block the player, which a walk into everyone in Sarif HQ confirmed. Convex hulls and moving platforms only passed synthetic tests, and nobody has tried any of it by hand ([PLAYER](docs/PLAYER.md)).
 * Doors 5076 to 5078 go to state 7 when used and never move. Whether retail opens them is unknown.
@@ -19,7 +19,8 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 * People answer when addressed with Use. Nobody has tried it by hand ([ANIMATION](docs/ANIMATION.md)).
 * Conversations with people have lines, texts and answers, but only passed synthetic tests: none has been started in the game yet ([SCRIPTS](docs/SCRIPTS.md)).
 * macOS runs the first level. Windows was not built since cube maps got six faces ([MACOS](docs/MACOS.md)).
-* Health, falls, and death with a restart of the level only passed synthetic tests ([HEALTH](docs/HEALTH.md)).
+* Health, falls, death and going back to a checkpoint only passed synthetic tests ([HEALTH](docs/HEALTH.md), [CHECKPOINTS](docs/CHECKPOINTS.md)). Try the Kill button of the player in the Instance window, before and after the console says that a checkpoint was taken. Saves in files and Continue in the menu are missing.
+* Lab doors now open for people of cinematics, and the city and sky outside of the opening level are loaded and drawn. Neither was tried in the game. Look at the lab doors of the intro walk, the windows and the elevator, and at the frame rate there ([RENDERER](docs/RENDERER.md)). What opens the outer door of the elevator is unknown.
 * People can walk, turn and fall over, but nobody has seen it in the game. Try the buttons in the Instance window in Sarif HQ ([MOVEMENT](docs/MOVEMENT.md)).
 * The same run reported what is still missing there: `actorplayer` 40 and 45, ending the effects and actions of the player (graphs), pickups in the second store, and action 1c of uber object `50fa`.
 * Not run lately: Rust, GNU, Linux, and any comparison with retail at run time.
@@ -34,6 +35,6 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 
 ## Next for the UI
 
-1. Finish keyboard selection in the missions movie, implement the `showMissionInfo` bridge, and check live updates and manual input. Extend remaining gameplay option consumers and finish audio category metadata. Compare the brightness/contrast curve with retail. See [UI_PROGRESS](docs/UI_PROGRESS.md).
+1. Check mission keyboard and mouse input by hand, and refresh the missions while the screen is open. Extend remaining gameplay option consumers and finish audio category metadata. Compare the brightness/contrast curve with retail. See [UI_PROGRESS](docs/UI_PROGRESS.md).
 2. Complete shared HUD composition and the shared settings popup movie. The health movie now shows live base and extra health, with its sample energy display hidden. Pause confirmations, quit/return-to-title and Use prompts work; target names, other gameplay values and radar remain unbound ([UI_PROGRESS](docs/UI_PROGRESS.md)).
 3. Blend modes, strokes and smooth edges.

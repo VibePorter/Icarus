@@ -21,8 +21,7 @@
 // Cones and beams do not sense through what is in the way. Retail looks for the bones of an actor and
 // for the shapes of its body. Here an actor is an upright capsule.
 //
-// Missing: bodies, enemies, cloaking and restricted areas do not exist here. NPCs do not move, so none
-// is about to go through a door.
+// Missing: bodies, enemies, cloaking and restricted areas do not exist here.
 
 using namespace cdc;
 
@@ -68,8 +67,9 @@ struct ActorSensor {
 	void report(uint32_t id, bool entered);
 	void set(uint32_t id, bool player, bool inside);
 	void setEnabled(bool value);
-	void evaluate(Instance *instance, bool player, const Vector3& position, const Vector3& place, const Matrix& rotation);
-	void update(Instance *player, const Vector3& playerPosition, const std::vector<uint32_t>& npcs);
+	void evaluate(
+		Instance *instance, bool player, const Vector3& position, const Vector3& place, const Matrix& rotation, float seconds);
+	void update(Instance *player, const Vector3& playerPosition, const std::vector<uint32_t>& npcs, float seconds);
 };
 
 std::vector<ActorSensor*> ActorSensor::all;
@@ -89,6 +89,28 @@ bool inCone(const Vector3& place, const float *axis, float range, float degrees,
 	const float cosine = square > 0.0f ? std::clamp(along / std::sqrt(square), -1.0f, 1.0f) : 1.0f;
 	near = std::acos(cosine) <= degrees * 0.017453292f;
 	return near;
+}
+
+// Whether the way of somebody who walks leads through a door, forwards or backwards. The door goes along
+// `axis` and has its middle at `place`. Seen from above. 0x7C9DF0
+// TODO: in retail those who fight count wherever they walk
+bool walksThrough(const Instance& instance, const Vector3& place, const float *axis, float width, float seconds) {
+	if (seconds <= 0.0f)
+		return false;
+	const Vector3 &from = instance.oldPosition, &to = instance.position;
+	const float x = (to.x - from.x) / seconds, y = (to.y - from.y) / seconds, z = (to.z - from.z) / seconds;
+	const float square = x * x + y * y + z * z;
+	// Retail knows who was moved to another place. Here nobody is that fast
+	constexpr float tooFast = 20.0f * unitsPerMeter;
+	if (square < 1.0f || square > tooFast * tooFast)
+		return false;
+	const float doorX = axis[0] * width, doorY = axis[1] * width;
+	const float toX = to.x - (place.x - doorX * 0.5f), toY = to.y - (place.y - doorY * 0.5f);
+	const float across = doorX * y - doorY * x, along = toX * y - toY * x;
+	if (across == 0.0f)
+		return along == 0.0f;
+	const float part = along / across;
+	return part >= 0.0f && part <= 1.0f;
 }
 
 bool hasScript(Instance *instance, const char *native) {
@@ -151,7 +173,7 @@ void ActorSensor::setEnabled(bool value) { // 0x7CA0F0
 }
 
 void ActorSensor::evaluate(
-	Instance *instance, bool player, const Vector3& position, const Vector3& place, const Matrix& rotation)
+	Instance *instance, bool player, const Vector3& position, const Vector3& place, const Matrix& rotation, float seconds)
 {
 	const uint32_t id = instance->introUniqueID;
 	const float *axis = rotation.m[0];
@@ -200,14 +222,14 @@ void ActorSensor::evaluate(
 		const float height = half || init->vertical ? d[2] : axis[0] * d[0] + axis[1] * d[1] + axis[2] * d[2];
 		inside = std::fabs(height) <= range * 0.5f && square() - height * height <= squaredRadius &&
 			(!half || axis[0] * d[0] + axis[1] * d[1] >= 0.0f);
-		// An NPC only counts when it moves towards the door, 0x7C9DF0. They stand still here.
+		// An NPC has to be about to go through the door, and counts until it is away
 		if (inside && !player && init->doorWidth > 0.5f)
-			inside = find(id) != sensed.end();
+			inside = find(id) != sensed.end() || walksThrough(*instance, place, rotation.m[1], init->doorWidth, seconds);
 	}
 	set(id, player, inside);
 }
 
-void ActorSensor::update(Instance *player, const Vector3& playerPosition, const std::vector<uint32_t>& npcs) { // 0x7CB7A0
+void ActorSensor::update(Instance *player, const Vector3& playerPosition, const std::vector<uint32_t>& npcs, float seconds) { // 0x7CB7A0
 	if (!enabled || !anchor || !init || !owner || owner->IsStopped())
 		return;
 	odd = !odd;
@@ -224,13 +246,13 @@ void ActorSensor::update(Instance *player, const Vector3& playerPosition, const 
 	const Vector3 place = anchor->GetPosition();
 	const Matrix rotation = anchor->GetRotation();
 	if (init->player && player && !onlyTrespassers)
-		evaluate(player, true, playerPosition, place, rotation);
+		evaluate(player, true, playerPosition, place, rotation, seconds);
 	if (init && init->livingNpcs && !init->enemiesOnly) {
 		for (uint32_t id : npcs) {
 			if (!init || !enabled)
 				break;
 			if (Instance *instance = Instance::Find(id))
-				evaluate(instance, false, instance->position, place, rotation);
+				evaluate(instance, false, instance->position, place, rotation, seconds);
 		}
 	}
 }
@@ -331,7 +353,7 @@ void RegisterActorSensors(ScriptManager& manager) {
 	manager.RegisterNativeScriptType(&type);
 }
 
-void UpdateScriptSensors(Instance *player, const Vector3& position) {
+void UpdateScriptSensors(Instance *player, const Vector3& position, float seconds) {
 	const auto sensors = ActorSensor::all;
 	for (ActorSensor *sensor : sensors)
 		sensor->references++; // scripts can drop them
@@ -344,7 +366,7 @@ void UpdateScriptSensors(Instance *player, const Vector3& position) {
 	for (ActorSensor *sensor : sensors) {
 		if (player && Instance::Find(playerId) != player)
 			player = nullptr;
-		sensor->update(player, position, npcs);
+		sensor->update(player, position, npcs, seconds);
 		sensor->release();
 	}
 }

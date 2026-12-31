@@ -59,6 +59,10 @@ bool Cinematics::IsPlaying(CinematicId id) const {
 	return cinematic && cinematic->frame && !cinematic->skipped;
 }
 
+bool Cinematics::IsAnyPlaying() const {
+	return std::any_of(loaded.begin(), loaded.end(), [](auto& cinematic) { return cinematic.started; });
+}
+
 float Cinematics::Time(CinematicId id) const {
 	const Cinematic *cinematic = Find(id);
 	return cinematic ? cinematic->seconds * framesPerSecond : 0.f;

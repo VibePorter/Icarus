@@ -100,4 +100,5 @@ inline Message translate(const SDL_Event& event) {
 #define VK_RETURN 0x0D
 #define VK_ESCAPE 0x1B
 #define VK_UP 0x26
+#define VK_DOWN 0x28
 #endif

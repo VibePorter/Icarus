@@ -318,6 +318,17 @@ int main() {
         CHECK(GetGameBool(40) && !GetGameInt(40) && GetGameInt(41) == 6 && !GetGameBool(41) && GetGameInt(42) == 9);
         SetGameBool(40, false), SetGameInt(41, -7), SetGameInt(42, 5), SetGameInt(43, 5), SetGameInt(44, 5);
         CHECK(!GetGameBool(40) && GetGameInt(41) == -7 && GetGameInt(42) == 9 && !GetGameInt(43) && !GetGameInt(44) && !GetGameBool(44));
+        // For checkpoints
+        const auto saved = SaveGameVariables();
+        CHECK(saved.size() == 4 && saved.at(41).type == 7);
+        SetGameBool(40, true), SetGameInt(41, 3);
+        RestoreGameVariables(saved);
+        CHECK(!GetGameBool(40) && GetGameInt(41) == -7 && GetGameInt(42) == 9);
+        RestoreGameVariables({{41, {7, 8}}}); // the others begin again, and one that is not used yet is not lost
+        CHECK(SaveGameVariables().at(41).value == 8 && GetGameBool(40) && GetGameInt(41) == 8);
+        RestoreGameVariables({});
+        CHECK(GetGameBool(40) && GetGameInt(41) == 6 && SaveGameVariables().size() == 2);
+        RestoreGameVariables({});
     }
     GarbageCollector::Create();
     ScriptManager manager;
@@ -579,6 +590,11 @@ int main() {
             CHECK(read(v[STEPS]) == 0);
         }
         Values v(game, object);
+        const auto restore = SaveStickyValues();
+        const int32_t steps = read(v[STEPS]);
+        set(v[STEPS], STICKYINT, 50), set(v[OTHERSTEPS], STICKYINT, 51);
+        restore();
+        CHECK(steps && read(v[STEPS]) == steps && read(v[OTHERSTEPS]) == 0 && game.ask(STICKYBOOL, 2, v[DONE]));
         ResetStickyValues();
         CHECK(read(v[STEPS]) == 0 && !game.ask(STICKYBOOL, 2, v[DONE]) && read(v[HEIGHT], STICKYFLOAT) == 0);
         set(v[STEPS], STICKYINT, 2);
@@ -859,7 +875,7 @@ int main() {
         yes.int8Value = 1;
         auto run = [&](Vector3 place, Instance* who) { // sensors look every second time
             seen.clear();
-            for (int i = 0; i < 2; ++i) UpdateScriptSensors(who, place);
+            for (int i = 0; i < 2; ++i) UpdateScriptSensors(who, place, 1 / 60.0f);
             return seen;
         };
         auto go = [&](float x, float y, float z) { return run(Vector3 {x, y, z}, player); };
@@ -893,9 +909,32 @@ int main() {
             CHECK(go(102, -1, 5) == "" && go(102, 1, 5) == "1+1 " && go(102, 1, -1) == "1-0 ");
             instance->rotation.z = 0;
 
-            init.doorWidth = 5; // NPCs do not move
-            npc->position = Vector3 {101, 0, 1};
-            CHECK(go(0, 0, 0) == "");
+            // Doors are for NPCs that walk through them. This one is 5 wide and goes along the y axis of the anchor
+            init.doorWidth = 5;
+            auto walk = [&](Vector3 from, Vector3 to) {
+                npc->oldPosition = from;
+                npc->position = to;
+                return go(0, 0, 0);
+            };
+            CHECK(walk({102, 0, 1}, {102, 0, 1}) == "" && walk({102.01f, 0, 1}, {102, 0, 1}) == ""); // stands
+            CHECK(walk({102, -1, 1}, {102, 0, 1}) == "" && walk({103, 2, 1}, {102, 3, 1}) == ""); // along it, past it
+            CHECK(walk({900, 0, 1}, {102, 0, 1}) == ""); // was put there
+            CHECK(walk({110, 0, 1}, {109, 0, 1}) == ""); // still far away
+            CHECK(walk({103, 0, 1}, {102, 0, 1}) == "2+1 " && walk({102, 0, 1}, {102, 0, 1}) == ""); // waits in it
+            CHECK(walk({102, 0, 1}, {99, 0, 1}) == "2-0 "); // behind the anchor
+            CHECK(walk({101, 0, 1}, {102, 0, 1}) == "2+1 " && walk({102, 0, 1}, {120, 0, 1}) == "2-0 "); // also away from it
+            instance->rotation.z = 1.5707964f;
+            CHECK(walk({101, 2, 1}, {100, 2, 1}) == "" && walk({100, 3, 1}, {100, 2, 1}) == "2+1 ");
+            instance->rotation.z = 0;
+            npc->position.x = 1000;
+            CHECK(go(0, 0, 0) == "2-0 ");
+            init.shape = ActorSensorInit::CYLINDER;
+            CHECK(walk({103, 0, 1}, {102, 0, 1}) == "2+1 ");
+            npc->oldPosition = npc->position = Vector3 {1000, 0, 0};
+            CHECK(go(0, 0, 0) == "2-0 ");
+            init.shape = ActorSensorInit::HALF_CYLINDER;
+            npc->oldPosition = npc->position = Vector3 {101, 0, 1};
+            CHECK(go(0, 0, 0) == "" && go(102, 0, 1) == "1+1 " && go(0, 0, 0) == "1-0 "); // the player can stand
             init.doorWidth = 0;
             CHECK(go(0, 0, 0) == "2+1 ");
             instances.erase(2); // removed instances are not sensed, and nothing can be said about them
@@ -1165,6 +1204,15 @@ int main() {
         CHECK(game.ask(VOLUME, 3, volume) && game.ask(VOLUME, 5, volume) && !game.ask(VOLUME, 7, volume) && !game.ask(VOLUME, 9, volume));
         game.call(VOLUME, 2, volume, nullptr, no);
         CHECK(walk(500, 0, 0) == "" && !game.ask(VOLUME, 3, volume));
+        const auto volumes = SaveTriggerVolumes();
+        game.call(VOLUME, 2, volume, nullptr, yes);
+        RestoreTriggerVolumes(volumes);
+        CHECK(volumes.size() == 1 && !game.ask(VOLUME, 3, volume) && game.ask(VOLUME, 5, volume));
+        CHECK(!GAME_IsCheckpointRequested());
+        game.call(VOLUME, 16, volume);
+        CHECK(GAME_IsCheckpointRequested());
+        GAME_CheckpointTaken();
+        CHECK(!GAME_IsCheckpointRequested());
         game.call(VOLUME, 2, volume, nullptr, yes);
         game.call(VOLUME, 4, volume, nullptr, no);
         CHECK(walk(500, 0, 0) == "");

@@ -333,6 +333,15 @@ void SEQUENCER_TalkEnded(uint32_t talk) { sequencer.TalkEnded(talk); }
 void SEQUENCER_Cinematic(uint32_t index, uint32_t unit, uint32_t event, uint32_t frame) { sequencer.Cinematic(index, unit, event, frame); }
 bool SEQUENCER_CanSkip(uint32_t index, uint32_t unit) { return sequencer.CanSkip(index, unit); }
 
+bool SEQUENCER_CanSave() {
+	return host.videos.empty() && !sequencer.Waits([](const SequencerGraph& graph, const SequencerGraph::Condition& c) {
+		return c.kind == SequencerGraph::Condition::BarkEnded && c.args[0] < graph.instances.size() && BARK_IsSpeaking(graph.instances[c.args[0]]);
+	});
+}
+
+Sequencer::Saved SEQUENCER_Save() { return sequencer.Save(); }
+void SEQUENCER_Restore(const Sequencer::Saved& saved) { sequencer.Restore(saved); }
+
 void SEQUENCER_Update(float seconds) {
 	icarus::video::update(seconds);
 	icarus::video::Event event;

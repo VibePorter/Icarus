@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <span>
+#include "GameState.h"
 #include "ObjectiveManager.h"
 #include "cdcLocale/localstr.h"
 #include "cdcResource/DTPTypes.h"
@@ -420,7 +421,7 @@ void Objective::stateTransition(ObjectiveState targetState, bool force) {
 
 		if (m_dtpObjective->quickSaveUponCompletion) {
 			if (targetState == kCompleted || targetState == kFailed) {
-				// TODO: quick save
+				GAME_RequestCheckpoint(); // 0x6D7D28
 			}
 		}
 
@@ -641,6 +642,45 @@ void ObjectiveManager::uninit() {
 	m_inProgress.clear();
 	m_inProgressActive.clear();
 	m_missionsActive.clear();
+}
+
+ObjectiveManager::Saved ObjectiveManager::save() {
+	loadAll(); // so that none are added later
+	Saved saved;
+	saved.active = m_missionsActive;
+	saved.order = m_missions;
+	saved.inProgress = m_inProgress;
+	for (Mission *mission : m_missions) {
+		saved.missions.emplace_back(mission, *mission);
+		for (auto *objectives : {&mission->m_primaryObjectives, &mission->m_secondaryObjectives})
+			for (Objective *o : *objectives) {
+				Saved::ObjectiveState state {o, o->m_state, o->m_notSeen, o->m_noAlarm, {}};
+				for (uint32_t i=0; i<o->m_dtpObjective->numLocatorGroups; i++)
+					for (uint32_t j=0; j<o->m_dtpObjective->locatorGroups[i].numLocators; j++)
+						state.locators.push_back(o->m_locators[i][j].isActive);
+				saved.objectives.push_back(std::move(state));
+			}
+	}
+	return saved;
+}
+
+void ObjectiveManager::restore(const Saved& saved) {
+	m_missions = saved.order;
+	m_missionsActive = saved.active;
+	m_inProgress = saved.inProgress;
+	for (auto& mission : saved.missions)
+		*mission.first = mission.second;
+	for (auto& state : saved.objectives) {
+		Objective *o = state.objective;
+		o->m_state = state.state;
+		o->m_notSeen = state.notSeen;
+		o->m_noAlarm = state.noAlarm;
+		size_t next = 0;
+		for (uint32_t i=0; i<o->m_dtpObjective->numLocatorGroups; i++)
+			for (uint32_t j=0; j<o->m_dtpObjective->locatorGroups[i].numLocators; j++)
+				o->m_locators[i][j].isActive = state.locators[next++];
+	}
+	recomputeActiveObjectives();
 }
 
 Mission *ObjectiveManager::getMission(uint32_t dtpIndex) {

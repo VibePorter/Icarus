@@ -120,14 +120,14 @@ Behavior changes in the x86 engine, none exercised with game assets:
 * The BSP payload is no longer written to. The lookup logic is unchanged and passes the synthetic test, but was not compared with the old code at run time.
 * SceneCellContainer::GetCellFromPoint returns null for a group without cells instead of reading an empty table.
 
-tests/scene.cpp (scene_layout) converts a group with nested and shared cells, then finds cells by point through the engine's SceneCellGroup. The same expectations run on the x86 payload in place and on the converted group. It covers unload and reload, an empty group and 30 malformed groups.
+tests/scene.cpp (scene_layout) converts a group with nested and shared cells, then finds cells by point through the engine's SceneCellGroup. The same expectations run on the x86 payload in place and on the converted group. It covers unload and reload, an empty group, terrains that belong to no cell (CellStreamData: a count, then records like those of cells) and malformed groups.
 
 Verified on 2026-12-29 with the same matrix and commands as below: 15/15 CTests on MSVC Win32 Rust off and on, MSVC x64 Rust on and GNU x64 Rust off, 12/12 under AddressSanitizer on x86 and x64. dx11_resources and dx11_draw also passed under AddressSanitizer on x64. Both engine binaries reached the missing BIGFILE diagnostic. No game assets were used.
 
 Known limits:
 
 * convertCellGroup is called by the Level conversion above, which was added later and also maps Intro::sceneCellIdent.
-* Portals, CellStreamData, dword58 and pUserData have unknown layouts and still refer to serialized data. Unknown words that turn out to be pointers become zero.
+* Portals of cells, dword58 and pUserData have unknown layouts and still refer to serialized data. Unknown words that turn out to be pointers become zero.
 * That symbols are relocated string pointers follows from the existing declaration only. Portal symbols are not converted.
 * Whether real cell groups satisfy the strict checks is unknown. x86 does not apply them.
 

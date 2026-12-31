@@ -87,8 +87,41 @@ struct Converter {
 		}) && inRange;
 	}
 
+	static bool terrain(const Block& block, uint32_t offset, CellTerrainData& to) {
+		uintptr_t address;
+		if (!block.pointer(offset, address))
+			return false;
+		to.pTerrain = reinterpret_cast<IRenderTerrain*>(address); // a runtime object
+		to.flags = block.raw(offset + 4);
+		to.lightMask = block.raw(offset + 8);
+		to.pUserData = block.opaque<void>(offset + 0xC);
+		return true;
+	}
+
+	// Without terrains the section ends after their number
+	bool terrains(const Block& group, uint32_t offset, std::unique_ptr<char[]>& storage, CellStreamData *&result) const {
+		uintptr_t address;
+		Block block;
+		if (!group.pointer(offset, address))
+			return false;
+		if (!address)
+			return true;
+		if (!block.find(record, address, 1, 4))
+			return false;
+		const uint32_t count = block.raw(0);
+		if (count > (block.at->remaining - 4) / terrainBytes)
+			return false;
+		storage = std::make_unique<char[]>(sizeof(CellStreamData) + count * sizeof(CellTerrainData));
+		result = reinterpret_cast<CellStreamData*>(storage.get());
+		result->numTerrains = count;
+		for (uint32_t i = 0; i < count; i++)
+			if (!terrain(block, 4 + i * terrainBytes, result->terrains[i]))
+				return false;
+		return true;
+	}
+
 	bool cell(uintptr_t address, uint32_t numTotalCells, NativeCellGroup::Cell& cell) {
-		Block data, header, terrain;
+		Block data, header, terrainBlock;
 		uintptr_t headerAt, terrainAt, streamGroupAt;
 		if (!data.find(record, address, 1, cellBytes) || !data.pointer(0, headerAt) || !data.pointer(4, terrainAt) ||
 			!header.find(record, headerAt, 1, cellHeaderBytes))
@@ -111,12 +144,8 @@ struct Converter {
 			return false;
 
 		if (terrainAt) {
-			if (!terrain.find(record, terrainAt, 1, terrainBytes) || !terrain.pointer(0, terrainAt))
+			if (!terrainBlock.find(record, terrainAt, 1, terrainBytes) || !terrain(terrainBlock, 0, cell.terrain))
 				return false;
-			cell.terrain.pTerrain = reinterpret_cast<IRenderTerrain*>(terrainAt); // a runtime object
-			cell.terrain.flags = terrain.raw(4);
-			cell.terrain.lightMask = terrain.raw(8);
-			cell.terrain.pUserData = terrain.opaque<void>(0xC);
 			cell.data.pTerrainData = &cell.terrain;
 		}
 
@@ -216,9 +245,8 @@ struct Converter {
 		out.data.streamgroups = out.streamGroups.empty() ? nullptr : out.streamGroups.data();
 		out.data.symbols = out.symbols.empty() ? nullptr : out.symbols.data();
 		out.data.cells = out.cells.empty() ? nullptr : out.cells.data();
-		out.data.void_terrain_maybe = group.opaque<CellStreamData>(0x18);
-		out.data.exterior_terrain_maybe = group.opaque<CellStreamData>(0x1C);
-		return true;
+		return terrains(group, 0x18, out.voidTerrain, out.data.void_terrain_maybe) &&
+			terrains(group, 0x1C, out.exteriorTerrain, out.data.exterior_terrain_maybe);
 	}
 };
 

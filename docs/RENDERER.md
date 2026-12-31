@@ -1,5 +1,16 @@
 # Rendering paths
 
+## Views out of a level (2026-12-31)
+
+What is seen through windows is a level of its own, named `<something>_background`: the city, the sky dome and lights. For `det_sarifhq_rail_tutorial` it is `det_sarifhq_background`. Portals in the terrain of a level lead to it, and it uses the same coordinates.
+
+* `STREAM_LoadBackgrounds` loads these with the level the player starts in, and they are unloaded with it. HACK: retail loads every level that a portal leads to when the player comes near, also those with rooms and people. Here the name decides, and distances and signals of portals are ignored.
+* The far plane is the one of the level (`UnitData` 0x30) if that is further than the 100000 units used before. The city ends about 570000 units away.
+* Cell groups have two more lists of terrains, called void and exterior in the source. Both are now drawn like the terrains of cells (0x5CA2F0). In the opening level the first one has missing parts of its rooms.
+* The city is one terrain with about 7,300 pieces. Terrains of background levels are culled by their nodes, others are drawn whole as before.
+
+Checks: `scene_layout` (both lists, empty, absent and malformed), `level_layout` (portals, repeated and missing names, unload) and `game_values` (doors) are part of CTest 46/46 x64 and 48/48 Win32, and AddressSanitizer 42/42 and 44/44, MSVC 19.44 RelWithDebInfo, Rust off. The engine was only compiled: nobody has seen the city yet, and neither its cost per frame nor the memory was measured.
+
 Static DX11 trace under cdcRender. PCDX11DeviceManager.cpp obtains D3D11CreateDevice. game/Main.cpp passes the device and immediate context to spinnyCube. PCDX11ModelDrawable.cpp chooses PCDX11Material SetupDepthPass, SetupShadowPass, SetupBloomPass or SetupSinglePass and inspects materialBlob->dword18 bit 11 for double rendering. Preserve pass selection and stream declarations before translating pipeline keys. shaders/PCDX11Shader.h handles a 16-byte DXBCWrapper and raw bytecode. PCDX11VertexShader.cpp and PCDX11PixelShader.cpp create D3D shaders. DXBC cannot be passed directly as SPIR-V.
 
 PCDX11StateManager.cpp binds VS/PS constant buffers, pixel resources, render targets, viewport, depth/stencil and blend state. Check its sky depth split separately. PCDX11Pool.cpp maps dynamic storage including WRITE_DISCARD. Model and immediate drawables issue DrawIndexed. spinnycube.cpp calls drawRenderLists and renderContext->present. PCDX11RenderContext.cpp forwards syncInterval to Present. ImGui_ImplDX11_RenderDrawData is another direct dependency.
