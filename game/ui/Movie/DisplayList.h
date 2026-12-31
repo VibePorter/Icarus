@@ -57,6 +57,9 @@ struct TextField {
     uint16_t leftMargin=0,rightMargin=0;
     int16_t indent=0;
     int16_t leading=0;
+    double letterSpacing=0; // in twips, after each letter. Only HTML sets it
+    bool kerning=true;
+    std::string fontName; // of an imported font, for HTML that repeats it
     std::string fontClass,variable,initialText;
 };
 struct Dictionary {

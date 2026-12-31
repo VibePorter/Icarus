@@ -9,6 +9,7 @@ namespace icarus::movie {
 class Dx11MovieRenderer;
 }
 class ObjectiveManager;
+struct ObjectScreen;
 namespace icarus::movie {
 class EngineMenu {
     MoviePlayer player;
@@ -20,7 +21,7 @@ class EngineMenu {
     std::unique_ptr<Dx11MovieRenderer> gpu;
 #endif
     std::string error;
-    bool ready=false,overlay=false,modal=false,healthHud=false,healthInitialized=false,subtitleHud=false;
+    bool ready=false,overlay=false,modal=false,healthHud=false,healthInitialized=false,subtitleHud=false,keypad=false;
     std::string subtitle;
     double subtitleQuiet=1; // seconds since the last one was taken away
     std::array<double,3> lastHealth{};
@@ -29,7 +30,9 @@ class EngineMenu {
 public:
     EngineMenu();
     ~EngineMenu();
-    bool initialize(ID3D11DeviceContext*,bool pause=false,uint32_t overlayMovie=0,MenuSettings* settings=nullptr,const ObjectiveManager* objectives=nullptr);
+    bool initialize(ID3D11DeviceContext*,bool pause=false,uint32_t overlayMovie=0,MenuSettings* settings=nullptr,const ObjectiveManager* objectives=nullptr,const ObjectScreen* screen=nullptr);
+    // Of a keypad: the trigger for its object once the player is done with it, see UberObjectState::ScreenTrigger. Else 0
+    uint32_t screenTrigger=0;
     const std::string& failureReason()const{return error;}
     bool resumeRequested=false;
     bool active()const{return ready;}
@@ -44,6 +47,10 @@ public:
     void message(uint32_t,uintptr_t,intptr_t);
     void draw(double seconds);
 private:
+    bool startKeypad();
+    // Where the picture is in the window, and how large the stage is
+    struct Placement{double x,y,width,height,stageWidth,stageHeight;};
+    Placement placement(double width,double height)const;
     bool pumpPause();
     void playSound(const std::vector<MovieValue>& request);
 };

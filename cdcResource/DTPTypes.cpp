@@ -282,6 +282,13 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 	});
 }
 
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::ScaleformScreen*) {
+	return convert<dtp::ScaleformScreen>(record, address, 0x98, [&](const auto& block, auto& out, Blocks& storage) {
+		out.movie = block.word(0x94);
+		return storage.string(record, block, 0, out.path);
+	});
+}
+
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::TvProgram*) {
 	return convert<dtp::TvProgram>(record, address, 0xC, [&](const auto& block, auto& out, Blocks& storage) {
 		out.one = block.word(0);

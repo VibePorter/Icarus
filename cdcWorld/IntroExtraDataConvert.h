@@ -25,7 +25,8 @@ struct NativeIntroExtraData {
 	TriggerVolumeExtraData trigger {};
 	std::vector<Billboard> billboards;
 	dtp::IntroDataUberObject uber {};
-	std::vector<uint32_t> email, programs;
+	std::vector<uint32_t> email, programs, elevatorIds;
+	std::vector<dtp::UberObjectMotionChange> motions;
 	std::vector<dtp::UberObjectLink> links;
 	std::vector<dtp::Loot> loot;
 	std::vector<std::vector<dtp::LootItem>> items;

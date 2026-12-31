@@ -248,7 +248,7 @@ struct Flatten {
 bool buildDictionary(const MovieFile& movie,Dictionary& output,std::string& error,DisplayLimits limits) {
     error.clear();try {
         Dictionary d;d.version=movie.version;d.root.frames=movie.frameCount;
-        size_t edges=0,styleCount=0,records=0;std::set<uint16_t> ids;
+        size_t edges=0,styleCount=0,records=0;std::set<uint16_t> ids;std::map<uint16_t,std::string> imported;
         for(size_t i=0;i<movie.tags.size();++i) {
             const auto& tag=movie.tags[i];Reader r=reader(movie,tag);
             if(!tag.depth)d.root.tags.push_back(tag);
@@ -264,6 +264,8 @@ bool buildDictionary(const MovieFile& movie,Dictionary& output,std::string& erro
                 uint16_t id=r.word();d.grids[id]=rect(r);
             } else if(tag.code==37) {
                 auto text=textField(r);need(text.id&&ids.insert(text.id).second,"duplicate text ID");d.other[text.id]=37;d.texts.emplace(text.id,std::move(text));
+            } else if(tag.code==57 || tag.code==71) {
+                r.text();if(tag.code==71)r.word();for(unsigned count=r.word();count;--count){uint16_t id=r.word();imported[id]=r.text();}
             } else if(tag.code==1009) {
                 uint32_t id=r.word();id|=uint32_t(r.word())<<16;
                 need(id && id<=65535 && ids.insert(uint16_t(id)).second,"invalid external image ID");d.other[uint16_t(id)]=tag.code;
@@ -271,6 +273,7 @@ bool buildDictionary(const MovieFile& movie,Dictionary& output,std::string& erro
                 uint16_t id=r.word();need(id && ids.insert(id).second,"duplicate character ID");d.other[id]=tag.code;
             }
         }
+        for(auto& text:d.texts){auto name=imported.find(text.second.font);if(name!=imported.end())text.second.fontName=name->second;}
         output=std::move(d);return true;
     }catch(const Invalid& e){error=e.what();return false;}
 }

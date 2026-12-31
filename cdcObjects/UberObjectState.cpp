@@ -298,6 +298,11 @@ void UberObjectState::Signal(uint32_t signal) {
 			Trigger(s, OnSignal, &signal);
 }
 
+void UberObjectState::SendTrigger(uint32_t s, uint32_t trigger) {
+	if (HasSection(int32_t(s)))
+		Trigger(s, trigger, nullptr);
+}
+
 void UberObjectState::SetFlag(uint32_t s, uint32_t bit, bool value) { // 0x4F0C60
 	if (value)
 		sections[s].flags |= bitOf(bit);

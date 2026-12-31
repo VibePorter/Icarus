@@ -91,7 +91,11 @@ static std::vector<Part> fixture() {
     Part action{7, 14, std::vector<char>(12)}; // starts with its name
     action.local(0, 4);
     std::memcpy(&action.bytes[4], "crouch", 7);
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action};
+    Part screen{7, 15, std::vector<char>(0x98 + 8)}; // retail's are longer
+    screen.local(0, 0x98);
+    screen.put(0x94, 9622);
+    std::memcpy(&screen.bytes[0x98], "keypad", 7);
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen};
 }
 
 int main() {
@@ -128,6 +132,8 @@ int main() {
         auto *mesh = getDtp<dtp::IntermediateMesh>(5);
         CHECK(mesh && mesh->m_type == 66 && mesh->pRenderModel == first.get(9)->wrapped());
         CHECK(getDtp<dtp::Keycode>(6)->stridx_code == 49);
+        auto *screen = getDtp<dtp::ScaleformScreen>(15);
+        CHECK(screen && screen->movie == 9622 && !std::strcmp(screen->path, "keypad"));
         CHECK(getDtp<dtp::EMail>(7)->stridx_body == 57);
         CHECK(!std::strcmp(getDtp<NativeAction>(14)->name, "crouch"));
         CHECK(getDtp<dtp::TvProgram>(8)->entries[0].showDtpId == 9);

@@ -86,6 +86,7 @@
 #include "cdcMath/Math.h" // for cdc::Matrix
 #include "cdcMath/VectorInlines.h"
 #include "cdcObjects/ObjectManager.h" // for buildObjectsUI
+#include "cdcObjects/ObjectScreen.h"
 #include "cdcObjects/UberObject.h"
 #include "cdcObjects/UberObjectState.h"
 #include "postprocessing/PPManager.h"
@@ -1330,6 +1331,8 @@ int spinnyCube(HWND window,
 	std::unique_ptr<icarus::movie::EngineMenu> hudReticle;
 	std::unique_ptr<icarus::movie::EngineMenu> hudHealth;
 	std::unique_ptr<icarus::movie::EngineMenu> hudSubtitles;
+	std::unique_ptr<icarus::movie::EngineMenu> keypadMovie; // open while the player uses a keypad
+	std::pair<uint32_t, uint32_t> keypadOwner; // object and section
 	bool hudAttempted=false;
 	bool healthHudReported=false;
     bool objectivesOpen=false,objectivesFallback=false,objectivesPreviousMouseLook=true;
@@ -1578,6 +1581,13 @@ int spinnyCube(HWND window,
             if(gamePaused&&objectivesOpen&&!menuSmoke&&objectivesMovie&&objectivesMovie->active())objectivesMovie->message(msg.message,msg.wParam,msg.lParam);
             if(gamePaused&&!objectivesOpen&&!menuSmoke&&pauseMovie)pauseMovie->message(msg.message,msg.wParam,msg.lParam);
 			#endif
+#if ENABLE_IMGUI
+			if (keypadMovie) {
+				keypadMovie->message(msg.message, msg.wParam, msg.lParam);
+				if (msg.message == WM_KEYDOWN || msg.message == WM_MOUSEMOVE || msg.message == WM_LBUTTONDOWN)
+					continue; // not for the game, as for videos
+			}
+#endif
 			mouseKeyboard->processWndProc(msg.message, msg.wParam, msg.lParam);
 
 			//if (msg.message == WM_KEYDOWN) return 0;
@@ -1608,7 +1618,11 @@ int spinnyCube(HWND window,
 			// this function only works between processWndProc and MouseKeyboard::update()
 		mouseKeyboard->update();
 		// Videos take all input, and the key that skipped one does nothing else until it is released
-		if (icarus::video::active()) videoInput = true;
+		bool usesKeypad = false;
+#if ENABLE_IMGUI
+		usesKeypad = keypadMovie != nullptr;
+#endif
+		if (icarus::video::active() || usesKeypad) videoInput = true;
 		else if (videoInput) videoInput = std::any_of(std::begin(mouseKeyboard->state.keys), std::end(mouseKeyboard->state.keys), [](char key) { return key != 0; });
 		if (videoInput) mouseKeyboard->state = cdc::InputState();
 #if ENABLE_IMGUI
@@ -1961,7 +1975,7 @@ int spinnyCube(HWND window,
 			// TODO: retail has other keys for the other inputs
 			const cdc::Vector direction {viewMatrix.m[0][2], viewMatrix.m[1][2], viewMatrix.m[2][2], 0.f};
 			UberObjectTarget target;
-            const bool found=settings.value("ShowPrompts")&&mouseLook&&!gamePaused&&!mainMenuActive&&!CINEMATIC_GetView()&&!GAME_IsPlayerLocked()&&UBEROBJECT_FindTarget(camera.cameraPosition,direction,target);
+            const bool found=settings.value("ShowPrompts")&&mouseLook&&!gamePaused&&!mainMenuActive&&!usesKeypad&&!CINEMATIC_GetView()&&!GAME_IsPlayerLocked()&&UBEROBJECT_FindTarget(camera.cameraPosition,direction,target);
 			if(firstLevelTrace&&startupUnit&&menuWorldFrames%60==0)std::fprintf(stderr,"First-level use-target frame=%u found=%d object=%x section=%u\n",menuWorldFrames,int(found),found?target.object:0,found?target.section:0);
 #if ENABLE_IMGUI
             const bool typing=io.WantCaptureKeyboard;
@@ -2799,7 +2813,31 @@ int spinnyCube(HWND window,
                     ImGui::GetBackgroundDrawList()->AddText({view->WorkPos.x+30,view->WorkPos.y+view->WorkSize.y-50},health->IsLow()?IM_COL32(255,90,60,255):IM_COL32(255,200,90,255),text);
                 }
             }
-            if(!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
+            if(!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&!usesKeypad&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
+        }
+        // The keypad that the player uses. The world goes on behind it
+        const ObjectScreen* screen=mainMenuActive?nullptr:SCREEN_Get();
+        if(keypadMovie&&(!screen||keypadOwner!=std::make_pair(screen->object,screen->section))){
+            keypadMovie.reset();mouseKeyboard->setCursorGrab(mouseLook);
+        }
+        if(screen&&!gamePaused){
+            uint32_t trigger=0;
+            const auto owner=std::make_pair(screen->object,screen->section);
+#ifdef _WIN32
+            if(!keypadMovie){
+                keypadOwner=owner;keypadMovie=std::make_unique<icarus::movie::EngineMenu>();
+                if(keypadMovie->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings,nullptr,screen))mouseKeyboard->setCursorGrab(false);
+            }
+            keypadMovie->draw(frameSeconds);
+            trigger=keypadMovie->screenTrigger;
+            if(!trigger&&(!keypadMovie->active()||CINEMATIC_GetView()||GAME_IsPlayerLocked()||deadSeconds>0.f))trigger=UberObjectState::ScreenClosed;
+#else
+            trigger=UberObjectState::ScreenClosed; // TODO: the movies get no input here
+#endif
+            if(trigger){
+                keypadMovie.reset();mouseKeyboard->setCursorGrab(mouseLook);
+                UBEROBJECT_LeaveScreen(owner.first,owner.second,trigger);
+            }
         }
         // Also in cinematics and over a black picture
         if(!mainMenuActive&&!gamePaused){
@@ -3618,6 +3656,9 @@ int spinnyCube(HWND window,
 		}
 		buildPopupsUI();
 		if (smoke) ImGui::EndFrame();
+#else
+		if (const ObjectScreen *screen = SCREEN_Get()) // nothing can draw it
+			UBEROBJECT_LeaveScreen(screen->object, screen->section, UberObjectState::ScreenClosed);
 #endif
 
 		icarus::video::draw();

@@ -134,10 +134,13 @@ int main() {
     run(fixture(), 4, false); // no conversion for this family
 
     for (bool valid : {true, false}) {
-        Part uber{0, 7, std::vector<char>(0x14C)};
+        Part uber{0, 7, std::vector<char>(0x174)};
         uber.put(0, 0x11);
         uber.local(0x68, 0x134);
         uber.bytes[0xD8] = 2;
+        uber.bytes[0x2C] = 1, uber.local(0x30, 0x14C), uber.put(0x14C, 71), uber.put(0x150, 73);
+        uber.bytes[0xDC] = 1, uber.local(0x78, 0x154);
+        uber.put(0x154, 2), uber.put(0x158, 1), uber.put(0x160, 0x41000000), uber.bytes[0x164] = 1, uber.put(0x170, 0x40000000);
         uber.put(0x140, 3), uber.put(0x144, 0xABCD), uber.put(0x148, 4);
         uber.put(0x44, 1);
         uber.local(0x48, 0xE4);
@@ -149,7 +152,7 @@ int main() {
         uber.bytes[0xE0] = 1;
         uber.put(0xE4, 53);
         uber.put(0xE8, 2);
-        uber.put(0xEC, valid ? 1 : 3);
+        uber.put(0xEC, valid ? 1 : 9);
         uber.local(0xF0, 0xFC);
         uber.put(0xF4, 59);
         uber.put(0xFC, 61);
@@ -168,6 +171,9 @@ int main() {
             CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41 && d.byte58 == 1);
             CHECK(d.numDefaultPrograms == 1 && d.defaultPrograms[0] == 59);
             CHECK(d.HasLinks() && d.numLinks == 2 && d.links[1].output == 3 && d.links[1].target == 0xABCD && d.links[1].event == 4);
+            CHECK(d.linkedElevator == d.IsElevator && d.elevatorIds[0] == 71 && d.elevatorIds[1] == 73);
+            CHECK(d.numMotions == 1 && d.motions[0].section == 2 && d.motions[0].motion == 1 && d.motions[0].to == 8.f &&
+                d.motions[0].hasSpeed == 1 && !d.motions[0].hasAcceleration && d.motions[0].acceleration == 2.f);
             CHECK(d.numLoot == 1 && d.loot[0].sectionIndex == 2 && d.loot[0].items[0].pickupDtpIndex == 61);
         }
     }

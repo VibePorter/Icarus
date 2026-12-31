@@ -111,3 +111,17 @@ tests/uber.cpp builds serialized objects and covers the logic and malformed data
 * Not run: the functions of NsUberObjectBase.cpp from a script in a level, startup without a scene, the interactive menu, Rust, GNU, Linux, and a comparison with retail at run time.
 
 Units and instances start their scripts since then, see SCRIPTS.md. Missing native functions still cause 10,160 stops in the temporary program, most often actor 9, smartscript 2 and 16, instanceref 3 and briefing 2.
+
+## Elevators and other moving sections (2026-12-31)
+
+A section can move along an axis (SectionProp + 0xB4). cdcObjects/SectionMotion.cpp has the rule of retail (0x70E7A0): speed up, go on at full speed and slow down in time. Action 0x3A tells it where to go, and trigger 0x27 follows when it arrives. The level can change the way, speed and acceleration (IntroDataUberObject + 0x78). Sections that are attached to a moving one, such as the doors of a cabin, go with it, and so does the player who stands on it. Checkpoints keep all of this.
+
+* Actions 0x50 and 0x51 open and close the outer doors of an elevator (triggers 0x2C and 0x2D), and 0x4D of a button calls it (0x28 down, 0x29 up). The level says which belong together (IntroDataUberObject + 0x2C and + 0x30, converted on x64).
+* Which section another one is attached to (+ 0xE8, + 0xEC) comes from the data of the 113 sections that are attached. The retail code that reads it was not found.
+* Of the 58 shipped sections with motions, those of televisions, two bridges, a scanner and similar move single bones or along another axis. These still send their triggers but stay where they are, and are reported.
+* Another deceleration than the acceleration (type 0x41B) is not read. Actions 0x4E and 0x4F, the sounds of elevators, are missing.
+* People and loose objects in an elevator are not carried yet as far as known; only the player was considered.
+
+The elevator to the office of Sarif (`0x507D`) needs the code 0451, which calls it up to the laboratory. A temporary program ran its real data through the state machine, with the answers of its script written by hand: the lower doors close, it goes up for 25.4 s, and the cabin and the upper doors open. It closes again after 3 s if nobody went in. With two people inside it stays below.
+
+Checks (MSVC 19.44, RelWithDebInfo, Ninja, Rust disabled): `uber_objects` covers the motion, its data and changes of the level, `intro_layout` the conversion. CTest 47/47 x64 and 49/49 Win32, AddressSanitizer 43/43 and 45/45. The game was not run, so moving the sections and carrying the player in it was only compiled.

@@ -5,6 +5,8 @@
 #endif
 #include "cdcFile/FileHelpers.h"
 #include "cdcFile/FileSystem.h"
+#include "cdcObjects/ObjectScreen.h"
+#include "cdcObjects/UberObjectState.h"
 #include "cdcResource/DRMReader.h"
 #include "cdcResource/DTPDataSection.h"
 #include "cdcSound/SoundPlex.h"
@@ -22,19 +24,50 @@
 #include <windowsx.h>
 #endif
 namespace icarus::movie {
+static std::string keyName(const std::vector<MovieValue>& args){
+    std::string result;
+#ifdef _WIN32
+    if(!args.empty()&&args[0].type==MovieValue::Number&&args[0].number>0&&args[0].number<256){
+        wchar_t wide[64];char text[192];
+        const int length=GetKeyNameTextW(LONG(MapVirtualKeyW(UINT(args[0].number),MAPVK_VK_TO_VSC)<<16),wide,64);
+        const int bytes=length>0?WideCharToMultiByte(CP_UTF8,0,wide,length,text,sizeof(text),nullptr,nullptr):0;
+        result.assign(text,size_t(std::max(bytes,0)));
+    }
+#endif
+    return result;
+}
 EngineMenu::EngineMenu()=default;
 EngineMenu::~EngineMenu(){if(view)view->Release();if(texture)texture->Release();if(context)context->Release();}
-bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32_t overlayMovie,MenuSettings* settings,const ObjectiveManager* objectives){
+bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32_t overlayMovie,MenuSettings* settings,const ObjectiveManager* objectives,const ObjectScreen* screen){
+    keypad=screen!=nullptr;if(keypad)overlayMovie=screen->movie;
     overlay=overlayMovie!=0;modal=pause;healthHud=overlayMovie==87489;subtitleHud=overlayMovie==87504;
     context=deviceContext;if(!context)return false;context->AddRef();
     auto file=[&](const char* path){auto* fs=cdc::getDefaultFileSystem();uint32_t size=fs->getSize(path);if(!size||size==UINT32_MAX||size>256*1024*1024){error=std::string("UI archive file missing or over budget: ")+path;return std::vector<char>{};}std::unique_ptr<char[]> bytes(cdc::FSHelper_ReadFile(path));if(!bytes){error=std::string("UI archive read failed: ")+path;return std::vector<char>{};}std::vector<char> data(bytes.get(),bytes.get()+size);if(!cdc::drm::unpack(data)){error="UI archive decompression failed";return std::vector<char>{};}return data;};
-    auto outer=file((pause||overlay)?"pc-w\\globalscaleformdatabase.drm":"pc-w\\globaloutershell.drm"),database=file("pc-w\\globaldatabase.drm"),locals=file("pc-w\\local\\locals.bin");
+    const std::string screenFile=keypad?"pc-w\\"+screen->file+".drm":std::string();
+    auto outer=file(keypad?screenFile.c_str():(pause||overlay)?"pc-w\\globalscaleformdatabase.drm":"pc-w\\globaloutershell.drm"),database=file("pc-w\\globaldatabase.drm"),locals=file("pc-w\\local\\locals.bin");
     if(!error.empty()||!player.load(outer,database,locals,error,overlayMovie?overlayMovie:pause?87518:87220)){std::fprintf(stderr,"Movie menu load: %s\n",error.c_str());return false;}
     player.host.sharedSettings=settings;
     if(pause)pauseSession=std::make_unique<PauseSession>(player.runtime,player.file());
     player.host.service=[this,pause](const std::string& name,const std::vector<MovieValue>&,MovieValue& result,std::string&){if(pause){if(pauseSession->request(name))return true;if(name=="PauseMenu_ResumeGameloop"){resumeRequested=true;return true;}if(name=="PauseMenu_DisableGameloop"||name=="PauseMenu_ExitMenu")return true;if(name=="PauseMenu_IsLoadAllowed"||name=="PauseMenu_IsSaveAllowed"||name=="PauseMenu_IsOnliveDemo"||name=="PauseMenu_ShouldShowDebugMenu"){result=MovieValue(false);return true;}}if(name=="MainMenu_StartNewGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::StartNewGame);return true;}if(name=="MainMenu_ExitGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::ExitGame);return true;}return false;};
     if(overlayMovie==87479&&!objectives){error="missions movie requires the live ObjectiveManager";std::fprintf(stderr,"Movie missions: %s\n",error.c_str());return false;}
+    if(keypad)player.host.service=[this,code=*screen](const std::string& name,const std::vector<MovieValue>& args,MovieValue& result,std::string& failure){
+        if(name=="GetVirtualKeyName"){result=MovieValue(keyName(args));return true;}
+        if(name=="Keypad_ValidateCode"){ // answered during the request
+            const bool valid=!args.empty()&&args[0].type==MovieValue::String&&SCREEN_Accepts(code,args[0].text);
+            MovieValue ignored;StartupReport called;
+            if(player.runtime.invokeMethod("_root.MainKeypad_mc.isCodeValid",{MovieValue(valid)},ignored,called))return true;
+            failure=called.status;return false;
+        }
+        if(name=="Keypad_OnCodeValidationCompleted"){screenTrigger=UberObjectState::CodeValid;return true;}
+        if(name=="Keypad_StopInteracting"){if(!screenTrigger)screenTrigger=UberObjectState::ScreenClosed;return true;}
+        if(name=="Keypad_StartHacking"){ // TODO
+            if(reported.insert(name).second)std::fprintf(stderr,"Keypad: hacking is not implemented and skipped\n");
+            return true;
+        }
+        return false;
+    };
     if(!player.start(error)){std::fprintf(stderr,"Movie menu startup: %s\n",error.c_str());return false;}
+    if(keypad&&!startKeypad()){std::fprintf(stderr,"Keypad startup: %s\n",error.c_str());return false;}
     if(healthHud&&!player.runtime.setVariable("_root.mainHealthBar_mc.energyBar_mc._visible",MovieValue(false),error)){
         std::fprintf(stderr,"Health HUD energy placeholder: %s\n",error.c_str());return false;
     }
@@ -59,11 +92,29 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
     ID3D11Device* device=nullptr;context->GetDevice(&device);D3D11_TEXTURE2D_DESC desc{};desc.Width=1280;desc.Height=720;desc.MipLevels=desc.ArraySize=1;desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_DYNAMIC;desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;desc.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
     HRESULT hr=device->CreateTexture2D(&desc,nullptr,&texture);if(SUCCEEDED(hr))hr=device->CreateShaderResourceView(texture,nullptr,&view);device->Release();if(FAILED(hr)){error="UI presentation texture allocation failed";std::fprintf(stderr,"%s\n",error.c_str());return false;}ready=true;return true;
 }
+bool EngineMenu::startKeypad(){
+    MovieValue ignored;
+    // It attaches its keys in the first frames and listens to them once a controller is there
+    for(unsigned frame=0;frame<5;++frame)if(!player.advance(1./30,error))return false;
+    if(player.runtime.invokeMethod("_root.MainKeypad_mc.IScaleformInterface_onControllerReady",{},ignored,player.report)&&
+        player.runtime.invoke("Keypad_IScaleformInterface_onControllerStatusChanged",{},ignored,player.report))return true;
+    error=player.report.status;return false;
+}
+EngineMenu::Placement EngineMenu::placement(double width,double height)const{
+    double stageWidth=1280,stageHeight=720,part=1;
+    if(keypad){ // made for the device itself, so it is a square. TODO: retail shows it on the model
+        const auto& bounds=player.file().bounds;
+        if(bounds[1]>bounds[0]&&bounds[3]>bounds[2]){stageWidth=(double(bounds[1])-bounds[0])/20;stageHeight=(double(bounds[3])-bounds[2])/20;}
+        part=.8;
+    }
+    const double scale=part*std::min(width/stageWidth,height/stageHeight);
+    return {(width-stageWidth*scale)/2,(height-stageHeight*scale)/2,stageWidth*scale,stageHeight*scale,stageWidth,stageHeight};
+}
 void EngineMenu::message(uint32_t message,uintptr_t wparam,intptr_t lparam){
 #ifdef _WIN32
     if(!ready)return;if(message==WM_KILLFOCUS){if(pauseSession)pauseSession->releaseInput();return;}MovieInput input;
     if(message==WM_KEYDOWN||message==WM_SYSKEYDOWN||message==WM_KEYUP||message==WM_SYSKEYUP){input.kind=message==WM_KEYDOWN||message==WM_SYSKEYDOWN?MovieInput::KeyDown:MovieInput::KeyUp;input.code=unsigned(wparam);}
-    else if(message==WM_MOUSEMOVE||message==WM_LBUTTONDOWN||message==WM_LBUTTONUP){input.kind=message==WM_MOUSEMOVE?MovieInput::MouseMove:message==WM_LBUTTONDOWN?MovieInput::MouseDown:MovieInput::MouseUp;auto* viewport=ImGui::GetMainViewport();double width=viewport->Size.x,height=viewport->Size.y,scale=std::min(width/1280.,height/720.);if(scale<=0)return;pointerX=(GET_X_LPARAM(lparam)-(width-1280*scale)/2)/scale;pointerY=(GET_Y_LPARAM(lparam)-(height-720*scale)/2)/scale;input.x=pointerX;input.y=pointerY;}
+    else if(message==WM_MOUSEMOVE||message==WM_LBUTTONDOWN||message==WM_LBUTTONUP){input.kind=message==WM_MOUSEMOVE?MovieInput::MouseMove:message==WM_LBUTTONDOWN?MovieInput::MouseDown:MovieInput::MouseUp;auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);if(place.width<=0||place.height<=0)return;pointerX=(GET_X_LPARAM(lparam)-place.x)*place.stageWidth/place.width;pointerY=(GET_Y_LPARAM(lparam)-place.y)*place.stageHeight/place.height;input.x=pointerX;input.y=pointerY;}
     else if(message==WM_MOUSEWHEEL){input.kind=MovieInput::MouseWheel;input.wheel=GET_WHEEL_DELTA_WPARAM(wparam)/WHEEL_DELTA;input.x=pointerX;input.y=pointerY;}else return;
     if(pauseSession&&pauseSession->showing()&&input.kind==MovieInput::KeyDown&&(input.code==13||input.code==65)&&(lparam&(intptr_t(1)<<30)))return;
     if(pauseSession&&!pauseSession->allowInput(input))return;
@@ -95,7 +146,7 @@ void EngineMenu::draw(double seconds){
     RasterImage image;if(!player.render(1280,720,image,error)){std::fprintf(stderr,"Movie menu render: %s\n",error.c_str());ready=false;return;}
     D3D11_MAPPED_SUBRESOURCE mapped{};if(FAILED(context->Map(texture,0,D3D11_MAP_WRITE_DISCARD,0,&mapped))){error="UI presentation texture upload failed";ready=false;return;}for(unsigned y=0;y<image.height;++y)std::memcpy(static_cast<char*>(mapped.pData)+size_t(y)*mapped.RowPitch,image.rgba.data()+size_t(y)*image.width*4,size_t(image.width)*4);context->Unmap(texture,0);
     }
-    auto* viewport=ImGui::GetMainViewport();float scale=std::min(viewport->Size.x/1280,viewport->Size.y/720);ImVec2 start{viewport->Pos.x+(viewport->Size.x-1280*scale)/2,viewport->Pos.y+(viewport->Size.y-720*scale)/2};auto* drawList=modal?ImGui::GetForegroundDrawList():ImGui::GetBackgroundDrawList();if(!overlay)drawList->AddRectFilled(viewport->Pos,{viewport->Pos.x+viewport->Size.x,viewport->Pos.y+viewport->Size.y},IM_COL32_BLACK);drawList->AddImage(presentation,start,{start.x+1280*scale,start.y+720*scale});
+    auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);const ImVec2 start{viewport->Pos.x+float(place.x),viewport->Pos.y+float(place.y)};auto* drawList=modal?ImGui::GetForegroundDrawList():ImGui::GetBackgroundDrawList();if(!overlay||keypad)drawList->AddRectFilled(viewport->Pos,{viewport->Pos.x+viewport->Size.x,viewport->Pos.y+viewport->Size.y},keypad?IM_COL32(0,0,0,130):IM_COL32_BLACK);drawList->AddImage(presentation,start,{start.x+float(place.width),start.y+float(place.height)});
     // What the movie asks for and does not get, each named once.
     auto missing=[&](const char* what,const auto& names){for(const auto& name:names)if(reported.insert(what+name).second)std::fprintf(stderr,"Movie menu: %s %s\n",what,name.c_str());};
     missing("no such service:",player.host.unsupported);missing("no such function:",player.report.missingCallables);missing("movie not loaded:",player.report.missingMovies);missing("no such frame label:",player.report.missingLabels);

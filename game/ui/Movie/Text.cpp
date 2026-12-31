@@ -70,9 +70,9 @@ bool parseHtml(const TextField& definition,const std::string& html,HtmlText& out
                         need(!hadText,"mixed HTML font sizes pending");double n=0;auto result=std::from_chars(value.data(),value.data()+value.size(),n);need(result.ec==std::errc()&&result.ptr==value.data()+value.size()&&n>0&&n<=3276,"HTML font size range");field.height=uint16_t(std::lround(n*20));parsed.field.height=field.height;
                     }else if(name=="font"&&attribute=="color"){
                         need(value.size()==7&&value[0]=='#',"HTML color syntax");uint32_t color=0;auto result=std::from_chars(value.data()+1,value.data()+value.size(),color,16);need(result.ec==std::errc()&&result.ptr==value.data()+value.size(),"HTML color digits");field.color={uint8_t(color>>16),uint8_t(color>>8),uint8_t(color),field.color.a};
-                    }else if(name=="font"&&attribute=="face")need(value=="$HUDFont"||value==definition.fontClass,"HTML font family change pending");
-                    else if(name=="font"&&attribute=="letterspacing"){double n=0;auto result=std::from_chars(value.data(),value.data()+value.size(),n);need(result.ec==std::errc()&&n==0,"HTML letter spacing pending");}
-                    else if(name=="font"&&attribute=="kerning")need(value=="1","disabled HTML kerning pending");
+                    }else if(name=="font"&&attribute=="face")need(value=="$HUDFont"||value==definition.fontClass||(!value.empty()&&value==definition.fontName),"HTML font family change pending");
+                    else if(name=="font"&&attribute=="letterspacing"){double n=0;auto result=std::from_chars(value.data(),value.data()+value.size(),n);need(result.ec==std::errc()&&result.ptr==value.data()+value.size()&&std::abs(n)<=1000,"HTML letter spacing range");need(!hadText||n*20==field.letterSpacing,"mixed HTML letter spacing pending");field.letterSpacing=n*20;parsed.field.letterSpacing=field.letterSpacing;}
+                    else if(name=="font"&&attribute=="kerning"){need(value=="0"||value=="1","HTML kerning syntax");need(!hadText||(value=="1")==field.kerning,"mixed HTML kerning pending");field.kerning=value=="1";parsed.field.kerning=field.kerning;}
                     else throw Invalid("unsupported HTML attribute: "+attribute);
                 }
                 if(name=="b")bold=true;
@@ -106,12 +106,12 @@ bool layoutText(const TextField& field,const FontData& font,const std::string& t
         need(right>=left,"text field margins exceed bounds");double y=field.bounds[2]+40.+font.ascent*scale;size_t begin=0;
         while(begin<=codes.size()){
             size_t end=begin;while(end<codes.size()&&codes[end]!=10&&codes[end]!=13)++end;
-            bool wrapped=false;size_t nextBegin=0;if(field.flags&0x4000){double width=layout.lines?0:field.indent;size_t lastSpace=SIZE_MAX;uint16_t previous=0;for(size_t i=begin;i<end;++i){auto glyph=indices.find(codes[i]);need(glyph!=indices.end(),"font glyph missing: "+std::to_string(codes[i]));if(i>begin){auto kern=font.kerning.find({previous,codes[i]});if(kern!=font.kerning.end())width+=kern->second*scale;}width+=font.glyphs[glyph->second].advance*scale;if(width>right-left&&i>begin){size_t split=lastSpace!=SIZE_MAX?lastSpace:i;nextBegin=lastSpace!=SIZE_MAX?lastSpace+1:i;end=split;wrapped=true;break;}if(codes[i]==32)lastSpace=i;previous=codes[i];}}
+            bool wrapped=false;size_t nextBegin=0;if(field.flags&0x4000){double width=layout.lines?0:field.indent;size_t lastSpace=SIZE_MAX;uint16_t previous=0;for(size_t i=begin;i<end;++i){auto glyph=indices.find(codes[i]);need(glyph!=indices.end(),"font glyph missing: "+std::to_string(codes[i]));if(i>begin&&field.kerning){auto kern=font.kerning.find({previous,codes[i]});if(kern!=font.kerning.end())width+=kern->second*scale;}width+=font.glyphs[glyph->second].advance*scale+field.letterSpacing;if(width>right-left&&i>begin){size_t split=lastSpace!=SIZE_MAX?lastSpace:i;nextBegin=lastSpace!=SIZE_MAX?lastSpace+1:i;end=split;wrapped=true;break;}if(codes[i]==32)lastSpace=i;previous=codes[i];}}
             need(end==codes.size()||(field.flags&0x2000),"line break in single-line text field");
             size_t first=layout.glyphs.size();double x=layout.lines?0:field.indent;uint16_t previous=0;bool hasPrevious=false;
             for(size_t i=begin;i<end;++i){uint16_t c=codes[i];need(c>=32&&!(c>=0x590&&c<=0x8ff)&&!(c>=0x300&&c<=0x36f),"text shaping/control character pending");auto found=indices.find(c);need(found!=indices.end(),"font glyph missing: "+std::to_string(c));
-                if(hasPrevious){auto kern=font.kerning.find({previous,c});if(kern!=font.kerning.end())x+=kern->second*scale;}
-                layout.glyphs.push_back({found->second,x,y,scale,field.color,false});x+=font.glyphs[found->second].advance*scale;previous=c;hasPrevious=true;}
+                if(hasPrevious&&field.kerning){auto kern=font.kerning.find({previous,c});if(kern!=font.kerning.end())x+=kern->second*scale;}
+                layout.glyphs.push_back({found->second,x,y,scale,field.color,false});x+=font.glyphs[found->second].advance*scale+field.letterSpacing;previous=c;hasPrevious=true;}
             double shift=left;if(field.align==1)shift=right-x;else if(field.align==2)shift=left+(right-left-x)/2;
             for(size_t i=first;i<layout.glyphs.size();++i)layout.glyphs[i].x+=shift;
             layout.width=std::max(layout.width,x);++layout.lines;layout.height=layout.lines*lineHeight;y+=lineHeight;

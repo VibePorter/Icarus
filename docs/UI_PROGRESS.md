@@ -773,3 +773,26 @@ disabled: CTest 47/47 x64 and 49/49 Win32, AddressSanitizer 43/43 and 45/45. One
 x64 test crashed first because of an outdated object file and passed after
 compiling its files again. The game was not run, so drawing in the engine was
 only compiled.
+
+## Keypads (2026-12-31)
+
+Using a keypad opens the game's own keypad movie, for example the one in Sarif
+HQ that takes 0451. cdcObjects/ObjectScreen.cpp keeps which screen is open and
+decides whether a code is right. EngineMenu shows the movie and takes the input:
+mouse, digits, and Escape to leave. The world goes on behind it. The object then
+gets a trigger: 0x14 if the player left, 0x15 for the right code, 0x1A to hack.
+The code is a DTP record that the level gives the object, which can also be a
+localized text.
+
+The movie player needed some fixes for it: frame labels ignore the case, a
+`goto` without a target does nothing, a clip as text is its path, fonts of
+imported libraries, and the face, letter spacing and kerning of HTML text.
+
+Differs from retail, which draws the screen on the device: ours is a square in
+front of a dimmed picture. Hacking is missing, and so are all other screens of
+devices, such as computers. A build without ImGui closes a screen at once.
+
+Checks: `uber_objects`, `dtp_layout`, `movie_startup` and `movie_script` have synthetic
+cases. A temporary probe ran the installed movie: a wrong code was refused and
+0451 accepted, and 14 pictures of the main and pause menu are the same as
+before. The game was not run.

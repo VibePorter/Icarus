@@ -78,7 +78,8 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 	Block block;
 	if (!block.find(record, address, 1, 0xE1)) return false;
 	auto& out = native.uber;
-	COPY_WORDS(dtp::IntroDataUberObject, type, numEMail, 0, 0x48);
+	COPY_WORDS(dtp::IntroDataUberObject, type, gap2D, 0, 0x30);
+	COPY_WORDS(dtp::IntroDataUberObject, gap34, numEMail, 0x34, 0x48);
 	out.numConditionalEMail = block.raw(0x4C);
 	out.byte58 = static_cast<uint8_t>(block.start[0x58]);
 	out.keycode = block.word(0x5C);
@@ -99,6 +100,16 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 			return true;
 		})) return false;
 		out.links = native.links.empty() ? nullptr : native.links.data();
+		out.numMotions = static_cast<uint8_t>(block.start[0xDC]);
+		if (!forEach(record, block, 0x78, out.numMotions, 0x20, [&](const Block& entry, uint32_t) {
+			copyWords(entry, 0, 0x20, reinterpret_cast<char*>(&native.motions.emplace_back()));
+			return true;
+		})) return false;
+		out.motions = native.motions.empty() ? nullptr : native.motions.data();
+		if ((out.linkedElevator == out.IsElevator || out.linkedElevator == out.IsElevatorButton) && block.address(0x30)) {
+			if (!copyIds(0x30, 2, native.elevatorIds)) return false;
+			out.elevatorIds = native.elevatorIds.data();
+		}
 	}
 	native.items.resize(out.numLoot);
 	if (!forEach(record, block, 0x6C, out.numLoot, 0xC, [&](const Block& entry, uint32_t index) {

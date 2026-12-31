@@ -76,6 +76,13 @@ int main(){
         CHECK(!parseHtml(field,malformed,decoded,error));
     CHECK(parseHtml(field,"<font color=\"#CC841B\"><b>F1</b></font> null",decoded,error));
     CHECK(decoded.plain=="F1 null"&&decoded.runs.size()==2&&decoded.runs[0].text=="F1"&&decoded.runs[0].bold&&decoded.runs[1].text==" null");
+    // The font may be named, letters moved apart and kerning turned off
+    auto spaced=field;spaced.fontName="$DigitalFont";spaced.align=0;
+    CHECK(parseHtml(spaced,"<font face=\"$DigitalFont\" letterSpacing=\"2\" kerning=\"0\">AA</font>",decoded,error)&&decoded.field.letterSpacing==40&&!decoded.field.kerning);
+    CHECK(!parseHtml(spaced,"<font face=\"$OtherFont\">A</font>",decoded,error));
+    CHECK(!parseHtml(spaced,"<font letterSpacing=\"2000\">A</font>",decoded,error)&&!parseHtml(spaced,"<font letterSpacing=\"2x\">A</font>",decoded,error)&&!parseHtml(spaced,"<font kerning=\"2\">A</font>",decoded,error));
+    {TextLayout near,far;auto plain=dictionary.texts.at(7);CHECK(layoutText(plain,font,"AA",near,error));plain.letterSpacing=40;plain.kerning=false;CHECK(layoutText(plain,font,"AA",far,error));
+        CHECK(far.glyphs[1].x-far.glyphs[0].x==near.glyphs[1].x-near.glyphs[0].x+50);}
     // A real outline reaches the CPU renderer, bounded by its text-field mask.
     CHECK(scene.initialize(movie,dictionary,error)&&scene.snapshot(dictionary,frame,error));CHECK(expandText(dictionary,frame,{{9,&font}},error));CHECK(frame.commands.size()==5);
     RasterImage image;CHECK(rasterPreview(movie,dictionary,frame,20,20,image,error));CHECK(image.rgba[(5*20+5)*4+3]==255&&image.rgba[(5*20+2)*4+3]==0);
