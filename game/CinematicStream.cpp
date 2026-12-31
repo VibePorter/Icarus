@@ -205,6 +205,11 @@ bool CinematicStream::Describe(const char *data, uint32_t bytes, uint32_t& end) 
 				for (float& number : column)
 					number = bind.Number();
 		r.good = bind.good;
+		// In the file they lead from the bone to the model. 0x4D2030, which also takes out a scale. No file has one
+		for (cdc::Matrix& matrix : actor.bind) {
+			cdc::Matrix ofBone = matrix;
+			cdc::OrthonormalInverse3x4(&matrix, ofBone);
+		}
 		const uint32_t blends = r.Word();
 		r.Word();
 		r.Skip(blends, 24);

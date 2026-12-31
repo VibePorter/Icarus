@@ -58,12 +58,13 @@ struct SequencerGraph {
 			Comment = 17,
 			Video = 18, // id
 			Briefing = 19, // id, 0 play, 1 stop or 2 offer the next one, see Briefings
-			Person = 20, // index, 0 turn to somebody, 1 remove, 2, 3 walk
+			Person = 20, // index, 0 turn to somebody, 1 remove, 2, 3 walk; index of whom to turn to or ThePlayer
 			Cinematic = 21, // index of `cinematics`, 0 start, 1 stop, 2, 3 skip, 4 load, 5 with an instance or 6, index of the instance
 			Player = 22, // PlayerCommand, its argument
 			Instance = 23, // index, 0 show or hide, 1 add, 2 remove, 3 of a person; whether to show it
 			Screen = 24, // ScreenCommand, whether to show, mute or make black, for fades their seconds
 		};
+		static constexpr uint32_t ThePlayer = 0xFFFFFFFE; // in place of an index
 		enum PlayerCommand : uint32_t {
 			MoveTo = 0, // where an instance is, its index
 			Protect = 2, // from harm

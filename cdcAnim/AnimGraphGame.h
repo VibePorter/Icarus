@@ -16,6 +16,8 @@ class AnimGraphGame : public AnimGraphHost {
 public:
 	AnimAnswer section; // what a section plays, of the animations of its object
 	AnimGraphChoice standing; // of people
+	AnimAnswer walk; // of people, what they walk with
+	bool walks = false; // whether they do now
 	AnimGraphRun run;
 
 	AnimGraphGame(AnimComponentV2& component, const dtp::ObjectBaseData& data, uint32_t family);
@@ -24,6 +26,7 @@ public:
 	void Taken(const dtp::AnimStateGraph::Edge& edge) override;
 	bool Animation(uint32_t slot, AnimAnswer& answer) override;
 	AnimGraphChoice Standing() override { return standing; }
+	bool Walking(AnimAnswer& answer) override { answer = walk; return walks && walk.animation >= 0; }
 };
 
 }

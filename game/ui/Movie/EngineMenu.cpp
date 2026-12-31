@@ -26,7 +26,7 @@ namespace icarus::movie {
 EngineMenu::EngineMenu()=default;
 EngineMenu::~EngineMenu(){if(view)view->Release();if(texture)texture->Release();if(context)context->Release();}
 bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32_t overlayMovie,MenuSettings* settings,const ObjectiveManager* objectives){
-    overlay=overlayMovie!=0;modal=pause;
+    overlay=overlayMovie!=0;modal=pause;healthHud=overlayMovie==87489;
     context=deviceContext;if(!context)return false;context->AddRef();
     auto file=[&](const char* path){auto* fs=cdc::getDefaultFileSystem();uint32_t size=fs->getSize(path);if(!size||size==UINT32_MAX||size>256*1024*1024){error=std::string("UI archive file missing or over budget: ")+path;return std::vector<char>{};}std::unique_ptr<char[]> bytes(cdc::FSHelper_ReadFile(path));if(!bytes){error=std::string("UI archive read failed: ")+path;return std::vector<char>{};}std::vector<char> data(bytes.get(),bytes.get()+size);if(!cdc::drm::unpack(data)){error="UI archive decompression failed";return std::vector<char>{};}return data;};
     auto outer=file((pause||overlay)?"pc-w\\globalscaleformdatabase.drm":"pc-w\\globaloutershell.drm"),database=file("pc-w\\globaldatabase.drm"),locals=file("pc-w\\local\\locals.bin");
@@ -36,6 +36,9 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
     player.host.service=[this,pause,objectives](const std::string& name,const std::vector<MovieValue>&,MovieValue& result,std::string&){if(pause){if(pauseSession->request(name))return true;if(name=="PauseMenu_ResumeGameloop"){resumeRequested=true;return true;}if(name=="PauseMenu_DisableGameloop"||name=="PauseMenu_ExitMenu")return true;if(name=="PauseMenu_IsLoadAllowed"||name=="PauseMenu_IsSaveAllowed"||name=="PauseMenu_IsOnliveDemo"||name=="PauseMenu_ShouldShowDebugMenu"){result=MovieValue(false);return true;}}if(name=="HasMissionsCompleted"&&objectives){bool completed=false;for(auto* mission:objectives->m_missions)completed|=mission&&mission->m_state==ObjectiveState::kCompleted;result=MovieValue(completed);return true;}if(name=="showMissionInfo")return true;if(name=="MainMenu_StartNewGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::StartNewGame);return true;}if(name=="MainMenu_ExitGame"){Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::ExitGame);return true;}return false;};
     if(overlayMovie==87479){if(!objectives){error="missions movie requires the live ObjectiveManager";std::fprintf(stderr,"Movie missions: %s\n",error.c_str());return false;}if(!player.runtime.bindClipReference("_root.MainMissionsLog","missionsList_mc","_root.MainMissionsLog.list_mc",error))return false;const std::map<std::string,std::string> controller{{"HasMissionsCompleted","HasMissionsCompleted"},{"showMissionInfo","showMissionInfo"}};if(!player.runtime.bindHostServices("_root.MainMissionsLog","m_controller",controller,error)||!player.runtime.bindHostServices("_root.MainMissionsLog.list_mc","m_controller",controller,error))return false;}
     if(!player.start(error)){std::fprintf(stderr,"Movie menu startup: %s\n",error.c_str());return false;}
+    if(healthHud&&!player.runtime.setVariable("_root.mainHealthBar_mc.energyBar_mc._visible",MovieValue(false),error)){
+        std::fprintf(stderr,"Health HUD energy placeholder: %s\n",error.c_str());return false;
+    }
     if(overlayMovie==87479){
         icarus::ui::MissionsData data;if(!icarus::ui::collectMissionsData(*objectives,data,error))return false;
         auto invoke=[&](const std::string& path,const std::vector<MovieValue>& args){MovieValue result;if(!player.runtime.invokeMethod(path,args,result,player.report)){error=player.report.status;return false;}return true;};
@@ -98,6 +101,25 @@ void EngineMenu::draw(double seconds){
     missing("no such service:",player.host.unsupported);missing("no such function:",player.report.missingCallables);missing("movie not loaded:",player.report.missingMovies);
     for(const auto& request:player.host.soundRequests)playSound(request);
     player.host.soundRequests.clear();
+}
+bool EngineMenu::setHealth(double base,double extra,double maxExtra){
+    if(!ready||!healthHud){error="health HUD movie is unavailable";return false;}
+    const std::array<double,3> values{base,extra,maxExtra};
+    for(double value:values)if(!std::isfinite(value)||value<0){error="invalid health HUD value";return false;}
+    if(healthInitialized&&values==lastHealth)return true;
+    MovieValue ignored;
+    const char* method=healthInitialized?"SetHealth":"initHealth";
+    const std::string path=std::string("_root.mainHealthBar_mc.healthBar_mc.")+method;
+    const std::vector<MovieValue> args{MovieValue(base),MovieValue(extra),MovieValue(maxExtra)};
+    if(!player.runtime.invokeMethod(path,args,ignored,player.report)){
+        error=player.report.status;
+        std::fprintf(stderr,"Health HUD: %s\n",error.c_str());
+        ready=false;
+        return false;
+    }
+    lastHealth=values;
+    healthInitialized=true;
+    return true;
 }
 bool EngineMenu::capturePreview(const std::string& path,std::string& captureError){
     RasterImage image;if(!player.render(1280,720,image,captureError))return false;std::ofstream output(path,std::ios::binary|std::ios::trunc);if(!output){captureError="movie preview capture could not be opened";return false;}output<<"P6\n"<<image.width<<" "<<image.height<<"\n255\n";for(size_t i=0;i<image.rgba.size();i+=4){output.put(char(image.rgba[i]));output.put(char(image.rgba[i+1]));output.put(char(image.rgba[i+2]));}if(!output){captureError="movie preview capture write failed";return false;}return true;

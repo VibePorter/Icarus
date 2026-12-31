@@ -3,6 +3,8 @@ target_sources(dxhr PRIVATE
 	AnimConvert.cpp
 	AnimDecoder.cpp
 	AnimGraph.cpp
+	AnimNodes/AnimMovementNode.cpp
+	BodyFall.cpp
 	AnimGraphGame.cpp
 	AnimGraphRun.cpp
 	AnimInterpNode.cpp

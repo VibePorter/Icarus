@@ -1,5 +1,6 @@
 #include <cstdio>
 #include "HealthUpdate.h"
+#include "MovementUpdate.h"
 #include "cdcResource/CharacterData.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceManager.h"
@@ -24,14 +25,16 @@ const HealthData *dataOf(const Instance *instance) {
 	return character && character->health.max > 0.f ? &character->health : nullptr;
 }
 
-void tell(const Instance *instance, HealthSystem::Result result) {
+void tell(Instance *instance, HealthSystem::Result result) {
 	if (result != HealthSystem::Died && result != HealthSystem::KnockedOut)
 		return;
 	const bool died = result == HealthSystem::Died;
 	if (playerOf(instance))
 		fprintf(stderr, "Health: the player died\n");
-	else // TODO: they fall, scripts and graphs hear of it, and others see it
-		fprintf(stderr, "Health: person %x %s. Falling down is not implemented\n", instance->introUniqueID, died ? "died" : "was knocked out");
+	else // TODO: scripts and graphs hear of it, and others see it
+		fprintf(stderr, "Health: person %x %s\n", instance->introUniqueID, died ? "died" : "was knocked out");
+	if (!playerOf(instance))
+		MOVEMENT_Fall(instance);
 }
 
 }

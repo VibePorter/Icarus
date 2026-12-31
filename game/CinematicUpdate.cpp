@@ -5,6 +5,7 @@
 #include <vector>
 #include "Cinematic.h"
 #include "CinematicUpdate.h"
+#include "Actor/Barks.h"
 #include "SequencerUpdate.h"
 #include "cdc/dtp/objectproperties/intro.h"
 #include "cdc/dtp/unitdata.h"
@@ -12,7 +13,16 @@
 #include "cdcFile/FileHelpers.h"
 #include "cdcFile/FileUserBufferReceiver.h"
 #include "cdcResource/Resolve.h"
+#include "cdcResource/DTPDataSection.h"
+#include "cdcResource/ResolveSection.h"
+#include "cdcAnim/AnimComponentV2.h"
+#include "cdcAnim/FaceFx.h"
+#include "cdcResource/CharacterData.h"
+#include "cdcSound/CinematicCues.h"
 #include "cdcSound/CinematicSound.h"
+#include "cdcSound/SoundOwner.h"
+#include "cdcSound/SoundPlex.h"
+#include "cdcSound/Speech.h"
 #include "cdcResource/SequencerData.h"
 #include "cdcResource/ResolveObject.h"
 #include "cdcObjects/UberObject.h"
@@ -21,6 +31,7 @@
 #include "cdcWorld/InstncG2.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Intro.h"
+#include "cdcWorld/Object.h"
 #include "cdcWorld/stream.h"
 #include "cdcWorld/StreamUnit.h"
 #include "game/script/game/GameValues.h"
@@ -28,6 +39,7 @@
 using namespace cdc;
 
 extern char pathPrefix[36];
+extern uint32_t subtitleIndex; // see SoundPlexStream.cpp
 
 namespace {
 
@@ -43,6 +55,11 @@ CinematicPlace placeOf(const dtp::Intro& intro) {
 
 InstanceDrawable *drawableOf(Instance *instance) { return dynamic_cast<InstanceDrawable*>(instance->instanceDrawable); }
 
+const FaceActor *faceOf(const Instance& instance) {
+	const Object *object = instance.object;
+	return object && object->character && !object->character->face.bones.empty() ? &object->character->face : nullptr;
+}
+
 // Somebody or something that a cinematic moves
 struct Body {
 	const CinematicStream::Actor *actor;
@@ -54,6 +71,7 @@ struct Body {
 	Euler rotation;
 	dtp::Model *model = nullptr; // that `bones` are for
 	std::vector<CinematicBone> bones;
+	std::shared_ptr<FacePlayer> face {}; // null until they speak, and for those with an animation component
 
 	void MapBones(dtp::Model *to) { // 0x47DC60
 		model = to;
@@ -78,21 +96,118 @@ struct Body {
 	}
 };
 
+// A sound that a cinematic has started, and the voice in it if there is one
+class Cue {
+	struct Voice : Speaker {
+		uint32_t object = 0; // whose face moves, 0 for nobody
+		uint32_t text = 0;
+		std::weak_ptr<Speech> speech;
+		std::shared_ptr<FacePlayer> face; // of somebody without an animation component, else null
+		uint32_t start = 0; // of the face by this voice, 0 without
+
+		void Speaks(std::shared_ptr<Speech> next) override {
+			speech = next;
+			text = subtitleIndex; // the sound has just shown it
+			Instance *instance = object ? Instance::Find(object) : nullptr;
+			if (!instance)
+				return;
+			FacePlayer *player = face && faceOf(*instance) == &face->actor ? face.get() : nullptr;
+			const uint32_t before = player ? player->starts : 0;
+			BARK_Speak(instance, next, player);
+			if (player && player->starts != before)
+				start = player->starts;
+		}
+		void MoveFace() {
+			const auto playing = speech.lock();
+			if (start && playing && playing->IsPlaying())
+				face->Update(0.f); // by the time of the voice
+			else
+				StopFace();
+		}
+		void StopFace() {
+			if (start && face->starts == start) // else another voice has it
+				face->Stop();
+			start = 0;
+		}
+	};
+	dtp::SoundPlex *source; // of the resource of the cinematic
+	SoundHandle sound;
+	std::shared_ptr<Voice> voice = std::make_shared<Voice>();
+public:
+	explicit Cue(const CinematicCue& cue, const Instance *instance, std::shared_ptr<FacePlayer> face) : source(cue.sound), sound(SOUND_StartPaused(cue.sound, 0.f)) { // TODO: it starts at once
+		if (!sound.isSet() || !*sound)
+			return;
+		if (instance && cue.isInPlace) {
+			voice->object = cue.object;
+			voice->face = std::move(face);
+			sound->SetPosition(instance->position);
+			sound->controls3d.playbackType = 0x101; // 3D
+		}
+		sound->speaker = voice;
+	}
+	Cue(const Cue&) = delete;
+	~Cue() {
+		StopSource();
+		voice->StopFace();
+		const auto speech = voice->speech.lock();
+		if (!speech || !speech->IsPlaying())
+			return;
+		speech->Stop();
+		if (Instance *instance = voice->object ? Instance::Find(voice->object) : nullptr; instance && instance->animComponentV2)
+			instance->animComponentV2->StopSpeaking();
+	}
+	// All but a voice that is already heard. It uses the resource
+	void StopSource() {
+		if (sound.isSet() && *sound)
+			SOUND_StopAll(source);
+		sound = SoundHandle();
+	}
+	bool IsSpeaking() const {
+		const auto speech = voice->speech.lock();
+		return speech && speech->IsPlaying();
+	}
+	bool IsOver() const { return !(sound.isSet() && *sound) && !IsSpeaking(); }
+	uint32_t Text() const { return IsSpeaking() ? voice->text : 0; }
+	void Hold(bool held) {
+		if (const auto speech = voice->speech.lock())
+			speech->Hold(held);
+	}
+	void Follow() {
+		voice->MoveFace();
+		const Instance *instance = voice->object ? Instance::Find(voice->object) : nullptr;
+		if (!instance)
+			return;
+		if (const auto speech = voice->speech.lock())
+			BARK_Follow(instance, *speech);
+		else if (sound.isSet() && *sound)
+			sound->SetPosition(instance->position);
+	}
+};
+using CueList = std::vector<std::unique_ptr<Cue>>; // in the order of their start
+
 struct Playing final : CinematicSource {
 	CinematicId id;
 	std::string path;
 	ResolveObject *resource = nullptr; // with the ids of the objects, and later their models and animations
 	CinematicStream stream;
 	std::unique_ptr<CinematicSound> sound; // null without
+	CinematicCues cues;
+	bool hasCues = false;
+	CueList started;
 	std::vector<uint32_t> ids;
 	std::vector<std::vector<uint32_t>> boneIds; // of each actor
 	std::vector<Body> bodies;
 	uint32_t frame = 0; // the last one that was announced
 	float fraction = 0.f; // of the way to the next frame
 	bool placed = false, reported = false;
+	std::vector<float> shapes; // of the last face, kept for their memory
+	std::vector<FaceBonePose> face;
 	bool bound = false, posing = false, keep = false, skipped = false;
 
-	~Playing() { Resolve::Release(resource); }
+	~Playing() {
+		started.clear(); // they use the resource
+		Resolve::Release(resource);
+	}
 
 	bool Read(uint32_t offset, char *data, uint32_t size) override {
 		FileSystem *files = archiveFileSystem_default;
@@ -120,6 +235,47 @@ struct Playing final : CinematicSource {
 		return index < 0 ? index : size_t(index) < ids.size() ? int32_t(ids[index]) : 0;
 	}
 
+	void ReadCues(uint32_t id) {
+		void *payload = DTPDataSection::getPointer(id);
+		if (!payload || !cues.Read(*resource->m_pRecord, reinterpret_cast<uintptr_t>(payload), DTPDataSection::getSize(id)))
+			return Report("has no usable list of sounds, so nobody speaks in it");
+		hasCues = true;
+		uint32_t late = 0; // rather than all at once
+		for (const uint32_t recent = frame > 15 ? frame - 15 : 0; recent && cues.Next(recent);)
+			late++;
+		if (late)
+			fprintf(stderr, "Cinematic: the resource of %s came too late for %u sounds\n", path.c_str(), late);
+		if (cues.others)
+			fprintf(stderr, "Cinematic: %u effects of %s are not implemented and skipped\n", cues.others, path.c_str());
+	}
+
+	void PlayCues() { // 0x604D70
+		std::erase_if(started, [](auto& cue) { return cue->IsOver(); });
+		for (auto& cue : started)
+			cue->Follow();
+		while (const CinematicCue *cue = hasCues ? cues.Next(frame) : nullptr) {
+			const Instance *instance = Instance::Find(cue->object);
+			// Not from retail: a sound without a place is also heard if its object is missing. These are
+			// the lines of the player and of people on the radio.
+			if (instance || !cue->isInPlace)
+				started.push_back(std::make_unique<Cue>(*cue, instance, instance ? FaceOf(*instance) : nullptr));
+		}
+	}
+
+	// Not from retail, whose voices move only faces of people with an animation component. Most people that
+	// exist for a cinematic have none, although they have a face and their voices have its movement.
+	std::shared_ptr<FacePlayer> FaceOf(const Instance& instance) {
+		const FaceActor *actor = instance.animComponentV2 ? nullptr : faceOf(instance);
+		if (actor)
+			for (Body& body : bodies)
+				if (body.id == uint32_t(instance.introUniqueID)) {
+					if (!body.face || &body.face->actor != actor)
+						body.face = std::make_shared<FacePlayer>(*actor);
+					return body.face;
+				}
+		return nullptr;
+	}
+
 	// In the coordinates of the file until the object of the level is there, like retail
 	void Place() {
 		if (placed || !resource)
@@ -138,6 +294,7 @@ struct Playing final : CinematicSource {
 				Report("has no usable list of bones, so its people and objects don't move");
 				boneIds.clear();
 			}
+			ReadCues(root[0]);
 		}
 		for (auto& anchor : stream.anchors) {
 			const StreamUnit *unit = STREAM_GetStreamUnitWithID(Id(anchor.unit));
@@ -197,6 +354,7 @@ struct Playing final : CinematicSource {
 				body.MapBones(model);
 			if (!stream.Pose(*body.actor, fraction, body.bones, matrices))
 				return false;
+			Speak(body, *instance, *model, matrices);
 			for (int i = 0; i < 3; i++) {
 				instance->position.vec128[i] = matrices[0].m[3][i];
 				if (!instance->GetTransformComponent().GetNotAnimated())
@@ -207,6 +365,17 @@ struct Playing final : CinematicSource {
 			return true;
 		}
 		return false;
+	}
+
+	// The files move the head and the eyes of people who speak, but not their lips. 0x60DD3A
+	void Speak(const Body& body, const Instance& instance, dtp::Model& model, Matrix *matrices) {
+		const FaceActor *actor = faceOf(instance);
+		const FacePlayer *player = instance.animComponentV2 ? instance.animComponentV2->GetFace() : body.face.get();
+		if (!actor || !player || !player->IsPlaying() || &player->actor != actor)
+			return;
+		player->GetValues(shapes);
+		FaceActor_GetPose(*actor, shapes, face);
+		FaceActor_Replace(*actor, face, FaceActor_Lips(*instance.object), model.GetSegmentList(), model.GetNumSegments(), matrices);
 	}
 
 	void Show() {
@@ -264,7 +433,9 @@ struct Playing final : CinematicSource {
 auto& playing = *new std::vector<std::unique_ptr<Playing>>; // in the order in which they were loaded
 struct Tail {
 	CinematicId id;
-	std::unique_ptr<CinematicSound> sound;
+	std::unique_ptr<CinematicSound> sound; // null without
+	CueList cues;
+	bool IsOver() const { return !(sound && sound->IsPlaying()) && cues.empty(); }
 };
 auto& tails = *new std::vector<Tail>; // sounds that are longer than their picture, and end by themselves (0x604460)
 CinematicView view;
@@ -289,10 +460,33 @@ void dropOver() {
 		if (g_cinematics->IsLoaded(p->id))
 			return false;
 		p->ReleaseAll();
-		if (p->sound && !p->skipped && p->frame >= p->stream.frames - 1)
-			tails.push_back({p->id, std::move(p->sound)});
+		if (!p->skipped && p->frame >= p->stream.frames - 1) {
+			for (auto& cue : p->started)
+				cue->StopSource();
+			std::erase_if(p->started, [](auto& cue) { return cue->IsOver(); });
+			tails.push_back({p->id, std::move(p->sound), std::move(p->started)});
+		}
 		return true;
 	});
+}
+
+// Of the voice that began last. When it ends before another one, the text of that one comes back
+void showText() {
+	static uint32_t shown = 0;
+	uint32_t text = 0;
+	for (auto& tail : tails)
+		for (auto& cue : tail.cues)
+			if (cue->Text())
+				text = cue->Text();
+	for (auto& p : playing)
+		for (auto& cue : p->started)
+			if (cue->Text())
+				text = cue->Text();
+	if (text)
+		subtitleIndex = text;
+	else if (shown && subtitleIndex == shown)
+		subtitleIndex = 0;
+	shown = text;
 }
 
 class Host final : public CinematicHost {
@@ -329,7 +523,7 @@ class Host final : public CinematicHost {
 
 	void Started(CinematicId id) override {
 		const char *name = nameOf(id);
-		fprintf(stderr, "Cinematic: %s takes %.1f s. Faces are not implemented\n",
+		fprintf(stderr, "Cinematic: %s takes %.1f s\n",
 			name ? name : "?", float(g_cinematics->Length(id) - 1) / Cinematics::framesPerSecond);
 		if (Playing *p = find(id); p && p->sound)
 			p->sound->Play();
@@ -384,7 +578,10 @@ void CINEMATIC_Update(float seconds) {
 	dropOver();
 	std::erase_if(tails, [](auto& tail) {
 		const StreamUnit *unit = STREAM_GetStreamUnitWithID(tail.id.unit);
-		return !unit || !unit->IsLoaded() || !tail.sound->IsPlaying();
+		std::erase_if(tail.cues, [](auto& cue) { return cue->IsOver(); });
+		for (auto& cue : tail.cues)
+			cue->Follow();
+		return !unit || !unit->IsLoaded() || tail.IsOver();
 	});
 	hasView = false;
 	for (auto& p : playing) { // the last one with a camera wins, 0x47D300
@@ -401,12 +598,14 @@ void CINEMATIC_Update(float seconds) {
 		p->Bind();
 		p->posing = true;
 		p->Show();
+		p->PlayCues();
 		CinematicView found;
 		if (p->stream.View(p->fraction, found)) {
 			view = found;
 			hasView = true;
 		}
 	}
+	showText();
 }
 
 const CinematicView *CINEMATIC_GetView() { return hasView ? &view : nullptr; }
@@ -415,13 +614,21 @@ void CINEMATIC_Destroy() {
 	cinematics.Reset();
 	playing.clear();
 	tails.clear();
+	showText();
 	hasView = false;
 }
 
 void CINEMATIC_SetPaused(bool paused) {
-	for (auto& p : playing)
+	for (auto& p : playing) {
 		if (p->sound)
 			p->sound->Hold(paused);
-	for (auto& tail : tails)
-		tail.sound->Hold(paused);
+		for (auto& cue : p->started)
+			cue->Hold(paused);
+	}
+	for (auto& tail : tails) {
+		if (tail.sound)
+			tail.sound->Hold(paused);
+		for (auto& cue : tail.cues)
+			cue->Hold(paused);
+	}
 }

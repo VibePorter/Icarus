@@ -271,7 +271,17 @@ struct Converter {
 		if (!block.find(record, address, 1, levelBytes) || !block.pointer(0x00, terrainAt) || !block.pointer(0x2C, unitDataAt) ||
 			!block.pointer(0x30, admdAt) || !block.pointer(0x50, cellsAt))
 			return "header";
-		COPY_WORDS(Level, float4, dword28, 0x04, 0x2C);
+		COPY_WORDS(Level, float4, dword1C, 0x04, 0x20);
+		out.dword28 = block.word(0x28);
+		// People stay where they are without it. What is in it is checked when it is read
+		Block mesh;
+		const uintptr_t start = block.address(0x20), end = block.address(0x24);
+		if (start && end > start && mesh.find(record, start, 1, 4) && end - start <= mesh.at->remaining) {
+			out.navMesh = mesh.start;
+			out.navMeshEnd = reinterpret_cast<const char*>(end);
+		} else if (start || end) {
+			fprintf(stderr, "Level: malformed navigation mesh\n");
+		}
 		COPY_WORDS(Level, dword34, origin, 0x34, 0x50);
 
 		// Some units have no cells, but intros can refer to stream groups.

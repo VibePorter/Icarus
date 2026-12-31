@@ -183,6 +183,9 @@ if(ICARUS_TESTS)
     add_test(NAME object_process COMMAND process_checks)
     add_executable(collide_checks collide.cpp ../cdcCollide/Collide.cpp ../cdcCollide/Walk.cpp)
     add_test(NAME collision COMMAND collide_checks)
+    # Finding a way, following it, and falling over
+    add_executable(movement_checks movement.cpp ../cdcCollide/NavMesh.cpp ../game/Actor/PathFollower.cpp ../cdcAnim/BodyFall.cpp ../cdcMath/Math.cpp)
+    add_test(NAME movement COMMAND movement_checks)
     # The same with people, corpses, convex hulls and moving instances
     add_executable(collision_world_checks collisionworld.cpp $<TARGET_OBJECTS:libdeflate> ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp
         ../cdcCollide/Collide.cpp ../cdcCollide/Walk.cpp ../cdcMath/Math.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp
@@ -195,7 +198,7 @@ if(ICARUS_TESTS)
     add_executable(anim_checks anim.cpp $<TARGET_OBJECTS:libdeflate> ../cdcResource/AnimationSection.cpp
         ../cdcAnim/AnimConvert.cpp ../cdcAnim/AnimGraph.cpp ../cdcAnim/AnimNodes/AnimAdditiveNode.cpp ../cdcAnim/AnimDecoder.cpp ../cdcAnim/AnimFragment.cpp ../cdcAnim/AnimPipelineNode.cpp
         ../cdcAnim/AnimPose.cpp ../cdcAnim/AnimPoseNode.cpp ../cdcAnim/AnimNodes/AnimFragmentNode.cpp ../cdcAnim/AnimNodes/AnimGraphFragmentNode.cpp
-        ../cdcAnim/AnimComponentV2.cpp ../cdcMath/MathUtil.cpp ../cdcAnim/AnimGraphGame.cpp ../cdcAnim/AnimGraphRun.cpp ../cdcAnim/AnimInterpNode.cpp ../cdcAnim/AnimStateGraph.cpp ../game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp ../cdcAnim/FaceFx.cpp ../cdcAnim/AnimNodes/AnimFaceFxNode.cpp ../cdcResource/CharacterData.cpp ../game/Actor/Barks.cpp ../game/Actor/LookAtPlayer.cpp ../cdcKit/Animation/anitracker.cpp
+        ../cdcAnim/AnimComponentV2.cpp ../cdcMath/MathUtil.cpp ../cdcAnim/AnimGraphGame.cpp ../cdcAnim/AnimGraphRun.cpp ../cdcAnim/AnimInterpNode.cpp ../cdcAnim/AnimStateGraph.cpp ../cdcAnim/AnimNodes/AnimMovementNode.cpp ../cdcAnim/BodyFall.cpp ../game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp ../cdcAnim/FaceFx.cpp ../cdcAnim/AnimNodes/AnimFaceFxNode.cpp ../cdcResource/CharacterData.cpp ../game/Actor/Barks.cpp ../game/Actor/LookAtPlayer.cpp ../cdcKit/Animation/anitracker.cpp
         ../cdcMath/Math.cpp ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
     # Faces that speak, what they speak, and where both come from
     add_executable(face_checks faces.cpp $<TARGET_OBJECTS:libdeflate> ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
@@ -216,7 +219,7 @@ if(ICARUS_TESTS)
         ../cdcScene/CookedBSP.cpp ../cdcScene/SceneCell.cpp ../cdcScene/SceneCellContainer.cpp
         ../cdcScene/SceneCellGroup.cpp ../cdcMath/Math.cpp ../cdcResource/GenericSection.cpp)
     # Sounds and markers are played by the engine on the silent audio device.
-    add_executable(sound_checks sound.cpp $<TARGET_OBJECTS:libdeflate> ../cdcSound/SoundConvert.cpp ../cdcSound/StreamSegments.cpp
+    add_executable(sound_checks sound.cpp $<TARGET_OBJECTS:libdeflate> ../cdcSound/CinematicCues.cpp ../cdcSound/SoundConvert.cpp ../cdcSound/StreamSegments.cpp
         ../cdcSound/SfxMarkerConvert.cpp ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp
         ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexWave.cpp ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp
         ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp ../cdcSound/SilentAudioDevice.cpp ../cdcSound/sfxmarker.cpp
@@ -263,7 +266,7 @@ if(ICARUS_TESTS)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${fmod}/fmodex.dll" "$<TARGET_FILE_DIR:audio_fmod>")
         list(APPEND audio_targets audio_fmod)
     endif()
-    foreach(target process_checks collide_checks collision_world_checks native_checks value_checks face_checks health_checks sequencer_checks conversation_checks cinematic_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
+    foreach(target process_checks collide_checks movement_checks collision_world_checks native_checks value_checks face_checks health_checks sequencer_checks conversation_checks cinematic_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
         target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/backend_config" .. ../3rdParty ../eventually_generated)
         target_compile_features(${target} PRIVATE cxx_std_17)
         if(CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -383,6 +386,14 @@ endif()
 
 option(ICARUS_DX11_PROBE "Build standalone hardware DX11 readback test" OFF)
 if(ICARUS_DX11_PROBE)
+    if(MSVC)
+        add_executable(display_adjust display_adjust.cpp ../game/ui/DisplayAdjustment.cpp)
+        target_include_directories(display_adjust PRIVATE ..)
+        target_compile_features(display_adjust PRIVATE cxx_std_20)
+        target_compile_definitions(display_adjust PRIVATE ICARUS_DISPLAY_ADJUST_DX11=1)
+        target_link_libraries(display_adjust PRIVATE d3d11 d3dcompiler)
+        add_test(NAME display_adjust COMMAND display_adjust)
+    endif()
     add_executable(dx11_triangle triangle.cpp)
     target_link_libraries(dx11_triangle PRIVATE d3d11 $<IF:$<BOOL:${MINGW}>,d3dcompiler_47,d3dcompiler>)
     add_test(NAME dx11_triangle COMMAND dx11_triangle)

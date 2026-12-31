@@ -12,6 +12,7 @@ namespace cdc {
 class AnimFragmentNode;
 class AnimGraphGame;
 class AnimPoseNode;
+class BodyFall;
 class FaceClock;
 class FacePlayer;
 struct FaceAnimation;
@@ -38,6 +39,7 @@ class AnimComponentV2 {
 	AnimFragmentNode *fixedFragment = nullptr; // null if that is a sum
 	float fixedSpeed = 1.f;
 	std::unique_ptr<FacePlayer> face; // null until it speaks
+	std::unique_ptr<BodyFall> fall; // null while it stands
 	void Select();
 public:
 	IAnimGraphNode *graphOutput = nullptr; // 0, null as long as there is no animation
@@ -66,6 +68,13 @@ public:
 	// Of a section of an uber object: what its graph plays from the next state on. `loop` is 0 or 1,
 	// or -1 for what the graph says. Number 0xFFFF is none. Without a graph it starts at once.
 	void SetSectionAnimation(uint16_t animation, int8_t loop);
+	// Of people. Whether their graph shows how they stand or walk, and not something else like sitting
+	bool ShowsMovement() const;
+	float ChooseWalk(); // an animation for it. Its speed in units per second, 0 without one
+	void Walk(bool walks);
+	// Falls over from the pose it has and stays there, nothing moves it afterwards
+	void Fall(float x, float y);
+	bool HasFallen() const { return fall != nullptr; }
 	void PlayWithoutGraph(uint16_t animation); // for the inspector, repeats it from now on
 	void BuildSegTransformForRoot(Matrix&, Matrix&);
 	void BuildSegTransforms();

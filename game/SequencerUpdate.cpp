@@ -26,6 +26,7 @@
 #include "cdcWorld/stream.h"
 #include "cdcWorld/StreamUnit.h"
 #include "game/Actor/Barks.h"
+#include "game/Actor/MovementUpdate.h"
 #include "game/DX3Player.h"
 #include "game/script/game/GameValues.h"
 #include "game/script/game/NtSmartScript.h"
@@ -254,7 +255,15 @@ public:
 		case Action::Person: // 0x6DA860
 			if (action.args[1] == 1) // TODO: with what is attached to them, and for good. 0x780430
 				return RemoveInstance(instance());
-			return report(action.args[1] == 0 ? "turning a person to somebody" : action.args[1] == 3 ? "the way of a person" :
+			if (action.args[1] == 0) { // 0x78D270
+				DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+				Instance *target = action.args[2] == Action::ThePlayer ? (player ? player->instance : nullptr) :
+					action.args[2] < graph.instances.size() ? Instance::Find(graph.instances[action.args[2]]) : nullptr;
+				if (instance() && target)
+					MOVEMENT_TurnTo(instance(), target->position);
+				return;
+			}
+			return report(action.args[1] == 3 ? "the way of a person" :
 				"what the health of a person is told", action.kind | action.args[1] << 8);
 		case Action::Player: // 0x6DA9F0
 			switch (action.args[0]) {

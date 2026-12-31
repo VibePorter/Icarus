@@ -6,13 +6,13 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 
 ## Open problems
 
-* FOV, mouse, volumes and subtitles now apply and persist. Brightness/contrast and unsupported gameplay options still lack consumers. Load, Tutorials, Credits and key bindings open nothing. Nobody has listened to the menu sounds yet.
+* FOV, mouse, volumes, subtitles and DX11 brightness/contrast now apply and persist. The brightness/contrast curve needs a retail comparison. Unsupported gameplay options still lack consumers. Load, Tutorials, Credits and key bindings open nothing. Nobody has listened to the menu sounds yet.
 * U opens the authored missions movie with live assigned data. Mission and objective details render on both Windows widths; an opt-in two-mission smoke check switched details by mouse. Keyboard selection, live updates while open, and manual input checks remain; `showMissionInfo` is a stub. A debug journal is used if the movie fails to load.
 * Walking was tried by hand and found good, but only the hangar and Sarif HQ were ever loaded for it.
 * People now block the player, which a walk into everyone in Sarif HQ confirmed. Convex hulls and moving platforms only passed synthetic tests, and nobody has tried any of it by hand ([PLAYER](docs/PLAYER.md)).
 * Doors 5076 to 5078 go to state 7 when used and never move. Whether retail opens them is unknown.
 * Scripts now get further, and sensors in Sarif HQ notice the player, but nobody has looked at what this changes in a level. The player now has the equipment of the spawn point, but it has no effect.
-* New Game enters `det_sarifhq_rail_tutorial`; a 20-second trace enters two spawn volumes and finds no assigned mission, objective or active scenario. The opening video of the sequencer plays to its natural end in an accelerated check without a sound device; its embedded subtitles are not shown and nobody has listened to it. Cinematics have a camera, people, objects and sound. In the first run by hand none of them opened, since the state of a loaded level was checked wrongly; this is fixed, but was not tried again. They have no faces or subtitles. The exit to the next level exists, also untested in the game. All briefings there are commentary, so they do not start the mission. The first intended objective and normal route remain unverified. Reproduce with `ICARUS_MENU_SMOKE=first-level` ([SCRIPTS](docs/SCRIPTS.md), [VIDEO](docs/VIDEO.md)).
+* New Game enters `det_sarifhq_rail_tutorial`; a 20-second trace enters two spawn volumes and finds no assigned mission, objective or active scenario. The opening video of the sequencer plays to its natural end in an accelerated check without a sound device; its embedded subtitles are not shown and nobody has listened to it. Cinematics have a camera, people, objects and sound, and play in the game. In a run by hand they had no voices or subtitles; both are written now, with moving faces, but were not tried again. The exit to the next level exists, also untested in the game. All briefings there are commentary, so they do not start the mission. The first intended objective and normal route remain unverified. Reproduce with `ICARUS_MENU_SMOKE=first-level` ([SCRIPTS](docs/SCRIPTS.md), [VIDEO](docs/VIDEO.md)).
 * The second Sarif HQ picture sometimes comes out differently, on both widths. The second hangar picture also did, but not in 16 runs on 2026-12-30. What it depends on is unknown.
 * Briefings and commentary play (F, with the option on), but nobody has listened to them. "SmartScript" and "Choice" steps (arrow keys and Enter) only passed synthetic tests, and one choice of 21, in `0x2064`, still ends its briefing; the radio message `0x2EE`, which used to stop at one after five of eight lines, was not played again ([SCRIPTS](docs/SCRIPTS.md)).
 * All levels load and draw, but effects such as smoke, sparks and dripping water show nothing ([SCENE_RUNS](docs/SCENE_RUNS.md)).
@@ -20,19 +20,20 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 * Conversations with people have lines, texts and answers, but only passed synthetic tests: none has been started in the game yet ([SCRIPTS](docs/SCRIPTS.md)).
 * macOS runs the first level. Windows was not built since cube maps got six faces ([MACOS](docs/MACOS.md)).
 * Health, falls, and death with a restart of the level only passed synthetic tests ([HEALTH](docs/HEALTH.md)).
+* People can walk, turn and fall over, but nobody has seen it in the game. Try the buttons in the Instance window in Sarif HQ ([MOVEMENT](docs/MOVEMENT.md)).
 * The same run reported what is still missing there: `actorplayer` 40 and 45, ending the effects and actions of the player (graphs), pickups in the second store, and action 1c of uber object `50fa`.
 * Not run lately: Rust, GNU, Linux, and any comparison with retail at run time.
 
 ## Next for gameplay
 
-1. Cinematics of the opening level: trying the camera, the people and the sound in the game ([SCRIPTS](docs/SCRIPTS.md)). Then follow graph `0x7ce7` through the exit to `det_sarif_industries`, which is written but untested in the game. Fades to black are written and need a look as well.
+1. Cinematics of the opening level: trying the voices, subtitles and faces in the game ([SCRIPTS](docs/SCRIPTS.md)). Then follow graph `0x7ce7` through the exit to `det_sarif_industries`, which is written but untested in the game. Fades to black are written and need a look as well.
 2. Conversations with people: try one in a level, then add animations, moods, cameras, shops and social steps one at a time. Then follow the navigable level route to the first objective and exit. More native functions also remain: controller 3 and 5, and applying installed upgrades to objects ([SCRIPTS](docs/SCRIPTS.md)).
 3. Animation graphs now run for objects and calm NPCs, who look at a near player and answer with moving faces. Next remaining blends and the player's body ([ANIMATION](docs/ANIMATION.md)).
-4. Weapons, now that people can be hurt: aiming, shooting, hits on a part of the body, ammunition. People also need to fall when they die ([HEALTH](docs/HEALTH.md)).
+4. Weapons, now that people can be hurt: aiming, shooting, hits on a part of the body, ammunition ([HEALTH](docs/HEALTH.md)). Then a first enemy who sees the player, walks over and shoots ([MOVEMENT](docs/MOVEMENT.md)).
 5. Process functions of more object families. Only uber objects have one. Moving objects can carry or push the player, but have no general physics or collisions with each other.
 
 ## Next for the UI
 
-1. Finish keyboard selection in the missions movie, implement the `showMissionInfo` bridge, and check live updates and manual input. Extend option consumers (brightness/contrast and remaining gameplay settings); finish audio category metadata. See [UI_PROGRESS](docs/UI_PROGRESS.md).
-2. Complete shared HUD composition and the shared settings popup movie. Pause confirmations, quit/return-to-title and Use prompts now work; target names, gameplay values and radar remain unbound ([UI_PROGRESS](docs/UI_PROGRESS.md)).
+1. Finish keyboard selection in the missions movie, implement the `showMissionInfo` bridge, and check live updates and manual input. Extend remaining gameplay option consumers and finish audio category metadata. Compare the brightness/contrast curve with retail. See [UI_PROGRESS](docs/UI_PROGRESS.md).
+2. Complete shared HUD composition and the shared settings popup movie. The health movie now shows live base and extra health, with its sample energy display hidden. Pause confirmations, quit/return-to-title and Use prompts work; target names, other gameplay values and radar remain unbound ([UI_PROGRESS](docs/UI_PROGRESS.md)).
 3. Blend modes, strokes and smooth edges.

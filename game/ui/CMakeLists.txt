@@ -1,10 +1,15 @@
 target_sources(dxhr PRIVATE
+	DisplayAdjustment.cpp
 	Menu.cpp
 	FakeScaleform/fakescaleform.cpp
 	NsPopupRequest.cpp
 	Scaleform/ScaleformManager.cpp
 	Scaleform/ScaleformMovieInstance.cpp
 	ui.cpp)
+
+if(MSVC AND ENABLE_D3DCOMPILER)
+	target_compile_definitions(dxhr PRIVATE ICARUS_DISPLAY_ADJUST_DX11=1)
+endif()
 
 target_sources(dxhr PRIVATE
     Movie/MovieFile.cpp Movie/Requirements.cpp Movie/DisplayList.cpp

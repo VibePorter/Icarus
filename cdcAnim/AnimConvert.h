@@ -63,6 +63,9 @@ class AnimGraphStorage {
 	std::vector<std::unique_ptr<dtp::ConditionArg[]>> arguments;
 	std::vector<std::unique_ptr<dtp::NpcMovement>> movements;
 	std::vector<std::unique_ptr<dtp::MovementSet[]>> movementSets;
+	std::vector<std::vector<dtp::MovementLoop>> movementLoops;
+	std::vector<std::vector<dtp::MovementAnim>> movementDirections;
+	void loops(const SectionRecord& record, const struct SectionBlock& set, dtp::MovementSet& out);
 	std::vector<std::unique_ptr<dtp::AnimLibrary>> libraries;
 	std::vector<std::unique_ptr<dtp::AnimRandomSet[]>> sets;
 	std::vector<std::unique_ptr<dtp::AnimRandomEntry[]>> setEntries;

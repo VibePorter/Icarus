@@ -24,6 +24,8 @@ Both parts are FaceFX archives, little endian. A string is a 32-bit length and i
 * The FaceFx node (0x46E1E0) lays the face over the pose of the body. Its setting is the length of the fade in frames of 1/30 s, always 10 here. Its other inputs are a weight and a bone set, which leaves the head itself out. So people can look at the player while they speak.
 * What people say is in the tune data of their object: a tree of lines for each event, by voice and city, with conditions, weights and shortest times between two lines. The script function actornpc 30 (0x835860) asks for a line too.
 
+* In a cinematic the face goes over the pose of the file instead, without a fade (0x45EC30). See [SCRIPTS](SCRIPTS.md).
+
 ### Assumed
 
 * The event of the player talking to somebody is number 277, found by its name `PlayerInteract` in the global database.
@@ -148,7 +150,7 @@ Standing NPCs breathe and shift a little. Before, they were statues: the animati
 
 * The idle animation is at +0x9C of the movement set (+0x9C the list, +0xA0 the number), which the planner returns for an idle request (0x7441C5, 0x740B50). +0x8C/+0x90 is only the start (0x73FB00).
 * It mostly holds movement only (AnimFragment::mHasSubtractedFrame). cdcAnim/AnimNodes/AnimAdditiveNode.cpp plays the start pose, gives bones that it does not mention their place in the model, and adds the movement. For a civilian of det_city_sarif that is 1 frame plus 175 frames, 12 seconds.
-* The offset of the root bone moved the instance in every frame, so people slid across the floor, about 200 units in six seconds. For NPCs it is now part of the pose only (AnimComponentV2::BuildSegTransforms). Retail moves characters with the walking system, which does not exist here. Objects are as before.
+* The offset of the root bone moved the instance in every frame, so people slid across the floor, about 200 units in six seconds. For NPCs it is now part of the pose only (AnimComponentV2::BuildSegTransforms). Retail moves characters with the walking system. Ours is in [MOVEMENT](MOVEMENT.md). Objects are as before.
 
 Assumed or left out: rotations are added as stored, which is exact only for small ones, and how retail combines them was not read. All characters with one animation move in step. Heads turn towards the player since then, see below. So do faces, see the top. Gestures do not move.
 
@@ -183,7 +185,7 @@ A bone that an animation does not mention now stays where the model has it (Anim
 Assumed or left out:
 
 * NPCs hold no weapons, so armed ones may stand differently from retail.
-* Walking does not exist. Triggers and blending came later, see above.
+* Walking, triggers and blending came later, see above.
 * The pictures were looked at, but not compared with retail at run time.
 
 tests/anim.cpp covers the movement data, slot table and library in both layouts with malformed input, the scoring, the conditions and the walk on graphs built in memory. tests/object.cpp checks the size of the graph references on 64-bit. Verified on 2026-12-30, MSVC RelWithDebInfo, Rust off:

@@ -22,8 +22,8 @@ struct Level { // UnitBlob
 	uint32_t dword14;
 	int32_t streamUnitID; // 18
 	uint32_t dword1C;
-	uint32_t dword20; // unused?
-	uint32_t dword24; // unused?
+	const void *navMesh; // 20, see cdcCollide/NavMesh.h
+	const void *navMeshEnd; // 24, a word before the end of its section
 	uint32_t dword28; // unused?
 	dtp::UnitData *unitData; // 2C
 	dtp::ADMD *admdData; // 30

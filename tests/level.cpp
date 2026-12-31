@@ -104,6 +104,7 @@ static std::vector<Part> fixture() {
     p.local(LEVEL, TERRAINAT);
     p.local(LEVEL + 0x08, TEXT); // unknown, but a pointer
     p.put(LEVEL + 0x18, 33);
+    p.local(LEVEL + 0x20, ADMDAT), p.local(LEVEL + 0x24, UNIT); // only where the navigation mesh is
     p.local(LEVEL + 0x2C, UNIT);
     p.local(LEVEL + 0x30, ADMDAT);
     p.local(LEVEL + 0x50, GROUP);
@@ -223,6 +224,7 @@ static void check(Level& level, const char* bytes, const char* thing, bool conve
     SAME(level, dwordC, 0x0C);
     SAME(level, version, 0x10);
     CHECK(level.streamUnitID == 33);
+    CHECK(!level.navMesh || (is(level.navMesh, bytes + ADMDAT) && is(level.navMeshEnd, bytes + UNIT)));
     SAME(level, dword28, 0x28);
     SAME(level, dword34, 0x34);
     SAME(level, origin, 0x40);
@@ -434,6 +436,11 @@ static void checkLayout() {
         ADMD& admd = *level.admdData;
         CHECK(!level.terrain && !level.unitData && !level.pSceneData && !admd.objects && !admd.m_ppSfxMarkers && !admd.imfrefs);
     });
+    auto noMesh = [](Level& level, const char*, const char*) { CHECK(!native || (!level.navMesh && !level.navMeshEnd)); };
+    edit(true, [](Part& p) { unlink(p, LEVEL + 0x20), unlink(p, LEVEL + 0x24); }, noMesh);
+    edit(true, [](Part& p) { unlink(p, LEVEL + 0x24); }, noMesh);
+    edit(true, [](Part& p) { unlink(p, LEVEL + 0x24), p.local(LEVEL + 0x24, ADMDAT); }, noMesh);
+    edit(true, [](Part&) {}, [](Level& level, const char*, const char*) { CHECK(level.navMesh); });
     edit(true, [](Part& p) { unlink(p, LEVEL + 0x50); }, [](Level& level, const char*, const char*) { // intros only
         CHECK(!level.pSceneData && !std::strcmp(level.admdData->objects[0].sceneCellIdent->name, "first"));
         CHECK(level.admdData->objects[1].sceneCellIdent->numCells == 9);

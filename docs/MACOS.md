@@ -23,6 +23,7 @@ DXMT expects the macOS driver of Wine and finds it with `dlsym(RTLD_DEFAULT, "ma
 ## Differences from Windows
 
 * No D3DCompile. The shaders of the GPU menu renderer come compiled, in `game/ui/Movie/Dx11MovieShaders.h`. They were made with vkd3d 2.2 from the HLSL in `Dx11MovieRenderer.cpp` and have to be made again when that changes. vkd3d is not needed to build.
+* Brightness and contrast in the options have no effect. `game/ui/DisplayAdjustment.cpp` compiles its shaders with D3DCompile and is only built with MSVC.
 * Videos are decoded by pl_mpeg and heard through miniaudio, instead of Media Foundation and XAudio2. See [VIDEO](VIDEO.md).
 * No mouse buttons in the game, as in the Linux build.
 

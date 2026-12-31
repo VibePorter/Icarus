@@ -22,7 +22,7 @@ Not from retail:
 Missing:
 
 * Weapons and everything else that hurts, except falls and scripts. So there are no hits on a part of the body either (global data 0x49C has factors for the head and others).
-* People who die or are knocked out stay as they stand, which the console says. They only fall silent. No graph, script or other person is told.
+* People who die or are knocked out fall over, but not as a ragdoll ([MOVEMENT](MOVEMENT.md)), and fall silent. No graph, script or other person is told.
 * Upgrades of the player against damage: only what is installed is known, not the values.
 * The effects on the screen and the sounds of damage, energy, and the script type `health`.
 * `actor` 112, whose meaning is unknown.

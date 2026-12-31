@@ -303,11 +303,21 @@ static void people() {
     CHECK(actor.object == 2 && actor.section == -1 && actor.bones == 4 && actor.bind.size() == 4 && actor.hasEnd && s.IsShown(actor));
     CHECK(s.Advance(1) && s.Pose(actor, .5f, chain, m));
     CHECK(at(m[0], 5, 0, 0) && at(m[1], 5, 0, 5) && at(m[2], 5, 0, 10) && at(m[3], 5, 0, 15));
-    CHECK(near(m[1].m[0][1], 1) && near(m[1].m[1][0], -1) && near(m[2].m[0][0], 1)); // the matrix in the file is not inherited
+    CHECK(near(m[1].m[0][1], -1) && near(m[1].m[1][0], 1) && near(m[2].m[0][0], 1)); // the matrix in the file is not inherited
 
     // A model with another order, a segment that the file doesn't have and one after it
     CHECK(s.Pose(actor, 0, {{0, -1, {}}, {2, 0, {}}, {1, 0, {}}, {-1, 2, {3, 0, 1}}, {-1, 3, {1, 0, 0}}}, m));
-    CHECK(at(m[1], 0, 0, 5) && at(m[2], 0, 0, 5) && at(m[3], 0, 3, 6) && at(m[4], 0, 4, 6) && near(m[3].m[0][1], 1));
+    CHECK(at(m[1], 0, 0, 5) && at(m[2], 0, 0, 5) && at(m[3], 0, -3, 6) && at(m[4], 0, -4, 6) && near(m[3].m[0][1], -1));
+
+    // The next joint is at (3, 0, 5) from the turned bone, which is (0, 3, 5) in the model at rest.
+    // The skin of the model has to follow it there
+    People joint;
+    for (auto& frame : joint.frames) frame[People::bone(2) + 6] = 3, frame[People::bone(1) + 3] = .7f;
+    joint.build();
+    CinematicStream t;
+    CHECK(joint.open(t) && t.Pose(t.actors[0], 0, chain, m));
+    for (int row = 0; row < 3; ++row)
+        CHECK(near(m[1].m[1][row] * 3 + m[1].m[2][row] * 5 + m[1].m[3][row], m[2].m[3][row]));
 
     // Not usable
     m[0].m[3][0] = 77;
@@ -333,7 +343,7 @@ static void people() {
     }
     g.build();
     CHECK(g.open(s) && !s.IsShown(s.actors[0]) && s.Pose(s.actors[0], 0, chain, m));
-    CHECK(near(m[1].m[0][1], 2) && near(m[2].m[0][0], 1) && at(m[2], 0, 0, 15) && near(m[3].m[0][0], 1) && at(m[3], 0, 0, 5));
+    CHECK(near(m[1].m[0][1], -2) && near(m[2].m[0][0], 1) && at(m[2], 0, 0, 15) && near(m[3].m[0][0], 1) && at(m[3], 0, 0, 5));
     for (auto& frame : g.frames) frame[People::bone(2) + 9] = 0;
     g.build();
     CHECK(g.open(s) && s.Pose(s.actors[0], 0, chain, m) && near(m[2].m[0][0], 2) && at(m[2], 0, 0, 15));

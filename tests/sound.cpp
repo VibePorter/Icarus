@@ -6,6 +6,7 @@
 #include "cdcResource/DTPDataSection.h"
 #include "cdcResource/Specialisation.h"
 #include "cdcResource/WaveSection.h"
+#include "cdcSound/CinematicCues.h"
 #include "cdcSound/Microphone.h"
 #include "cdcSound/SfxMarkerConvert.h"
 #include "cdcSound/Sound.h"
@@ -324,8 +325,66 @@ static void check(uint32_t section, bool valid, const std::function<void(Part&)>
     malformed += !valid;
 }
 
+// The list of sounds of a cinematic
+static void cues() {
+    enum : uint32_t { LISTID = 103, PLEX = 0x90, DATA = 0x98, TEXTNAME = 0xAC, SIZE = 0xB4 };
+    auto list = [] {
+        Part p{7, LISTID, std::vector<char>(SIZE)};
+        // kind | frame, instance, bone, and more. Rows are not in the order of their frames
+        put(p, 0x10, {0x2000 | 90u << 16, 500, 0x1FFFF, 0x1D0100, 0});
+        put(p, 0x24, {0x3001 | 5u << 16, 501, 0x1FFFF, 7, 8, 9});  // an effect
+        put(p, 0x3C, {0x1001 | 6u << 16, 501, 0x1FFFF, 7});
+        put(p, 0x4C, {0x2000 | 30u << 16, 502, 0x1FFFF, 0, 0});
+        put(p, 0x60, {0x2004 | 1u << 16, 503, 0x1FFFF, 0, 0});     // off
+        put(p, 0x74, {0x2400 | 1u << 16, 503, 0x1FFFF, 0, 0});     // of a variant
+        p.put(0x88, 0xFFFF);
+        for (uint32_t site : {0x20u, 0x5Cu, 0x70u, 0x84u}) p.local(site, PLEX);
+        p.put(PLEX, 4);
+        p.local(PLEX + 4, DATA);
+        put(p, DATA, {0, 0, 0, 0, 5193u << 16});
+        p.local(DATA, TEXTNAME);
+        std::memcpy(&p.bytes[TEXTNAME], "vo/a", 5);
+        return p;
+    };
+    auto read = [&](CinematicCues& c, Part p, uint32_t size = SIZE) {
+        static SectionRecord record; // used by the sounds
+        record.clear();
+        CHECK(load(record, {p}));
+        return c.Read(record, payload(record, 0), size);
+    };
+    {
+        CinematicCues c;
+        CHECK(read(c, list()) && c.Count() == 2 && c.others == 2);
+        CHECK(!c.Next(29));
+        const CinematicCue* cue = c.Next(31); // some frames can be skipped
+        CHECK(cue && cue->frame == 30 && cue->object == 502 && !cue->isInPlace && cue->sound->m_type == 4);
+        CHECK(static_cast<Plex::Stream*>(cue->sound->m_data)->stringIndex12 == 5193);
+        CHECK(!c.Next(31) && !c.Next(89));
+        cue = c.Next(90);
+        CHECK(cue && cue->object == 500 && cue->isInPlace && !c.Next(9999));
+        events.clear();
+        CHECK(playing<SoundPlexStream>(SOUND_StartPaused(cue->sound, 0)) && heard({"stream vo/a"}));
+        SOUND_Update(0);
+    }
+    auto empty = list();
+    empty.put(0x10, 0xFFFF);
+    CinematicCues c;
+    CHECK(read(c, empty) && !c.Count() && !c.others && !c.Next(9999));
+    CHECK(!read(c, list(), 0x88) && !read(c, list(), 0x80) && !read(c, list(), 0x10) && !read(c, list(), 0)); // no end
+    auto far = list(), small = list();
+    far.fixups[0].clear(), far.local(PLEX + 4, DATA), far.local(DATA, TEXTNAME), far.local(0x20, SIZE - 4);
+    CHECK(!read(c, far));
+    small.put(0x10, 0x1000 | 90u << 16); // a sound without one
+    CHECK(!read(c, small));
+    auto none = list();
+    none.fixups[0].clear(), none.local(PLEX + 4, DATA), none.local(DATA, TEXTNAME);
+    CHECK(read(c, none) && !c.Count());
+    CHECK(read(c, empty)); // frees the last one that the sounds are from
+}
+
 int main() {
     SOUND_Init();
+    cues();
     checkValid();
 
     auto good = [](auto change) { check(0, true, change); };

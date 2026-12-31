@@ -10,6 +10,7 @@
 #include "cdcAnim/AnimStateGraph.h"
 #include "cdcAnim/AnimTransition.h"
 #include "cdcKit/Animation/anitracker.h"
+#include "cdcMath/MathUtil.h"
 #include "cdcMath/VectorInlines.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Object.h"
@@ -702,6 +703,90 @@ static void pipelines() {
     }
 }
 
+// Standing, walking and the change between them
+static void walks() {
+    Clip stand(FIRST, 10, 10), walk(FIRST + 1, 10, 20), root(FIRST + 2, 10, 70);
+    root.bones[0] = 21;
+    Pipeline pipe({node(AnimGraphNode::NodeTypeEnum_AnimNode, "dtp\\animnodes\\SmartMovement.dtp")}, {{0, 0, OUT, 0}});
+    States g;
+    g.add(PIPE, &pipe.graph), g.play(3);
+    g.edge(0, 1, 1), g.edge(1, 0, 2);
+    struct Walker : Host {
+        bool walks = false;
+        AnimAnswer walk {1, 0, 1};
+        bool Walking(AnimAnswer& out) override { out = walk; return walks; }
+    } host;
+    World w(g.finish());
+    dtp::BoneMapEntry entries[] {{20, 1}, {21, 0}};
+    w.bones.count = 2, w.bones.entries = entries;
+    host.standing = {0, 0, 1};
+    AnimComponentV2 component(w.instance);
+    component.model = &w.model;
+    AnimGraphRun run(component, w.data, host);
+    run.character = true;
+    run.Start();
+    AnimPose pose;
+    auto x = [&](int bone = 1) { run.Capture(*run.root, pose); return pose.buffer->segments[bone].trans.x; };
+    CHECK(run.movementStep != run.step);
+    run.Update(1, 1);
+    CHECK(run.movementStep == run.step && near(x(), 10));
+    host.walks = true;
+    float last = 10;
+    for (int i = 0; i < 9; ++i) {
+        run.Update(1, 1);
+        const float now = x();
+        CHECK(now > last - 1e-4f && now <= 20.0001f);
+        if (i == 2) CHECK(near(now, 14)); // 3 of 7.5 frames
+        last = now;
+    }
+    CHECK(near(last, 20));
+    for (int i = 0; i < 25; ++i) run.Update(1, 1); // it repeats
+    CHECK(near(x(), 20));
+    host.walks = false;
+    run.Update(3, 1);
+    CHECK(near(x(), 16));
+    run.Update(6, 1);
+    CHECK(near(x(), 10));
+    host.walk = {2, 0, 1}, host.walks = true; // the root bone stays, the game moves the person
+    run.Update(9, 1);
+    CHECK(near(x(0), 0) && near(x(), BIND));
+    root.free();
+    run.Update(1, 1);
+    CHECK(near(x(), 10)); // stands without the animation
+    CHECK(run.Trigger(1));
+    run.Update(1, 1);
+    CHECK(run.movementStep != run.step); // another state does not walk
+    CHECK(run.Trigger(2));
+    run.Update(1, 1);
+    CHECK(run.movementStep == run.step);
+}
+
+// How fast an animation of 1 s moves the root bone, for each kind of channel
+static void speeds() {
+    World w(nullptr);
+    dtp::BoneMapEntry entry {21, 0};
+    w.bones.entries = &entry;
+    uint16_t bone = 21;
+    auto speed = [&](uint16_t mask, std::vector<uint16_t> lengths, std::vector<float> values) {
+        values.insert(values.begin(), 0);
+        const uint16_t masks[] {0, mask};
+        AnimFragment f {};
+        f.mKeyCount = 4, f.mTimePerKey = 1000, f.mSegmentCount = 1;
+        f.mBoneIDsDataPtr = &bone, f.mSegKeyListPtr = const_cast<uint16_t*>(masks), f.mLengthDataPtr = lengths.data(), f.mValueDataPtr = values.data();
+        return AnimFragment_Speed(f, &w.model);
+    };
+    auto fixed = [](int16_t a, int16_t b) { float f; const int16_t v[] {a, b}; std::memcpy(&f, v, 4); return f; };
+    CHECK(near(speed(0x20, {0, 0}, {-10, -110, -210, -310}), 300));
+    CHECK(near(speed(0x30, {0, 0, 1}, {0, 10, 20, 30, 5}), 30)); // x moves, y is constant
+    CHECK(near(speed(0x31, {1, 0, 0, 0, 0}, {.5f, 0, 1, 2, 3, 0, 1, 2, 4}), 5)); // after a rotation, in both directions
+    CHECK(near(speed(0x20, {0, 1}, {fixed(0, 4096), fixed(8192, 12288)}), 3));
+    CHECK(near(speed(0x20, {2, 0, 3, 2 | 1 << 8}, {0, -20, -10}), 30)); // over two keys and over one
+    CHECK(near(speed(0x20, {2, 0, 2, 6}, {0, -60}), 30)); // the step is longer than the animation
+    CHECK(near(speed(0x50, {1, 0, 0}, {5, 0, 1, 2, 3}), 0) && speed(0, {}, {}) == 0); // only up, nothing
+    bone = 20; // not the root
+    CHECK(speed(0x20, {0, 0}, {0, 100, 200, 300}) == 0);
+}
+
 // Random sets, and data that some kinds of objects have
 static void games() {
     Clip a(FIRST, 10, 10), b(FIRST + 1, 10, 20), c(FIRST + 2, 10, 30);
@@ -1155,6 +1240,70 @@ static void faces() {
     });
 }
 
+// A face that speaks over finished matrices
+static void lips() {
+    FaceActor actor;
+    actor.firstSegment = 2;
+    actor.bones.resize(12);
+    for (auto& bone : actor.bones) bone.weight = 1;
+    Segment segments[17] {};
+    segments[0].parent = ~0u;
+    for (uint32_t i = 1; i < 14; ++i) segments[i].parent = i < 4 ? i - 1 : 3; // 3 is the head
+    segments[14].parent = 11, segments[15].parent = 14, segments[16].parent = 1; // two on a bone of the lips, one on the body
+    const float quarter = 1.5707963f;
+    auto pose = [](Vector turn, float x, float y, float z) {
+        Matrix m;
+        const Quat q {turn};
+        MathUtil::QuatLogToMatrix(&m, &q);
+        m.m[3][0] = x, m.m[3][1] = y, m.m[3][2] = z, m.m[3][3] = 1;
+        return m;
+    };
+    const Vector none {}, z {0, 0, quarter, 0}, x {quarter, 0, 0, 0};
+    std::vector<Matrix> rest(17);
+    rest[0] = pose(z, 100, 0, 0);
+    for (uint32_t i = 1; i < 17; ++i) rest[i] = rest[segments[i].parent] * pose(i == 3 ? x : none, float(i), 1, 0);
+    std::vector<FaceBonePose> face(12);
+    for (uint32_t i = 0; i < 12; ++i) face[i] = {z, {0, 0, 50.f + float(i), 0}};
+    auto same = [](const Matrix& a, const Matrix& b) {
+        for (int i = 0; i < 16; ++i) if (std::fabs(a.m[i / 4][i % 4] - b.m[i / 4][i % 4]) > 1e-3f) return false;
+        return true;
+    };
+    auto check = [&](const BoneSet* bones, std::initializer_list<uint32_t> replaced, uint32_t count = 17) {
+        auto m = rest;
+        FaceActor_Replace(actor, face, bones, segments, count, m.data());
+        auto want = rest;
+        for (uint32_t i = 1; i < count; ++i) {
+            const bool is = std::find(replaced.begin(), replaced.end(), i) != replaced.end();
+            want[i] = want[segments[i].parent] * (is ? pose(z, 0, 0, 48.f + float(i)) : pose(i == 3 ? x : none, float(i), 1, 0));
+        }
+        for (uint32_t i = 0; i < 17; ++i) CHECK(same(m[i], want[i]));
+    };
+    const BoneSet two[] {{0, 0, 5}, {1, 6, 6}, {0, 7, 10}, {1, 11, 11}, {0, 12, 16}, {0, -1, -1}}, head[] {{0, 0, 2}, {1, 3, 3}, {0, 4, 16}, {0, -1, -1}};
+    check(two, {6, 11});
+    check(head, {3}); // everything on it comes along
+    check(nullptr, {4, 11, 12, 13}); // the usual ones: 2 and from 9 on of the face
+    check(nullptr, {4}, 5); // a short model
+    check(two, {}, 1);
+    check(two, {}, 0);
+    face.resize(5); // and a short face
+    check(two, {6});
+    face.clear();
+    check(nullptr, {});
+    face.resize(12, {z, {0, 0, 50, 0}});
+    actor.firstSegment = ~0u;
+    check(nullptr, {});
+
+    Object object {};
+    const BoneSet* sets[BoneSets::count] {};
+    CHECK(!FaceActor_Lips(object));
+    object.boneSets = sets;
+    CHECK(!FaceActor_Lips(object));
+    sets[20] = two;
+    CHECK(FaceActor_Lips(object) == two);
+    sets[23] = head;
+    CHECK(FaceActor_Lips(object) == head);
+}
+
 // The component of an instance: sections of uber objects, objects without a graph, and native 4
 static void component() {
     Clip a(FIRST, 10, 10), b(FIRST + 1, 10, 20);
@@ -1215,8 +1364,8 @@ static void component() {
 
 static void checks() {
     // The first round makes the reports, which stay
-    for (auto test : {starts, conditions, triggers, blends, pipelines, games, unloading, looks, faces, component}) test();
-    for (auto test : {starts, conditions, triggers, blends, pipelines, games, unloading, looks, faces, component}) balanced(test);
+    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, speeds, games, unloading, looks, faces, lips, component}) test();
+    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, speeds, games, unloading, looks, faces, lips, component}) balanced(test);
     std::printf("animation graphs ran\n");
 }
 }

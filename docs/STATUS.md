@@ -2,7 +2,7 @@
 
 What works, what does not, and how sure we are. State of 2026-12-31, on Windows. Plans are in [ROADMAP.md](ROADMAP.md), the next tasks in [NEXT_STEPS.md](../NEXT_STEPS.md).
 
-In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; the level's sequencer graphs run, with briefings, videos and a first version of conversations, and cinematics with their camera, people, objects and sound, but without faces. There are no enemies, weapons, missions that progress or saved games.
+In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; the level's sequencer graphs run, with briefings, videos and a first version of conversations, and cinematics with their camera, people, objects, sound, voices and subtitles. There are no enemies, weapons, missions that progress or saved games.
 
 * **Works**: does what is described and was checked, with tests or in an installed level.
 * **Partly**: useful, but with known gaps.
@@ -14,8 +14,8 @@ In short: this is an engine you can start, choose New Game in and walk through a
 
 | Platform | State | Notes |
 |---|---|---|
-| Windows 64-bit | Works | Native data structures and miniaudio. All 42 configured engine tests pass |
-| Windows 32-bit | Works | The reference. Uses game data in place, FMOD or miniaudio. All 44 configured engine tests pass |
+| Windows 64-bit | Works | Native data structures and miniaudio. All 46 configured engine tests pass with DX11 probes enabled |
+| Windows 32-bit | Works | The reference. Uses game data in place, FMOD or miniaudio. All 48 configured engine tests pass with DX11 probes enabled |
 | Linux 32-bit (DXVK) | Unknown | From the original project. Not built since the changes here |
 | Linux 64-bit, ARM64 | Missing | Some audio code and tests were compiled, never run |
 | macOS arm64 (DXMT) | Partly | The first level, menus, input, sound and videos work without Wine. No mouse buttons in the game, see [MACOS](MACOS.md) |
@@ -53,9 +53,9 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Sensors and trigger volumes | Partly | See the player and objects, not enemies or bodies |
 | Object states and timed updates | Partly | Some object animation graphs run; many effects and actions are skipped and reported |
 | Body of the player | Missing | Hidden, no animation |
-| Characters | Partly | Calm animation graphs run so people stand and breathe, and they look at a player who comes near. Those who have lines answer when addressed with Use, with moving faces. They do not walk or fight |
+| Characters | Partly | Calm animation graphs run so people stand and breathe, and they look at a player who comes near. Those who have lines answer when addressed with Use, with moving faces. They can walk over the navigation mesh and turn, but only a debug button sends them; not tried in the game ([MOVEMENT](MOVEMENT.md)). They do not fight |
 | Conversations with people | Untested | Lines, texts and answers are written and pass synthetic tests, but none was started in the game yet. Animations, moods, cameras, shops and social steps are missing |
-| Health and damage | Partly | The player and people have health as in retail, and falls and scripts can hurt them. Death of the player starts the level again; people don't fall down. Not tried in the game ([HEALTH](HEALTH.md)) |
+| Health and damage | Partly | The player and people have health as in retail, and falls and scripts can hurt them. Death of the player starts the level again; people fall over stiffly, without a ragdoll. Not tried in the game ([HEALTH](HEALTH.md)) |
 | Weapons, augmentations, hacking | Missing | The player starts with items and upgrades, but they have no effect. Inventory and augmentations have debug windows only |
 | Briefings and commentary | Partly | Play with subtitles, F starts commentary if the option is on, arrow keys and Enter answer choices. Few steps are missing, and nobody has listened to them |
 | Objectives | Partly | Scripts can change them; U opens the authored missions movie with live assigned data and falls back to a debug journal on failure. Mouse selection switched details in a two-mission smoke check; keyboard selection is unfinished. No rewards, notifications or saved progression |
@@ -77,9 +77,9 @@ Details in [UI_PROGRESS](UI_PROGRESS.md).
 | Area | State | Notes |
 |---|---|---|
 | Main menu | Works | The retail menu in our own Flash player, without Scaleform. New Game and Exit work by keyboard and mouse |
-| Options | Partly | FOV, mouse sensitivity/inversion, volumes, subtitles and prompt/reticle visibility apply and persist per user. Other values are stored but lack consumers; most video options have no values |
+| Options | Partly | FOV, mouse sensitivity/inversion, volumes, subtitles, prompt/reticle visibility and DX11 brightness/contrast apply and persist per user. Brightness/contrast use an Icarus approximation, not a retail match. Other values are stored but lack consumers; most video options have no values |
 | Load, Tutorials, Credits, Making Of, key bindings | Missing | Nothing opens |
-| HUD and pause menu | Partly | Pause/resume, exit confirmations and return to title run on both widths. Use prompts follow the current target. Health is a plain number, since the health movie can't be sent a value; reticle values, target names, radar and shared popup services remain unfinished |
+| HUD and pause menu | Partly | Pause/resume, exit confirmations and return to title run on both widths. Use prompts follow the current target. The authored health movie receives live base and extra health; its unbound sample energy bar is hidden. Reticle values, target names, radar and shared popup services remain unfinished |
 | Computers, dialogs | Missing | Not integrated into the movie player |
 | Gamepad | Missing | Keyboard and mouse only, in the game too |
 
@@ -92,7 +92,7 @@ Details in [AUDIO](AUDIO.md).
 | Sound effects, music, streams | Partly | miniaudio matches FMOD in synthetic tests. Several sound node types do nothing, music does not fade |
 | Menu sounds | Partly | They start. Nobody has listened to them yet |
 | Level change | Partly | Scripts can load another level at a spawn point, hide the HUD, fade to black, and move or hold the player. Not tried in the game; the state of a level left is not kept ([SCRIPTS](SCRIPTS.md)) |
-| Cinematics | Partly | Those played in a level run their time, camera, people, objects and sound, and tell graphs and scripts about it: no faces, subtitles or player. None of this was tried in the game ([SCRIPTS](SCRIPTS.md)). Videos: boot AMD logo and opening sequencer USM play on DX11; ADX soundtrack channel 0 decodes and plays through XAudio2 on Windows and miniaudio elsewhere. Subtitles and other audio tracks are not implemented. See [VIDEO](VIDEO.md) |
+| Cinematics | Partly | Those played in a level run their time, camera, people, objects and sound, and tell graphs and scripts about it. Voices, their subtitles and faces are written but untested in the game. The player is not moved, and no key skips them ([SCRIPTS](SCRIPTS.md)). Videos: boot AMD logo and opening sequencer USM play on DX11; ADX soundtrack channel 0 decodes and plays through XAudio2 on Windows and miniaudio elsewhere. Subtitles and other audio tracks are not implemented. See [VIDEO](VIDEO.md) |
 
 ## Rust
 

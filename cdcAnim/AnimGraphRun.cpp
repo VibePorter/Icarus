@@ -12,6 +12,7 @@
 #include "AnimStateGraph.h"
 #include "AnimNodes/AnimFaceFxNode.h"
 #include "AnimNodes/AnimGraphFragmentNode.h"
+#include "AnimNodes/AnimMovementNode.h"
 #include "cdc/dtp/animation.h"
 #include "cdc/dtp/npcmovement.h"
 #include "cdc/dtp/objectbasedata.h"
@@ -433,7 +434,8 @@ IAnimGraphNode *AnimGraphRun::Fragment(const dtp::FragmentNode *fragment, const 
 	return fragment ? Add(std::make_unique<AnimGraphFragmentNode>(*this, *fragment, ref, dynamic)) : nullptr;
 }
 
-// It mixes the poses for walking, which the game chooses (0x76A8E0, 0x73FB00). Nobody walks here.
+// It mixes the poses for walking, which the game chooses (0x76A8E0, 0x73FB00). Here there are two,
+// for standing and walking straight on.
 IAnimGraphNode *AnimGraphRun::Standing() {
 	const AnimGraphChoice choice = host.Standing();
 	if (choice.animation < 0) {
@@ -441,10 +443,12 @@ IAnimGraphNode *AnimGraphRun::Standing() {
 		return nullptr;
 	}
 	auto *movement = Add(std::make_unique<AnimGraphFragmentNode>(*this, AnimAnswer {choice.animation, choice.list, 1}, choice.speed));
-	if (choice.pose < 0)
-		return movement;
-	auto *pose = Add(std::make_unique<AnimGraphFragmentNode>(*this, AnimAnswer {choice.pose, choice.poseList, 1}, 1.f));
-	return Add(std::make_unique<AnimStandingNode>(&component, pose, movement));
+	IAnimGraphNode *standing = movement;
+	if (choice.pose >= 0) {
+		auto *pose = Add(std::make_unique<AnimGraphFragmentNode>(*this, AnimAnswer {choice.pose, choice.poseList, 1}, 1.f));
+		standing = Add(std::make_unique<AnimStandingNode>(&component, pose, movement));
+	}
+	return Add(std::make_unique<AnimMovementNode>(*this, standing));
 }
 
 }

@@ -263,10 +263,10 @@ const dtp::AnimIdle *AnimGraph_Idle(const dtp::ObjectBaseData& data) {
 
 // 0x73F3D0. Every enabled set gets a score, and the first of the highest wins. A criterion that
 // fits anything doubles it, one that names the value makes it four times as high.
-AnimGraphChoice MovementStanding(const dtp::NpcMovement& movement, uint32_t aiState) {
+static const dtp::MovementSet *chooseSet(const dtp::NpcMovement& movement, uint32_t mode, uint32_t aiState) {
 	// What the criteria are compared with: the mode of movement (0x77E420, zero until the movement
 	// system first runs), the weapon in use (0x73F310, none here) and the AI state (0x7857B0)
-	const uint32_t values[3] {0, 0, aiState};
+	const uint32_t values[3] {mode, 0, aiState};
 	const dtp::MovementSet *best = nullptr;
 	uint32_t bestScore = 0, bestFirst = 0;
 	for (uint32_t i = 0; i < movement.numSets; ++i) {
@@ -290,6 +290,11 @@ AnimGraphChoice MovementStanding(const dtp::NpcMovement& movement, uint32_t aiSt
 		if (!best || score > bestScore || (score == bestScore && first > bestFirst))
 			best = &set, bestScore = score, bestFirst = first;
 	}
+	return best;
+}
+
+AnimGraphChoice MovementStanding(const dtp::NpcMovement& movement, uint32_t aiState) {
+	const dtp::MovementSet *best = chooseSet(movement, 0, aiState);
 	if (!best)
 		return {};
 	// The planner plays the idle animation while it stands (0x740B50, 0x7441C5). The start is the pose
@@ -304,6 +309,30 @@ AnimGraphChoice MovementStanding(const dtp::NpcMovement& movement, uint32_t aiSt
 		choice.pose = start.animation, choice.poseList = start.list;
 	}
 	return choice;
+}
+
+// 0x740250, 0x73EBF0. The modes 0 to 2 have the same set in all people that were looked at, 3 runs.
+AnimGraphChoice MovementWalking(const dtp::NpcMovement& movement, uint32_t aiState, float random) {
+	const dtp::MovementSet *set = chooseSet(movement, 0, aiState);
+	const dtp::MovementAnim *anim = nullptr;
+	if (set && set->loops && set->numLoops && set->loopKind == dtp::MovementSet::Weighted) {
+		auto *loops = static_cast<const dtp::MovementLoop*>(set->loops);
+		anim = &loops[0].anim;
+		float left = 0.f;
+		for (uint32_t i = 0; i < set->numLoops; ++i)
+			left += loops[i].weight;
+		left *= random;
+		for (uint32_t i = 0; i < set->numLoops; ++i)
+			if ((left -= loops[i].weight) <= 0.f) {
+				anim = &loops[i].anim;
+				break;
+			}
+	} else if (set && set->loops && set->loopKind == dtp::MovementSet::Directions) {
+		anim = static_cast<const dtp::MovementAnim*>(set->loops);
+	}
+	if (!anim || !anim->animation || *anim->animation == 0xFFFF)
+		return {};
+	return {*anim->animation, anim->list == 1};
 }
 
 AnimGraphChoice AnimGraph_Choose(const dtp::ObjectBaseData& data, AnimConditionCheck check, AnimGraphChoice standing) {

@@ -108,15 +108,7 @@ struct Person : Speaker { // referred to by the sounds that it starts
 		Instance *person = findPerson(id);
 		if (!person)
 			return next->Stop();
-		next->SetPosition(headOf(*person));
-		auto face = std::make_shared<FaceAnimation>();
-		if (next->face.empty() || !person->animComponentV2)
-			return;
-		if (!face->Parse(next->face.data(), next->face.size())) {
-			fprintf(stderr, "Bark: malformed movement of a face\n");
-			return;
-		}
-		person->animComponentV2->Speak(std::move(face), std::make_shared<SpeechClock>(next));
+		BARK_Speak(person, next);
 	}
 };
 
@@ -253,6 +245,24 @@ bool BARK_TalkTo(const Instance *player, VectorArg eyes, VectorArg direction) {
 	const bool handled = person && SEQUENCER_Talk(hit.instance, usual); // 0x6BBFA0
 	return (usual && BARK_Say(person, globalDatabase->barkPlayerInteract)) || handled;
 }
+
+void BARK_Speak(Instance *person, const std::shared_ptr<Speech>& speech, FacePlayer *player) {
+	speech->SetPosition(headOf(*person));
+	auto face = std::make_shared<FaceAnimation>();
+	if (speech->face.empty() || (!person->animComponentV2 && !player))
+		return;
+	if (!face->Parse(speech->face.data(), speech->face.size())) {
+		fprintf(stderr, "Bark: malformed movement of a face\n");
+		return;
+	}
+	auto clock = std::make_shared<SpeechClock>(speech);
+	if (person->animComponentV2)
+		person->animComponentV2->Speak(std::move(face), std::move(clock));
+	else
+		player->Start(std::move(face), std::move(clock));
+}
+
+void BARK_Follow(const Instance *person, Speech& speech) { speech.SetPosition(headOf(*person)); }
 
 void BARK_Update(float seconds) {
 	now += seconds;

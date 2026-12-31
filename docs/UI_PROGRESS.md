@@ -483,3 +483,211 @@ git diff --check  # passed
 The one- and two-mission smoke runs opened and closed their journals, and reported `Journal smoke: bound-key and Escape cycles passed`. No AddressSanitizer run was needed for these text layout and menu changes; no resource lifetime code was changed. Rust, Vulkan and Switch paths were not exercised.
 
 Again after merging it with the faces and the first level trace, on 2026-12-31: 39/39 CTests on x64 and 41/41 on Win32, the standalone tests under AddressSanitizer 36/36 and 38/38, and all 94 units of `tools/level_runs.py` with the same pictures on both widths. Both journal runs passed on both widths, and the details of the first mission were looked at in their pictures.
+
+## Live health HUD (2026-12-31)
+
+The engine now loads the authored health movie 87489 alongside the existing
+reticle layer. `HealthSystem` exposes read-only base, extra and maximum extra
+health. `EngineMenu::setHealth` sends those three values to the movie's
+`initHealth` method once and `SetHealth` when they change. It runs before the
+movie is drawn, so the authored sample value is never shown as player health.
+The existing plain number remains a fallback if the health movie fails to
+load, update or render. The movie's energy bar contains sample cells without a
+gameplay source; it is hidden explicitly. The health and reticle remain
+independent overlay players, not a complete shared HUD compositor.
+
+Inspection of the locally installed movie found the methods and counter at
+`_root.mainHealthBar_mc.healthBar_mc`. In an external diagnostic run, calling
+`initHealth(100,0,0)` then `SetHealth(25,0,0)` changed the visible counter from
+`100` to `025`; the energy clip stayed hidden for another 30 frames. Its
+picture was inspected outside the checkout. This establishes that the movie
+accepts live values, not the retail timing or full health bar behavior.
+
+MSVC 19.44, RelWithDebInfo, Ninja, Rust disabled. From the corresponding x64
+and x86 developer shells:
+
+```powershell
+cmake -S . -B <build-dir>/ui-health-engine64 -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DICARUS_TESTS=ON -DICARUS_DX11_PROBE=ON -DICARUS_RUST=OFF
+cmake --build <build-dir>/ui-health-engine64 --target dxhr movie_runtime movie_script health_checks -j 4
+ctest --test-dir <build-dir>/ui-health-engine64 -R "movie_runtime|movie_script|health" --output-on-failure
+# Repeat with <build-dir>/ui-health-engine86 in the x86 shell.
+# For the installed run, set BIGFILE to the owned archive and set
+# ICARUS_MENU_SMOKE=prompt, ICARUS_HEALTH_HUD_SMOKE=1,
+# ICARUS_AUDIO=silent, ICARUS_SETTINGS_FILE to an external profile.
+# For readback, set ICARUS_SCENE_CAPTURE to an external capture prefix.
+# Start dxhr.exe from its build directory with Start-Process -Wait -PassThru.
+```
+
+The focused tests passed 3/3 on each width. Installed prompt smoke runs exited
+0 on x64 and Win32, reported the health movie active with base `100`, extra
+`0`, maximum extra `100`, and completed the 90-world-frame prompt checks.
+External x64 and Win32 frame captures were inspected: the health counter
+appears at the upper left and the sample energy cells are absent. A 108x32
+pixel crop around the HUD at frame 140 was not byte-identical across widths
+(2068/3456 RGB pixels differed, maximum channel difference 27), so visual
+inspection does not establish exact readback equivalence. The movie still reports
+missing `IRegisterApiPathUpdate` and `IRegisterGlitchObject`; reticle targeting
+services are also missing. No manual damage/regeneration check or retail HUD
+comparison was performed. Captures, raw movie data and logs stayed outside
+the checkout.
+
+Full engine builds and suites passed after the change: 45/45 CTests on x64,
+47/47 on Win32. The DX11 standalone probes are included in those counts. The
+same three focused tests passed 3/3 under MSVC AddressSanitizer Debug on each
+width, without graphics hardware tests in those sanitizer runs:
+
+```powershell
+cmake --build <build-dir>/ui-health-engine64 -j 4
+ctest --test-dir <build-dir>/ui-health-engine64 -j 4 --output-on-failure
+# Repeat with <build-dir>/ui-health-engine86 in the x86 shell.
+cmake -S tests -B <build-dir>/ui-health-asan64 -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="/fsanitize=address /Zi"
+cmake --build <build-dir>/ui-health-asan64 --target movie_runtime movie_script health_checks -j 4
+ctest --test-dir <build-dir>/ui-health-asan64 -R "movie_runtime|movie_script|health" --output-on-failure
+# Repeat with <build-dir>/ui-health-asan86 in the x86 shell.
+git diff --check
+```
+
+No Vulkan engine path, Linux, ARM64 or Switch run was made for this HUD change.
+
+## DX11 brightness and contrast consumer (2026-12-31)
+
+The saved Options Brightness and Contrast values now affect the final DX11
+image after all engine draw lists and before Present. `DisplayAdjustment`
+copies the backbuffer into a temporary shader resource, draws a full-screen
+triangle back into it, and restores the DX11 bindings it changes. The copy is
+recreated on frame size or format changes; no swap-chain backbuffer is retained
+across resize. Default Brightness `0.05` and Contrast `0.5` skip the pass,
+preserving the original image and its cost.
+
+The transformation is an explicit Icarus approximation in normalized display
+RGB: `(source - 0.5) * (Contrast / 0.5) + 0.5 + Brightness - 0.05`, clamped to
+`[0, 1]`. Alpha is preserved. The retail transfer curve and color space have
+not been measured. The pass supports single-sample BGRA8/RGBA8 DX11 targets;
+unsupported targets report an error. On other builds, nondefault values are
+reported as unavailable. The UI slider and persistence code already existed.
+
+The work started from `057898b` in a separate `ui-brightness-contrast` worktree,
+then the branch advanced to `1ed263b` after the main repository gained the
+video, cinematic, health and movement changes. Only one conflict in the main
+loop's smoke-mode variables needed resolution. No other worktree was edited.
+
+The focused WARP test uses original synthetic 2x2 pixels to check neutral byte
+identity, changed RGB with unchanged alpha, invalid input and restored render
+target/viewport. A replacement 3x1 target checks recreation after resize. It
+passed on x64 and Win32. Both engine widths initially
+passed installed idle-menu runs with neutral and adjusted isolated profiles.
+Within one frame, neutral before/after hashes were
+`f8be4241e9278f4e`/`f8be4241e9278f4e`. Brightness `0.1`, Contrast `0.8`
+gave `f8be4241e9278f4e`/`6a28a90da6986eb4`. The same pair appeared on
+both widths. Profiles, build products, logs and any captures stayed outside
+the checkout. These checks show that saved values reach DX11 output; they do
+not compare picture quality with retail.
+
+MSVC 19.44, RelWithDebInfo, Ninja, Rust disabled. Commands for each width,
+using the corresponding `VsDevCmd.bat -arch=amd64` or `-arch=x86` shell:
+
+```powershell
+cmake -S tests -B <build-dir>/ui-contrast-tests64 -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DICARUS_DX11_PROBE=ON
+cmake --build <build-dir>/ui-contrast-tests64 --target display_adjust -j 3
+ctest --test-dir <build-dir>/ui-contrast-tests64 -R display_adjust --output-on-failure
+cmake -S . -B <build-dir>/ui-contrast-engine64 -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DICARUS_TESTS=ON -DICARUS_DX11_PROBE=ON -DICARUS_RUST=OFF
+cmake --build <build-dir>/ui-contrast-engine64 -j 3
+ctest --test-dir <build-dir>/ui-contrast-engine64 -j 3 --output-on-failure
+# Repeat with tests86/engine86 from the x86 developer shell.
+# For the installed menu run, set BIGFILE, ICARUS_MENU_SMOKE=idle,
+# ICARUS_DISPLAY_SMOKE=1, ICARUS_AUDIO=silent, and ICARUS_SETTINGS_FILE
+# to each isolated neutral and adjusted profile before starting dxhr.exe.
+```
+
+On `1ed263b`, full engine and standalone builds and CTests passed: 46/46 on
+x64 and 48/48 on Win32 in each build tree. Commands were the engine commands
+above and `cmake --build <build-dir>/ui-contrast-tests64 -j 3` followed by
+`ctest --test-dir <build-dir>/ui-contrast-tests64 -j 3 --output-on-failure`,
+repeated with `tests86` from the x86 shell. The installed idle-menu runs also
+passed on both widths. Neutral paired frame hashes were
+`336d3d7a99606a3f`/`336d3d7a99606a3f`; with Brightness `0.1` and Contrast
+`0.8`, they were `336d3d7a99606a3f`/`d9e9dd8a67a84bce`. The pair matched
+across widths. The older hashes above are from the earlier base and are not
+expected to match these after the intervening engine changes.
+
+MSVC AddressSanitizer Debug builds of `display_adjust` passed 1/1 on x64 and
+1/1 on Win32. For each corresponding developer shell:
+
+```powershell
+cmake -S tests -B <build-dir>/ui-contrast-asan64 -G Ninja -DCMAKE_BUILD_TYPE=Debug -DICARUS_DX11_PROBE=ON -DCMAKE_CXX_FLAGS="/fsanitize=address /Zi"
+cmake --build <build-dir>/ui-contrast-asan64 --target display_adjust -j 2
+ctest --test-dir <build-dir>/ui-contrast-asan64 -R display_adjust --output-on-failure
+# Repeat with asan86 from the x86 developer shell.
+$env:CARGO_TARGET_DIR = '<build-dir>/ui-contrast-cargo'
+cd rust
+cargo run --locked -p icarus-vulkan -- --require-validation
+```
+
+The standalone Vulkan probe passed its five synthetic cases with Khronos
+validation enabled. It does not exercise this DX11 UI effect or establish
+Vulkan engine integration. Manual viewing, Linux, ARM64, Switch and a retail
+color comparison remain unverified.
+
+## Combined UI changes in the main checkout (2026-12-31)
+
+The staged health HUD work from `ui-health-hud` and brightness/contrast work
+from `ui-brightness-contrast` were applied to main at `648ae70`. Their source
+changes did not conflict. README, STATUS, NEXT_STEPS and this topic file were
+combined so they describe both consumers. The unrelated untracked files in
+main and the two source worktrees were left alone.
+
+Reviewed again on top of the hands and faces of cinematics (`721caee`): 46/46
+CTests on x64 and 48/48 on Win32, and under AddressSanitizer 42/42 and 44/44
+plus `display_adjust` on both widths. The game was not started for this. The
+health movie rounds down: 99.97 shows as `099`, and 0.4 as `000`.
+
+MSVC 19.44, RelWithDebInfo, Ninja, Rust disabled for the engine. Combined
+standalone focused builds and CTests passed 4/4 on x64 and 4/4 on Win32
+(`display_adjust`, `movie_runtime`, `movie_script`, `health`). Both combined
+`dxhr` executables linked. Installed idle-menu runs with isolated neutral
+profiles exited 0 on both widths. Their paired frame hashes were
+`336d3d7a99606a3f`/`336d3d7a99606a3f`. With Brightness `0.1` and Contrast
+`0.8`, both widths produced
+`336d3d7a99606a3f`/`d9e9dd8a67a84bce`. Installed prompt runs exited 0 on
+both widths, completed 90 world frames and reported the health movie active
+with base `100`, extra `0`, maximum extra `100`.
+
+AddressSanitizer Debug focused checks passed on both widths: 3/3 movie and
+health tests, and a separate 1/1 WARP display adjustment test. The tests
+must run from the corresponding MSVC developer shell; a rerun without that
+environment stalled and was stopped, then all checks passed with the proper
+environment. The unchanged standalone Vulkan probe passed its five synthetic
+cases with Khronos validation enabled. This does not test a Vulkan engine UI.
+
+```powershell
+cmake -S tests -B <build-dir>/ui-integration-tests64 -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DICARUS_DX11_PROBE=ON
+cmake --build <build-dir>/ui-integration-tests64 --target display_adjust movie_runtime movie_script health_checks -j 4
+ctest --test-dir <build-dir>/ui-integration-tests64 -R "display_adjust|movie_runtime|movie_script|health" --output-on-failure
+cmake -S . -B <build-dir>/ui-integration-engine64 -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DICARUS_TESTS=ON -DICARUS_DX11_PROBE=ON -DICARUS_RUST=OFF
+cmake --build <build-dir>/ui-integration-engine64 --target dxhr -j 4
+# Repeat with tests86/engine86 from the x86 developer shell.
+# For installed checks, set BIGFILE to the owned archive, ICARUS_AUDIO=silent,
+# and ICARUS_SETTINGS_FILE to an isolated profile. Set ICARUS_MENU_SMOKE=idle
+# and ICARUS_DISPLAY_SMOKE=1 for paired frame readback; use
+# ICARUS_MENU_SMOKE=prompt and ICARUS_HEALTH_HUD_SMOKE=1 for the health run.
+cmake -S tests -B <build-dir>/ui-integration-asan64 -G Ninja -DCMAKE_BUILD_TYPE=Debug -DICARUS_DX11_PROBE=ON -DCMAKE_CXX_FLAGS="/fsanitize=address /Zi"
+cmake --build <build-dir>/ui-integration-asan64 --target display_adjust movie_runtime movie_script health_checks -j 3
+ctest --test-dir <build-dir>/ui-integration-asan64 -R "movie_runtime|movie_script|health" --output-on-failure
+ctest --test-dir <build-dir>/ui-integration-asan64 -R display_adjust --output-on-failure
+# Repeat with asan86 from the x86 developer shell.
+$env:CARGO_TARGET_DIR = '<build-dir>/ui-contrast-cargo'
+cd rust
+cargo run --locked -p icarus-vulkan -- --require-validation
+```
+
+Full integrated engine suites passed 46/46 on x64 and 48/48 on Win32 with
+`cmake --build <build-dir>/ui-integration-engine64 -j 4` then
+`ctest --test-dir <build-dir>/ui-integration-engine64 -j 4 --output-on-failure`,
+repeated for `engine86` from the x86 shell. Full standalone suites passed
+46/46 on x64 and 48/48 on Win32 with
+`cmake --build <build-dir>/ui-integration-tests64 -j 4` then
+`ctest --test-dir <build-dir>/ui-integration-tests64 -j 4 --output-on-failure`,
+repeated for `tests86` from the x86 shell. Adjusted prompt runs also exited 0
+on both widths, reported the live health movie and changed the paired menu
+frame to the same adjusted checksum above. Manual damage and regeneration,
+retail color and HUD comparison, Linux, ARM64 and Switch remain unverified.

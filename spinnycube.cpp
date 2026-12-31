@@ -70,6 +70,7 @@
 #include "game/ui/Scaleform/ScaleformManager.h"
 #include "game/ui/Scaleform/ScaleformMovieInstance.h"
 #if ENABLE_IMGUI
+#include "game/ui/DisplayAdjustment.h"
 #include "game/ui/Movie/EngineMenu.h"
 #include "game/ui/ObjectivesView.h"
 #include "game/ui/Movie/SettingsStore.h"
@@ -144,6 +145,7 @@
 #include "cdcSound/srmusic.h"
 #include "cdcCollide/Walk.h"
 #include "cdcWorld/CollisionWorld.h"
+#include "game/Actor/MovementUpdate.h"
 #include "cdcWorld/GameTracker.h"
 #include "cdcWorld/Inspector.h"
 #include "cdcWorld/Instance.h"
@@ -1275,6 +1277,8 @@ int spinnyCube(HWND window,
     const bool automatic=std::getenv("ICARUS_SCENE_SMOKE")||std::getenv("ICARUS_SCENE_CYCLES")||std::getenv("ICARUS_MENU_SMOKE");
     if((!automatic||std::getenv("ICARUS_SETTINGS_FILE"))&&!settingsStore.load(icarus::movie::SettingsStore::defaultPath()))std::fprintf(stderr,"Settings load: %s\n",settingsStore.error.c_str());
     auto& settings=settingsStore.values;
+	icarus::ui::DisplayAdjustment displayAdjustment;
+	bool displayAdjustmentFailed = false;
 	bool gamePaused = false;
 	float deadSeconds = 0.f; // since the player died
 	const char *menuSmoke = std::getenv("ICARUS_MENU_SMOKE");
@@ -1292,6 +1296,7 @@ int spinnyCube(HWND window,
 	const bool traceViaEnabled=traceVia&&std::sscanf(traceVia,"%f,%f%c",&traceViaX,&traceViaY,&traceExtra)==2&&std::isfinite(traceViaX)&&std::isfinite(traceViaY);
 	if(traceVia&&(!traceWalkEnabled||!traceViaEnabled)){std::fprintf(stderr,"ICARUS_FIRST_LEVEL_WALK_VIA requires WALK_TO and finite x,y\n");return 2;}
 	bool traceWalkReached=false,traceViaReached=false;
+	const bool displaySmoke = menuSmoke && std::getenv("ICARUS_DISPLAY_SMOKE");
 	bool promptFound=false,promptLost=false;
     const bool journalSmoke=menuSmoke&&!std::strcmp(menuSmoke,"objectives");
     unsigned journalFrames=0,journalRounds=0;
@@ -1307,7 +1312,9 @@ int spinnyCube(HWND window,
 	std::unique_ptr<icarus::movie::EngineMenu> pauseMovie;
 	std::unique_ptr<icarus::movie::EngineMenu> objectivesMovie;
 	std::unique_ptr<icarus::movie::EngineMenu> hudReticle;
+	std::unique_ptr<icarus::movie::EngineMenu> hudHealth;
 	bool hudAttempted=false;
+	bool healthHudReported=false;
     bool objectivesOpen=false,objectivesFallback=false,objectivesPreviousMouseLook=true;
     icarus::ui::ObjectivesView objectivesView;
 	if (mainMenuActive) movieMenu->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings);
@@ -1456,7 +1463,7 @@ int spinnyCube(HWND window,
             if(auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr)player->TakeEquipment();
             mouseLook=false;mouseKeyboard->setCursorGrab(false);
 #if ENABLE_IMGUI
-            pauseMovie.reset();objectivesMovie.reset();objectivesFallback=false;hudReticle.reset();hudAttempted=false;objectivesOpen=false;objectivesView.reset();
+            pauseMovie.reset();objectivesMovie.reset();objectivesFallback=false;hudReticle.reset();hudHealth.reset();hudAttempted=false;healthHudReported=false;objectivesOpen=false;objectivesView.reset();
             selectedMission=nullptr;
             movieMenu=std::make_unique<icarus::movie::EngineMenu>();
             if(!movieMenu->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings)){exitCode=1;goto end;}
@@ -1964,6 +1971,7 @@ int spinnyCube(HWND window,
 			UpdateTriggerVolumes(player ? player->instance : nullptr, feet);
 			BARK_Update(gameTrackerX.seconds);
 			UpdateLookAtPlayer(player ? player->instance : nullptr, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, camera.cameraPosition, gameTrackerX.seconds);
+			MOVEMENT_Update(player && player->instance, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, gameTrackerX.seconds);
 		}
 
 		cdc::G2Instance_UpdateAllAnimComponents(gameTrackerX.seconds * 30.f);
@@ -2743,12 +2751,24 @@ int spinnyCube(HWND window,
             if(!hudAttempted){
                 hudAttempted=true;hudReticle=std::make_unique<icarus::movie::EngineMenu>();
                 if(!hudReticle->initialize(renderDevice->getD3DDeviceContext(),false,87499,&settings))hudReticle.reset();
+                hudHealth=std::make_unique<icarus::movie::EngineMenu>();
+                if(!hudHealth->initialize(renderDevice->getD3DDeviceContext(),false,87489,&settings))hudHealth.reset();
             }
-            // The health movie shows an authored sample value of 100, and nothing can send it the real one yet
             if(const auto* health=HEALTH_Of(PlayerPair::s_pair?PlayerPair::s_pair->getPlayer()->instance:nullptr);health&&!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()){
-                char text[32];std::snprintf(text,sizeof(text),"Health %d",int(std::ceil(health->Total())));
-                const auto* view=ImGui::GetMainViewport();
-                ImGui::GetBackgroundDrawList()->AddText({view->WorkPos.x+30,view->WorkPos.y+view->WorkSize.y-50},health->IsLow()?IM_COL32(255,90,60,255):IM_COL32(255,200,90,255),text);
+                bool movieShown=false;
+                if(hudHealth&&hudHealth->setHealth(health->Base(),health->Extra(),health->MaxExtra())){
+                    hudHealth->draw(frameSeconds);
+                    movieShown=hudHealth->active();
+                    if(movieShown&&!healthHudReported&&std::getenv("ICARUS_HEALTH_HUD_SMOKE")){
+                        std::fprintf(stderr,"Health HUD: movie active with base=%.1f extra=%.1f max_extra=%.1f\n",health->Base(),health->Extra(),health->MaxExtra());
+                        healthHudReported=true;
+                    }
+                }
+                if(!movieShown){
+                    char text[32];std::snprintf(text,sizeof(text),"Health %d",int(std::ceil(health->Total())));
+                    const auto* view=ImGui::GetMainViewport();
+                    ImGui::GetBackgroundDrawList()->AddText({view->WorkPos.x+30,view->WorkPos.y+view->WorkSize.y-50},health->IsLow()?IM_COL32(255,90,60,255):IM_COL32(255,200,90,255),text);
+                }
             }
             if(!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
         }
@@ -3154,6 +3174,15 @@ int spinnyCube(HWND window,
 				ImGui::SameLine();
 				if (ImGui::Button("Kill")) HEALTH_Kill(uiact.selectedInstance, HealthSystem::PlainKill);
 			}
+			if (uiact.selectedInstance->objectFamilyId == 0x53) {
+				const cdc::Vector3 feet = camera.getFeet();
+				const cdc::Vector here {feet.x, feet.y, feet.z, 0.f};
+				if (ImGui::Button("Walk to me")) MOVEMENT_WalkTo(uiact.selectedInstance, here);
+				ImGui::SameLine();
+				if (ImGui::Button("Turn to me")) MOVEMENT_TurnTo(uiact.selectedInstance, here);
+				ImGui::SameLine();
+				if (ImGui::Button("Stop")) MOVEMENT_Stop(uiact.selectedInstance);
+			}
 			buildUI(uiact, uiact.selectedInstance);
 			ImGui::End();
 			if (!showWindow)
@@ -3556,6 +3585,24 @@ int spinnyCube(HWND window,
 
 		icarus::video::draw();
 		renderDevice->drawRenderLists();
+		if (displaySmoke && menuFrames == 59 &&
+		    !reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), 900)) {
+			exitCode = 1; goto end;
+		}
+#if ENABLE_IMGUI
+		if (!displayAdjustmentFailed) {
+			std::string adjustmentError;
+			if (!displayAdjustment.apply(baseDevice, baseDeviceContext, renderContext->frameBuffer,
+			                             settings.value("Brightness"), settings.value("Contrast"), adjustmentError)) {
+				std::fprintf(stderr, "Display adjustment: %s\n", adjustmentError.c_str());
+				displayAdjustmentFailed = true;
+			}
+		}
+#endif
+		if (displaySmoke && menuFrames == 59 &&
+		    !reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), 901)) {
+			exitCode = 1; goto end;
+		}
 		if (menuSmoke) {
 			++menuFrames;
 #if ENABLE_IMGUI

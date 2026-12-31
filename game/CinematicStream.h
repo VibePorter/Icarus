@@ -46,7 +46,7 @@ public:
 		int32_t object;
 		int32_t section; // of an uber object, or -1
 		uint32_t bones, channel;
-		std::vector<cdc::Matrix> bind; // for each bone
+		std::vector<cdc::Matrix> bind; // for each bone, from the model to the bone
 		int32_t endUnit = 0; // the one of the anchor that `end` is relative to, or another number if it is absolute
 		CinematicPlace end {};
 		bool hasEnd = false;

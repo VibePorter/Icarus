@@ -6,10 +6,13 @@
 #include <vector>
 #include "cdcMath/Math.h"
 
+struct Segment;
+
 namespace cdc {
 
 struct AnimSegment;
 struct BoneSet;
+struct Object;
 
 // Faces that speak. A person has an actor: its face bones, and for each shape of the mouth how far
 // they move. The stream of a voice has the curves that say how much of each shape there is at a
@@ -64,6 +67,12 @@ void FaceActor_GetPose(const FaceActor& actor, const std::vector<float>& values,
 // Blends it over a pose. A bone is left as it is if the set has no weight for it. 0x4665A0
 void FaceActor_Blend(const FaceActor& actor, const std::vector<FaceBonePose>& face, float weight, const BoneSet *bones,
 	AnimSegment *segments, uint32_t numSegments);
+// The bones that a voice moves where something else already moves the rest of the face, like a cinematic. 0x45ECA1
+const BoneSet *FaceActor_Lips(const Object& object);
+// Replaces the pose of these bones in finished matrices, and takes along what hangs on them. The matrices must not
+// be scaled. `segments` are those of the model. 0x45EC30
+void FaceActor_Replace(const FaceActor& actor, const std::vector<FaceBonePose>& face, const BoneSet *bones,
+	const Segment *segments, uint32_t numSegments, Matrix *matrices);
 
 // Tells how far a sound is
 class FaceClock {
