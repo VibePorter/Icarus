@@ -1,25 +1,10 @@
 #include <algorithm>
-#include <cstring>
 #include "Cinematic.h"
 #include "cdcResource/SequencerData.h"
 
 using Graph = cdc::SequencerGraph;
 
 Cinematics *g_cinematics = nullptr;
-
-bool CinematicHeader::Read(const char *data, size_t size) {
-	frames = 0;
-	if (!data || size < bytes)
-		return false;
-	uint32_t segment[8]; // type and size of the first segment, then its data
-	std::memcpy(segment, data + 0x800, sizeof(segment));
-	// The segment begins with a name, a version, the size of the description of everybody in it, and the
-	// number of frames
-	if (segment[0] != 1 || segment[1] < 16 || segment[4] != 0x43494E45 || segment[5] != 13 || segment[7] < 2)
-		return false;
-	frames = segment[7];
-	return true;
-}
 
 const Cinematics::Cinematic *Cinematics::Find(CinematicId id) const {
 	const auto it = std::find_if(loaded.begin(), loaded.end(), [&](auto& c) { return c.id == id; });

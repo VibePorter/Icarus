@@ -361,16 +361,25 @@ In `det_sarifhq_rail_tutorial` all eight graphs of the level start, and all 240 
 
 ### Cinematics
 
-A graph names a cinematic by its index in the list of a level (`UnitData` 0x6C and 0x78) and the id of that level. The file is `art\cinematics\cinstream\<name>.mul`: sound, and cinematic segments. The first segment has the magic number `CINE`, version 13, the number of frames, and who takes part. The others have one frame each: its number from 1, compressed channels, and a text that retail reads but does not show. The last one has the number -1. All 61 files that were checked are like that.
+A graph names a cinematic by its index in the list of a level (`UnitData` 0x6C and 0x78) and the id of that level. The file is `art\cinematics\cinstream\<name>.mul`: sound, and cinematic segments. The first segment has the magic number `CINE`, version 13, the number of frames, and who takes part. The first frame follows in the same segment, and each other segment has one: its number from 0, compressed channels, and a text that retail reads but does not show. The last one has the number -1. All 61 installed files are like that.
 
-`game/Cinematic.cpp` runs only the time, at 30 frames per second, and tells graphs about it: started, each frame, ended, skipped (ended follows), and loaded, which graphs ask for. A stop also sends ended. At most eight are loaded, as in retail. Scripts use the same ones, with the waits for the start, a time, a time before the end, and the end.
+`game/Cinematic.cpp` runs the time, at 30 frames per second, and tells graphs about it: started, each frame, ended, skipped (ended follows), and loaded, which graphs ask for. A stop also sends ended. At most eight are loaded, as in retail. Scripts use the same ones, with the waits for the start, a time, a time before the end, and the end.
 
-* Nothing is seen or heard: no people, objects, camera or sound. Each start says so on the console. The player is not held and can walk around meanwhile.
+`game/CinematicStream.cpp` reads the frames in parts of 256 KB. A channel is a number per frame, with a count of frames in which it always or never changes. The description gives channels to anchors (9: scale, Euler angles, position), people and objects (3, and 14 for each bone, and more for faces), cameras (16 or more) and events.
+
+* Camera: the first one whose channel 10 has bit 2, or else the first. It is blended between two frames, unless bit 0 of the next one says that it jumps. It looks along its negative z axis with y up. Channel 9 is the horizontal field of view in radians, for at most 16:9.
+* Place: everything moves with an anchor, an object of the level. The root of `<name>.drm` has the list of ids that the description refers to. Without a loaded anchor the coordinates of the file are used. In the opening level both differ by less than one unit.
+* `spinnycube.cpp` draws and hears from this camera. Until it ends the player can't walk, look or use anything. In retail the graphs decide that, and retail can also move the player to where the cinematic leaves them; here they stay where they were.
+* Not done: jumps that retail finds by their size, the limits of its camera, focus (channel 17), and the other channels of the camera.
+
+Differences from retail and gaps:
+
+* No people, objects or sound. Each start says so on the console. The player can walk around during a cinematic without a camera.
 * Retail takes the time from the sound, here it is the time of the game.
 * Commands 2 and 6 are about what is shown and do nothing. Command 5, somebody else in a role, is reported. So the script functions 8 and 9 do nothing.
 * Files are read at once, so one is ready as soon as it is loaded.
 * After a long update the last frame still comes before the end, so no graph misses a frame it waits for.
 
-Tests: `cinematic` (time, events and header), and more in `sequencer`, `level` and `values`. CTest: 43/43 x64 and 45/45 Win32 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off). AddressSanitizer: 40/40 and 42/42. In an offline check of 467 retail graphs every cinematic is in its table, and the eight frames that the opening level waits for are all reached. The game itself was not run.
+Tests: `cinematic` (time, events, frames, camera, place, malformed files), and more in `sequencer`, `level` and `values`. CTest: 43/43 x64 and 45/45 Win32 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off). AddressSanitizer: 40/40 and 42/42. In an offline check of 467 retail graphs every cinematic is in its table, and the eight frames that the opening level waits for are all reached. The reader decodes all 61 installed files to their end, 30 of them with a camera, and agrees with a separate decoder in Python on the first camera frame of the three opening cinematics that have one. The camera looks at the people there. The game itself was not run, so the loading of the list of ids and the drawing were only compiled.
 
 Tests: `sequencer` (reader, malformed data and runner), and more in `level`, `natives` and `values`. CTest: 40/40 x64 and 42/42 Win32. AddressSanitizer: 37/37 and 39/39. `tools/level_runs.py`, one cycle: 82 of 94 on both widths, the other 12 have an empty picture as before. The graph steps of the New Game trace, standing and walking, are the same on both widths. Not run after this change: two load cycles, the menu modes, and a comparison with retail.

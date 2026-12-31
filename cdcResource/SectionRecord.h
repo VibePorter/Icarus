@@ -130,6 +130,16 @@ struct SectionRecord {
         return drm::word(bytes + site);
     }
 
+    // A copy of the words as in the file, for data without pointers. On x86 relocated ones are patched.
+    bool readWords(uint32_t section, std::vector<uint32_t>& out) const {
+        const auto* entry = get(section);
+        auto* bytes = entry ? static_cast<const char*>(entry->base()) : nullptr;
+        if (!bytes) return false;
+        out.resize(entry->size / 4);
+        for (uint32_t i = 0; i < out.size(); ++i) out[i] = drm::word(bytes + i * 4);
+        return true;
+    }
+
     // Database layout: little-endian count followed by 32-bit IDs. Allow
     // plain IDs and kind-2 handle fixups. Publish only a complete list.
     bool readIds(uint32_t section, std::vector<uint32_t>& out) const {

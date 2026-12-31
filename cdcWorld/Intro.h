@@ -3,8 +3,11 @@
 
 namespace dtp { struct Intro; }
 
+namespace cdc { struct Level; }
+
 namespace IntroManager {
 
+dtp::Intro *FindIntro(cdc::Level *level, int32_t introUniqueID);
 dtp::Intro *FindIntroUniqueID(int32_t, int32_t*);
 
 }

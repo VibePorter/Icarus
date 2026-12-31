@@ -156,6 +156,10 @@ bool ResolveObject::readRootIds(std::vector<uint32_t>& ids) const {
 	return m_pRecord && m_pRecord->readIds(rootSection, ids);
 }
 
+bool ResolveObject::readRootWords(std::vector<uint32_t>& words) const {
+	return m_pRecord && m_pRecord->readWords(rootSection, words);
+}
+
 std::optional<uintptr_t> ResolveObject::pointerAt(uint32_t section, uint32_t site) const {
 	return m_pRecord ? m_pRecord->pointerAt(section, site) : std::nullopt;
 }

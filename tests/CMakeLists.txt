@@ -204,7 +204,7 @@ if(ICARUS_TESTS)
     add_executable(conversation_checks conversation.cpp ../3rdParty/miniz/miniz.c ../cdcResource/ConversationData.cpp ../game/Conversation.cpp
         ../cdcResource/GenericSection.cpp)
     # The time of cinematics and what they tell
-    add_executable(cinematic_checks cinematic.cpp ../game/Cinematic.cpp)
+    add_executable(cinematic_checks cinematic.cpp ../game/Cinematic.cpp ../game/CinematicStream.cpp ../cdcMath/Math.cpp)
     add_executable(intro_checks intro.cpp ../3rdParty/miniz/miniz.c ../cdcWorld/IntroExtraDataConvert.cpp ../cdcResource/GenericSection.cpp)
     # The engine's cell group searches what the converter builds.
     add_executable(scene_checks scene.cpp ../3rdParty/miniz/miniz.c ../cdcScene/SceneConvert.cpp

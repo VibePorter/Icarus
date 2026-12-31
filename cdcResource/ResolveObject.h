@@ -63,6 +63,7 @@ public:
 
 	void *getRootWrapped();
 	bool readRootIds(std::vector<uint32_t>& ids) const;
+	bool readRootWords(std::vector<uint32_t>& words) const;
 	std::optional<uintptr_t> pointerAt(uint32_t section, uint32_t site) const;
 	bool failed = false;
 	bool dependsOn(ResolveObject* other);

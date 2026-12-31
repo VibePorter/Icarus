@@ -23,6 +23,7 @@ target_sources(dxhr PRIVATE
 	PlayerAugmentations.cpp
 	BriefingUpdate.cpp
 	Cinematic.cpp
+	CinematicStream.cpp
 	CinematicUpdate.cpp
 	Conversation.cpp
 	Sequencer.cpp

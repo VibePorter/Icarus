@@ -6,8 +6,8 @@
 // The timing of cinematics, like the 32-bit DXHRDC.exe (slots 0x604320, one that plays 0x481180).
 //
 // A level lists the names of its cinematics. Each is a .mul file with sound and, for each frame, where
-// people, objects and the camera are. This runs their time and tells what happens. Nothing of them is
-// shown or heard yet.
+// people, objects and the camera are. This runs their time and tells what happens. CinematicStream.h
+// reads the files.
 
 struct CinematicId {
 	uint32_t index = 0; // in the list of the level
@@ -15,18 +15,11 @@ struct CinematicId {
 	bool operator==(const CinematicId& other) const { return index == other.index && unit == other.unit; }
 };
 
-// Frames in the file are numbered from 1. One more, the last, only says that it is over.
-struct CinematicHeader {
-	// From the start of the file until where the number of frames is
-	static constexpr size_t bytes = 0x820;
-	uint32_t frames = 0; // with the last one
-	bool Read(const char *data, size_t size);
-};
-
 class CinematicHost {
 public:
 	virtual ~CinematicHost() = default;
-	virtual bool Open(CinematicId id, uint32_t& frames) = 0; // false if there is none
+	// False if there is none. Frames are numbered from 1. One more, the last, only says that it is over
+	virtual bool Open(CinematicId id, uint32_t& frames) = 0;
 	virtual void Started(CinematicId id) = 0;
 	virtual bool UnitLoaded(uint16_t unit) = 0;
 	// `event` is a CinematicEvent of a sequencer graph. It must not start or stop any

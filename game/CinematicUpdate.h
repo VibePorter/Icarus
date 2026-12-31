@@ -1,5 +1,9 @@
 #pragma once
+#include "CinematicStream.h"
 
 // The cinematics of the game, see Cinematic.h. Graphs and scripts use them through g_cinematics.
 void CINEMATIC_Update(float seconds);
 void CINEMATIC_Destroy();
+
+// Where the camera of a cinematic is, null if none has one now
+const CinematicView *CINEMATIC_GetView();

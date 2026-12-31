@@ -62,7 +62,7 @@ The player can use uber objects: look at one from close by and press the action 
 * gamebase 41 (is the game being saved or loaded) returns false, because that does not exist here. actorplayer 44 says whether a [briefing](SCRIPTS.md#briefings-2026-12-31) is running. Each door asks for both before it can be used.
 * instance 7 to 10 and 17, anchor 0 and 2, modelmarker 0 and 1, playerref 4 and sound 0 to 6, 8 and 10 (game/script/game) work. Sounds follow the anchor they play at.
 * music 0, 2 and 3 (NtMusic.cpp) compare, play and stop. A song that already plays in its slot goes on. A missing song is reported.
-* cinematic values work, but only the time of a cinematic runs, with nothing seen or heard ([SCRIPTS](SCRIPTS.md)). A script that waits for one that does not start goes on after five seconds, as in retail.
+* cinematic values work, but of a cinematic only the time and the camera run, without people or sound ([SCRIPTS](SCRIPTS.md)). A script that waits for one that does not start goes on after five seconds, as in retail.
 
 Gaps:
 

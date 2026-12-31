@@ -53,6 +53,7 @@
 #include "game/LensFlareAndCoronaID.h"
 #include "game/LogicInput.h"
 #include "game/BriefingUpdate.h"
+#include "game/CinematicUpdate.h"
 #include "game/SequencerUpdate.h"
 #include "game/video/VideoPlayer.h"
 #include "game/ObjectiveManager.h"
@@ -1691,7 +1692,7 @@ int spinnyCube(HWND window,
 		cdc::Matrix bottleTranslate = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, modelTranslation.x, modelTranslation.y, modelTranslation.z, 1 };
 		cdc::Matrix lightScaleTranslate = { lightRadius * 2.0f, 0, 0, 0, 0, lightRadius * 2.0f, 0, 0, 0, 0, lightRadius * 2.0f, 0, 1, 1, 1, 1 };
 
-		if (mouseLook) {
+		if (mouseLook && (mainMenuActive || !CINEMATIC_GetView())) {
 			if (false) {
 				camera.applyMouseDelta(
 					mouseKeyboard->state.deltaX,
@@ -1709,7 +1710,7 @@ int spinnyCube(HWND window,
 			if(std::hypot(dx,dy)<100.f){if(traceViaEnabled&&!traceViaReached){traceViaReached=true;std::fprintf(stderr,"First-level walk reached via x=%.1f y=%.1f frame=%u\n",feet.x,feet.y,menuWorldFrames);}else{traceWalkReached=true;std::fprintf(stderr,"First-level walk reached x=%.1f y=%.1f frame=%u\n",feet.x,feet.y,menuWorldFrames);}}
 			else{camera.cameraRotation.z=std::atan2(dx,-dy);forward=1;sideways=0;sprint=false;jump=false;}
 		}
-		if(gamePaused){forward=sideways=0;sprint=jump=false;}
+		if(gamePaused||(CINEMATIC_GetView()&&!mainMenuActive)){forward=sideways=0;sprint=jump=false;} // nobody walks unseen during a cinematic
 		if (camera.walks) {
 			camera.walk(forward, sideways, sprint, jump, gamePaused?0.f:frameSeconds);
 		} else {
@@ -1844,7 +1845,7 @@ int spinnyCube(HWND window,
 			// TODO: retail has other keys for the other inputs
 			const cdc::Vector direction {viewMatrix.m[0][2], viewMatrix.m[1][2], viewMatrix.m[2][2], 0.f};
 			UberObjectTarget target;
-            const bool found=settings.value("ShowPrompts")&&mouseLook&&!gamePaused&&!mainMenuActive&&UBEROBJECT_FindTarget(camera.cameraPosition,direction,target);
+            const bool found=settings.value("ShowPrompts")&&mouseLook&&!gamePaused&&!mainMenuActive&&!CINEMATIC_GetView()&&UBEROBJECT_FindTarget(camera.cameraPosition,direction,target);
 			if(firstLevelTrace&&startupUnit&&menuWorldFrames%60==0)std::fprintf(stderr,"First-level use-target frame=%u found=%d object=%x section=%u\n",menuWorldFrames,int(found),found?target.object:0,found?target.section:0);
 #if ENABLE_IMGUI
             const bool typing=io.WantCaptureKeyboard;
@@ -1871,7 +1872,7 @@ int spinnyCube(HWND window,
                 if(inputSystem.IsKeyPressed(cdc::Input_Action))UBEROBJECT_Use(target);
             }
             // Who is addressed answers. Retail has the same key for that
-            if(!found&&!typing&&mouseLook&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_Action)){
+            if(!found&&!typing&&!CINEMATIC_GetView()&&mouseLook&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_Action)){
                 auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr;
                 BARK_TalkTo(player?player->instance:nullptr,camera.cameraPosition,direction);
             }
@@ -1907,6 +1908,14 @@ int spinnyCube(HWND window,
 			tempRenderTarget->getRenderTexture11()->createRenderTargetView();
 		}
 
+		// Everything above depends on where the player looks, only what is seen and heard on the cinematic
+		cdc::Vector eyes = camera.cameraPosition;
+		if (const CinematicView *cinematic = mainMenuActive ? nullptr : CINEMATIC_GetView()) {
+			viewMatrix = cinematic->matrix;
+			eyes = cinematic->position;
+			renderViewport.fov = cinematic->VerticalFov(renderViewport.aspect);
+		}
+
 		renderDevice->resetRenderLists(1.f/60);
 		renderDevice->beginRenderList(nullptr);
 		cdc::OrthonormalInverse3x4(&renderViewport.viewMatrix, viewMatrix);
@@ -1919,7 +1928,7 @@ int spinnyCube(HWND window,
 		scene->viewMatrix = viewMatrix;
 
 		cdc::g_microphone.m_viewMatrix = viewMatrix;
-		cdc::g_microphone.m_position = camera.cameraPosition;
+		cdc::g_microphone.m_position = eyes;
 		cdc::SFXMARKER_ProcessAllMarkers();
 
 		cdc::CullingFrustum cullingFrustum;
