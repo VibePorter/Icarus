@@ -5,6 +5,7 @@ target_sources(dxhr PRIVATE
 	ObjectScreen.cpp
 	ScreenView.cpp
 	SectionMotion.cpp
+	SectionPlace.cpp
 	UberObject.cpp
 	UberObjectConvert.cpp
 	UberObjectState.cpp)

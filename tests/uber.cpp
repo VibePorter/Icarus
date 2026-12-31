@@ -1,6 +1,7 @@
 #include "render.h"
 #include "cdcObjects/ObjectScreen.h"
 #include "cdcObjects/SectionMotion.h"
+#include "cdcObjects/SectionPlace.h"
 #include "cdcObjects/UberObjectConvert.h"
 #include "cdcObjects/UberObjectState.h"
 #include "cdcObjects/UberObjectUse.h"
@@ -106,7 +107,7 @@ struct Writer {
             part.put(m, motion.bone), part.put(m + 4, motion.axis), part.put(m + 8, bits(motion.from)), part.put(m + 0xC, bits(motion.to));
             part.put(m + 0x10, bits(motion.speed)), part.put(m + 0x14, bits(motion.acceleration));
         });
-        if (s.attachedTo >= 0) part.put(at + 0xE8, 1), part.put(at + 0xEC, uint32_t(s.attachedTo));
+        if (s.attachedTo >= 0) part.put(at + 0xE8, 1), part.put(at + 0xEC, uint32_t(s.attachedTo)), part.put(at + 0xF4, 21), part.put(at + 0xF8, 1), part.put(at + 0xFC, 22);
         part.put(at + 0xE0, 4), part.put(at + 0xE4, ~0u), part.put(at + 0x110, 7), part.put(at + 0x114, 8), part.put(at + 0x118, 9);
         part.put(at + 0x2EC, 0xCAFE);
     }
@@ -576,6 +577,12 @@ static void motions() {
     auto& section = l.prop->sectionList[0];
     CHECK(section.numMotions == 2 && section.motions[1].bone == 3 && section.motions[1].axis == 1 && !section.isAttached);
     CHECK(l.prop->sectionList[1].isAttached && !l.prop->sectionList[1].attachedTo && !l.prop->sectionList[1].numMotions);
+    auto& held = l.prop->sectionList[1];
+    using Prop = dtp::UberObjectProp::SectionProp;
+    CHECK(held.hostPointKind == Prop::AtMarker && held.hostPoint == 21 && held.ownPointKind == Prop::AtSegment && held.ownPoint == 22);
+    CHECK(SECTION_IsAttached(held, 1, 2) && !SECTION_IsAttached(section, 0, 2) && !SECTION_IsAttached(held, 0, 2) && !SECTION_IsAttached(held, 1, 0));
+    held.hostPointKind = 2;
+    CHECK(!SECTION_IsAttached(held, 1, 2));
 
     CHECK(section.cameraBone == 7 && section.fovBone == 8 && section.fovOriginBone == 9);
     CHECK(section.arrivalMarker == 4 && section.occupiedMarker == -1);
@@ -626,6 +633,60 @@ static void motions() {
     CHECK(lift.from == 7.f && lift.to == 8.f && lift.speed == 2.f && lift.acceleration == 11.f && lift.deceleration == 11.f);
     extra.type = 0; // without this part
     CHECK(MotionPath::Make(section, 0, 0, &extra).to == 100.f);
+}
+
+static bool close(const cdc::Matrix& a, const cdc::Matrix& b) {
+    for (int i = 0; i < 16; ++i) if (std::fabs(a.m[i / 4][i % 4] - b.m[i / 4][i % 4]) > 0.001f) return false;
+    return true;
+}
+
+// Sections that are held by others, such as the buttons in a cabin
+static void attached() {
+    using Prop = dtp::UberObjectProp::SectionProp;
+    HMarker markers[2] {};
+    markers[0].number = 1, markers[0].id = 9; // other than its number
+    markers[1].segment = 1, markers[1].number = 2, markers[1].id = 1;
+    const float at[] {10.f, 20.f, 30.f};
+    std::copy(at, at + 3, markers[1].position);
+    markers[1].rotation[2] = 1.5707963f;
+    HInfo info {};
+    info.numMarkers = 2, info.markers = markers;
+    Segment segments[2] {};
+    segments[0].parent = ~0u, segments[0].pivot.x = 1000.f, segments[0].hInfo = &info;
+    segments[1].pivot.y = 100.f;
+    auto model = std::make_unique<dtp::Model>();
+    std::memset(static_cast<void*>(model.get()), 0, sizeof(dtp::Model));
+    model->oldNumSegments = 2, model->oldSegmentList = segments;
+
+    // The marker is listed at the first segment, which is where its place counts from
+    const auto point = SECTION_Point(model.get(), Prop::AtMarker, 1, nullptr);
+    CHECK(std::fabs(point.m[3][0] - 10.f) < 0.001f && std::fabs(point.m[3][1] - 20.f) < 0.001f && std::fabs(point.m[3][2] - 30.f) < 0.001f);
+    CHECK(std::fabs(point.m[0][1] - 1.f) < 0.001f);
+    CHECK(SECTION_Point(model.get(), Prop::AtSegment, 1, nullptr).m[3][1] == 100.f);
+    CHECK(close(SECTION_Point(model.get(), Prop::AtMarker, 77, nullptr), cdc::identity4x4)); // no such marker or segment
+    CHECK(close(SECTION_Point(model.get(), Prop::AtSegment, 5, nullptr), cdc::identity4x4));
+    CHECK(close(SECTION_Point(nullptr, Prop::AtMarker, 1, nullptr), cdc::identity4x4));
+
+    // Any rotation comes back from its matrix
+    for (float x : {-3.f, -1.f, 0.f, 1.57f, 2.5f}) for (float y : {-1.5707963f, -1.2f, 0.f, 0.7f, 1.5707963f}) for (float z : {-3.14f, 0.f, 0.4f, 2.f}) {
+        cdc::Euler angles {};
+        angles.x = x, angles.y = y, angles.z = z;
+        const auto place = SECTION_Place({1.f, -2.f, 3.f, 0.f}, angles);
+        CHECK(close(place, SECTION_Place({1.f, -2.f, 3.f, 0.f}, SECTION_Angles(place))));
+        CHECK(close(place * SECTION_Inverse(place), cdc::identity4x4) && close(SECTION_Inverse(place) * place, cdc::identity4x4));
+    }
+
+    // The object is turned around. What is attached follows, and its own point lies on the other
+    cdc::Euler half {};
+    half.z = 3.1415927f;
+    auto cabin = SECTION_Place({500.f, 600.f, 700.f, 0.f}, half);
+    const cdc::Matrix pose[2] {cabin, cabin};
+    CHECK(close(SECTION_Point(model.get(), Prop::AtMarker, 1, pose), cabin * point));
+    auto part = cabin * point;
+    CHECK(std::fabs(part.m[3][0] - 490.f) < 0.01f && std::fabs(part.m[3][1] - 580.f) < 0.01f && std::fabs(part.m[3][2] - 730.f) < 0.01f);
+    CHECK(close(cabin * point * SECTION_Inverse(point), cabin)); // the same point on both: nothing moves
+    SECTION_Shift(part, 0, 5.f); // along its own x, which is -y here
+    CHECK(std::fabs(part.m[3][0] - 490.f) < 0.01f && std::fabs(part.m[3][1] - 575.f) < 0.01f);
 }
 
 // What happens on the screen of an object goes to the states that wait for it
@@ -796,6 +857,6 @@ static void startEvents() {
 }
 
 int main() {
-    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), newspapers(), motions(), checkpoints(), startEvents();
+    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), newspapers(), motions(), attached(), checkpoints(), startEvents();
     std::puts("states, queries, commands, nesting, transitions, signals, uses, rays and malformed data checked");
 }

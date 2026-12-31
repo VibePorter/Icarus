@@ -51,7 +51,7 @@ class UberObjectComposite : public ObjState, private UberObjectHost {
 	uint32_t repeatedOutputs = 0; // 88
 	std::shared_ptr<UberObjectState> state; // the only strong reference
 	std::vector<std::vector<SectionMotion>> motions; // of each section
-	std::vector<cdc::Vector3> offsets; // that sections are moved by
+	std::vector<cdc::Matrix> places; // of the sections, as they were put there
 
 	bool HasScript() override;
 	void React(uint32_t reaction, uint32_t objectId, uint32_t user) override;
@@ -64,7 +64,8 @@ class UberObjectComposite : public ObjState, private UberObjectHost {
 	bool OpenScreen(uint32_t section, int32_t screen);
 	bool StartMotion(uint32_t section, uint32_t motion, uint32_t mode);
 	void MoveSections(float seconds);
-	cdc::Vector3 OffsetOf(uint32_t section, uint32_t depth);
+	cdc::Matrix PlaceOf(uint32_t section, uint32_t depth);
+	void PlaceSections();
 	void TriggerLinked(uint32_t object, uint32_t trigger); // all of its sections
 	bool IsHidden(cdc::VectorArg position, cdc::VectorArg direction, float distance);
 	float AnimationLength(uint32_t section, uint32_t animation) override;

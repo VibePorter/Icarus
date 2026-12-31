@@ -788,6 +788,11 @@ The movie player needed some fixes for it: frame labels ignore the case, a
 `goto` without a target does nothing, a clip as text is its path, fonts of
 imported libraries, and the face, letter spacing and kerning of HTML text.
 
+The device showed nothing at first (2027-01-01): the shader of these screens
+(`computer_scaleform`) takes the corner and size of the visible part from the
+first instance parameter, which was zero. DeviceScreen now sets it to the whole
+picture. The fix was not seen in the game yet.
+
 As in retail the movie is on the device itself and the camera moves in front of
 it (game/ui/DeviceScreen.cpp, 0x6A1C50). SectionProp says where: + 0x110 is the
 bone of the camera, which looks along its -y, and the distance between the bones

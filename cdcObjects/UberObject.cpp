@@ -24,6 +24,7 @@
 #include "cdcLocale/localstr.h"
 #include "cdcResource/DTPTypes.h"
 #include "ObjectScreen.h"
+#include "SectionPlace.h"
 #include "UberObject.h"
 #include "UberObjectUse.h"
 
@@ -96,7 +97,7 @@ UberObjectComposite::UberObjectComposite(Instance *instance, bool deferSectionIn
 	motions.resize(numSections);
 	for (uint32_t i=0; i<numSections; i++)
 		motions[i].resize(prop->sectionList[i].numMotions);
-	offsets.assign(numSections, {0.f, 0.f, 0.f});
+	places.assign(numSections, SECTION_Place(instance->position, instance->rotation));
 
 	state = std::make_shared<UberObjectState>(*prop, static_cast<UberObjectHost&>(*this));
 	composites.push_back(this);
@@ -133,6 +134,7 @@ void UberObjectComposite::CreateSections(Instance *instance) {
 			if (!child)
 				state->RemoveSection(i);
 		}
+		PlaceSections();
 	}
 }
 
@@ -193,30 +195,40 @@ void UberObjectComposite::RestoreMotions(std::vector<std::vector<SectionMotion>>
 		motions = saved;
 }
 
-cdc::Vector3 UberObjectComposite::OffsetOf(uint32_t index, uint32_t depth) {
-	auto *prop = static_cast<dtp::UberObjectProp*>(instance->object->data);
-	auto& section = prop->sectionList[index];
-	cdc::Vector3 sum {0.f, 0.f, 0.f};
-	cdc::Matrix rotation;
-	if (!motions[index].empty())
-		rotation.Build_XYZOrder(instance->rotation.vec128);
-	for (uint32_t i=0; i<motions[index].size(); i++) {
-		if (!isSupported(section.motions[i]))
+// Reads the poses of the sections, so none of them may be moved before all places are known
+cdc::Matrix UberObjectComposite::PlaceOf(uint32_t index, uint32_t depth) {
+	auto& section = static_cast<dtp::UberObjectProp*>(instance->object->data)->sectionList[index];
+	cdc::Matrix place;
+	Instance *own = GetSection(index);
+	Instance *host = depth < numSections && SECTION_IsAttached(section, index, numSections) ? GetSection(section.attachedTo) : nullptr;
+	if (own && host) { // 0x707560
+		const cdc::Matrix *pose = host->GetTransformComponent().m_matrix;
+		cdc::Matrix point = SECTION_Point(host->GetMeshComponent().GetBaseModel(), section.hostPointKind, section.hostPoint, pose);
+		if (pose)
+			point = SECTION_Inverse(places[section.attachedTo]) * point;
+		place = PlaceOf(section.attachedTo, depth + 1) * point *
+			SECTION_Inverse(SECTION_Point(own->GetMeshComponent().GetBaseModel(), section.ownPointKind, section.ownPoint, nullptr));
+	} else {
+		place = SECTION_Place(instance->position, instance->rotation);
+	}
+	for (uint32_t i=0; i<motions[index].size(); i++)
+		if (isSupported(section.motions[i]))
+			SECTION_Shift(place, section.motions[i].axis, motions[index][i].Offset(MotionPath::Make(section, index, i,
+				static_cast<dtp::IntroDataUberObject*>(instance->introData))));
+	return place;
+}
+
+void UberObjectComposite::PlaceSections() {
+	std::vector<cdc::Matrix> now(numSections);
+	for (uint32_t i=0; i<numSections; i++)
+		now[i] = PlaceOf(i, 0);
+	for (uint32_t i=0; i<numSections; i++) {
+		Instance *section = GetSection(i);
+		if (!section || now[i] == places[i])
 			continue;
-		const float offset = motions[index][i].Offset(MotionPath::Make(section, index, i,
-			static_cast<dtp::IntroDataUberObject*>(instance->introData)));
-		auto& axis = rotation.m[section.motions[i].axis];
-		sum.x += axis[0] * offset;
-		sum.y += axis[1] * offset;
-		sum.z += axis[2] * offset;
+		places[i] = now[i];
+		cdc::G2Instance_Place(section, {now[i].m[3][0], now[i].m[3][1], now[i].m[3][2], instance->position.w}, SECTION_Angles(now[i]));
 	}
-	if (section.isAttached && section.attachedTo < numSections && depth < numSections) {
-		const cdc::Vector3 other = OffsetOf(section.attachedTo, depth + 1);
-		sum.x += other.x;
-		sum.y += other.y;
-		sum.z += other.z;
-	}
-	return sum;
 }
 
 void UberObjectComposite::MoveSections(float seconds) { // 0x70E7A0
@@ -227,18 +239,7 @@ void UberObjectComposite::MoveSections(float seconds) { // 0x70E7A0
 			if (keep->HasSection(i) && motions[i][j].Update(MotionPath::Make(prop->sectionList[i], i, j,
 				static_cast<dtp::IntroDataUberObject*>(instance->introData)), seconds))
 				keep->SendTrigger(i, UberObjectState::MotionEnded);
-	for (uint32_t i=0; i<numSections; i++) {
-		const cdc::Vector3 offset = OffsetOf(i, 0);
-		Instance *section = GetSection(i);
-		if (!section || (offset.x == offsets[i].x && offset.y == offsets[i].y && offset.z == offsets[i].z))
-			continue;
-		offsets[i] = offset;
-		cdc::Vector3 position = instance->position;
-		position.x += offset.x;
-		position.y += offset.y;
-		position.z += offset.z;
-		cdc::G2Instance_Place(section, position, instance->rotation);
-	}
+	PlaceSections();
 }
 
 void UberObjectComposite::TriggerLinked(uint32_t object, uint32_t trigger) { // 0x704F40

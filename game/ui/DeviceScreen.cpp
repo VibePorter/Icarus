@@ -41,8 +41,13 @@ void DeviceScreen::SetTexture(cdc::TextureMap *map) {
 	auto *drawable = instance ? static_cast<cdc::InstanceDrawable*>(instance->instanceDrawable) : nullptr;
 	if (drawable)
 		for (auto *model : drawable->m_renderModelInstances)
-			if (model)
+			if (model) {
 				model->SetInstanceTexture(~0u, 0, map); // the materials of screens have this one
+				// Their shaders show this part of it, x and y of the corner and the size. Nothing but the
+				// corner without it
+				static_cast<cdc::CommonRenderModelInstance*>(model)->accessInstanceData()->instanceParams[0] =
+					map ? cdc::Vector4{0.f, 0.f, 1.f, 1.f} : cdc::Vector4{};
+			}
 }
 
 bool DeviceScreen::Open(cdc::PCDX11RenderDevice *device, uint32_t object, uint32_t sectionIndex, float ownFov) {

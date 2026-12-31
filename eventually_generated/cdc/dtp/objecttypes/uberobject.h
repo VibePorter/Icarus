@@ -123,9 +123,14 @@ struct UberObjectProp {
 		uint8_t padBC[0xE0-0xBC];
 		int32_t arrivalMarker; // E0, id of the marker where a person comes to it
 		int32_t occupiedMarker; // E4, and of the one where they are at a chair or a railing, less than 0 for the same. 0x651D20
-		uint32_t isAttached; // E8, it moves with another section. Known from shipped objects only
+		enum PointKind : uint32_t { AtMarker = 0, AtSegment = 1 }; // a marker by its id
+		uint32_t isAttached; // E8, a byte. It is held by another section. 0x707560
 		uint32_t attachedTo; // EC
-		uint8_t padF0[0x110-0xF0]; // the bone seems to be at F4
+		uint32_t hostPointKind; // F0, the point of the other section
+		int32_t hostPoint; // F4
+		uint32_t ownPointKind; // F8, the point of this one that lies on it
+		int32_t ownPoint; // FC
+		uint8_t pad100[0x110-0x100];
 		uint32_t cameraBone; // 110, where the camera is while the player uses its screen. 0x6A1C50
 		uint32_t fovBone; // 114, how far it is from the next one along x tells the field of view
 		uint32_t fovOriginBone; // 118
@@ -369,7 +374,8 @@ static_assert(sizeof(UberObjectProp::Condition) == 0x10 && sizeof(UberObjectProp
 static_assert(sizeof(void*) != 4 || sizeof(UberObjectProp::Reaction) == 0x24);
 static_assert(sizeof(UberObjectProp::Motion) == 0x18 && sizeof(UberObjectMotionChange) == 0x20);
 static_assert(sizeof(void*) != 4 || (offsetof(UberObjectProp::SectionProp, motions) == 0xB8 &&
-	offsetof(UberObjectProp::SectionProp, attachedTo) == 0xEC && offsetof(IntroDataUberObject, elevatorIds) == 0x30 &&
+	offsetof(UberObjectProp::SectionProp, attachedTo) == 0xEC &&
+	offsetof(UberObjectProp::SectionProp, ownPoint) == 0xFC && offsetof(IntroDataUberObject, elevatorIds) == 0x30 &&
 	offsetof(IntroDataUberObject, motions) == 0x78 && offsetof(IntroDataUberObject, numMotions) == 0xDC));
 static_assert(sizeof(void*) != 4 || (offsetof(IntroDataUberObject, byte58) == 0x58 &&
 	offsetof(IntroDataUberObject, startEvents) == 0x18 && offsetof(IntroDataUberObject, numStartEvents) == 0x24 &&
