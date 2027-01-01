@@ -28,7 +28,7 @@ In short: from the retail main menu, New Game loads a level to walk through. Win
 * Electronic newspapers open with Use and show their articles. E-books now have the authored reader, localized title and body, pages, and close handling; only the standalone movie was checked. Check both readers in the game when an in-game check is wanted, including the newspaper headline picture changing every 5 seconds ([UI_PROGRESS](docs/UI_PROGRESS.md)).
 * People can walk, turn and fall over, but nobody has seen it in the game. Try the buttons in the Instance window in Sarif HQ ([MOVEMENT](docs/MOVEMENT.md)).
 * The same run reported what is still missing there: `actorplayer` 40 and 45, ending the effects and actions of the player (graphs), pickups in the second store, and action 1c of uber object `50fa`.
-* Not run lately: Rust, GNU, Linux. Only four small functions were compared with retail, in an emulator and not in the running game ([COMPARE](docs/COMPARE.md)). One fix there changes very small turns of face bones, so faces need a look.
+* Not run lately: Rust, GNU, Linux. Only four small functions were compared with retail, in an emulator and not in the running game. Four newer ones wait for it ([COMPARE](docs/COMPARE.md)). One fix there changes very small turns of face bones, so faces need a look.
 
 ## Next for gameplay
 

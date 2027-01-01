@@ -17,6 +17,18 @@ Icarus modernizes the CDC engine incrementally. Read README.md and any current N
 - Keep on-disk layouts independent of native pointer width. Test offsets, bounds and alignment. Preserve x86 behavior during x64 migration.
 - Select migrations using profiling or concrete correctness needs. Compare against the C++ implementation. Favor contiguous data, SIMD-friendly loops and minimal allocation or virtual dispatch in measured hot paths.
 
+## Rebuilding behavior of retail
+
+Work in this order for each piece of behavior:
+
+1. **Look it up.** Read the function and its callers in retail, and the shipped data it uses. Check floating point, argument order and signs in the disassembly, as decompilers get them wrong.
+2. **Build it.** Keep calculations in small functions without engine dependencies. Put the retail address in a comment.
+3. **Test it** with synthetic inputs, including malformed ones.
+4. **Compare it with retail** before the commit if it is a calculation with clear inputs and results: geometry, curves, timing, random choices, conversions. Every difference is fixed or explained. A fix gets a synthetic test that fails without it. [docs/COMPARE.md](docs/COMPARE.md) says how, and what does not fit.
+5. **Try it in the game.** Joining code, choices of our own, and anything seen or heard need this. Say what to look for and which console lines show it.
+
+Mark each finding in the docs as guess, read, compared with retail, or seen in the running game. Passing tests of our own only show that the code does what we understood. If a comparison fits but was not done, list the function in docs/COMPARE.md. The executable, decompiled code and recorded results stay out of the repository.
+
 ## Graphics and platform portability
 
 - Keep shared engine types independent of Vulkan, DX11 and platform headers. Use explicit ownership, synchronization and capability checks.

@@ -1,5 +1,34 @@
 # Comparing functions with retail
 
+## When and how
+
+This is step 4 of the workflow in [AGENTS.md](../AGENTS.md). A run of all functions takes about 25 seconds. The work is in connecting a function once.
+
+It fits calculations with clear inputs and results. It does not fit code that needs the running engine (levels, collision, sound output, rendering), or behavior that is our own design. Those need the game.
+
+For each function:
+
+1. Describe its address, calling convention, arguments and memory. Replace calls into the engine by stubs.
+2. Call ours from the source files of the checkout, not from a copy.
+3. Choose inputs in the range that the game uses, and add edge cases: zero, limits, huge values, infinity, NaN.
+4. Run 100000 inputs for x64 and for Win32, then again with two other seeds. Repeat some with the x87 in 24-bit mode.
+5. Put a mistake into ours on purpose. If the run does not notice it, the comparison is worth nothing.
+6. Read the callers on both sides. A function that matches says nothing about what it is given.
+7. Write down the result here: same, fixed, or which differences stay and why.
+
+Run all functions again after changing one of them.
+
+## Waiting for a comparison
+
+These were read in retail and have synthetic tests, but were not compared:
+
+| Ours | Retail |
+|---|---|
+| `StepNoise::Radius`, its curve | 0x461820 |
+| `dtp::ReactionCurve::Seconds` | 0x64A970 |
+| `SightShape::Contains` | 0x648CC0 |
+| The rings in `Weapon::SpreadOf` | 0x761AA0 |
+
 ## Four functions (2027-01-01)
 
 A local tool runs single functions of the 32-bit retail executable in an emulator (Unicorn 2.1.4) and ours, from the source files of this checkout, with the same inputs. The game is not started. The tool needs the executable, so it is not part of this repository.
