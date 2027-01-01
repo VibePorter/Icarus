@@ -81,7 +81,7 @@ Details in [UI_PROGRESS](UI_PROGRESS.md).
 | Options | Partly | FOV, mouse sensitivity/inversion, volumes, subtitles, prompt/reticle visibility and DX11 brightness/contrast apply and persist per user. Brightness/contrast use an Icarus approximation, not a retail match. Other values are stored but lack consumers; most video options have no values |
 | Load, Tutorials, Credits, Making Of, key bindings | Missing | Nothing opens |
 | HUD and pause menu | Partly | Pause/resume, exit confirmations and return to title run on both widths. Use prompts follow the current target. The authored health movie receives live base and extra health; its unbound sample energy bar is hidden. Subtitles use the game's own movie, untested in the game. Reticle values, target names, radar and shared popup services remain unfinished |
-| Computers | Partly | Start-up screen, login and mailbox run on the device, not seen in the game yet. Hacking, conditional e-mails, reactions to e-mails, the security hub and the shop are missing ([UI_PROGRESS](UI_PROGRESS.md)) |
+| Computers | Partly | Start-up screen, login and mailbox run. That they show on the device with the camera in front of it is not seen in the game yet. Hacking, conditional e-mails, reactions to e-mails, the security hub and the shop are missing ([UI_PROGRESS](UI_PROGRESS.md)) |
 | Dialogs | Missing | Not integrated into the movie player |
 | Gamepad | Missing | Keyboard and mouse only, in the game too |
 

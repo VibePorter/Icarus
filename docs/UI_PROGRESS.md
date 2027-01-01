@@ -843,7 +843,22 @@ Checks: `uber_objects`, `dtp_layout`, `intro_layout`, `movie_startup` and
 Win32, AddressSanitizer 44/44 and 46/46 (MSVC 19.44, RelWithDebInfo, Rust off).
 A temporary probe ran the three installed movies on x64 outside the engine: a wrong
 password was refused and the right one accepted, and the mailbox showed the four
-e-mails of the first level. No computer has been used in the game itself yet.
+e-mails of the first level.
+
+Then the player used one: its movie was in the window and the camera stayed. The
+monitor has a dark material, and each state that opens a movie first gives it
+the one with the movie's image, with action 0x3D (0x708F60). That action was
+missing, so the model had no screen to look at. It works now: args 11 to 13 are
+whether to change the material, the draw group (1 is the monitor) and the
+number of the material. What else it can do, a shader parameter (args 0 to 6)
+and a texture (7 to 10), is missing and reported. The passes a model is drawn in
+now follow the changed material too. Keypads use the action for a light. After a
+checkpoint the action of the current state runs again.
+
+Checks: `uber_objects` covers the checkpoint and failed before. CTest passed
+48/48 on x64 and 50/50 on Win32, AddressSanitizer 44/44 and 46/46 (MSVC 19.44,
+RelWithDebInfo, Rust off). No test covers the change of the material itself or
+the drawing, and it was not seen in the game.
 
 ## Electronic newspapers (2026-12-31)
 

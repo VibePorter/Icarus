@@ -837,7 +837,7 @@ static void newspapers() {
 // The states come back without telling anybody
 static void checkpoints() {
     Object o;
-    Section leaf{{{{0}, {{1, {1}}}, {{2, {}}}}, {{}, {{1, {3}}, {EVENT, {0}}}, {}, {{0, true, {2, {}}}, {1, true, {3, {}}}}}}, {{LOCAL, 1, 50, {}, ANIMATE | WAIT, 7}}};
+    Section leaf{{{{0}, {{1, {1}}}, {{2, {}}}}, {{}, {{1, {3}}, {0x3D, {}}, {EVENT, {0}}}, {}, {{0, true, {2, {}}}, {1, true, {3, {}}}}}}, {{LOCAL, 1, 50, {}, ANIMATE | WAIT, 7}}};
     leaf.flags = {0, 0};
     Section gone{{{{}, {}}}, {}};
     o.sections = {leaf, gone};
@@ -861,7 +861,7 @@ static void checkpoints() {
     fresh.state.Restore(open);
     CHECK(fresh.state.GetState(0) == 1 && !fresh.state.HasSection(1) && fresh.state.GetFlags(0) == run.state.GetFlags(0));
     const auto shown = fresh.host.take();
-    CHECK(shown.find("p7") != std::string::npos && shown.find("a1") != std::string::npos && shown.find("a1005") != std::string::npos);
+    CHECK(shown.find("p7") != std::string::npos && shown.find("a1") != std::string::npos && shown.find("a61") != std::string::npos && shown.find("a1005") != std::string::npos);
     CHECK(shown.find('r') == std::string::npos && shown.find('o') == std::string::npos);
     fresh.state.Process(.1f);
     CHECK(fresh.host.take().empty() && fresh.state.GetState(0) == 1);

@@ -93,7 +93,7 @@ Uber objects (doors, switches, lights and similar) now keep the states of their 
 * Objects send events to linked objects through IntroDataUberObject, whose links are now converted on x64.
 * cdcObjects/UberObjectConvert.cpp converts all of UberObjectProp on x64 and replaces the partial converter in ObjectSection.cpp. It refuses arrays that leave their section, except empty ones, which shipped objects have at its very end.
 * uberobjectbase 0 (query), 1 (send an event), 2 (an anchor at a section) and 15 (a setting of the level) are in game/script/game/NsUberObjectBase.cpp.
-* Actions that work: change the render model (1), remove the section (5), send an event (0xC), broadcast a signal (0x10), show or hide (0x21), set a flag (0x22) and send an output (0x37).
+* Actions that work: change the render model (1), remove the section (5), send an event (0xC), broadcast a signal (0x10), show or hide (0x21), set a flag (0x22), send an output (0x37) and change a material (0x3D, see [UI_PROGRESS](UI_PROGRESS.md)).
 
 Gaps. Skipped triggers, commands and actions are reported once per kind on stderr:
 

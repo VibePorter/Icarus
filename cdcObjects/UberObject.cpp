@@ -23,6 +23,7 @@
 #include "game/SequencerUpdate.h"
 #include "cdcLocale/localstr.h"
 #include "cdcResource/DTPTypes.h"
+#include "cdcResource/ResolveSection.h"
 #include "ObjectScreen.h"
 #include "SectionPlace.h"
 #include "UberObject.h"
@@ -465,6 +466,19 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 			TriggerLinked(extra->elevatorIds[uint8_t(action.args[0]) ? 0 : 1],
 				action.kind == 0x50 ? UberObjectState::OpenDoor : UberObjectState::CloseDoor);
 		return true;
+	}
+	case 0x3D: { // 0x708F60, for example a monitor that is switched on
+		if (uint8_t(action.args[11])) {
+			auto *material = static_cast<cdc::IMaterial*>(cdc::g_resolveSections[10]->GetBasePointer(action.args[13]));
+			if (material) {
+				for (auto *model : static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->m_renderModelInstances)
+					if (model)
+						model->SetMaterial(action.args[12], material);
+			} else
+				fprintf(stderr, "Uber object %x: material %x is not loaded\n", instance->introUniqueID, action.args[13]);
+		}
+		// TODO: it can also set one of the shader's parameters (args 0 to 6) and a texture (args 7 to 10)
+		return !uint8_t(action.args[0]) && !uint8_t(action.args[7]);
 	}
 	case 0x21:
 		if (uint8_t(action.args[0]))

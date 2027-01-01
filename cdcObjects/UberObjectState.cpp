@@ -440,7 +440,7 @@ void UberObjectState::React(uint32_t kind, int32_t section, int32_t subject, uin
 void UberObjectState::Restore(const Saved& saved) {
 	if (saved.sections.size() != sections.size())
 		return;
-	const auto shows = [](const Prop::Action& action) { return (action.kind >= 1 && action.kind <= 3) || action.kind == 0x21; };
+	const auto shows = [](const Prop::Action& action) { return (action.kind >= 1 && action.kind <= 3) || action.kind == 0x21 || action.kind == 0x3D; };
 	reacted = saved.reacted;
 	sentStartEvents = saved.sentStartEvents;
 	for (uint32_t s = 0; s < sections.size(); s++) {
