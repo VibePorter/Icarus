@@ -8,7 +8,7 @@
 #include <hidusage.h>
 #endif
 
-#ifdef __linux__
+#ifndef _WIN32
 #include <SDL3/SDL.h>
 #endif
 
@@ -37,6 +37,8 @@ PCMouseKeyboard::PCMouseKeyboard() {
 	keybinds.assignDefaultKeybinds();
 #ifdef _WIN32
 	memset(vkeys, 0, 257);
+#else
+	vkeysPrev.resize(SDL_SCANCODE_COUNT); // read before the first update()
 #endif
 }
 
@@ -103,7 +105,7 @@ void PCMouseKeyboard::processWndProc(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 }
 #endif
 
-#ifdef __linux__
+#ifndef _WIN32
 void PCMouseKeyboard::processSDLEvent(SDL_Event *event) {
 	switch (event->type) {
 	case SDL_EVENT_MOUSE_MOTION: {
@@ -144,7 +146,7 @@ void PCMouseKeyboard::setupClip() {
 		ClipCursor(&m_rect);
 	}
 
-#elif defined(__linux__)
+#else
 	SDL_SetWindowMouseGrab((SDL_Window*) hwnd2, (bool)cursorGrab);
 	SDL_SetWindowRelativeMouseMode((SDL_Window*) hwnd2, (bool)cursorGrab);
 #endif
@@ -162,7 +164,7 @@ void PCMouseKeyboard::centerCursor(bool unknown) {
 
 bool PCMouseKeyboard::isPressedWhileCursorGrab(EKeyboard key) {
 	// TODO
-#ifdef __linux__
+#ifndef _WIN32
 	char *vkeys = (char*)SDL_GetKeyboardState(nullptr);
 	char *vkeysPrev = this->vkeysPrev.data();
 #endif
@@ -234,7 +236,7 @@ void Keybinds::assignDefaultKeybinds() {
 	keybinds[/*31*/ Keyboard_TriggerCommentary] = { MapVirtualKeyW(0x21, V), 0 };       // F
 #endif
 
-#ifdef __linux__
+#ifndef _WIN32
 	keybinds[/* 0*/ Keyboard_MovementLeft]      = {SDL_SCANCODE_A};
 	keybinds[/* 1*/ Keyboard_MovementRight]     = {SDL_SCANCODE_D};
 	keybinds[/* 2*/ Keyboard_MovementForward]   = {SDL_SCANCODE_W};
@@ -292,7 +294,7 @@ void PCMouseKeyboard::update() {
 	memcpy(vkeysLocal, vkeys, 257);
 	memcpy(vkeysPrevLocal, vkeysPrev, 257);
 #endif
-#ifdef __linux__
+#ifndef _WIN32
 	int numKeys;
 	char *vkeysLocal = (char*)SDL_GetKeyboardState(&numKeys);
 #endif
@@ -327,7 +329,7 @@ void PCMouseKeyboard::update() {
 #ifdef _WIN32
 	memcpy(vkeysPrev, vkeys, 257);
 #endif
-#ifdef __linux__
+#ifndef _WIN32
 	vkeysPrev.resize(numKeys);
 	memcpy((void*)vkeysPrev.data(), (void*)vkeysLocal, numKeys);
 #endif

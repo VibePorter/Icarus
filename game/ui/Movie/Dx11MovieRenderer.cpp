@@ -1,16 +1,21 @@
 #define NOMINMAX
 #include "Dx11MovieRenderer.h"
+#include "game/video/ComPtr.h"
+#ifdef _WIN32
 #include <d3dcompiler.h>
-#include <wrl/client.h>
+#else
+#include "Dx11MovieShaders.h"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <map>
 #include <stdexcept>
-using Microsoft::WRL::ComPtr;
+using icarus::video::ComPtr;
 namespace icarus::movie {
 namespace {
 void checked(HRESULT hr,const char* operation){if(FAILED(hr))throw std::runtime_error(std::string(operation)+" (HRESULT "+std::to_string(uint32_t(hr))+")");}
+#ifdef _WIN32 // elsewhere this text is already compiled in Dx11MovieShaders.h
 const char shader[]=R"HLSL(
 cbuffer Paint : register(b0) {
  float4 worldX,worldY,fillX,fillY,tintMul,tintAdd,solid,stage,params,imageSize;
@@ -34,6 +39,7 @@ float4 psMain(V input):SV_TARGET {
  c=saturate(c*tintMul+tintAdd);c.rgb*=c.a;return c;
 }
 )HLSL";
+#endif
 struct Paint {
     float worldX[4]{},worldY[4]{},fillX[4]{},fillY[4]{},tintMul[4]{},tintAdd[4]{},solid[4]{},stage[4]{},params[4]{},imageSize[4]{},ratios[16]{},colors[16][4]{};
 };
@@ -84,9 +90,15 @@ struct Dx11MovieRenderer::Impl {
 };
 Dx11MovieRenderer::Dx11MovieRenderer()=default;Dx11MovieRenderer::~Dx11MovieRenderer()=default;
 bool Dx11MovieRenderer::initialize(ID3D11DeviceContext* context,const MovieFile& movie,const RasterAssets& assets,std::string& error){
-    error.clear();try{auto next=std::make_unique<Impl>();auto& r=*next;r.context=context;context->GetDevice(&r.device);r.bounds=movie.bounds;ComPtr<ID3DBlob> vs,ps,messages;
+    error.clear();try{auto next=std::make_unique<Impl>();auto& r=*next;r.context=context;context->GetDevice(&r.device);r.bounds=movie.bounds;
+#ifdef _WIN32
+        ComPtr<ID3DBlob> vs,ps,messages;
         HRESULT hr=D3DCompile(shader,sizeof(shader),"Icarus movie",nullptr,nullptr,"vsMain","vs_4_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&vs,&messages);if(FAILED(hr))throw std::runtime_error(messages?std::string(static_cast<const char*>(messages->GetBufferPointer()),messages->GetBufferSize()):"movie vertex shader compilation failed");messages.Reset();hr=D3DCompile(shader,sizeof(shader),"Icarus movie",nullptr,nullptr,"psMain","ps_4_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&ps,&messages);if(FAILED(hr))throw std::runtime_error(messages?std::string(static_cast<const char*>(messages->GetBufferPointer()),messages->GetBufferSize()):"movie pixel shader compilation failed");
-        checked(r.device->CreateVertexShader(vs->GetBufferPointer(),vs->GetBufferSize(),nullptr,&r.vs),"movie vertex shader");checked(r.device->CreatePixelShader(ps->GetBufferPointer(),ps->GetBufferSize(),nullptr,&r.ps),"movie pixel shader");D3D11_INPUT_ELEMENT_DESC element{"POSITION",0,DXGI_FORMAT_R32G32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0};checked(r.device->CreateInputLayout(&element,1,vs->GetBufferPointer(),vs->GetBufferSize(),&r.layout),"movie vertex layout");D3D11_BUFFER_DESC cb{};cb.ByteWidth=sizeof(Paint);cb.Usage=D3D11_USAGE_DEFAULT;cb.BindFlags=D3D11_BIND_CONSTANT_BUFFER;checked(r.device->CreateBuffer(&cb,nullptr,&r.constants),"movie constant buffer");
+        const void* vsCode=vs->GetBufferPointer();const void* psCode=ps->GetBufferPointer();const size_t vsSize=vs->GetBufferSize(),psSize=ps->GetBufferSize();
+#else
+        const void* vsCode=movieVertexShader;const void* psCode=moviePixelShader;const size_t vsSize=sizeof(movieVertexShader),psSize=sizeof(moviePixelShader);
+#endif
+        checked(r.device->CreateVertexShader(vsCode,vsSize,nullptr,&r.vs),"movie vertex shader");checked(r.device->CreatePixelShader(psCode,psSize,nullptr,&r.ps),"movie pixel shader");D3D11_INPUT_ELEMENT_DESC element{"POSITION",0,DXGI_FORMAT_R32G32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0};checked(r.device->CreateInputLayout(&element,1,vsCode,vsSize,&r.layout),"movie vertex layout");D3D11_BUFFER_DESC cb{};cb.ByteWidth=sizeof(Paint);cb.Usage=D3D11_USAGE_DEFAULT;cb.BindFlags=D3D11_BIND_CONSTANT_BUFFER;checked(r.device->CreateBuffer(&cb,nullptr,&r.constants),"movie constant buffer");
         D3D11_TEXTURE2D_DESC desc{};desc.Width=1280;desc.Height=720;desc.MipLevels=desc.ArraySize=1;desc.SampleDesc.Count=1;desc.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;desc.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;checked(r.device->CreateTexture2D(&desc,nullptr,&r.texture),"movie target");checked(r.device->CreateRenderTargetView(r.texture.Get(),nullptr,&r.target),"movie target view");checked(r.device->CreateShaderResourceView(r.texture.Get(),nullptr,&r.image),"movie image view");desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;checked(r.device->CreateTexture2D(&desc,nullptr,&r.presentation),"movie presentation");checked(r.device->CreateRenderTargetView(r.presentation.Get(),nullptr,&r.presentationTarget),"movie presentation target");checked(r.device->CreateShaderResourceView(r.presentation.Get(),nullptr,&r.presentationImage),"movie presentation view");desc.Format=DXGI_FORMAT_D24_UNORM_S8_UINT;desc.BindFlags=D3D11_BIND_DEPTH_STENCIL;checked(r.device->CreateTexture2D(&desc,nullptr,&r.depthTexture),"movie stencil texture");checked(r.device->CreateDepthStencilView(r.depthTexture.Get(),nullptr,&r.depth),"movie stencil view");
         D3D11_RASTERIZER_DESC raster{};raster.FillMode=D3D11_FILL_SOLID;raster.CullMode=D3D11_CULL_NONE;raster.DepthClipEnable=TRUE;checked(r.device->CreateRasterizerState(&raster,&r.raster),"movie raster state");
         D3D11_BLEND_DESC blend{};auto& b=blend.RenderTarget[0];b.BlendEnable=TRUE;b.SrcBlend=D3D11_BLEND_ONE;b.DestBlend=D3D11_BLEND_INV_SRC_ALPHA;b.BlendOp=D3D11_BLEND_OP_ADD;b.SrcBlendAlpha=D3D11_BLEND_ONE;b.DestBlendAlpha=D3D11_BLEND_INV_SRC_ALPHA;b.BlendOpAlpha=D3D11_BLEND_OP_ADD;b.RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_ALL;checked(r.device->CreateBlendState(&blend,&r.normal),"movie blend state");b.DestBlend=D3D11_BLEND_ONE;checked(r.device->CreateBlendState(&blend,&r.additive),"movie additive blend state");b.RenderTargetWriteMask=0;checked(r.device->CreateBlendState(&blend,&r.mask),"movie mask blend state");

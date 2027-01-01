@@ -2,7 +2,36 @@
 #include "ScalingGrid.h"
 #include "cdcResource/DRMReader.h"
 
+#include <algorithm>
+#include <array>
+#include <map>
+
 namespace icarus::movie {
+namespace {
+// Most of the animated background of the menus, debris and light beams, is beside the stage.
+// Neither renderer can show that, so it is dropped before they spend a draw call on it.
+void dropOffstage(const std::array<int32_t,4>& stage,const Dictionary& dictionary,StaticFrame& frame){
+    std::map<uint16_t,std::array<double,4>> boxes; // left, right, top, bottom
+    auto offstage=[&](const DrawCommand& command){
+        if(command.kind!=DrawCommand::ShapeDraw)return false;
+        const auto shape=dictionary.shapes.find(command.object.character);
+        if(shape==dictionary.shapes.end()||shape->second.edges.empty())return false;
+        const auto [at,added]=boxes.try_emplace(shape->first);auto& box=at->second;
+        if(added){
+            const auto& first=shape->second.edges.front().start;box={double(first.x),double(first.x),double(first.y),double(first.y)};
+            auto add=[&](const Point& p){box[0]=std::min(box[0],double(p.x));box[1]=std::max(box[1],double(p.x));box[2]=std::min(box[2],double(p.y));box[3]=std::max(box[3],double(p.y));};
+            for(const auto& edge:shape->second.edges){add(edge.start);add(edge.end);if(edge.curved)add(edge.control);} // a curve stays within its three points
+        }
+        const Matrix& m=command.world;double left=0,right=0,top=0,bottom=0;
+        for(unsigned i=0;i<4;++i){
+            const double px=box[i&1],py=box[2+(i>>1)],x=m.a*px+m.c*py+m.x,y=m.b*px+m.d*py+m.y;
+            if(!i){left=right=x;top=bottom=y;}else{left=std::min(left,x);right=std::max(right,x);top=std::min(top,y);bottom=std::max(bottom,y);}
+        }
+        return right<=stage[0]||left>=stage[1]||bottom<=stage[2]||top>=stage[3];
+    };
+    frame.commands.erase(std::remove_if(frame.commands.begin(),frame.commands.end(),offstage),frame.commands.end());
+}
+}
 bool MoviePlayer::load(const std::vector<char>& outer,const std::vector<char>& database,const std::vector<char>& locals,std::string& error,uint32_t movieId){
     error.clear();cdc::drm::Plan outerPlan,databasePlan;if(outer.size()>256*1024*1024||database.size()>256*1024*1024||!cdc::drm::decode(outer.data(),outer.size(),outerPlan)||!cdc::drm::decode(database.data(),database.size(),databasePlan)){error="invalid original UI DRM";return false;}
     bool found=false;for(const auto& section:outerPlan.sections)if(section.type==7&&section.id==movieId){if(!read(outer.data()+section.payload,section.size,movie,error))return false;found=true;break;}if(!found){error="UI movie missing: "+std::to_string(movieId);return false;}
@@ -33,6 +62,7 @@ bool MoviePlayer::render(unsigned width,unsigned height,RasterImage& image,std::
     Dictionary expanded;StaticFrame commands;if(!frame(expanded,commands,error))return false;return rasterPreview(movie,expanded,commands,width,height,image,error,{},&assets);
 }
 bool MoviePlayer::frame(Dictionary& expanded,StaticFrame& commands,std::string& error){
-    if(!runtime.snapshot(commands,error))return false;expanded=dictionary;std::map<size_t,std::string> overrides;for(const auto& command:commands.commands){const auto* node=runtime.scene()->get(command.instance);if(node&&node->textField)overrides.emplace(node->id,node->text);}return expandText(expanded,commands,fonts,error,overrides,runtime.textStyles(),runtime.textRuns())&&expandScalingGrids(expanded,commands,error);
+    if(!runtime.snapshot(commands,error))return false;expanded=dictionary;std::map<size_t,std::string> overrides;for(const auto& command:commands.commands){const auto* node=runtime.scene()->get(command.instance);if(node&&node->textField)overrides.emplace(node->id,node->text);}if(!expandText(expanded,commands,fonts,error,overrides,runtime.textStyles(),runtime.textRuns())||!expandScalingGrids(expanded,commands,error))return false;
+    dropOffstage(movie.bounds,expanded,commands);return true;
 }
 }

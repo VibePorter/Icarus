@@ -1,7 +1,9 @@
 #include "VideoPlayer.h"
 #include "config.h"
-#if defined(_WIN32) && defined(_MSC_VER) && ENABLE_IMGUI
+#if (!defined(_WIN32) || defined(_MSC_VER)) && ENABLE_IMGUI
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include "Mpeg2Decoder.h"
 #include "AdxDecoder.h"
 #include "AudioMixer.h"
@@ -17,7 +19,7 @@
 #include "game/ui/FrameImages.h"
 #include "imgui/imgui.h"
 #include <d3d11.h>
-#include <wrl/client.h>
+#include "ComPtr.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -27,7 +29,6 @@
 #include <memory>
 #include <vector>
 
-using Microsoft::WRL::ComPtr;
 namespace icarus::video {
 namespace {
 constexpr uint32_t bootVideo = UINT32_MAX;

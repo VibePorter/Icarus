@@ -1,5 +1,8 @@
 #include "cdcResource/DRMReader.h"
 #include <cstdio>
+extern "C" {
+#include "miniz/miniz.h" // to compress
+}
 
 using namespace cdc::drm;
 using Bytes = std::vector<char>;

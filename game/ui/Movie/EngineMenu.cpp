@@ -1,7 +1,7 @@
 #define NOMINMAX
 #include "EngineMenu.h"
 #include "NewsReader.h"
-#if defined(_WIN32) && ENABLE_D3DCOMPILER
+#if ICARUS_GPU_MENU
 #include "Dx11MovieRenderer.h"
 #endif
 #include "cdcFile/FileHelpers.h"
@@ -30,6 +30,8 @@
 #include <functional>
 #ifdef _WIN32
 #include <windowsx.h>
+#else
+#include "input/MenuMessages.h"
 #endif
 namespace icarus::movie {
 static std::string keyName(const std::vector<MovieValue>& args){
@@ -153,7 +155,7 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
         }
         if(!invoke("_root.MainMissionsLog.IScaleformInterface_onControllerReady",{}))return false;
     }
-#if defined(_WIN32) && ENABLE_D3DCOMPILER
+#if ICARUS_GPU_MENU
     gpu=std::make_unique<Dx11MovieRenderer>();if(!gpu->initialize(context,player.file(),player.boundAssets(),error)){std::fprintf(stderr,"Movie menu GPU initialization: %s\n",error.c_str());gpu.reset();return false;}ready=true;return true;
 #endif
     ID3D11Device* device=nullptr;context->GetDevice(&device);D3D11_TEXTURE2D_DESC desc{};desc.Width=1280;desc.Height=720;desc.MipLevels=desc.ArraySize=1;desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_DYNAMIC;desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;desc.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
@@ -254,7 +256,6 @@ EngineMenu::Placement EngineMenu::placement(double width,double height)const{
     return {(width-stageWidth*scale)/2,(height-stageHeight*scale)/2,stageWidth*scale,stageHeight*scale,stageWidth,stageHeight};
 }
 void EngineMenu::message(uint32_t message,uintptr_t wparam,intptr_t lparam){
-#ifdef _WIN32
     if(!ready)return;if(message==WM_KILLFOCUS){if(pauseSession)pauseSession->releaseInput();return;}MovieInput input;
     if(message==WM_KEYDOWN||message==WM_SYSKEYDOWN||message==WM_KEYUP||message==WM_SYSKEYUP){input.kind=message==WM_KEYDOWN||message==WM_SYSKEYDOWN?MovieInput::KeyDown:MovieInput::KeyUp;input.code=unsigned(wparam);}
     else if(message==WM_MOUSEMOVE||message==WM_LBUTTONDOWN||message==WM_LBUTTONUP){input.kind=message==WM_MOUSEMOVE?MovieInput::MouseMove:message==WM_LBUTTONDOWN?MovieInput::MouseDown:MovieInput::MouseUp;auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);if(place.width<=0||place.height<=0)return;pointerX=(GET_X_LPARAM(lparam)-place.x)*place.stageWidth/place.width;pointerY=(GET_Y_LPARAM(lparam)-place.y)*place.stageHeight/place.height;if(worldPointer){float uv[2]{-1,-1};if(!worldPointer(GET_X_LPARAM(lparam)/viewport->Size.x,GET_Y_LPARAM(lparam)/viewport->Size.y,uv))uv[0]=uv[1]=-1;pointerX=uv[0]*place.stageWidth;pointerY=uv[1]*place.stageHeight;}input.x=pointerX;input.y=pointerY;}
@@ -269,7 +270,6 @@ void EngineMenu::message(uint32_t message,uintptr_t wparam,intptr_t lparam){
     if(!player.input(input,error)){std::fprintf(stderr,"Movie menu input: %s\n",error.c_str());ready=false;}
     else if(wasModal&&!pauseSession->pointer(input,player.report)){std::fprintf(stderr,"Pause pointer: %s\n",player.report.status.c_str());ready=false;}
     else pumpPause();
-#endif
 }
 bool EngineMenu::pumpPause(){
     if(!pauseSession)return true;
@@ -293,7 +293,7 @@ void EngineMenu::draw(double seconds){
     if(!player.advance(std::min(seconds,0.25),error)){std::fprintf(stderr,"Movie menu advance: %s\n",error.c_str());ready=false;return;}
     if(!pumpPause())return;
     ID3D11ShaderResourceView* presentation=view;
-#if defined(_WIN32) && ENABLE_D3DCOMPILER
+#if ICARUS_GPU_MENU
     if(gpu){Dictionary dictionary;StaticFrame frame;if(!player.frame(dictionary,frame,error)||!gpu->render(dictionary,frame,error)){std::fprintf(stderr,"Movie menu GPU render: %s\n",error.c_str());ready=false;return;}presentation=gpu->image();}
     else
 #endif

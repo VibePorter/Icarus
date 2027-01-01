@@ -18,6 +18,7 @@ In short: this is an engine you can start, choose New Game in and walk through a
 | Windows 32-bit | Works | The reference. Uses game data in place, FMOD or miniaudio. All 51 configured engine tests pass with DX11 probes enabled |
 | Linux 32-bit (DXVK) | Unknown | From the original project. Not built since the changes here |
 | Linux 64-bit, ARM64 | Missing | Some audio code and tests were compiled, never run |
+| macOS arm64 (DXMT) | Partly | The first level, menus, input, sound and videos work without Wine. No mouse buttons in the game, see [MACOS](MACOS.md) |
 | Nintendo Switch | Missing | Only considered in the design, see [PORTABILITY](PORTABILITY.md) |
 
 ## Loading and data
@@ -97,7 +98,7 @@ Details in [AUDIO](AUDIO.md).
 | Menu sounds | Partly | ActionScript cues start; the authored title background stream starts and stops with the menu. Nobody has compared their mix with retail by ear yet |
 | Level change | Partly | Scripts can load another level at a spawn point, hide the HUD, fade to black, and move or hold the player. Not tried in the game; the state of a level left is not kept ([SCRIPTS](SCRIPTS.md)) |
 | Tutorials in levels | Partly | Volumes offer them, Tab plays the video in the game's own movie, Esc skips it. Not tried in the game yet ([UI_PROGRESS](UI_PROGRESS.md)) |
-| Cinematics | Partly | Those played in a level run their time, camera, people, objects and sound, and tell graphs and scripts about it. Voices, their subtitles and faces are written but untested in the game. Space skips them where the graphs allow it, also untested. The player is not moved ([SCRIPTS](SCRIPTS.md)). Videos: boot AMD logo and opening sequencer USM play on DX11; music, effects and English speech decode and play through XAudio2. Subtitles are only shown in tutorials. See [VIDEO](VIDEO.md) |
+| Cinematics | Partly | Those played in a level run their time, camera, people, objects and sound, and tell graphs and scripts about it. Voices, their subtitles and faces are written but untested in the game. Space skips them where the graphs allow it, also untested. The player is not moved ([SCRIPTS](SCRIPTS.md)). Videos: boot AMD logo and opening sequencer USM play on DX11; music, effects and English speech decode and play through XAudio2 on Windows and miniaudio elsewhere. Subtitles are only shown in tutorials. See [VIDEO](VIDEO.md) |
 
 ## Rust
 

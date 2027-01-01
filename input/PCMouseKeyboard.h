@@ -2,7 +2,7 @@
 #include <windows.h>
 #include "Input.h"
 
-#ifdef __linux__
+#ifndef _WIN32
 #include <vector>
 union SDL_Event;
 #endif
@@ -27,7 +27,7 @@ public:
 #ifdef _WIN32
 	void processWndProc(UINT uMsg, WPARAM wParam, LPARAM lParam);
 #endif
-#ifdef __linux__
+#ifndef _WIN32
 	void processSDLEvent(SDL_Event *event);
 #endif
 	void setCursorPos(float x, float y);
@@ -57,7 +57,7 @@ public:
 	char vkeys[257]; // C0
 	char vkeysPrev[257]; // 1C1
 #endif
-#ifdef __linux__
+#ifndef _WIN32
 	std::vector<char> vkeysPrev;
 #endif
 	// uint8_t gap2C2[2];

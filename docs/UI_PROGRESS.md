@@ -266,6 +266,7 @@ What was added to finish it:
 * **Options** have values, see `MenuSettings.h`.
 * **Sounds**: `PlaySound` starts the sound at that position in the list of the movie's descriptor.
 * **Speed**: decoded code and timeline frames are kept. On this machine a menu frame took about 11 ms of script and timeline work before and takes about 4.5 ms now. The slowest of 10,000 took 19 ms on x64 and 34 ms on Win32. These are single runs of RelWithDebInfo builds, two of them at the same time. GPU time and drawing in the engine were not measured.
+* **Shapes beside the stage** are dropped in `MoviePlayer::frame` before either renderer sees them. In the main menu that is 1499 of 1837 draws. 84 frames of the software renderer, taken while keys moved through the menu, are the same to the byte as before. The GPU renderer on Windows was not measured.
 
 Taken from DXHRDC.exe and the shipped data:
 
@@ -562,8 +563,9 @@ The transformation is an explicit Icarus approximation in normalized display
 RGB: `(source - 0.5) * (Contrast / 0.5) + 0.5 + Brightness - 0.05`, clamped to
 `[0, 1]`. Alpha is preserved. The retail transfer curve and color space have
 not been measured. The pass supports single-sample BGRA8/RGBA8 DX11 targets;
-unsupported targets report an error. On other builds, nondefault values are
-reported as unavailable. The UI slider and persistence code already existed.
+unsupported targets report an error. macOS uses the same pass with compiled
+shaders ([MACOS](MACOS.md)). On other builds, nondefault values are reported as
+unavailable. The UI slider and persistence code already existed.
 
 The work started from `057898b` in a separate `ui-brightness-contrast` worktree,
 then the branch advanced to `1ed263b` after the main repository gained the

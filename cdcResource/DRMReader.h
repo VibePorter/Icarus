@@ -2,13 +2,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <utility>
 #include <vector>
+#include "libdeflate/libdeflate.h"
 
 // Disk records are little-endian. Never overlay them with native pointers or bitfields.
-extern "C" {
-#include "miniz/miniz.h"
-}
 
 namespace cdc::drm {
 inline void storeSlot(char* dst, uint32_t value) {
@@ -40,6 +39,8 @@ inline bool unpack(std::vector<char>& data) {
     if (!count || count > (data.size() - 16) / 8) return false;
     Cursor src{16 + size_t(count) * 8, data.size()};
     std::vector<char> out;
+    std::unique_ptr<libdeflate_decompressor, decltype(&libdeflate_free_decompressor)>
+        decompressor(nullptr, libdeflate_free_decompressor);
     for (size_t i = 0; i < count; ++i) {
         const auto* entry = data.data() + 16 + i * 8;
         const auto kind = word(entry) & 255;
@@ -56,10 +57,10 @@ inline bool unpack(std::vector<char>& data) {
         if (kind == 1)
             std::memcpy(out.data() + offset, data.data() + start, length);
         else {
-            mz_ulong actual = length;
-            if (mz_uncompress(reinterpret_cast<unsigned char*>(out.data() + offset), &actual,
-                              reinterpret_cast<const unsigned char*>(data.data() + start), packed)
-                    != MZ_OK || actual != length)
+            if (!decompressor) decompressor.reset(libdeflate_alloc_decompressor());
+            // Without a place for the actual size it has to be the given one
+            if (!decompressor || libdeflate_zlib_decompress(decompressor.get(), data.data() + start, packed,
+                    out.data() + offset, length, nullptr) != LIBDEFLATE_SUCCESS)
                 return false;
         }
     }

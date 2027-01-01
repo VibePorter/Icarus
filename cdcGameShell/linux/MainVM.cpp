@@ -19,11 +19,21 @@ HWND hwnd1;
 HWND hwnd2;
 HWND hwnd3;
 
+#ifdef __APPLE__
+static constexpr int windowWidth = 1280, windowHeight = 720;
+#else
+static constexpr int windowWidth = 640, windowHeight = 480;
+#endif
+
 bool createWindow() {
 	SDL_Window* window = SDL_CreateWindow(
 		"Deus Ex: Human Revolution - Director's Cut",
-		640, 480,
+		windowWidth, windowHeight,
+#ifdef __APPLE__
+		SDL_WINDOW_METAL | SDL_WINDOW_RESIZABLE);
+#else
 		SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+#endif
 	if (!window) {
 		std::cerr << "Failed to create SDL window" << std::endl;
 		return false;
@@ -31,7 +41,7 @@ bool createWindow() {
 
 	SDL_CaptureMouse(true);
 
-	hwnd1 = hwnd2 = hwnd3 = window;
+	hwnd1 = hwnd2 = hwnd3 = (HWND)window;
 	return true;
 }
 
@@ -42,7 +52,9 @@ int main(int argc, char** argv) {
 		std::cerr << "Failed to init SDL" << std::endl;
 		return 1;
 	}
+#ifndef __APPLE__
 	setenv("DXVK_WSI_DRIVER", "SDL3", 1);
+#endif
 
 	loadBuiltinResources();
 	createLowerFileSystems();
@@ -66,7 +78,7 @@ int main(int argc, char** argv) {
 	displayConfig->antiAliasing = 0;
 	displayConfig->sampleCount = 1;
 	displayConfig->sampleQuality = 0;
-	g_renderDevice = createPCDX11RenderDevice(hwnd1, 640, 480, 0);
+	g_renderDevice = createPCDX11RenderDevice(hwnd1, windowWidth, windowHeight, 0);
 
 	{
 		FileSystem *fs = getDefaultFileSystem();

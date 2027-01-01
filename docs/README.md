@@ -30,6 +30,7 @@ Design:
 * [ARCHITECTURE.md](ARCHITECTURE.md): ownership and boundaries
 * [RENDERER.md](RENDERER.md): rendering paths
 * [PORTABILITY.md](PORTABILITY.md): relocations, 64-bit and other platforms
+* [MACOS.md](MACOS.md): the native macOS build on top of DXMT
 * [UI_WITHOUT_SCALEFORM.md](UI_WITHOUT_SCALEFORM.md): brief for the UI movie player
 
 History:

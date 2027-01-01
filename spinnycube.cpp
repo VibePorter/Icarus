@@ -14,7 +14,9 @@
 #include "config.h" // for ENABLE_IMGUI and ENABLE_D3DCOMPILER
 
 #include <windows.h>
+#ifdef _WIN32
 #include <windowsx.h>
+#endif
 #ifdef _WIN32
 #include <psapi.h>
 #endif
@@ -186,8 +188,9 @@ extern HCURSOR ImGui_ImplWin32_Arrow;
 #include "ImGuizmo.h"
 #endif
 
-#ifdef __linux__
+#ifndef _WIN32
 #include <SDL3/SDL.h>
+#include "input/MenuMessages.h"
 #endif
 
 extern std::vector<uint32_t> pickupDatabase;
@@ -1626,8 +1629,20 @@ int spinnyCube(HWND window,
 #else
 		SDL_Event event;
 		while (SDL_PollEvent(&event)) {
+			if (icarus::video::active() && event.type == SDL_EVENT_KEY_DOWN &&
+				(event.key.key == SDLK_ESCAPE || event.key.key == SDLK_SPACE)) {
+				icarus::video::skip();
+				continue;
+			}
+			if (icarus::video::active() && (event.type == SDL_EVENT_KEY_DOWN ||
+				event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)) continue; // releases pass, or keys would stick
 #if ENABLE_IMGUI
 			ImGui_ImplSDL3_ProcessEvent(&event);
+			if (const auto message = icarus::menu::translate(event); message.message && !menuSmoke) {
+				if (mainMenuActive && movieMenu->active()) movieMenu->message(message.message, message.wparam, message.lparam);
+				if (gamePaused && objectivesOpen && objectivesMovie && objectivesMovie->active()) objectivesMovie->message(message.message, message.wparam, message.lparam);
+				if (gamePaused && !objectivesOpen && pauseMovie) pauseMovie->message(message.message, message.wparam, message.lparam);
+			}
 #endif
 			mouseKeyboard->processSDLEvent(&event);
 
@@ -1675,7 +1690,9 @@ int spinnyCube(HWND window,
             // In the opt-in second round, assign installed objectives; two rows can exercise selection.
             if(journalRounds==1&&!journalFixtureActivated){
                 const size_t wanted=(std::getenv("ICARUS_MISSION_SMOKE_TWO")||std::getenv("ICARUS_MISSION_SMOKE_KEYBOARD"))?2:1;size_t assigned=0;
-                for(auto* mission:objectiveManager.m_missions)if(mission->m_dtpMission&&!mission->m_primaryObjectives.empty()){
+                // A copy, because a mission that starts moves to the front of the list.
+                const auto missions=objectiveManager.m_missions;
+                for(auto* mission:missions)if(mission->m_dtpMission&&!mission->m_primaryObjectives.empty()){
                     mission->m_primaryObjectives.front()->stateTransition(ObjectiveState::kInProgress,true);
                     objectiveManager.startMission(mission);
                     if(++assigned==wanted)break;
@@ -1692,7 +1709,7 @@ int spinnyCube(HWND window,
                     missionKeyboardInitial=objectivesMovie->missionDetailText();
                     objectivesMovie->message(WM_KEYDOWN,VK_DOWN,0);
                     objectivesMovie->message(WM_KEYUP,VK_DOWN,0);
-                }else{const LPARAM point=MAKELPARAM(170,145);objectivesMovie->message(WM_MOUSEMOVE,0,point);objectivesMovie->message(WM_LBUTTONDOWN,MK_LBUTTON,point);objectivesMovie->message(WM_LBUTTONUP,0,point);}
+                }else{const intptr_t point=MAKELPARAM(170,145);objectivesMovie->message(WM_MOUSEMOVE,0,point);objectivesMovie->message(WM_LBUTTONDOWN,MK_LBUTTON,point);objectivesMovie->message(WM_LBUTTONUP,0,point);}
             }
         }
 #endif
@@ -2035,7 +2052,7 @@ int spinnyCube(HWND window,
                 char keyName[80]{};
 #ifdef _WIN32
                 if(key)GetKeyNameTextA(LONG(MapVirtualKeyW(key,MAPVK_VK_TO_VSC)<<16),keyName,sizeof(keyName));
-#elif defined(__linux__)
+#else
                 if(key)std::snprintf(keyName,sizeof(keyName),"%s",SDL_GetScancodeName(SDL_Scancode(key)));
 #endif
                 const char* action=localstr_get(13744); // shipped localization entry: Use
@@ -2874,7 +2891,6 @@ int spinnyCube(HWND window,
 			if (movieMenu->active()) {
                 ++titleFrames;
 				movieMenu->draw(menuSmoke ? 1.0 / 30.0 : frameSeconds);
-#ifdef _WIN32
 				if (menuSmoke) {
 					unsigned key = 0;
 					if ((!std::strcmp(menuSmoke, "newgame") || firstLevelTrace || pauseSmoke || !std::strcmp(menuSmoke,"prompt")||journalSmoke) && (titleFrames == 60 || titleFrames == 90)) key = VK_RETURN;
@@ -2882,7 +2898,6 @@ int spinnyCube(HWND window,
 					if (!std::strcmp(menuSmoke, "back")) { if (menuFrames == 60 || menuFrames == 150) key = VK_RETURN; if (menuFrames == 90) key = VK_ESCAPE; if (menuFrames == 120) key = VK_UP; }
 					if (key) { movieMenu->message(WM_KEYDOWN, key, 0); movieMenu->message(WM_KEYUP, key, 0); }
 				}
-#endif
 			}
 			else mainMenuInstance.buildUI();
 		}
@@ -2989,7 +3004,6 @@ int spinnyCube(HWND window,
         }
 		if (gamePaused && !objectivesOpen && pauseMovie) {
 			pauseMovie->draw(menuSmoke ? 1./30 : frameSeconds);
-#ifdef _WIN32
 			if (pauseSmoke) {
                 ++pauseTestFrames;
                 auto press=[&](unsigned key){pauseMovie->message(WM_KEYDOWN,key,0);pauseMovie->message(WM_KEYUP,key,0);};
@@ -3010,7 +3024,6 @@ int spinnyCube(HWND window,
                     if(pauseTestFrames==90||pauseTestFrames==120)press(VK_RETURN);
                 }
             }
-#endif
 			if (pauseMovie->resumeRequested || !pauseMovie->active()) { gamePaused=false; mouseLook=true; mouseKeyboard->setCursorGrab(true);if(pauseSmoke){++pauseRounds;pauseTestFrames=0;std::fprintf(stderr,"Menu smoke: resumed pause round %u\n",pauseRounds);} }
 		}
         if(objectivesOpen&&objectivesFallback&&objectivesView.draw(objectiveManager)){

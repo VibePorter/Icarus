@@ -7,6 +7,11 @@
 #include <functional>
 #include <string>
 #include "config.h"
+#if (defined(_WIN32) && ENABLE_D3DCOMPILER) || defined(__APPLE__)
+#define ICARUS_GPU_MENU 1 // otherwise the software renderer of the movie player
+#else
+#define ICARUS_GPU_MENU 0
+#endif
 namespace icarus::movie {
 class Dx11MovieRenderer;
 }
@@ -21,7 +26,7 @@ class EngineMenu {
     ID3D11DeviceContext* context=nullptr;
     ID3D11Texture2D* texture=nullptr;
     ID3D11ShaderResourceView* view=nullptr;
-#if defined(_WIN32) && ENABLE_D3DCOMPILER
+#if ICARUS_GPU_MENU
     std::unique_ptr<Dx11MovieRenderer> gpu;
 #endif
     std::string error;
