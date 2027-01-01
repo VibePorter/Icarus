@@ -44,6 +44,13 @@ struct NpcBehaviour {
 	uint32_t unknown8[2];
 };
 
+struct NpcItem {
+	uint32_t pickup;
+	uint32_t unknown4[2];
+	uint32_t count; // C
+	uint32_t unknown10[7];
+};
+
 struct IntroDataNpc {
 	static constexpr uint32_t kType = 0x409;
 
@@ -67,9 +74,15 @@ struct IntroDataNpc {
 	uint32_t unknown58;
 	uint32_t flags; // 5C, 1 invulnerable, 2 immortal, 4 the health is used
 	float health; // 60
+	int32_t weapon; // 64, one of the items, or -1. 0x66F8F0
+	int32_t grenade; // 68, the same
+	uint32_t unknown6C;
+	uint32_t numItems; // 70
+	const NpcItem *items; // 74
 };
 
+static_assert(sizeof(NpcItem) == 0x2C);
 static_assert(sizeof(NpcOccupation) == 0x20 && (sizeof(void*) != 4 || (sizeof(NpcOccupations) == 0x10 && sizeof(NpcAtAnchor) == 0x18 && sizeof(NpcBehaviour) == 0x10)));
-static_assert(sizeof(void*) != 4 || (offsetof(IntroDataNpc, faction) == 0x18 && offsetof(IntroDataNpc, voice) == 0x3C && offsetof(IntroDataNpc, behaviours) == 0x50 && offsetof(IntroDataNpc, flags) == 0x5C && sizeof(IntroDataNpc) == 0x64));
+static_assert(sizeof(void*) != 4 || (offsetof(IntroDataNpc, faction) == 0x18 && offsetof(IntroDataNpc, voice) == 0x3C && offsetof(IntroDataNpc, behaviours) == 0x50 && offsetof(IntroDataNpc, flags) == 0x5C && offsetof(IntroDataNpc, weapon) == 0x64 && sizeof(IntroDataNpc) == 0x78));
 
 }

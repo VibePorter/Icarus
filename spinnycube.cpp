@@ -1462,6 +1462,7 @@ int spinnyCube(HWND window,
                 icarus::video::initialize(renderDevice->getD3DDeviceContext());
             renderTerrainInstances.clear();
             WEAPON_LeaveLevel();
+            ENEMY_Pause();
             SEQUENCER_Destroy();
 			SCENARIO_Destroy();
             Subtitles::Get().Clear();
@@ -2056,7 +2057,7 @@ int spinnyCube(HWND window,
             if(!typing&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_Jump))CINEMATIC_Skip(); // Space, as for videos
             const bool commentaryKey=!typing&&mouseLook&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_TriggerCommentary);
             if(commentaryKey)BRIEFING_Trigger();
-            if(gamePaused||mainMenuActive||!startupUnit)WEAPON_Pause();
+            if(gamePaused||mainMenuActive||!startupUnit)WEAPON_Pause(),ENEMY_Pause();
             if(!smoke&&!gamePaused&&!mainMenuActive&&startupUnit){
                 static const bool weaponSmoke=std::getenv("ICARUS_WEAPON_SMOKE");
                 const bool armed=!typing&&mouseLook&&!usesKeypad&&!CINEMATIC_GetView()&&!GAME_IsPlayerLocked();

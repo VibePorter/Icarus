@@ -44,6 +44,9 @@ public:
 	// The result of that look. True if the state changed
 	bool Look(bool sees, cdc::VectorArg target, float distance, const dtp::NpcSettings& settings);
 
+	// Somebody was hurt from there, so there is no doubt. True if the state changed
+	bool Attacked(cdc::VectorArg from);
+
 private:
 	bool looked = false; // the first time at once
 	float waited = 0.f, elapsed = 0.f;

@@ -137,6 +137,11 @@ void showHit(uint32_t surface, const Vector& at, const Vector& normal) {
 			particles.Start(kinds->kinds[part->index], at, normal, random01);
 }
 
+void requestHits() {
+	if (!requestedHits && (requestedHits = objectIdByName(hitObject)))
+		requestObjectNormal(requestedHits);
+}
+
 void shoot(const dtp::WeaponSettings& settings, const Weapon& weapon, const WeaponView& view, const Instance *self) {
 	const uint32_t ignored[] = {uint32_t(self->introUniqueID)};
 	const float spread = weapon.Spread(settings) * view.edge;
@@ -155,11 +160,9 @@ void shoot(const dtp::WeaponSettings& settings, const Weapon& weapon, const Weap
 		const float metres = hit.fraction * settings.range / 316.0556f;
 		const Vector at {p.x + (end.x - p.x) * hit.fraction, p.y + (end.y - p.y) * hit.fraction, p.z + (end.z - p.z) * hit.fraction, p.w};
 		const uint32_t surface = hit.face ? hit.face->surface : 0;
-		if (const auto *mark = hit.instance ? nullptr : BulletMarks::Find(settings.marks, settings.numMarks, surface))
-			marks.Add(*mark, at, hit.normal, random01(), random01());
 		Instance *target = hit.instance ? Instance::Find(hit.instance) : nullptr;
 		HealthSystem *health = HEALTH_Of(target);
-		showHit(health ? fleshSurface : surface, at, hit.normal);
+		WEAPON_ShowHit(settings, hit, at, health);
 		if (!health) {
 			fprintf(stderr, "Weapon: shot hits %s %x after %.1f m, surface %d\n", target ? "object" : "the level", hit.instance, metres, int(surface));
 			continue;
@@ -173,6 +176,14 @@ void shoot(const dtp::WeaponSettings& settings, const Weapon& weapon, const Weap
 	}
 }
 
+}
+
+void WEAPON_ShowHit(const dtp::WeaponSettings& settings, const CollisionHit& hit, VectorArg at, bool isPerson) {
+	requestHits();
+	const uint32_t surface = hit.face ? hit.face->surface : 0;
+	if (const auto *mark = hit.instance ? nullptr : BulletMarks::Find(settings.marks, settings.numMarks, surface))
+		marks.Add(*mark, at, hit.normal, random01(), random01());
+	showHit(isPerson ? fleshSurface : surface, at, hit.normal);
 }
 
 void WEAPON_Initialize(const GlobalLoading& loading) { globalLoading = &loading; }
@@ -201,8 +212,7 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 	if (uint32_t& object = requestedObjects[kind]; !object && (object = objectIdByName(kind->object)))
 		requestObjectNormal(object);
 	loadFireSound(*kind);
-	if (!requestedHits && (requestedHits = objectIdByName(hitObject)))
-		requestObjectNormal(requestedHits);
+	requestHits();
 	FLASH_Request();
 	if (!weapon.IsLoaded())
 		weapon.Load(settings->magazine);

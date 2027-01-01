@@ -279,13 +279,13 @@ int main() {
             });
     }
     for (int kind = 0; kind < 6; ++kind) { // the voice of a person
-        Part npc{0, 7, std::vector<char>(0x6C)};
-        npc.put(0, kind == 4 ? 0x400 : 0x409), npc.put(0x48, 0xFFFF0007), npc.put(0x64, 1), npc.put(0x68, 76), npc.put(0x5C, 6), npc.put(0x60, 0x41F00000);
+        Part npc{0, 7, std::vector<char>(0x80)};
+        npc.put(0, kind == 4 ? 0x400 : 0x409), npc.put(0x48, 0xFFFF0007), npc.put(0x78, 1), npc.put(0x7C, 76), npc.put(0x5C, 6), npc.put(0x60, 0x41F00000);
         if (kind == 4) npc.bytes.resize(8); // data of another kind
-        else if (kind == 5) npc.bytes.resize(0x60); // too short
-        else if (kind == 1) npc.local(0x3C, 0x64);
-        else if (kind == 2) npc.local(0x3C, 0x68);
-        else if (kind == 3) npc.local(0x3C, 0x66);
+        else if (kind == 5) npc.bytes.resize(0x74); // too short
+        else if (kind == 1) npc.local(0x3C, 0x78);
+        else if (kind == 2) npc.local(0x3C, 0x7C);
+        else if (kind == 3) npc.local(0x3C, 0x7A);
         const bool valid = kind != 2 && kind != 3 && kind != 5;
         GenericSection generic;
         ResolveSection* handlers[16] = {&generic};
@@ -302,7 +302,7 @@ int main() {
         if (kind != 4) CHECK(converted->npc.flags == 6 && converted->npc.health == 30);
         CHECK(kind == 1 ? converted->npc.voice->kind == 1 && converted->npc.voice->number == 76 : !converted->npc.voice);
     }
-    enum { INTRO = 0, LIST = 0x64, HERE = 0x74, ENTRIES = 0x84, END = 0xC4 };
+    enum { INTRO = 0, LIST = 0x84, HERE = 0x94, ENTRIES = 0xA4, END = 0xE4 };
     auto person = [&](bool valid, const std::function<void(Part&)>& change, const std::function<void(const dtp::IntroDataNpc&)>& expect = {}) {
         Part npc{0, 7, std::vector<char>(END)}; // with two occupations
         npc.put(0, 0x409), npc.put(0x48, 0xFFFF), npc.put(0x54, 1), npc.put(0x58, 9), npc.put(0x60, 0x41F00000), npc.put(0x18, 4);
@@ -352,6 +352,17 @@ int main() {
     person(true, [&](Part& p) { p.put(LIST, 2); }, [](const dtp::IntroDataNpc& npc) { CHECK(npc.behaviours[0].kind == 2 && !npc.behaviours[0].here); });
     person(true, [&](Part& p) { p.put(HERE + 8, 0); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.behaviours[0].here->count); });
     for (uint32_t count : {7u, 0x10000001u, UINT32_MAX}) person(false, [&](Part& p) { p.put(0x54, count); });
+    auto items = [&](Part& p) { // what they carry, and which of it is in their hands
+        const uint32_t at = uint32_t(p.bytes.size());
+        p.bytes.resize(at + 2 * 0x2C);
+        p.put(0x64, 1), p.put(0x68, UINT32_MAX), p.put(0x70, 2), p.local(0x74, at);
+        p.put(at, 1532), p.put(at + 0xC, 1000), p.put(at + 0x2C, 1531), p.put(at + 0x2C + 0xC, 1);
+    };
+    person(true, items, [](const dtp::IntroDataNpc& npc) {
+        CHECK(npc.weapon == 1 && npc.grenade == -1 && npc.numItems == 2 && npc.items[0].pickup == 1532 && npc.items[0].count == 1000 && npc.items[1].pickup == 1531);
+    });
+    for (uint32_t count : {3u, 0x8000000u, UINT32_MAX}) person(false, [&](Part& p) { items(p), p.put(0x70, count); });
+    person(false, [&](Part& p) { items(p), unlink(p, 0x74); });
     for (uint32_t count : {3u, 0x8000000u, UINT32_MAX}) person(false, [&](Part& p) { p.put(HERE + 8, count); });
     person(false, [&](Part& p) { move(p, 0x50, END - 8); });
     person(false, [&](Part& p) { move(p, LIST + 4, END - 8); });

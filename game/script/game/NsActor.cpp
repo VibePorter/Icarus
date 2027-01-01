@@ -118,6 +118,21 @@ static void isUnconscious(void *self, int32_t, DataValue*, void *result) {
 	returnBool(result, health && health->IsUnconscious());
 }
 
+static void getDamageType(void *self, int32_t, DataValue*, void *result) { // 0x830E70
+	const HealthSystem *health = HEALTH_Of(instanceOf(self));
+	const uint32_t type = health ? health->lastType : 0;
+	memcpy(result, &type, 4);
+}
+
+// Set by a hit of type 0x15 that stuns, which hits do not do here. 0x77EA00
+static void isStunned(void*, int32_t, DataValue*, void *result) { returnBool(result, false); }
+
+static void getHitDirection(void*, int32_t, DataValue*, void *result) { // 0x77EB50, 0 without a hit
+	reportSkipped<"the direction of the last hit">();
+	const float none = 0.f;
+	memcpy(result, &none, 4);
+}
+
 static void hasPickup(void *self, int32_t, DataValue *args, void *result) {
 	if (!args[0].nativeValue)
 		return;
@@ -148,6 +163,7 @@ static void giveItem(void *self, int32_t, DataValue *args, void*) { // an invent
 }
 
 void InitActorMethods(NativeScriptType& type) { // TODO: the others
+	type.InitFunction(8, getController); // the one with a name, 0x77E030
 	type.InitFunction(9, getController);
 	type.InitFunction(25, skipped<"an action of an actor">);
 	type.InitFunction(26, perform);
@@ -166,8 +182,11 @@ void InitActorMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(109, getFlag<&HealthSystem::immortal>);
 	type.InitFunction(110, hasDied);
 	type.InitFunction(111, isAlive);
+	type.InitFunction(112, isStunned);
 	type.InitFunction(113, isUnconscious);
 	type.InitFunction(115, skipped<"the removal of an actor">);
+	type.InitFunction(116, getHitDirection);
+	type.InitFunction(117, getDamageType);
 }
 
 // "AI/Ignore Player", a setting of the debug menu of retail, which is off by default. 0x7882C0
@@ -187,6 +206,17 @@ static void getEnergy(void*, int32_t, DataValue*, void *result) {
 	memcpy(result, &none, 4);
 }
 
+static void putWeaponAway(void *self, int32_t, DataValue*, void*) { // 0x787E90
+	if (DX3Player *player = playerOf(self))
+		player->weapon.Holster();
+}
+
+// 0x787BC0. Retail also says no during some actions, which do not exist here
+static void isReady(void *self, int32_t, DataValue*, void *result) {
+	const HealthSystem *health = HEALTH_Of(instanceOf(self));
+	returnBool(result, !health || !health->IsDead());
+}
+
 void InitActorPlayerMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(1, moveTo);
 	type.InitFunction(6, getEnergy); // 0x8321A0
@@ -199,6 +229,7 @@ void InitActorPlayerMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(23, skipped<"a change of 65 values of the player">); // 0x65C550
 	type.InitFunction(24, skipped<"a change of 65 values of the player">); // 0x65BAA0
 	type.InitFunction(34, skipped<"function 34 of the player">); // 0x787A80
+	type.InitFunction(35, skipped<"the removal of some pickups of the player">); // 0x787AA0
 	type.InitFunction(37, lock<false>);
 	type.InitFunction(38, lock<true>);
 	type.InitFunction(39, skipped<"function 39 of the player">); // 0x7875D0
@@ -207,14 +238,18 @@ void InitActorPlayerMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(43, setEndlessAmmunition);
 	type.InitFunction(45, skipped<"function 45 of the player">); // 0x787BA0
 	type.InitFunction(46, skipped<"ending some actions of the player">); // 0x787BB0
+	type.InitFunction(48, isReady);
 	type.InitFunction(49, skipped<"another input map for the player">); // 0x787D60
 	type.InitFunction(50, skipped<"another input map for the player">); // 0x787DA0
 	type.InitFunction(51, skipped<"function 51 of the player">); // 0x7882D0
+	type.InitFunction(60, putWeaponAway);
 }
 
 void InitActorNpcMethods(NativeScriptType& type) { // TODO: the others, which are mostly up to the AI
+	type.InitFunction(7, skipped<"waypoints for an NPC">); // 0x786D00
 	type.InitFunction(8, skipped<"a waypoint for an NPC">);
 	type.InitFunction(11, skipped<"a waypoint for an NPC">);
 	type.InitFunction(21, skipped<"an interaction of an NPC">);
 	type.InitFunction(30, skipped<"a setting of an NPC">); // 0x785790, a bool for its AI. Barks are function 30 of controllers
+	type.InitFunction(39, skipped<"function 39 of an NPC">); // 0x831F00
 }

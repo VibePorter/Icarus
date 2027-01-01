@@ -2,6 +2,16 @@
 
 What runs of the game's scripts, and what is missing. The newest section is first. Test counts are those of the day a section was written.
 
+## Twenty more native functions (2027-01-01)
+
+The first level now lacks 93 instead of 113 (128 calls). Its scripts no longer stop at `actorplayer` 60 and `npcinteraction` 1, where a play test did.
+
+* Work: `action` 0 (the same action), `actor` 8 (a controller by name, always none), 112 (stunned, always false as such hits do nothing here) and 117 (type of the last damage), `actorplayer` 48 (ready, which here only means alive) and 60 (puts the weapon away), `gamebase` 43 (still loading), `instance` 5 (empty, as in retail).
+* Gives 0 and is reported: `actor` 116, the direction of the last hit.
+* Skipped and reported: `actornpc` 7 and 39, `actorplayer` 35, `aimanager` 5, 6, 8, 9 and 16, `gamebase` 5, `npcinteraction` 1, `soundgroup` 7.
+
+The numbers in the next section are from before this.
+
 ## All native functions of retail (2027-01-01)
 
 Read in the code: 0x844260 creates the 352 native script types, with the constructors 0x5D8A00 and 0x5D89C0 (package, name). Each sets its functions in `InitType` (slot 3 of the vtable) by calling 0x5D8AF0(index, function). That gives 1,587 functions, and every one of the 1,572 such calls in the exe belongs to a type (some types share an `InitType`). Most functions only convert arguments and call the one that does the work. Retail has no names for them, only numbers, so a name is a type and an index. The types of arguments and results come from the scripts.

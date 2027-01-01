@@ -10,6 +10,7 @@
 #include "cdcScript/ScriptStorage.h"
 #include "cdcScript/Skipped.h"
 #include "cdcWorld/Instance.h"
+#include "cdcWorld/stream.h"
 #include "game/BriefingUpdate.h"
 #include "game/DX3Player.h"
 #include "game/GameState.h"
@@ -212,15 +213,37 @@ static void levelStart(void*, int32_t, DataValue *args, void*) { changeLevel(arg
 static void levelEnter(void*, int32_t, DataValue *args, void*) { changeLevel(args[0], firstWord(args[1]), &args[3]); } // 0x78A9F0
 static void levelGoTo(void*, int32_t, DataValue *args, void*) { changeLevel(args[0], firstWord(args[1]), nullptr); } // 0x78AA20
 
+static void isLoading(void*, int32_t, DataValue*, void *result) { returnBool(result, STREAM_IsLoading()); }
+
+// Of two actions of scripts. 0x7C90E0 compares their ids, which are not always kept here. Names are unique as well
+static void actionEquals(void *value, int32_t, DataValue *args, void *result) {
+	const auto nameOf = [](const void *action) -> const char* {
+		const NativeActionInit *init;
+		memcpy(&init, action, sizeof(init));
+		const NativeAction *data = init ? init->actionDtp : nullptr;
+#ifdef ICARUS_NATIVE_RESOURCES
+		if (init && !data && init->id)
+			data = getDtp<NativeAction>(init->id);
+#endif
+		return data ? data->name : nullptr;
+	};
+	if (!args[0].nativeValue)
+		return;
+	const char *a = nameOf(value), *b = nameOf(args[0].nativeValue);
+	returnBool(result, a && b ? !strcmp(a, b) : !memcmp(value, args[0].nativeValue, sizeof(void*))); // else the same record, or none
+}
+
 static void requestCheckpoint(void*, int32_t, DataValue*, void*) { GAME_RequestCheckpoint(); }
 
 std::vector<NativeMethod> GetGameMethods() {
 	return {
+		{"gamebase", 5, skipped<"function 5 of the game">}, // 0x4D5010, sends message 0x1D1
 		{"gamebase", 31, requestCheckpoint}, // 0x78A690
 		{"gamebase", 32, requestCheckpoint}, // 0x78A6A0, where retail does not wait for a moment without a save
 		{"gamebase", 33, skipped<"the save for a New Game+">}, // 0x78A6B0
 		{"gamebase", 34, hudShow},
 		{"gamebase", 35, hudHide},
+		{"gamebase", 43, isLoading},
 		{"gamebase", 44, levelStart},
 		{"gamebase", 45, levelEnter},
 		{"gamebase", 46, levelGoTo},
@@ -265,6 +288,14 @@ std::vector<NativeMethod> GetPlayerMethods() {
 
 		{"conversation", 1, startConversation},
 
+		{"action", 0, actionEquals},
+		{"aimanager", 5, skipped<"a list of people for the AI">},
+		{"aimanager", 6, skipped<"a list of people for the AI">},
+		{"aimanager", 8, skipped<"a list of people for the AI">},
+		{"aimanager", 9, skipped<"a list of people for the AI">},
+		{"aimanager", 16, skipped<"function 16 of the AI">}, // 0x7CBF00
+		{"npcinteraction", 1, skipped<"another voice for a person">}, // 0x7CE890
+
 		{"scenarioref", 1, ScenarioRefGet},
 		{"globalsref", 0, globalsGet},
 		{"instanceref", 3, instanceSpawn},
@@ -282,6 +313,7 @@ std::vector<NativeMethod> GetPlayerMethods() {
 		{"globaleffect", 5, fadeFrames<false>}, // 0x4D8A30
 		{"soundgroup", 1, skipped<"the volume of a sound group">},
 		{"soundgroup", 3, skipped<"the volume of a sound group">},
+		{"soundgroup", 7, skipped<"function 7 of a sound group">}, // 0x4E03D0
 		{"trophy", 0, skipped<"a trophy">},
 		{"reverb", 1, skipped<"a change of the reverb">},
 		{"reverbpreset", 1, skipped<"a change of the reverb">},

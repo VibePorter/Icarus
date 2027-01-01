@@ -3,6 +3,9 @@
 #include "cdcResource/CharacterData.h"
 #include "cdcResource/GenericSection.h"
 #include "game/AI/Awareness.h"
+#include "game/AI/BurstFire.h"
+#include "game/Weapon/WeaponKinds.h"
+#include "game/dtp/weaponsettings.h"
 #include <cmath>
 #include <functional>
 
@@ -89,6 +92,103 @@ static void states() {
     CHECK(mind.Wait(.01f) && !mind.Wait(.25f) && !mind.Wait(.2f) && mind.Wait(.1f) && !mind.Wait(0));
 }
 
+static void attacked() {
+    Awareness mind;
+    const Vector from {7, 8, 9, 0};
+    CHECK(mind.Attacked(from) && mind.state == AiState::Hostile && mind.knowsPlace && mind.lastSeen.z == 9 && !mind.Attacked(from));
+    dtp::NpcSettings settings {};
+    CHECK(mind.Wait(Awareness::interval) && !mind.Look(false, from, 1, settings) && mind.state == AiState::Hostile); // looks around first
+}
+
+static dtp::WeaponSettings rifle() {
+    dtp::WeaponSettings s {};
+    s.interval = .1f, s.magazine = 10, s.numBursts = 2;
+    s.bursts[0] = {1, 1, 2, 4, 1, 3, 0, 0};
+    s.bursts[1] = {1, 1, 20, 20, 1, 1, 0, 0};
+    for (float& ring : s.spreadRings) ring = 1;
+    return s;
+}
+
+static void bursts() {
+    const auto s = rifle();
+    float value = 0;
+    auto random = [&] { return value; };
+    auto count = [&](BurstFire& fire, uint32_t row, float seconds, bool may = true) { // in steps of 1/100 s
+        uint32_t shots = 0;
+        for (int i = 0; i < int(seconds * 100 + .5f); ++i) shots += fire.Update(s, row, may, 2, .01f, random);
+        return shots;
+    };
+    {
+        BurstFire fire; // the first shot at once, two per burst, one second between them
+        CHECK(!fire.IsFiring() && fire.Update(s, 0, true, 2, .01f, random) == 1 && fire.IsFiring() && fire.Loaded() == 9);
+        CHECK(count(fire, 0, .05f) == 0 && count(fire, 0, .1f) == 1 && !fire.IsFiring());
+        CHECK(count(fire, 0, .9f) == 0 && count(fire, 0, .2f) == 1);
+    }
+    {
+        BurstFire fire;
+        value = 1; // the most shots and the longest pause
+        CHECK(count(fire, 0, 1) == 4 && count(fire, 0, 2) == 0 && count(fire, 0, 1) == 4);
+        value = 0;
+    }
+    {
+        BurstFire fire; // empty after ten, then two seconds to reload
+        CHECK(count(fire, 1, 1.5f) == 10 && !fire.IsFiring() && count(fire, 1, 1.2f) == 0 && count(fire, 1, .8f) > 0);
+    }
+    {
+        BurstFire fire; // the target is gone within a burst: a pause comes first
+        CHECK(count(fire, 1, .25f) == 3 && fire.IsFiring() && count(fire, 1, .01f, false) == 0 && !fire.IsFiring());
+        CHECK(count(fire, 1, .9f) == 0 && count(fire, 1, .5f) > 0);
+        BurstFire waits;
+        CHECK(count(waits, 1, 5, false) == 0 && waits.Update(s, 1, true, 2, .01f, random) == 1); // no shots are saved up
+    }
+    {
+        BurstFire fire; // a long frame
+        CHECK(fire.Update(s, 1, true, 0, 100, random) == BurstFire::mostShots && fire.Update(s, 1, true, 0, .01f, random) <= 1);
+    }
+    BurstFire none;
+    auto broken = s;
+    CHECK(!none.Update(s, 2, true, 2, 1, random) && !none.Update(s, 99, true, 2, 1, random));
+    broken.numBursts = 99;
+    CHECK(!none.Update(broken, 5, true, 2, 1, random) && !none.Update(broken, 3, true, 2, 1, random)); // without shots
+    broken.interval = 0;
+    CHECK(!none.Update(broken, 0, true, 2, 1, random));
+    broken = s, broken.magazine = 0;
+    CHECK(!none.Update(broken, 0, true, 2, 1, random) && !none.IsFiring());
+}
+
+static void directions() {
+    const auto s = rifle();
+    const Vector from {0, 0, 10, 0}, to {0, -50, 10, 0};
+    Vector d = ShotDirection(s, from, to, .1f, 0, 0, 0);
+    CHECK(d.x == 0 && d.y == -1 && d.z == 0);
+    for (int i = 0; i < 64; ++i) { // all within the cone, and the edge is reached in every direction
+        d = ShotDirection(s, from, to, .1f, 1, 1, i / 64.f);
+        CHECK(std::fabs(std::sqrt(d.x * d.x + d.z * d.z) / -d.y - .1f) < 1e-4f && std::fabs(d.x * d.x + d.y * d.y + d.z * d.z - 1) < 1e-5f);
+    }
+    d = ShotDirection(s, from, Vector {0, 0, 99, 0}, .1f, 1, 1, .3f); // straight up
+    CHECK(std::isfinite(d.x) && d.z > .99f);
+    d = ShotDirection(s, from, from, .1f, 1, 1, .3f);
+    CHECK(std::isfinite(d.x) && std::isfinite(d.y) && std::isfinite(d.z));
+}
+
+static void hits() {
+    const Vector feet {0, -50, 0, 0};
+    float at = -1;
+    auto shot = [&](Vector from, Vector to) { at = -1; return ShotHitsBody(from, to, feet, 20, 5, at); };
+    CHECK(shot({0, 0, 10, 0}, {0, -100, 10, 0}) && std::fabs(at - .45f) < 1e-5f);
+    CHECK(shot({4.9f, 0, 10, 0}, {4.9f, -100, 10, 0}) && !shot({5.1f, 0, 10, 0}, {5.1f, -100, 10, 0}) && at == -1);
+    CHECK(!shot({0, 0, 21, 0}, {0, -100, 21, 0}) && !shot({0, 0, -1, 0}, {0, -100, -1, 0}));
+    CHECK(shot({0, 0, 30, 0}, {0, -100, -10, 0})); // from above
+    CHECK(!shot({0, 0, 10, 0}, {0, -40, 10, 0}) && !shot({0, 0, 10, 0}, {0, 100, 10, 0}) && !shot({0, -60, 10, 0}, {0, -100, 10, 0})); // too short, away, behind
+    CHECK(shot({0, -50, 10, 0}, {0, -100, 10, 0}) && at == 0); // from within
+    CHECK(!shot({0, -50, 10, 0}, {0, -50, 99, 0}) && !shot({0, 0, 10, 0}, {0, 0, 10, 0}));
+}
+
+static void weapons() {
+    CHECK(WEAPON_FindNpcWeapon(1531) && WEAPON_FindNpcWeapon(10570) && !WEAPON_FindNpcWeapon(0) && !WEAPON_FindNpcWeapon(8562));
+    for (auto& weapon : npcWeapons) CHECK(weapon.reloadSeconds > 0);
+}
+
 static void reader() {
     constexpr uint32_t SENSES = 0x6F0, SIZE = 0x760;
     auto read = [](bool valid, int32_t bone, const std::function<void(Part&)>& change) {
@@ -124,6 +224,11 @@ int main() {
     sight();
     curves();
     states();
+    attacked();
+    bursts();
+    directions();
+    hits();
+    weapons();
     reader();
     std::printf("%zu-bit enemies passed, %u malformed objects\n", sizeof(void*) * 8, malformed);
 }

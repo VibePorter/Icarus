@@ -160,7 +160,7 @@ if(ICARUS_TESTS)
         ../cdcSys/RCObject.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ${script_runtime}
         ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
     # Anchors, markers and sounds of scripts, with sounds on the silent audio device
-    add_executable(value_checks gamevalues.cpp ../3rdParty/miniz/miniz.c ../game/script/game/NsUberObjectBase.cpp ../cdcObjects/UberObjectState.cpp ../game/script/game/Anchor.cpp ../game/script/game/GameValues.cpp
+    add_executable(value_checks gamevalues.cpp ../game/Weapon/Weapon.cpp ../3rdParty/miniz/miniz.c ../game/script/game/NsUberObjectBase.cpp ../cdcObjects/UberObjectState.cpp ../game/script/game/Anchor.cpp ../game/script/game/GameValues.cpp
         ../game/script/game/NtSound.cpp ../game/script/game/NtCinematic.cpp ../game/Cinematic.cpp ../game/script/game/NtMusic.cpp ../cdcWorld/InstanceMarkers.cpp
         ../game/script/game/NtSmartScript.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/GameState.cpp ../game/DX3Player.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
         ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp ../cdcCollide/Collide.cpp ../game/script/game/NtActorSensor.cpp ../game/script/game/NtTutorial.cpp ../game/script/game/NtClock.cpp ../game/script/game/NsTriggerVolume.cpp
@@ -206,7 +206,7 @@ if(ICARUS_TESTS)
     add_executable(weapon_checks weapon.cpp ../game/Weapon/Weapon.cpp ../game/Weapon/WeaponMotion.cpp ../game/Weapon/ArmsMovement.cpp ../game/Weapon/BulletMarks.cpp ../game/Weapon/CameraShakes.cpp ../game/Weapon/HitParticles.cpp ../cdcAnim/PoseMatrices.cpp ../cdcMath/Math.cpp ../cdcMath/MathUtil.cpp ../game/Actor/BodyParts.cpp ../game/Actor/HealthSystem.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
     # What hostile people see and when they notice it
-    add_executable(enemy_checks enemies.cpp ../game/AI/Awareness.cpp ../cdcMath/Math.cpp ../cdcMath/MathUtil.cpp ../game/Actor/BodyParts.cpp ../game/Actor/HealthSystem.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
+    add_executable(enemy_checks enemies.cpp ../game/AI/Awareness.cpp ../game/AI/BurstFire.cpp ../game/Weapon/Weapon.cpp ../cdcMath/Math.cpp ../cdcMath/MathUtil.cpp ../game/Actor/BodyParts.cpp ../game/Actor/HealthSystem.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
     # Sequencer graphs from serialized data, run with a stand-in for the game
     add_executable(sequencer_checks sequencer.cpp ../3rdParty/miniz/miniz.c ../cdcResource/SequencerData.cpp ../game/Sequencer.cpp

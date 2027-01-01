@@ -73,6 +73,7 @@ public:
 
 	bool invulnerable = false; // 88
 	bool immortal = false; // 89
+	uint32_t lastType = 0; // 3C, of the last damage
 
 private:
 	HealthData data;

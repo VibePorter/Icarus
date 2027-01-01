@@ -65,6 +65,29 @@ inline constexpr WeaponKind weaponKinds[] {
 	},
 };
 
+// The same weapons in the hands of people, with settings of their own. The pickup names both objects (0x777020)
+struct NpcWeapon {
+	const char *name;
+	uint32_t pickup, settings;
+	const char *object; // brings the sound
+	uint32_t fireSound;
+	bool isLoop; // the sound, until the burst ends
+	float reloadSeconds; // of the player. TODO: that of people is in their animations
+};
+
+inline constexpr NpcWeapon npcWeapons[] {
+	{"pistol", 1531, 7914, "weapon_pistol_npc", 7869, false, weaponKinds[0].reloadSeconds},
+	{"combat rifle", 10569, 10686, "weapon_combatrifle_npc", 10665, true, weaponKinds[1].reloadSeconds},
+	{"combat rifle", 10570, 10686, "weapon_combatrifle_npc", 10665, true, weaponKinds[1].reloadSeconds},
+};
+
+constexpr const NpcWeapon *WEAPON_FindNpcWeapon(uint32_t pickup) { // null for anything else
+	for (const NpcWeapon& weapon : npcWeapons)
+		if (weapon.pickup == pickup)
+			return &weapon;
+	return nullptr;
+}
+
 constexpr const WeaponKind *WEAPON_FindKind(uint32_t pickup) { // null for anything else
 	for (const WeaponKind& kind : weaponKinds)
 		if (kind.pickup == pickup)

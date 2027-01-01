@@ -3,7 +3,9 @@
 #include "ArmsMovement.h"
 #include "cdcMath/Math.h"
 
+struct CollisionHit;
 struct GlobalLoading;
+namespace dtp { struct WeaponSettings; }
 
 // Connects the weapon of the player to the level, the items and the sounds. Called once per frame, not while the
 // game is paused.
@@ -19,6 +21,8 @@ struct WeaponKeys {
 
 void WEAPON_Initialize(const GlobalLoading& loading); // has the pictures of holes, must outlive the rest
 void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys);
+// What a bullet leaves where it hits, also one of somebody else: the mark, the sound and the particles
+void WEAPON_ShowHit(const dtp::WeaponSettings& settings, const CollisionHit& hit, cdc::VectorArg at, bool isPerson);
 void WEAPON_Pause(); // ends the sound of shots, in every frame without an update
 
 // Shows the arms, the weapon and what bullets left behind, while a scene is recorded. The matrix goes from the

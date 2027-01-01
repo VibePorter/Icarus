@@ -2,7 +2,7 @@
 
 What works, what does not, and how sure we are. State of 2027-01-01, on Windows. Plans are in [ROADMAP.md](ROADMAP.md), the next tasks in [NEXT_STEPS.md](../NEXT_STEPS.md).
 
-In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; the level's sequencer graphs run, with briefings, videos and a first version of conversations, and cinematics with their camera, people, objects, sound, voices and subtitles. There are no enemies, weapons other than a pistol and a combat rifle, missions that progress or saved games.
+In short: this is an engine you can start, choose New Game in and walk through a level with. It is not a playable game yet. A 20-second opening trace assigned no mission or objective; the level's sequencer graphs run, with briefings, videos and a first version of conversations, and cinematics with their camera, people, objects, sound, voices and subtitles. Enemies are only begun. There are no weapons other than a pistol and a combat rifle, no missions that progress and no saved games.
 
 * **Works**: does what is described and was checked, with tests or in an installed level.
 * **Partly**: useful, but with known gaps.
@@ -49,7 +49,7 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Walking, sprinting, jumping, crouching | Works | Tried by hand. Some speeds and heights are assumed |
 | Collision with levels and objects | Partly | NPC bodies, robot parts, corpses and convex hulls have synthetic checks; moving platforms can carry the player. Dynamic objects do not fall or collide with each other |
 | Doors and switches | Partly | Most of those tried open. Objects 5076 to 5078 do not, and may not in retail either |
-| Hostile people | Started | See the player, get suspicious and hostile, turn and follow. They do not hear, shoot or take cover ([ENEMIES](ENEMIES.md)). Synthetic tests only |
+| Hostile people | Started | See the player, get suspicious and hostile, turn and follow. They shoot back, but do not hear, warn others or take cover, and nothing shows the weapon in their hands ([ENEMIES](ENEMIES.md)). Synthetic tests only |
 | Sensors and trigger volumes | Partly | See the player, objects and people who walk through doors, not enemies or bodies |
 | Object states and timed updates | Partly | Some object animation graphs run; many effects and actions are skipped and reported |
 | Body of the player | Missing | Hidden, no animation |
@@ -71,7 +71,7 @@ Details in [SCRIPTS](SCRIPTS.md).
 |---|---|---|
 | Interpreter | Partly | Runs, sleeps, waits and starts scripts. A few opcodes are missing |
 | Scenarios | Partly | Scripts can add objects to a level and remove them. A level loaded with `--scene` gets the chapter that the chooser of the developers gives, in Detroit levels. Their state is not saved |
-| Native functions | Partly | 91 % of the shipped script functions find all they call. Some of it is only skipped and reported, because its game system is missing. Any other missing function stops the script. The opening level calls 113 that are missing, listed by use in [SCRIPTS](SCRIPTS.md) |
+| Native functions | Partly | 91 % of the shipped script functions find all they call. Some of it is only skipped and reported, because its game system is missing. Any other missing function stops the script. The opening level calls 93 that are missing, listed by use in [SCRIPTS](SCRIPTS.md) |
 
 ## Interface
 

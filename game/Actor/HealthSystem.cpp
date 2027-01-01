@@ -67,6 +67,7 @@ HealthSystem::Result HealthSystem::Damage(float amount, uint32_t type) {
 	amount = amount * std::max(data.Resistance(type), 0.f) / orOne(isPlayer ? difficulty.player : difficulty.people);
 	if (!(amount > 0.f)) // also not a number
 		return Nothing;
+	lastType = type;
 	if (KnocksOut(type)) {
 		if (IsUnconscious())
 			return Nothing;
@@ -88,6 +89,7 @@ HealthSystem::Result HealthSystem::Damage(float amount, uint32_t type) {
 HealthSystem::Result HealthSystem::Kill(uint32_t type) {
 	if (!IsSetUp() || invulnerable || IsDead())
 		return Nothing;
+	lastType = type;
 	if (!KnocksOut(type))
 		return Lose();
 	if (IsUnconscious())

@@ -715,18 +715,32 @@ int main() {
             yes.int8Value = 1, some.floatValue = 30, kind.nativeValue = damageType;
             CHECK(health(105, some, kind) == 7 && health(104, kind) == 7 && health(106, yes) == 7);
             CHECK(health(107) == 1 && health(109) == 1 && health(110) == 0 && health(111) == 1 && health(113) == 0);
+            auto lastType = [&] {
+                uint32_t result[2]{9, 9};
+                game.type(ACTOR)->blob->m_functions[117].nativeFunc(self, 0, nullptr, result);
+                return result[0];
+            };
+            auto isReady = [&] {
+                uint8_t result = 7;
+                game.type(ACTORPLAYER)->blob->m_functions[48].nativeFunc(self, 0, nullptr, &result);
+                return int(result);
+            };
+            CHECK(lastType() == 0 && isReady() == 1 && health(112) == 0);
             HealthData data;
             data.max = 100;
             player.health.Setup(data, true);
             CHECK(health(107) == 0 && health(109) == 0 && health(110) == 0 && health(111) == 1 && health(113) == 0);
             health(105, some, kind), health(105, some); // without a type as well
-            CHECK(player.health.Total() == 40);
+            CHECK(player.health.Total() == 40 && lastType() == 0);
+            damageType[0] = 1, health(105, some, kind);
+            CHECK(player.health.Total() == 10 && lastType() == 1 && isReady() == 1);
+            damageType[0] = 0, player.health.Heal(30);
             health(106, yes), health(105, some, kind);
             CHECK(health(107) == 1 && player.health.Total() == 40);
             health(106, no), health(108, yes), health(104, kind);
             CHECK(health(107) == 0 && health(109) == 1 && health(111) == 1);
             health(108, no), health(104, kind);
-            CHECK(health(110) == 1 && health(111) == 0 && health(113) == 0);
+            CHECK(health(110) == 1 && health(111) == 0 && health(113) == 0 && isReady() == 0);
             player.TakeEquipment();
             CHECK(!player.health.IsSetUp());
         }
@@ -790,6 +804,9 @@ int main() {
             CHECK(act(26, isDraw, 0) == 0 && !player.weapon.drawn);
             player.instance = instance;
             CHECK(act(26, isDraw, 0) == 1 && player.weapon.drawn && act(26, isDraw, 0) == 1 && player.weapon.drawn && player.weaponPickup == 10569);
+
+            game.type(ACTORPLAYER)->blob->m_functions[60].nativeFunc(self, 0, nullptr, nullptr);
+            CHECK(!player.weapon.drawn && player.weaponPickup == 10569 && act(26, isDraw, 0) == 1 && player.weapon.drawn);
 
             auto endless = [&](bool value) {
                 DataValue args[1]{};

@@ -142,6 +142,10 @@ static std::vector<Part> fixture() {
     weapon.put(0x18, 3);
     weapon.put(0x1C, 10);
     weapon.put(0x11C, 0x41000000); // 8
+    weapon.put(0x3C + 0x20 + 0xC, 15);
+    weapon.put(0x3C + 4 * 0x20 + 0x14, 0x3F000000); // 0.5
+    weapon.put(0xDC, 5);
+    weapon.put(0x540, 0x42C80000); // 100
     weapon.local(0x3D0, 0x6F0); // not used
     weapon.put(0x504, 0x3F000000); // 0.5
     weapon.put(0x568, 1);
@@ -203,6 +207,7 @@ int main() {
         CHECK(logic && !std::strcmp(logic->name, "fixture"));
         auto *weapon = getDtp<dtp::WeaponSettings>(30);
         CHECK(weapon && weapon->flags == 3 && weapon->magazine == 10 && weapon->spreadMax == 8 && weapon->interval == .5f && weapon->damageType == 1 && weapon->damage == 12);
+        CHECK(weapon->numBursts == 5 && weapon->bursts[1].shotsMax == 15 && weapon->bursts[4].pauseMax == .5f && weapon->rangePeople == 100);
         CHECK(weapon->numMarks == 2 && weapon->marks[0].surface == 7 && weapon->marks[0].picture == 6 && weapon->marks[1].picture == -1 && weapon->marks[1].size == 20);
         auto *settings = getDtp<dtp::NpcSettings>(35);
         CHECK(settings && settings->chanceNear == 40 && settings->nearDistance == 100 && !settings->threatFull.count && settings->disturbancePartly.count == 2);

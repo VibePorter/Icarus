@@ -4,6 +4,15 @@
 
 namespace dtp {
 
+// How people shoot. Not used for the player
+struct Burst {
+	uint32_t burstsMin, burstsMax; // in one attack
+	uint32_t shotsMin, shotsMax; // 8, in each
+	float pauseMin, pauseMax; // 10, seconds after each
+	uint32_t unknown18; // the first byte: also pauses after the last one
+	float unknown1C;
+};
+
 struct BulletMark { // on one kind of surface
 	uint16_t surface; // CollisionFace::surface, 0 for all others
 	uint16_t pad2;
@@ -23,7 +32,10 @@ struct WeaponSettings {
 	uint32_t magazine; // 1C, rounds
 	uint32_t pad20;
 	uint32_t bullets; // 24, per shot
-	uint32_t pad28[60];
+	uint32_t pad28[5];
+	Burst bursts[5]; // 3C, what the AI chooses from. 0x7978C0
+	uint32_t numBursts; // DC
+	uint32_t padE0[14];
 	float spreadMin; // 118, percent of the way from the middle of the picture to its edge. 0x74D450
 	float spreadMax; // 11C
 	float spreadShot; // 120, how much each shot adds. 0x74F0C0
@@ -32,7 +44,9 @@ struct WeaponSettings {
 	float spreadRings[7]; // 130, how often a bullet hits each of seven rings, from the middle. 0x761AA0
 	uint32_t pad14C[238];
 	float interval; // 504, seconds between shots. 0x74D540
-	uint32_t pad508[23];
+	uint32_t pad508[14];
+	float rangePeople; // 540, when people shoot
+	uint32_t pad544[8];
 	float range; // 564
 	uint32_t damageType; // 568, see HealthSystem
 	uint32_t damageTypeSilenced; // 56C
@@ -44,7 +58,8 @@ struct WeaponSettings {
 };
 
 static_assert(offsetof(WeaponSettings, spreadMin) == 0x118 && offsetof(WeaponSettings, interval) == 0x504);
-static_assert(offsetof(WeaponSettings, range) == 0x564 && offsetof(WeaponSettings, numMarks) == 0x6A0);
+static_assert(sizeof(Burst) == 0x20 && offsetof(WeaponSettings, bursts) == 0x3C && offsetof(WeaponSettings, numBursts) == 0xDC);
+static_assert(offsetof(WeaponSettings, rangePeople) == 0x540 && offsetof(WeaponSettings, range) == 0x564 && offsetof(WeaponSettings, numMarks) == 0x6A0);
 static_assert(sizeof(BulletMark) == 0x10 && (sizeof(void*) != 4 || sizeof(WeaponSettings) == 0x6A8));
 
 }

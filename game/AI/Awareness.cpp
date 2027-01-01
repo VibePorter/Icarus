@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <utility>
 #include "Awareness.h"
 #include "cdc/dtp/lookat.h"
 #include "cdcMath/VectorInlines.h"
@@ -93,6 +94,13 @@ AiState Awareness::Next() const {
 	default:
 		return state;
 	}
+}
+
+bool Awareness::Attacked(VectorArg from) {
+	disturbed = threat = knowsPlace = true;
+	unseen = counter = 0.f;
+	lastSeen = from;
+	return std::exchange(state, AiState::Hostile) != AiState::Hostile;
 }
 
 bool Awareness::Look(bool sees, VectorArg target, float distance, const dtp::NpcSettings& settings) {

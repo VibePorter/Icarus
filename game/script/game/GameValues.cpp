@@ -200,6 +200,7 @@ void RemoveInstance(Instance *instance) {
 
 void InitInstanceMethods(NativeScriptType& type) {
 	type.InitFunction(4, instanceTriggerAnimation);
+	type.InitFunction(5, [](void*, int32_t, DataValue*, void*) {}); // 0x4D5740 only makes a name for debugging
 	type.InitFunction(7, instanceAnchor);
 	type.InitFunction(8, instanceSegmentAnchor);
 	type.InitFunction(9, instanceMarkerAnchor);

@@ -4,9 +4,31 @@ How hostile people see the player, notice them, decide and attack in retail, wha
 
 Certainty: **read** means read in the code or data of retail. **Guess** is a guess. **Ours** is an assumption of Icarus that replaces something not read or not built. Nothing here was compared with retail or seen in the running game.
 
+## Steps 3 and 4: shooting, and being hit (2027-01-01)
+
+Hostile people shoot bursts at a player in sight. A person of a hostile faction who is hurt becomes hostile at once and turns to the player. Warning friends, the other half of step 4, is missing.
+
+* `game/AI/BurstFire`: bursts, pauses, the magazine, the spread of bullets, and whether a bullet hits an upright body. Knows nothing of the engine.
+* `game/AI/EnemyUpdate`: decides who may shoot, and does the damage, the sound and the hits.
+* `game/Weapon/WeaponKinds.h` (`npcWeapons`): the two weapons that work. The level says what each person carries (`IntroDataNpc::weapon` and `items`).
+
+The console says which weapon each enemy has, `Enemy 502b: hits the player, health 100.0 -> 86.0`, and `was hit, hostile`.
+
+Checks: test `enemies` (bursts, pauses, reloading, interrupted bursts, long frames, the cone of bullets, hits on a body, broken settings), and new parts of `dtp`, `intro` and `game_values`. **Not run in the game, and not compared with retail.**
+
+Assumptions of ours in these steps:
+
+* Always the second of the five kinds of bursts, which looks like the short one. In retail goals and scripts choose.
+* The spread is a part of the picture. Half its height is taken as 0.5 at a distance of 1, which is about our own field of view.
+* Bullets start at the eyes, and aim at 75 % of the height of the player. The player is an upright cylinder of 0.25 m radius, and all of it counts the same.
+* They only shoot if the player is at most 0.35 rad to the side, was seen in the last look, and nobody stands on the line to them. Retail looks for friends in a wider space.
+* Reloading takes as long as for the player, and ammunition never ends.
+* Bullets do not hurt other people. Nobody shoots while a script has locked the player.
+* There is no weapon in the hands, no shooting animation and no muzzle flash.
+
 ## Step 1: seeing and noticing (2027-01-01)
 
-Hostile people now look for the player. They become suspicious, then hostile, turn to the player, walk to where they saw them last, and calm down. They do not attack.
+Hostile people now look for the player. They become suspicious, then hostile, turn to the player, walk to where they saw them last, and calm down.
 
 * `game/AI/Awareness`: what is in sight, how long noticing takes, and the states. Knows nothing of the engine.
 * `game/AI/EnemyUpdate`: finds the hostile people, looks twice per second, turns them or sends them off.
@@ -69,9 +91,20 @@ Since stages only change when they look, a near player is a threat about half a 
 
 A planner (0x641B30) picks from 113 goals with names, such as Attack, FaceThreat, SeekLostTarget, Investigate, TakeOffensiveCover and Reload. It looks for a chain of actions that makes the symbols of the goal true. Scripts can disable single actions.
 
-### Shooting (only found)
+### Shooting (read)
 
-The attack starts at 0x78C7C0 and plays the action Weapon_FireLoop (0x79BF70). A test for friends in the line of fire is at 0x79BD40. Bursts are short, medium or long. People have their own inventory (0x66AB20). Which weapon, accuracy and damage they use was not read.
+The attack starts at 0x78C7C0 and plays the action Weapon_FireLoop (0x79BF70). 0x79BD40 and 0x78C860 look for friends in the line of fire.
+
+* **Weapon**: the intro data has the number of the item in the hands at +0x64, of the grenade at +0x68, and the items at +0x70 and +0x74, 0x2C bytes each (0x66F8F0). A pickup names two objects, one for the player and one for people (0x777040, 0x777020), with settings of their own in the same format. All nine soldiers of the opening level hold the combat rifle 10570 and also have a pistol.
+* **Bursts** (0x7978C0): the settings have five kinds at +0x3C. Each gives the least and most bursts, shots per burst, and seconds between them. 0x78D1E0 waits as long between attacks.
+* **Spread**: as for the player, but divided by the first number of the difficulty.
+
+| Weapon of people | Damage | Between shots | Spread | Range | Magazine | Second kind of burst |
+|---|---|---|---|---|---|---|
+| Pistol | 20 | 0.3 s | 8 % | 45 m | 15 | 3 to 8 shots, 0.3 to 0.4 s pause |
+| Combat rifle | 14 | 0.12 s | 9 % | 60 m | 50 | 3 to 15 shots, 1 to 3 s pause |
+
+Not read: what chooses the kind of burst, and how long people take to reload.
 
 ## Plan
 
@@ -79,8 +112,8 @@ Each step can be tested by itself: synthetic tests first, then a look in the fir
 
 1. **Seeing and noticing.** Written, see above. Look: soldiers turn to the player, and the console names the states.
 2. **Hearing and shots.** Read how a shot becomes a stimulus (memory at 0x63E1C0). Noise of walking and shots makes people suspicious of a place. Test: radius by speed and stance, a shot behind a soldier.
-3. **Shooting back.** Read the weapon of people, accuracy and bursts. Then an enemy in state 3 with a free line shoots bursts at the player through the same hit and health code as the player's weapon. Test: number of shots per burst, no shot through friends, damage arrives.
-4. **Being hit.** A hit makes people hostile and warns friends nearby. Read how far such a warning goes.
+3. **Shooting back.** Written, see above. Look: soldiers shoot in bursts, the health drops, nobody shoots through walls. Next: the weapon in their hands, its flash and the animations.
+4. **Being hit.** Half written: a hit makes that person hostile. Still to do: friends nearby are warned. Read how far such a warning goes.
 5. **Moving in a fight.** Walking closer with the fighting animations, then cover. Needs the cover data of levels, which was not read.
 6. **Goals.** Only once more than about six behaviors exist, replace our fixed rules by the planner and the goals of the data.
 7. **Others.** People who become hostile by what the player does, restricted zones, alarms, cameras and turrets.

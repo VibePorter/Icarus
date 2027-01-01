@@ -230,10 +230,11 @@ bool npcData(const SectionRecord& record, uintptr_t address, NativeIntroExtraDat
 	auto& out = native.npc;
 	out.type = block.raw(0);
 	out.ownVoice = 0xFFFF;
+	out.weapon = out.grenade = -1;
 	if (out.type != dtp::IntroDataNpc::kType) // of another kind, which may be shorter
 		return true;
 	uintptr_t voiceAt;
-	if (!block.find(record, address, 1, 0x64) || !block.pointer(0x3C, voiceAt))
+	if (!block.find(record, address, 1, 0x78) || !block.pointer(0x3C, voiceAt))
 		return false;
 	COPY_WORDS(dtp::IntroDataNpc, unknown4, unknown1C, 0x04, 0x38);
 #ifdef ICARUS_NATIVE_RESOURCES
@@ -242,6 +243,13 @@ bool npcData(const SectionRecord& record, uintptr_t address, NativeIntroExtraDat
 #endif
 	COPY_WORDS(dtp::IntroDataNpc, unknown40, unknown4C, 0x40, 0x50);
 	COPY_WORDS(dtp::IntroDataNpc, unknown58, health, 0x58, 0x64);
+	COPY_WORDS(dtp::IntroDataNpc, weapon, numItems, 0x64, 0x74);
+	if (!forEach(record, block, 0x74, out.numItems, sizeof(dtp::NpcItem), [&](const Block& item, uint32_t) {
+		copyWords(item, 0, sizeof(dtp::NpcItem), reinterpret_cast<char*>(&native.npcItems.emplace_back()));
+		return true;
+	}))
+		return false;
+	out.items = native.npcItems.data();
 	if (voiceAt) {
 		if (!voice.find(record, voiceAt, 1, 8))
 			return false;

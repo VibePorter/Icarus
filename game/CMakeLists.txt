@@ -9,6 +9,7 @@ target_sources(dxhr PRIVATE
 	Actor/LookAtPlayer.cpp
 	Actor/LookAtPlayerUpdate.cpp
 	AI/Awareness.cpp
+	AI/BurstFire.cpp
 	AI/EnemyUpdate.cpp
 	Animation/AnimNodes/AnimAdditiveLookAtNode.cpp
 

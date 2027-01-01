@@ -45,6 +45,8 @@ void GAME_ShowHud() { gameCalls += "show "; }
 void GAME_ChangeLevel(const LevelChange& to) { gameCalls += "level" + std::to_string(to.unit) + ":" + std::to_string(to.spawnPoint) + " "; }
 void GAME_Fade(bool black, float seconds) { gameCalls += (black ? "black" : "clear") + std::to_string(int(seconds * 1000 + .5f)) + " "; }
 void GAME_RequestCheckpoint() { gameCalls += "checkpoint "; }
+static bool streamLoads;
+bool STREAM_IsLoading() { return streamLoads; }
 bool GAME_IsFading() { return gameCalls.empty(); }
 ScriptObject* GAME_GetGlobals() { return gameGlobals; }
 
@@ -177,6 +179,29 @@ int main() {
         CHECK(change(44, {unit, nullptr, chapter}) == "level14:0 ");
         CHECK(change(45, {unit, spawnPoint, nullptr, chapter}) == "level14:1051 ");
         CHECK(change(46, {unit, spawnPoint}) == "level14:1051 ");
+    }
+    for (bool loads : {true, false}) {
+        streamLoads = loads;
+        for (auto& method : GetGameMethods()) {
+            uint8_t result = 9;
+            if (method.index == 43) { method.function(nullptr, 0, nullptr, &result); CHECK(result == loads); }
+        }
+    }
+    { // whether two actions are the same
+        NativeAction crouch{"crouch"}, again{"crouch"}, jump{"jump"}, unnamed{}, another{};
+        NativeActionInit inits[] = {{&crouch}, {&again}, {&jump}, {&unnamed}, {&another}};
+        auto same = [&](const NativeActionInit* a, const NativeActionInit* b) {
+            uint8_t left[3 * 4 * slotScale]{}, right[3 * 4 * slotScale]{}, result = 9;
+            std::memcpy(left, &a, sizeof a), std::memcpy(right, &b, sizeof b);
+            DataValue args[1]{};
+            args[0].nativeValue = right;
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "action") && method.index == 0) method.function(left, 1, args, &result);
+            CHECK(result <= 1);
+            return result == 1;
+        };
+        CHECK(same(&inits[0], &inits[0]) && same(&inits[0], &inits[1]) && !same(&inits[0], &inits[2]) && same(nullptr, nullptr) && !same(&inits[0], nullptr));
+        CHECK(same(&inits[3], &inits[3]) && !same(&inits[3], &inits[4]));
     }
     CHECK(call("sequencergraph", 4, 0) == 0);
     CHECK(call("briefing", 4, 6) == 0 && call("briefing", 4, 7) == 1 && call("briefing", 5, 0) == 1 && call("briefing", 6, 7) == 0 && call("briefing", 6, 8) == 1);
