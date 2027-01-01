@@ -112,7 +112,7 @@ With temporary code, removed again: 48 walkers per level walked for 25 seconds e
 
 Gaps:
 
-* There are no animations, footsteps, fall damage, ladders, cover, slow walking (left Ctrl) or jump augmentation.
+* There are no animations, footsteps, fall damage, ladders, slow walking (left Ctrl) or jump augmentation.
 * Tried by hand later that day and found good. Other levels were not tried.
 
 tests/collide.cpp covers speeds and jumps at several frame rates, stairs, slopes, low passages, gaps, lifts, closing doors and random walks in a closed room.

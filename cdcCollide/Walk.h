@@ -59,6 +59,8 @@ public:
 
 	void place(VectorArg feet);
 	void update(WalkSpace& space, const WalkInput& input, float seconds);
+	// Moves the feet over the ground to a place, or as far as the way is free and `most` allows. For cover
+	void slide(WalkSpace& space, VectorArg to, float most);
 
 	const WalkStance& stance() const { return crouched ? walkCrouched : walkStanding; }
 	Vector eyes() const; // smooth on steps

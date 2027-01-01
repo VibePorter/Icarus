@@ -182,3 +182,146 @@ CoverSpot COVER_Find(const std::vector<CoverLine>& lines, const CoverView& view,
 	}
 	return best;
 }
+
+float CoverRun::Width() const { return length(minus(right, left)); }
+
+CoverRun COVER_Run(const std::vector<CoverLine>& lines, int32_t line, int32_t segment, VectorArg point, const CoverTuning& tuning) {
+	const CoverLine& own = lines[line];
+	const Vector a = own.points[segment], b = own.points[segment + 1];
+	const Vector normal = own.Normal(uint32_t(segment)), way = direction(minus(b, a));
+	const Vector origin = COVER_Place(point, a, b, {}, tuning.end, 0.f, true, 0.f);
+	// x to the free side, y to the right
+	const auto seen = [&](VectorArg at) {
+		const Vector d = minus(at, origin);
+		return Vector {level(d, normal), level(d, way), d.z, 0.f};
+	};
+	float left = seen(a).y, right = seen(b).y;
+	const float turn = std::tan(tuning.straight * radians);
+
+	struct Piece { Vector from, to; };
+	std::vector<Piece> pieces;
+	for (const CoverLine& other : lines)
+		for (size_t i = 0; i + 1 < other.points.size(); i++) {
+			if (&other == &own && i == size_t(segment))
+				continue;
+			const Piece piece {seen(other.points[i]), seen(other.points[i + 1])};
+			if ((piece.from.z > tuning.below && piece.to.z > tuning.below) || (piece.from.z < -tuning.above && piece.to.z < -tuning.above))
+				continue;
+			pieces.push_back(piece);
+		}
+	for (bool grows = true; grows;) {
+		grows = false;
+		for (const Piece& p : pieces) {
+			const float size = p.to.y - p.from.y;
+			if (!(size > 0.001f) || std::fabs(p.to.x - p.from.x) > size * turn)
+				continue;
+			// How far aside it is where the run ends
+			const auto meets = [&](float at) {
+				const float y = std::clamp(at, p.from.y, p.to.y);
+				const float x = p.from.x + (p.to.x - p.from.x) * (y - p.from.y) / size;
+				return x * x + (y - at) * (y - at) < tuning.join * tuning.join;
+			};
+			if (p.from.y < left && meets(left)) {
+				left = p.from.y;
+				grows = true;
+			}
+			if (p.to.y > right && meets(right)) {
+				right = p.to.y;
+				grows = true;
+			}
+		}
+	}
+	for (const Piece& p : pieces) { // in front of the wall, as deep as two bodies
+		const float deep = tuning.wall * 2.f;
+		if (std::max(p.from.x, p.to.x) < tuning.join || std::min(p.from.x, p.to.x) > deep)
+			continue;
+		float y0 = p.from.y, y1 = p.to.y;
+		if (const float across = p.to.x - p.from.x; std::fabs(across) > 0.001f) {
+			const auto at = [&](float x) { return p.from.y + (p.to.y - p.from.y) * std::clamp((x - p.from.x) / across, 0.f, 1.f); };
+			y0 = at(0.f), y1 = at(deep);
+		}
+		if (y0 > y1)
+			std::swap(y0, y1);
+		if (y0 >= 0.f) {
+			right = std::min(right, y0);
+		} else if (y1 <= 0.f) {
+			left = std::max(left, y1);
+		} else {
+			left = right = 0.f;
+			break;
+		}
+	}
+	const float rise = length(minus(b, a)) > 0.f ? (b.z - a.z) / length(minus(b, a)) : 0.f;
+	const auto on = [&](float y) { return Vector {origin.x + way.x * y, origin.y + way.y * y, origin.z + rise * y, 0.f}; };
+	return {on(left), on(right), normal};
+}
+
+bool CoverStay::Enter(const std::vector<CoverLine>& lines, const CoverSpot& spot, VectorArg feet, const CoverTuning& tuning) {
+	if (!spot || size_t(spot.line) >= lines.size() || spot.segment < 0 || size_t(spot.segment) + 1 >= lines[spot.line].points.size())
+		return false;
+	const CoverRun there = COVER_Run(lines, spot.line, spot.segment, feet, tuning);
+	if (!(there.Width() >= tuning.bodyWidth - tuning.slack)) // 0x691FD0
+		return false;
+	in = true;
+	arrived = false;
+	line = lines[spot.line].id;
+	segment = spot.segment;
+	seconds = 0.f;
+	run = there;
+	return true;
+}
+
+Vector CoverStay::Along(VectorArg to) const {
+	const Vector way {-run.normal.y, run.normal.x, 0.f, 0.f};
+	const float part = level(to, way);
+	return {way.x * part, way.y * part, 0.f, 0.f};
+}
+
+bool CoverStay::IsNear(VectorArg a, VectorArg b, VectorArg feet, const CoverTuning& tuning) const {
+	const Vector on = COVER_Place(feet, a, b, {}, 0.f, 0.f, true, 0.f), d = minus(feet, on);
+	const float away = level(d, run.normal), aside = level(d, {-run.normal.y, run.normal.x, 0.f, 0.f});
+	return d.z <= tuning.below && d.z >= -tuning.above && away >= tuning.closest && away <= tuning.farthest && std::fabs(aside) <= tuning.farthest;
+}
+
+bool CoverStay::Update(const std::vector<CoverLine>& lines, VectorArg feet, float passed, const CoverTuning& tuning, Vector& place) {
+	constexpr float longest = 1.5f; // seconds on the way there, an assumption
+	if (!in)
+		return false;
+	in = false;
+	const auto at = std::find_if(lines.begin(), lines.end(), [&](const CoverLine& l) { return l.id == line; });
+	if (at == lines.end() || size_t(segment) + 1 >= at->points.size())
+		return false;
+	const auto share = [&](VectorArg a, VectorArg b) {
+		const Vector way = minus(b, a);
+		const float square = level(way, way);
+		return square > 0.f ? level(minus(feet, a), way) / square : 0.f;
+	};
+	auto here = at;
+	// Onto the next segment, where the run goes on. 0x67BEE0
+	if (const float t = share(at->points[segment], at->points[segment + 1]); t < 0.f || t > 1.f) {
+		const float turn = std::cos(tuning.straight * radians);
+		const Vector before = at->Normal(uint32_t(segment));
+		bool found = false;
+		for (auto other = lines.begin(); !found && other != lines.end(); ++other)
+			for (size_t i = 0; !found && i + 1 < other->points.size(); i++) {
+				const Vector a = other->points[i], b = other->points[i + 1];
+				const float s = share(a, b);
+				if (!(s >= 0.f && s <= 1.f) || level(other->Normal(uint32_t(i)), before) < turn || !IsNear(a, b, feet, tuning))
+					continue;
+				found = true;
+				here = other;
+				line = other->id;
+				segment = int32_t(i);
+			}
+	}
+	run = COVER_Run(lines, int32_t(here - lines.begin()), segment, feet, tuning);
+	if (!(run.Width() >= tuning.bodyWidth - tuning.slack))
+		return false;
+	place = COVER_Place(feet, run.left, run.right, run.normal, tuning.end, tuning.wall, false, 0.f);
+	if (const Vector left = minus(place, feet); !arrived && level(left, left) < 1.f)
+		arrived = true;
+	seconds += passed;
+	if (arrived ? !IsNear(here->points[segment], here->points[segment + 1], feet, tuning) : !(seconds < longest))
+		return false;
+	return in = true;
+}

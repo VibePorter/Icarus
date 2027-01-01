@@ -11,6 +11,7 @@ static bool isFor(const char *name, Control control) {
 		{Control::LookSideways, "locomotionyawcontrol_mouse"}, {Control::LookUp, "locomotionpitchcontrol_mouse"},
 		{Control::Jump, "locomotionjump"}, {Control::Crouch, "locomotioncrouch"}, {Control::Sprint, "locomotionsprintenter"},
 		{Control::Fire, "weaponfire"}, {Control::Reload, "weaponreload"}, {Control::Holster, "weaponholsterdrawtoggle"},
+		{Control::Cover, "coverenter"},
 		// One key does all of these here
 		{Control::Use, "useitem"}, {Control::Use, "contextualactiondefault"}, {Control::Use, "pickupitem"},
 		{Control::Use, "conversationenter"}, {Control::Use, "talk"},

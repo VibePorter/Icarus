@@ -43,6 +43,7 @@ target_sources(dxhr PRIVATE
 	Actor/MovementUpdate.cpp
 	Actor/PathFollower.cpp
 	Actor/Cover.cpp
+	Actor/CoverUpdate.cpp
 	Actor/Patrol.cpp
 	Actor/PatrolUpdate.cpp
 	Sequencer.cpp

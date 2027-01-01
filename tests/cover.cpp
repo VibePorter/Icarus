@@ -94,7 +94,78 @@ static void choice() {
     CHECK(!COVER_Find(lines, from(5000, -300), {}, tuning) && !COVER_Find({}, from(0, 0), {}, tuning));
 }
 
+static void runs() {
+    const CoverTuning tuning;
+    auto run = [&](const std::vector<CoverLine>& lines, float x = 500, int32_t segment = 0) { return COVER_Run(lines, 0, segment, {x, -126, 0}, tuning); };
+    const CoverLine wall = line({{0, 0, 0}, {1000, 0, 0}});
+    CoverRun r = run({wall});
+    CHECK(near(r.left, 0, 0, 0) && near(r.right, 1000, 0, 0) && near(r.normal, 0, -1, 0) && std::fabs(r.Width() - 1000) < 0.01f);
+    // Goes on over the next segment and another line, in any order, and not round the corner
+    r = run({line({{0, 0, 0}, {1000, 0, 0}, {1500, 0, 0}, {1500, 900, 0}}), line({{2000, 10, 0}, {2600, 10, 0}}), line({{1520, 10, 0}, {2000, 10, 0}})});
+    CHECK(near(r.left, 0, 0, 0) && near(r.right, 2600, 0, 0));
+    r = run({wall, line({{1040, 0, 0}, {2000, 0, 0}})}); // too far apart
+    CHECK(near(r.right, 1000, 0, 0));
+    r = run({wall, line({{1000, 0, 0}, {2000, 150, 0}})}); // too much of a turn
+    CHECK(near(r.right, 1000, 0, 0));
+    r = run({wall, line({{2000, 0, 0}, {1000, 0, 0}})}); // the other side of a wall
+    CHECK(near(r.right, 1000, 0, 0));
+    r = run({wall, line({{1000, 0, 400}, {2000, 0, 400}})}); // another floor
+    CHECK(near(r.right, 1000, 0, 0));
+    // What stands in the way ends it
+    r = run({wall, line({{800, -50, 0}, {800, -500, 0}}), line({{100, -500, 0}, {100, -200, 0}})});
+    CHECK(near(r.left, 100, 0, 0) && near(r.right, 800, 0, 0));
+    r = run({wall, line({{800, -300, 0}, {800, -500, 0}})}); // not that far out
+    CHECK(near(r.right, 1000, 0, 0));
+    CHECK(run({wall, line({{400, -150, 0}, {600, -150, 0}})}).Width() < 0.01f);
+    r = run({line({{0, 0, 0}, {1000, 0, 100}})}); // up a slope
+    CHECK(near(r.right, 1000, 0, 100));
+}
+
+static void stays() {
+    const CoverTuning tuning;
+    std::vector<CoverLine> lines {line({{0, 0, 0}, {1000, 0, 0}, {2000, 0, 0}, {2000, 1000, 0}})};
+    lines[0].id = 5;
+    CoverStay stay;
+    Vector place, feet {500, -400, 0};
+    CHECK(!stay.Update(lines, feet, 0.1f, tuning, place) && !stay.Enter(lines, {}, feet, tuning));
+    const CoverSpot spot {0, 0, 1, 400};
+    CHECK(stay.Enter(lines, spot, feet, tuning) && stay.IsIn() && !stay.HasArrived());
+    CHECK(stay.Update(lines, feet, 0.1f, tuning, place) && near(place, 500, -126.422f, 0) && !stay.HasArrived());
+    feet = place;
+    CHECK(stay.Update(lines, feet, 0.1f, tuning, place) && stay.HasArrived());
+    CHECK(near(stay.Along({1, 1, 0}), 1, 0, 0) && near(stay.Along({0, 1, 0}), 0, 0, 0));
+    // Along both segments to the end, where it stops before the corner
+    for (int i = 0; i < 40; i++) {
+        feet.x += 50;
+        CHECK(stay.Update(lines, feet, 0.1f, tuning, place));
+        feet = place;
+    }
+    CHECK(near(feet, 2000 - 126.422f, -126.422f, 0));
+    lines.insert(lines.begin(), line({{0, 9000, 0}, {1000, 9000, 0}})); // another level was loaded
+    CHECK(stay.Update(lines, feet, 0.1f, tuning, place) && near(place, feet.x, feet.y, 0));
+    auto leaves = [&](Vector at) { CoverStay copy = stay; return !copy.Update(lines, at, 0.1f, tuning, place) && !copy.IsIn(); };
+    CHECK(!leaves({feet.x, -150, 0}) && leaves({feet.x, -160, 0}) && leaves({feet.x, -90, 0}));
+    CHECK(!leaves({feet.x, feet.y, 90}) && leaves({feet.x, feet.y, 100}) && !leaves({feet.x, feet.y, -100}) && leaves({feet.x, feet.y, -110}));
+    lines.pop_back(); // its level is gone
+    CHECK(leaves(feet));
+
+    // Somebody who cannot get there gives up
+    lines = {line({{0, 0, 0}, {1000, 0, 0}})};
+    feet = {500, -400, 0};
+    CHECK(stay.Enter(lines, spot, feet, tuning));
+    int frames = 0;
+    while (stay.Update(lines, feet, 0.1f, tuning, place)) frames++;
+    CHECK(frames >= 13 && frames <= 15);
+    CHECK(stay.Enter(lines, spot, feet, tuning));
+    stay.Leave();
+    CHECK(!stay.IsIn());
+    CHECK(!stay.Enter({line({{0, 0, 0}, {240, 0, 0}})}, spot, feet, tuning) && stay.Enter({line({{0, 0, 0}, {255, 0, 0}})}, spot, feet, tuning)); // narrow
+    CHECK(!stay.Enter({line({{0, 0, 0}})}, spot, feet, tuning) && !stay.Enter({}, spot, feet, tuning));
+}
+
 void coverChecks() {
+    runs();
+    stays();
     points();
     places();
     rating();

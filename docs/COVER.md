@@ -3,14 +3,32 @@
 Issue [#4](https://github.com/VibePorter/Icarus/issues/4). The parts, in order:
 
 1. Lines from the level, and which one somebody would take: done, see below
-2. The player enters cover, moves along it and leaves it, with prompts
+2. The player enters cover, moves along it and leaves it: done, see below. Missing: round corners (0x697960), swapping to another cover (0x691390) and the camera over the shoulder
 3. Aiming from behind cover, and the 7 native functions that wait for it
 4. Doorways (step 0x32 of uber objects, 0x6F34D0)
 5. People choose and use cover
 
-## Lines and the search (2027-01-02)
+## The player in cover (2027-01-02)
 
-Nothing in the game uses this yet.
+The key for cover (the right mouse button by default) enters when the prompt "Take Cover" is shown. With the option to hold it, letting go leaves; otherwise pressing it again does. Jumping, falling, cinematics and teleports leave too. `game/Actor/Cover.h` has `COVER_Run` and `CoverStay`, `game/Actor/CoverUpdate.h` joins them with the loaded levels, and `HackCamera::walk` moves the player.
+
+From retail, read but not compared:
+
+* Segments that go on within 0.1 m and 5 degrees count as one run, and what comes out of the wall within 0.8 m ends it (0x6766E0). The run must be at least 250 units long (0x691FD0).
+* The feet are 0.4 m in front of the line and as far from the ends of the run (0x7B6C90). One moves only sideways (0x7B6C40).
+* One is out of cover nearer than 95 units to the line or farther than 158, 95 above it or 107 below it (0x693F60).
+
+Simplified or ours:
+
+* Retail joins segments in one pass and measures 0.8 m around the run in both directions; ours repeats until nothing is added, and only looks in front of the wall. Its checks against the collision of the level (0x62D8C0) and the slope limit (0x691490) are missing.
+* One slides to the wall at walking speed and gives up after 1.5 s. Retail plays an animation.
+* One crouches if nothing is in front of the eyes at 1.8 m. In retail the player chooses, and animations decide how high they stand.
+* Along cover one goes as fast as crouched.
+* The view stays in first person. Retail shows the player from outside.
+
+Synthetic tests: `tests/cover.cpp` and `sliding()` in `tests/collide.cpp`. The joining code in `CoverUpdate.cpp` and `spinnycube.cpp` has no test, and nobody has seen any of this in the game. Look for: the prompt at walls and boxes, being drawn to the wall, stopping before its end, and crouching behind low ones.
+
+## Lines and the search (2027-01-02)
 
 ### Where cover comes from
 
