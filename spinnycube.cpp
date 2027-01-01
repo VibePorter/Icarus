@@ -43,6 +43,7 @@
 #include "game/Actor/InventoryPlayer.h"
 #include "game/dtp/objecttypes/globaldatabase.h"
 #include "game/Weapon/WeaponSmoke.h"
+#include "game/ObjectParticles.h"
 #include "game/Weapon/WeaponUpdate.h"
 #include "game/dtp/objecttypes/globalloading.h"
 #include "game/dtp/pickup.h"
@@ -1471,6 +1472,7 @@ int spinnyCube(HWND window,
                 icarus::video::initialize(renderDevice->getD3DDeviceContext());
             renderTerrainInstances.clear();
             WEAPON_LeaveLevel();
+            OBJECTPARTICLES_LeaveLevel();
             ENEMY_Pause();
             SEQUENCER_Destroy();
 			SCENARIO_Destroy();
@@ -2129,6 +2131,7 @@ int spinnyCube(HWND window,
 
 		}
 		INSTANCE_ProcessAll(&gameTrackerX);
+		OBJECTPARTICLES_Update(gameTrackerX.seconds);
 		UpdateScriptSounds();
 		{
 			const cdc::Vector3 feet = camera.getFeet();
@@ -2483,6 +2486,8 @@ int spinnyCube(HWND window,
 			g_scene->RenderWithoutCellTracing(renderViewport);
 		if (!smoke && !editorMode && startupUnit && !mainMenuActive && !CINEMATIC_GetView() && !GAME_IsPlayerHidden())
 			WEAPON_Draw(fromPlayer ? aimMatrix : viewMatrix, calmEyes, fromPlayer);
+		if (!smoke && !editorMode && startupUnit && !mainMenuActive)
+			OBJECTPARTICLES_Draw(viewMatrix, eyes);
 
 		{
 			// draw red/green/blue X/Y/Z lines
@@ -3968,6 +3973,7 @@ int spinnyCube(HWND window,
 	}
 end:
 	WEAPON_LeaveLevel();
+	OBJECTPARTICLES_LeaveLevel();
 	icarus::video::shutdown();
 #if ENABLE_IMGUI
 	deviceScreen.Close();

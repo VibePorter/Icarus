@@ -135,9 +135,10 @@ void showHit(uint32_t surface, const Vector& at, const Vector& normal) {
 	const auto *kinds = getDtp<dtp::ParticleKinds>(hitParticles);
 	const uint32_t id = effects && kinds ? HitParticles::Find(*effects, surface) : 0;
 	const auto *effect = id ? getDtp<dtp::HitEffect>(id) : nullptr;
-	for (const auto *part = effect ? effect->parts : nullptr; part && part->bits != dtp::HitEffects::end; part++)
-		if (part->type == dtp::HitEffect::Particles && part->index < kinds->numKinds)
-			particles.Start(kinds->kinds[part->index], at, normal, random01);
+	using Part = dtp::HitEffect::Part;
+	for (const Part *part = effect ? effect->parts : nullptr; part && part->bits != Part::end; part = part->Next())
+		if (part->IsOn() && part->What() == Part::Effect && part->Type() == dtp::HitEffect::Particles && uint16_t(part->Half(1)) < kinds->numKinds)
+			particles.Start(kinds->kinds[uint16_t(part->Half(1))], at, normal, random01);
 }
 
 void requestHits() {

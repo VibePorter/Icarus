@@ -8,7 +8,7 @@ Everything that the opening level (`det_sarifhq_rail_tutorial`) needs, from New 
 
 ## Order
 
-1. Effects of objects, such as water and sparks: [#3](https://github.com/VibePorter/Icarus/issues/3)
+1. The rest of the effects of objects, a short light and a shake of the camera: [#3](https://github.com/VibePorter/Icarus/issues/3). Water, smoke and sparks are done
 2. Cover, which 7 of the 14 missing native functions of the level wait for: [#4](https://github.com/VibePorter/Icarus/issues/4)
 3. The remaining functions and steps [#14](https://github.com/VibePorter/Icarus/issues/14), then hacking [#6](https://github.com/VibePorter/Icarus/issues/6)
 4. Stealth [#5](https://github.com/VibePorter/Icarus/issues/5), physics of objects [#9](https://github.com/VibePorter/Icarus/issues/9), projectiles [#8](https://github.com/VibePorter/Icarus/issues/8), radar [#10](https://github.com/VibePorter/Icarus/issues/10)

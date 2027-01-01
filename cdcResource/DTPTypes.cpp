@@ -5,6 +5,7 @@
 #include "cdc/dtp/objectproperties/intermediatemesh.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
 #include "cdcScript/NativeInit.h"
+#include "cdcSound/SoundConvert.h"
 #include "cdcWorld/Scenario.h"
 #include "game/LightAnimation.h"
 #include "game/LogicInput.h"
@@ -299,15 +300,40 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 		uintptr_t parts;
 		if (!block.pointer(4, parts) || !parts) return false;
 		out.file = block.word(0);
-		out.parts = storage.allocate<dtp::HitEffect::Part>(dtp::HitEffect::most + 1);
-		for (uint32_t i = 0; i <= dtp::HitEffect::most; i++) {
+		// The parts stay as they are, only sounds become an index
+		using Part = dtp::HitEffect::Part;
+		std::vector<uint32_t> words;
+		std::vector<dtp::SoundPlex*> sounds;
+		const auto plexes = std::make_shared<NativeSounds>();
+		while (true) {
 			SectionBlock part;
-			if (!part.find(record, parts + i * 0x10, 1, 4)) return false;
-			if ((out.parts[i].bits = part.raw(0)) == dtp::HitEffects::end) return true;
-			if (!part.find(record, parts + i * 0x10, 1, 0x10)) return false;
-			copyWords(part, 0, 0x10, reinterpret_cast<char*>(&out.parts[i]));
+			const uintptr_t at = parts + words.size() * 4;
+			if (!part.find(record, at, 1, 2)) return false;
+			uint16_t bits;
+			std::memcpy(&bits, part.start, 2);
+			if (bits == Part::end) break;
+			const uint32_t count = 2 + (bits >> 12);
+			if (words.size() + count > dtp::HitEffect::mostWords || !part.find(record, at, count, 4)) return false;
+			const size_t first = words.size();
+			words.resize(first + count);
+			copyWords(part, 0, count * 4, reinterpret_cast<char*>(&words[first]));
+			if ((bits & 3) == Part::Sound) {
+				uintptr_t address;
+				dtp::SoundPlex *sound;
+				if (count < 4 || !part.pointer(0xC, address) || !plexes->convert(record, address, sound)) return false;
+				words[first + 3] = uint32_t(sounds.size());
+				sounds.push_back(sound);
+			}
 		}
-		return false;
+		words.push_back(Part::end);
+		auto *copy = storage.allocate<uint32_t>(uint32_t(words.size()));
+		std::copy(words.begin(), words.end(), copy);
+		out.parts = reinterpret_cast<const Part*>(copy);
+		auto *list = storage.allocate<dtp::SoundPlex*>(uint32_t(sounds.size()));
+		std::copy(sounds.begin(), sounds.end(), list);
+		out.sounds = list;
+		storage.allocations.push_back(plexes);
+		return true;
 	});
 }
 
@@ -320,6 +346,17 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 				COPY_WORDS(dtp::ParticleKind, numSpeeds, pad210, 0x20C, 0x21C);
 				out.material = block.template opaque<IMaterial>(0x21C);
 				COPY_WORDS(dtp::ParticleKind, pad220, pad22C, 0x220, 0x244);
+				using Kind = dtp::ParticleKind;
+				for (const uint32_t offset : {offsetof(Kind, start), offsetof(Kind, turnsSpeed), offsetof(Kind, attached), offsetof(Kind, turnsPlace)}) {
+					auto& marker = *reinterpret_cast<Kind::Marker*>(reinterpret_cast<char*>(&out) + offset);
+					uintptr_t at;
+					SectionBlock value;
+					marker.at = 0;
+					if (!block.pointer(offset + 4, at) || (at && !value.find(record, at, 1, 2, 2))) return false;
+					int16_t place = 0;
+					if (at && marker.kind != 1) std::memcpy(&place, value.start, 2);
+					marker.at = uint32_t(int32_t(place));
+				}
 				dtp::ParticleKind::SpeedKey *speeds;
 				const bool valid = array(record, block, 0x208, out.numSpeeds & 15, 8, storage, speeds,
 					[](const SectionBlock& key, dtp::ParticleKind::SpeedKey& dst) {

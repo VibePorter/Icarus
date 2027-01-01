@@ -27,6 +27,7 @@
 #include "game/Actor/HealthSystem.h"
 #include "game/Actor/MovementUpdate.h"
 #include "game/DX3Player.h"
+#include "game/ObjectParticles.h"
 #include "game/SequencerUpdate.h"
 #include "cdcLocale/localstr.h"
 #include "cdcRender/CommonRenderModelInstance.h"
@@ -275,13 +276,7 @@ void UberObjectComposite::MoveSections(float seconds) { // 0x70E7A0
 
 cdc::SoundComponent::Place UberObjectComposite::SoundPlace(uint32_t index) { // 0x5F0B30
 	return [section = GetSection(index)](int16_t marker) -> cdc::Vector {
-		Anchor anchor {uint32_t(section->introUniqueID)};
-		if (marker > 0)
-			anchor.kind = Anchor::SEGMENT, anchor.number = marker;
-		else if (dtp::Model *model = marker && section->GetNumModels() ? section->GetMeshComponent().GetBaseModel() : nullptr)
-			if (const uint32_t number = InstanceMarkers::Find(model, uint32_t(-marker)); number != InstanceMarkers::none)
-				anchor.kind = Anchor::MARKER, anchor.number = number;
-		const cdc::Vector3 at = anchor.GetPosition();
+		const cdc::Vector3 at = Anchor::Of(section, marker).GetPosition();
 		return {at.x, at.y, at.z, 1.f};
 	};
 }
@@ -290,6 +285,45 @@ void UberObjectComposite::UpdateSounds() {
 	for (uint32_t i=0; i<numSections; i++)
 		if (GetSection(i))
 			sounds[i].Update(SoundPlace(i));
+}
+
+// One thing that an effect does at its time. 0x6057A0, 0x5808C0
+void UberObjectComposite::StartPart(uint32_t index, const dtp::HitEffect& effect, const dtp::HitEffect::Part& part) {
+	using Effect = dtp::HitEffect;
+	const uint32_t id = uint32_t(sectionList[index]);
+	const auto skipped = [&](uint32_t type) {
+		static std::set<uint32_t> reported;
+		if (reported.insert(type).second)
+			fprintf(stderr, "Uber object %x: effects of type %u are not supported\n", instance->introUniqueID, type);
+	};
+	if (part.What() == Effect::Part::Sound) // those that are everywhere are heard at the object here
+		return sounds[index].Play(effect.Sound(part), part.SoundMarker(), part.SoundFollows(), SoundPlace(index));
+	if (part.What() != Effect::Part::Effect)
+		return skipped(0x10000 | part.What());
+	switch (part.Type()) {
+	case 0: case 0x12: case 0x13: case 0x1F: case 0x2A: // nothing in retail either
+	case Effect::EndTrails: case Effect::EndTrailsToo:
+		return;
+	case Effect::Particles:
+		return OBJECTPARTICLES_Start(id, effect.file, uint16_t(part.Half(1)), part.Half(2));
+	case Effect::EndEmitters: case Effect::EndEmittersToo:
+		if (part.Half(2)) // of who uses or holds it
+			return skipped(part.Type() | uint32_t(part.Half(2)) << 16);
+		return OBJECTPARTICLES_EndEmitters(id, part.Half(1));
+	case Effect::RemoveParticles:
+		return OBJECTPARTICLES_RemoveGroup(uint8_t(part.Half(1)));
+	}
+	skipped(part.Type());
+}
+
+void UberObjectComposite::UpdateEffects(float seconds) { // 0x58CFF0
+	effects.erase(std::remove_if(effects.begin(), effects.end(), [&](RunningEffect& running) {
+		const auto *effect = GetSection(running.section) ? cdc::getDtp<dtp::HitEffect>(running.id) : nullptr;
+		if (!effect)
+			return true;
+		const float from = std::exchange(running.frame, running.frame + seconds * 30.f);
+		return !effect->Play(from, running.frame, [&](const dtp::HitEffect::Part& part) { StartPart(running.section, *effect, part); });
+	}), effects.end());
 }
 
 // Box around the model of a section, in its own axes
@@ -361,6 +395,7 @@ void UberObjectComposite::Process(float seconds) {
 		state->SendStartEvents(extra->startEvents, extra->numStartEvents);
 	state->Process(seconds);
 	MoveSections(seconds);
+	UpdateEffects(seconds);
 	UpdateSounds();
 	PlaceObstacles();
 	lastTarget = nullptr;
@@ -626,6 +661,14 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 		if (const auto *hidden = reinterpret_cast<const uint32_t*>(action.args[0]))
 			section->GetMeshComponent().hiddenGroups = *hidden;
 #endif
+		return true;
+	}
+	case 0x19: { // for example the water of a tap. 0x58D290
+		const auto *effect = action.args[0] ? cdc::getDtp<dtp::HitEffect>(action.args[0]) : nullptr;
+		if (effect && effect->file)
+			effects.push_back({index, action.args[0], 0.f});
+		else if (action.args[0])
+			fprintf(stderr, "Uber object %x: effect %x is not loaded\n", instance->introUniqueID, action.args[0]);
 		return true;
 	}
 	case 0x1C: // the marker is the upper half of the second one

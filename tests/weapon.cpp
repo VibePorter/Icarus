@@ -451,8 +451,106 @@ static void particles() {
     CHECK(p.All().empty());
 }
 
+// Those of objects, which can move and go away
+static dtp::ParticleKind::Marker marker(int16_t value) {
+#ifdef ICARUS_NATIVE_RESOURCES
+    return {0, uint32_t(int32_t(value))};
+#else
+    static int16_t values[16];
+    static int count = 0;
+    int16_t& at = values[count++ % 16] = value;
+    return {0, uint32_t(uintptr_t(&at))};
+#endif
+}
+
+static void objectParticles() {
+    constexpr int16_t none = dtp::ParticleKind::Marker::none;
+    const auto middle = [] { return .5f; };
+    cdc::Matrix object = identity4x4, spout = identity4x4;
+    object.m[0][0] = object.m[1][1] = 0, object.m[0][1] = 1, object.m[1][0] = -1; // x is the y of the world
+    object.m[3][0] = 100;
+    spout.m[3][2] = 50;
+    bool exists = true;
+    const HitParticles::Places places = [&](uint32_t owner, int16_t marker, cdc::Matrix& place) {
+        CHECK(owner == 9 || owner == 8);
+        place = marker ? spout : object;
+        return exists;
+    };
+    dtp::ParticleKind k{};
+    k.count = 1, k.life = 1000, k.emitFrames = -1, k.offset[0] = 5, k.velocity[0] = 2, k.id = 69, k.group = 70, k.shape = dtp::ParticleKind::Circle;
+    k.start = marker(0), k.attached = marker(none), k.turnsPlace = marker(none), k.turnsSpeed = marker(none);
+    HitParticles p;
+
+    // In the axes of the world, as long as it is not ended
+    p.Start(k, 9, 0, middle, places);
+    CHECK(p.All().empty());
+    for (int i = 0; i < 100; i++) p.Update(.1f, middle, places);
+    CHECK(p.All().size() == 300 || p.All().size() == 299);
+    CHECK(near(p.All().back().position.x, 105) && near(p.All().back().position.y, 0) && near(p.All().back().velocity.x, 2));
+    const float x = p.All()[0].position.x;
+    object.m[3][0] = 500; // what is in the air does not follow
+    p.Update(1 / 30.f, middle, places);
+    CHECK(std::fabs(p.All()[0].position.x - x - 2) < 1e-2f && near(p.All().back().position.x, 505));
+    const size_t count = p.All().size();
+    p.EndEmitters(9, 68), p.EndEmitters(8, 69);
+    p.Update(1 / 30.f, middle, places);
+    CHECK(p.All().size() == count + 1);
+    p.EndEmitters(9, 69);
+    p.Update(1 / 30.f, middle, places);
+    CHECK(p.All().size() == count + 1);
+    p.RemoveGroup(69);
+    CHECK(p.All().size() == count + 1);
+    p.RemoveGroup(70);
+    CHECK(p.All().empty());
+
+    // From a marker, in the axes of the object
+    k.emitFrames = 0, k.turnsPlace = k.turnsSpeed = marker(0);
+    p.Start(k, 9, -2, middle, places);
+    CHECK(near(p.All()[0].position.x, 0) && near(p.All()[0].position.y, 5) && near(p.All()[0].position.z, 50));
+    CHECK(near(p.All()[0].velocity.y, 2) && near(p.All()[0].right.y, 1));
+    k.start = marker(-2); // that of the kind
+    p.Start(k, 9, 0, middle, places);
+    CHECK(near(p.All()[1].position.z, 50));
+    p.Clear();
+
+    // Attached ones move along with it
+    k.attached = marker(0), k.acceleration[0] = 1;
+    p.Start(k, 9, 0, middle, places);
+    CHECK(near(p.All()[0].position.x, 500) && near(p.All()[0].position.y, 5) && near(p.All()[0].velocity.y, 2));
+    object.m[3][0] = 700;
+    p.Update(2 / 30.f, middle, places);
+    CHECK(std::fabs(p.All()[0].position.x - 700) < 1e-3f && std::fabs(p.All()[0].position.y - 11) < 1e-3f && near(p.All()[0].velocity.y, 4));
+
+    // Without the object they end, and others stay
+    k.attached = marker(none), k.emitFrames = -1;
+    p.Start(k, 9, 0, middle, places), p.Start(k, 8, 0, middle, places);
+    p.Update(1 / 30.f, middle, places);
+    CHECK(p.All().size() == 3);
+    exists = false;
+    p.Update(1 / 30.f, middle, places);
+    CHECK(p.All().size() == 2);
+    exists = true;
+    p.Update(1, middle, places);
+    CHECK(p.All().size() == 2);
+    k.emitFrames = 0;
+    exists = false;
+    p.Start(k, 9, 0, middle, places);
+    CHECK(p.All().size() == 2);
+    exists = true;
+
+    // Before the file is unloaded
+    dtp::ParticleKind two[2] {k, k};
+    two[1].emitFrames = -1;
+    p.Start(two[0], 9, 0, middle, places), p.Start(two[1], 9, 0, middle, places);
+    CHECK(p.All().size() == 3);
+    p.Forget(two, 2);
+    p.Update(1, middle, places);
+    CHECK(p.All().size() == 2);
+}
+
 int main() {
     particles();
+    objectParticles();
     shakes();
     marks();
     rounds(), automatic();

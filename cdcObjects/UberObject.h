@@ -9,6 +9,7 @@
 #include "cdcObjects/UberObjectState.h"
 #include "cdcSound/SoundComponent.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
+#include "game/dtp/hiteffect.h"
 
 // There is a string .\game\Objects\UberObject.cpp in DXHRDC.exe suggesting this file should go there,
 // but Tomb Raider later moved it to cdcObjects/ which makes more sense IMO.
@@ -75,6 +76,10 @@ class UberObjectComposite : public ObjState, private UberObjectHost {
 	void PlaceSections();
 	cdc::SoundComponent::Place SoundPlace(uint32_t section);
 	void UpdateSounds();
+	struct RunningEffect { uint32_t section, id; float frame; };
+	std::vector<RunningEffect> effects; // whose times did not all pass. TODO: checkpoints don't keep them
+	void UpdateEffects(float seconds);
+	void StartPart(uint32_t section, const dtp::HitEffect& effect, const dtp::HitEffect::Part& part);
 	struct WantedObstacle { float scale[3], offset[3]; bool isWanted = false, exists = false; };
 	std::vector<WantedObstacle> obstacles; // of each section
 	void PlaceObstacles();

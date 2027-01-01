@@ -1,6 +1,7 @@
 #include "render.h"
 #include "cdcFile/FileHelpers.h"
 #include "cdc/dtp/lookat.h"
+#include "cdc/dtp/soundplex.h"
 #include "cdcResource/DTPTypes.h"
 #include "game/dtp/camerashake.h"
 #include "game/dtp/hiteffect.h"
@@ -199,6 +200,23 @@ static std::vector<Part> fixture() {
 }
 
 // Input maps and the movies of HUD groups
+// Parts of different lengths, one of them with a sound, and kinds that name places on the object
+static std::vector<Part> timeline() {
+    Part effect{7, 50, std::vector<char>(0x60)};
+    effect.put(0, 51), effect.local(4, 0x10);
+    effect.put(0x10, 0x2000), effect.put(0x14, 1), effect.put(0x18, uint32_t(-2) << 16 | 0x100), effect.local(0x1C, 0x50);
+    effect.put(0x20, 10 << 16 | 0x4001), effect.put(0x28, 68);
+    effect.put(0x38, 2 << 16 | 0x2001), effect.put(0x40, 1 << 16 | 3), effect.put(0x44, 7);
+    effect.put(0x48, 0xFFFF);
+    effect.put(0x50, 2), effect.local(0x54, 0x58), effect.put(0x58, 77);
+    Part kinds{7, 51, std::vector<char>(0x10 + 0x244 + 4)};
+    kinds.local(8, 0x10), kinds.put(0xC, 1);
+    kinds.local(0x10 + 0x10, 0x254), kinds.local(0x10 + 0x138, 0x256);
+    kinds.put(0x254, uint32_t(-127) << 16 | uint16_t(-2));
+    kinds.put(0x10 + 0xEC, 69 << 16), kinds.put(0x10 + 0x18C, 70 << 16);
+    return {effect, kinds};
+}
+
 static std::vector<Part> controls() {
     auto text = [](Part& p, uint32_t at, const char* s) { std::memcpy(p.bytes.data() + at, s, std::strlen(s) + 1); };
     auto input = [&](uint32_t id, const char* name) {
@@ -263,7 +281,7 @@ int main() {
         auto *effects = getDtp<dtp::HitEffects>(32);
         CHECK(effects && effects->choices[0].Surface() == 7 && effects->choices[0].effect == 33 && effects->choices[1].bits == dtp::HitEffects::end);
         auto *effect = getDtp<dtp::HitEffect>(33);
-        CHECK(effect && effect->parts[0].type == dtp::HitEffect::Particles && effect->parts[0].index == 1 && effect->parts[1].bits == dtp::HitEffects::end);
+        CHECK(effect && effect->parts->Type() == dtp::HitEffect::Particles && effect->parts->Half(1) == 1 && effect->parts->Next()->bits == dtp::HitEffect::Part::end);
         auto *particles = getDtp<dtp::ParticleKinds>(34);
         CHECK(particles && particles->numKinds == 2 && !particles->kinds[0].material && !(particles->kinds[0].numSpeeds & 15));
         const auto& kind = particles->kinds[1];
@@ -349,6 +367,38 @@ int main() {
         SectionRecord record;
         load(record, parts);
         CHECK(change ? !getDtp<dtp::HudGroups>(44) || change == 3 : !getDtp<dtp::InputMap>(40));
+    }
+
+    {
+        SectionRecord record;
+        load(record, timeline());
+        const auto *effect = getDtp<dtp::HitEffect>(50);
+        CHECK(effect && effect->file == 51);
+        using Piece = dtp::HitEffect::Part;
+        std::vector<const Piece*> found;
+        const auto note = [&](const Piece& part) { found.push_back(&part); };
+        CHECK(effect->Play(0, 2, note) && found.size() == 1); // up to, but not at the end
+        CHECK(found[0]->What() == Piece::Sound && found[0]->SoundFollows() && !found[0]->SoundIsEverywhere() && found[0]->SoundMarker() == -2);
+        const auto *sound = effect->Sound(*found[0]);
+        CHECK(sound && sound->m_type == 2 && *static_cast<const uint32_t*>(sound->m_data) == 77);
+        CHECK(effect->Play(2, 10, note) && found.size() == 2);
+        CHECK(found[1]->What() == Piece::Effect && found[1]->Type() == dtp::HitEffect::Particles && found[1]->Half(1) == 1 && found[1]->Half(2) == 7);
+        CHECK(!found[1]->Half(4)); // there is no more
+        CHECK(!effect->Play(10, 11, note) && found.size() == 3 && found[2]->Type() == 68);
+        const auto& kind = getDtp<dtp::ParticleKinds>(51)->kinds[0];
+        CHECK(kind.start.Value() == -2 && kind.attached.Value() == dtp::ParticleKind::Marker::none && !kind.turnsSpeed.Value());
+        CHECK(kind.id == 69 && kind.group == 70);
+    }
+    if (native) for (int change = 0; change < 5; change++) {
+        auto parts = timeline();
+        if (change == 0) parts[0].bytes.resize(0x48), parts[0].fixups[0].resize(1); // without an end
+        if (change == 1) parts[0].put(0x48, 0xF001); // longer than the file
+        if (change == 2) parts[0].put(0x10, 0x1000); // a sound without its pointer
+        if (change == 3) parts[0].put(0x58, 0), parts[0].put(0x50, uint32_t(-1)); // no sound
+        if (change == 4) parts[1].put(0xC, 2); // fewer kinds than it says
+        SectionRecord record;
+        load(record, parts);
+        CHECK(!getDtp<dtp::HitEffect>(50) == (change < 4) && !getDtp<dtp::ParticleKinds>(51) == (change == 4));
     }
 
     if (native) {

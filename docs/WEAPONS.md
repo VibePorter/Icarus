@@ -73,7 +73,7 @@ Missing:
 
 * Surface 0 has a sound but no effect in the file. What retail shows there is not known, here it is nothing.
 * Circling around an axis, which two kinds of dust do. Lights and decals of effects, if there are any.
-* Particles do not hit anything, and stay where the object was if it moves.
+* Particles do not hit anything, and stay where the object was if it moves. Those that objects start follow them, see [GAMEPLAY](GAMEPLAY.md#effects-of-objects).
 * The muzzle flash still has its numbers as constants, though its file has the same layout.
 * The sounds were only seen to start, without a loudspeaker. Nothing was compared with retail side by side.
 
