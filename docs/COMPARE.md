@@ -22,7 +22,21 @@ Run all functions again after changing one of them.
 
 ## Waiting for a comparison
 
-Nothing at the moment. New calculations that were only read in retail go here, with their addresses.
+`PATROL_StopAt` (0x798020): what a person does at a node of a route. New calculations that were only read in retail go here, with their addresses.
+
+## Energy (2027-01-01)
+
+`EnergySystem::Update` (0x65EC50, with 0x65EAF0, 0x65EBB0 and 0x65E9B0): 50000 inputs each for x64 and Win32, one seed, a quarter of them also with the x87 in 24-bit mode. **One mistake fixed:** ours ignored an amount of 0 or less, while retail still cuts the energy down to the maximum. A mistake put in on purpose was noticed. The values of the augmentations are inputs.
+
+## Three functions for routes (2027-01-01)
+
+Same tool and same method as below: 100000 inputs each for x64 and Win32, three seeds, a quarter of them also with the x87 in 24-bit mode. A mistake put into each of ours on purpose was noticed. Nothing had to be changed.
+
+| Function | Retail | Result |
+|---|---|---|
+| `PATROL_Next` | 0x78D3F0 | Same. Whether a node can be reached is an input |
+| `PATROL_Nearest` | 0x714F60 | Same |
+| `PATROL_Facing` | 0x714E70 | Same |
 
 ## Four functions for enemies and weapons (2027-01-01)
 

@@ -363,6 +363,8 @@ static void members() {
         /* 9 */ {DataType::SCRIPT, {}, {}, {op(SCMD_PUSHL32, 0), op(SCMD_PUSHSR, 64), op(SCMD_MOVER), op(SCMD_RET)}},
         /* 10 */ {DataType::INT, {{DataType::INT, 4}, {DataType::INT, 8}}, {}, // copies two locals
             Code{op(SCMD_PUSHLA, 12), op(SCMD_PUSHLA, 4), op(SCMD_MOVEN, 8)} + returning({op(SCMD_PUSHL32, 12), op(SCMD_PUSHL32, 16), op(SCMD_SUBI)})},
+        /* 11 */ {DataType::SCRIPT, {}, {}, {op(SCMD_PUSHL32, 0), op(SCMD_NEW), Word(Word::TYPE, CHILD), op(SCMD_MOVER), op(SCMD_RET)}},
+        /* 12 */ {DataType::SCRIPT, {}, {}, {op(SCMD_PUSHL32, 0), op(SCMD_NEW), 0u, op(SCMD_MOVER), op(SCMD_RET)}}, // without a type
     }};
     Program p(base, &child);
     Root a(p.base->CreateObject()), c(p.child->CreateObject());
@@ -401,6 +403,21 @@ static void members() {
     CHECK(number(c, f(5), {ref(a)}) == -5 - 5 + 0xFFFB && number(c, f(5), {ref(nullptr)}) == 0);
     CHECK(number(c, f(6), {ref(c)}) == 1 && number(c, f(6), {ref(a)}) == 0);
     CHECK(number(c, f(7), {ref(c)}) == 1 && number(c, f(7), {ref(a)}) == 0 && number(c, f(7), {ref(nullptr)}) == 0);
+    {   // new objects, which only their receiver keeps
+        const int32_t before = GarbageCollector::s_instance->NumObjects();
+        GCObject* made = nullptr;
+        CHECK(c->CallFunction(f(11), 0, nullptr, &made) && made);
+        {
+            Root object(static_cast<ScriptObject*>(made));
+            CHECK(object.Get() != c.Get() && object->GetType() == p.child && number(object, p.function(0)) == 70000);
+            GarbageCollector::s_instance->Collect();
+            CHECK(GarbageCollector::s_instance->NumObjects() == before + 1);
+        }
+        GarbageCollector::s_instance->Collect();
+        CHECK(GarbageCollector::s_instance->NumObjects() == before);
+        made = nullptr;
+        CHECK(!c->CallFunction(f(12), 0, nullptr, &made) && !made);
+    }
     CHECK(number(c, f(8), {ref(c)}) == 1 && number(c, f(8), {ref(a)}) == 1);
 
     // Members keep other objects alive
@@ -765,8 +782,8 @@ static void sequences() {
     };
     Fn native;
     native.flags = Function::NATIVE;
-    for (uint32_t i : {SCMD_STATE, SCMD_TSSTART, SCMD_TPSTART, SCMD_TEND, SCMD_NEW}) {
-        Fn f = sequence(push(1) + (i == SCMD_NEW ? Code{op(i), Word(Word::TYPE, BASE)} : Code{op(i)}));
+    for (uint32_t i : {SCMD_STATE, SCMD_TSSTART, SCMD_TPSTART, SCMD_TEND}) {
+        Fn f = sequence(push(1) + Code{op(i)});
         Program other({BASE, 8, {}, {f}});
         Root object(other.base->CreateObject());
         CHECK(!object->CallFunction(other.function(0), 0, nullptr, nullptr) && !object->HasSequences());

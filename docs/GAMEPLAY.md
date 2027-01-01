@@ -2,6 +2,19 @@
 
 Timed updates, actor sensors, trigger volumes, using objects, and the states of uber objects. The newest section is first. Test counts are those of the day a section was written.
 
+## Sounds of objects
+
+Three steps of uber objects start and end sounds (2027-01-01, read in retail). `cdcSound/SoundComponent.cpp` keeps them for each section.
+
+* 0x1C plays a sound of the level, by its resource id. Bit 0 of the second argument makes it follow the object, its upper half says where: 0 is the object, above 0 a segment, below 0 a marker of the model (0x605370, 0x5F0B30). Buttons of elevators, computers and monitors use it, 27 steps in the opening level and 105 in the second.
+* 0x1D starts a sound from the list of the object (ObjectBaseData + 0x84), which plays once at a time. If it is ending, the third field of the list says whether the old one is cut (0), ends by itself (1, 2) or keeps the new one from starting (0x5F1320).
+* 0x1E ends it, with one of the end types (0x5F0D60).
+* When the object goes, what still plays ends with type 4 (0x5F11D0).
+
+Missing: checkpoints do not keep these sounds, other instances than uber objects have none, and a streamed sound stays where it began.
+
+Checks: `sound_layout` covers all of it except where a marker is. In 20 seconds of the opening level four such sounds started, at objects. Nobody has listened to them.
+
 ## Timed updates of objects
 
 Objects act through the process function of their family, and everything that moves uses the measured time. The order follows the 32-bit DXHRDC.exe (0x631190).
@@ -32,7 +45,7 @@ Doors close when the player leaves, and scripts learn who is near. Behavior foll
 
 * actorsensor 0 to 8 work (game/script/game/NtActorSensor.cpp). A sensor belongs to the script that has it as a member and calls its gamebase function 60 when the player or an NPC comes near its anchor or leaves. The object that carries a sensor does not block its view, which is an assumption, see SCRIPTS.md. Shapes are spheres, cylinders and half cylinders, which nearly all shipped sensors use. Each sensor looks every second frame.
 * triggervolumebase 0 to 9 work (NsTriggerVolume.cpp). The volumes compare the last and the current place of the player, of instances that a script asked for, and on request of all objects made for triggers, and call functions 10 to 15.
-* actor 9 returns null, because there are no controllers.
+* actor 9 returns the controller of the actor, which its script creates ([SCRIPTS](SCRIPTS.md)).
 * The box or sphere of a volume is TriggerVolumeExtraData in the intro (object family 0x52). x64 converts it with a check of its size, and the inspector uses the same structure.
 * spinnycube.cpp updates both each frame, after the objects were processed. The feet are those of the walking player, or 1.6 m below the flying camera. The object of the player is there too, see PLAYER.md.
 * Turning off a sensor while somebody is near leaves its count too high, as in retail.

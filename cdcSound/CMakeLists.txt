@@ -11,6 +11,7 @@ target_sources(dxhr PRIVATE
 	SilentAudioDevice.cpp
 	Sound.cpp
 	SoundBank.cpp
+	SoundComponent.cpp
 	SoundConvert.cpp
 	SoundOwner.cpp
 	SoundPlex.cpp

@@ -10,6 +10,7 @@
 #include "cdcSound/Microphone.h"
 #include "cdcSound/SfxMarkerConvert.h"
 #include "cdcSound/Sound.h"
+#include "cdcSound/SoundComponent.h"
 #include "cdcSound/SoundConvert.h"
 #include "cdcSound/SoundPlexAssignment.h"
 #include "cdcSound/SoundPlexEnvelope.h"
@@ -162,6 +163,55 @@ template<class T> static T* playing(const SoundHandle& handle) { return handle.i
 static auto& voices = Voice::s_voiceCollection;
 static bool hasSample() { auto* wave = waveHandler.WaveFind(WAVE); return wave && wave->sample; }
 
+// The sounds of an object, with a wave that plays until the second update
+static void checkComponent(Plex* wave) {
+    int16_t marker = 0;
+    uint32_t asked = 0;
+    const SoundComponent::Place place = [&](int16_t m) { marker = m; asked++; return Vector{1, 2, 3, 1}; };
+    auto silence = [] { SOUND_Update(10); SOUND_Update(10); CHECK(voices.m_nVoices == 0); };
+    {
+        SoundComponent sounds;
+        sounds.Play(nullptr, 0, true, place);
+        CHECK(!asked && !voices.m_nVoices);
+        sounds.Play(wave, -7, false, place); // stays where it began
+        CHECK(voices.m_nVoices == 1 && marker == -7 && asked == 1);
+        sounds.Update(place);
+        CHECK(asked == 1);
+        sounds.Play(wave, 4, true, place);
+        sounds.Update(place);
+        CHECK(voices.m_nVoices == 2 && marker == 4 && asked == 3);
+    }
+    CHECK(voices.m_nVoices == 1); // what follows ends with the object
+    silence();
+    for (uint16_t whileEnding = 0; whileEnding < 4; whileEnding++) {
+        const dtp::ObjectBaseData::SoundHandle list[] = {{nullptr, 0, 0, 0}, {wave, 0xFFFE, uint16_t(0x100 | whileEnding), 0}};
+        SoundComponent sounds;
+        sounds.End(1, 6); // was never started
+        sounds.Start(nullptr, 2, 1, place);
+        sounds.Start(list, 2, 2, place);
+        sounds.Start(list, 2, 255, place);
+        sounds.Start(list, 2, 0, place);
+        CHECK(!voices.m_nVoices);
+        sounds.Start(list, 2, 1, place);
+        sounds.Start(list, 2, 1, place); // plays already
+        CHECK(voices.m_nVoices == 1 && marker == -2);
+        sounds.End(1, 7); // no such type
+        SOUND_Update(0);
+        sounds.End(1, 0); // plays to its end
+        CHECK(voices.m_nVoices == 1);
+        asked = 0;
+        sounds.Start(list, 2, 1, place);
+        CHECK(asked == (whileEnding < 3 ? 1u : 0u) && voices.m_nVoices == (whileEnding == 1 || whileEnding == 2 ? 2u : 1u));
+        sounds.End(1, 6);
+        CHECK(voices.m_nVoices == (whileEnding == 1 || whileEnding == 2 ? 1u : 0u));
+        silence();
+        sounds.Start(list, 2, 1, place); // again, after it was over
+        CHECK(voices.m_nVoices == 1);
+        sounds.End(1, 6);
+        silence();
+    }
+}
+
 static void checkTree(Plex* root, const char* raw) {
     CHECK(root && root->m_type == Plex::SoundPlexSelector_ChoiceList);
     auto& list = *static_cast<Plex::ChoiceList*>(root->m_data);
@@ -224,6 +274,7 @@ static void checkTree(Plex* root, const char* raw) {
     SOUND_Update(0);
     CHECK(!*paused);
     list.m_counter = 0;
+    checkComponent(sounds[2]);
 }
 
 static void checkMarker(Marker& marker, const char* raw) {

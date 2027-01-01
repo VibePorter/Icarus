@@ -75,6 +75,7 @@ public:
 	// Of people. Whether their graph shows how they stand or walk, and not something else like sitting
 	bool ShowsMovement() const;
 	void SetPlace(AnimGraphHost::Place place); // of people, for their occupation
+	void SetOccupation(std::shared_ptr<const Occupation> occupation); // of people, null for none
 	float ChooseWalk(); // an animation for it. Its speed in units per second, 0 without one
 	void Walk(bool walks);
 	// Falls over from the pose it has and stays there, nothing moves it afterwards

@@ -28,6 +28,7 @@
 #include "SectionPlace.h"
 #include "UberObject.h"
 #include "UberObjectUse.h"
+#include "game/script/game/Anchor.h"
 
 static std::vector<UberObjectComposite*> composites;
 
@@ -96,6 +97,7 @@ UberObjectComposite::UberObjectComposite(Instance *instance, bool deferSectionIn
 		sectionList[i] = 0x7FFFFFFF;
 
 	motions.resize(numSections);
+	sounds.resize(numSections);
 	for (uint32_t i=0; i<numSections; i++)
 		motions[i].resize(prop->sectionList[i].numMotions);
 	places.assign(numSections, SECTION_Place(instance->position, instance->rotation));
@@ -256,6 +258,25 @@ void UberObjectComposite::MoveSections(float seconds) { // 0x70E7A0
 	PlaceSections();
 }
 
+cdc::SoundComponent::Place UberObjectComposite::SoundPlace(uint32_t index) { // 0x5F0B30
+	return [section = GetSection(index)](int16_t marker) -> cdc::Vector {
+		Anchor anchor {uint32_t(section->introUniqueID)};
+		if (marker > 0)
+			anchor.kind = Anchor::SEGMENT, anchor.number = marker;
+		else if (dtp::Model *model = marker && section->GetNumModels() ? section->GetMeshComponent().GetBaseModel() : nullptr)
+			if (const uint32_t number = InstanceMarkers::Find(model, uint32_t(-marker)); number != InstanceMarkers::none)
+				anchor.kind = Anchor::MARKER, anchor.number = number;
+		const cdc::Vector3 at = anchor.GetPosition();
+		return {at.x, at.y, at.z, 1.f};
+	};
+}
+
+void UberObjectComposite::UpdateSounds() {
+	for (uint32_t i=0; i<numSections; i++)
+		if (GetSection(i))
+			sounds[i].Update(SoundPlace(i));
+}
+
 void UberObjectComposite::TriggerLinked(uint32_t object, uint32_t trigger) { // 0x704F40
 	if (auto *other = Get(Instance::Find(object))) {
 		const auto target = other->state; // scripts can delete the object
@@ -269,6 +290,7 @@ void UberObjectComposite::Process(float seconds) {
 		state->SendStartEvents(extra->startEvents, extra->numStartEvents);
 	state->Process(seconds);
 	MoveSections(seconds);
+	UpdateSounds();
 	lastTarget = nullptr;
 	repeatedOutputs = 0;
 	// TODO
@@ -444,6 +466,16 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 	case 5:
 		static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->EnableNoDraw();
 		INSTANCE_PlainDeath(section);
+		return true;
+	case 0x1C: // the marker is the upper half of the second one
+		sounds[index].Play(static_cast<dtp::SoundPlex*>(DTPDataSection::getPointer(action.args[0])),
+			int16_t(action.args[1] >> 16), action.args[1] & 1, SoundPlace(index));
+		return true;
+	case 0x1D: // one of the list of the object
+		sounds[index].Start(section->object->dtpData->sounds, section->object->dtpData->numSounds, uint8_t(action.args[0]), SoundPlace(index));
+		return true;
+	case 0x1E:
+		sounds[index].End(uint8_t(action.args[0]), action.args[0] >> 16);
 		return true;
 	case 0x25:
 		return OpenScreen(index, int32_t(action.args[0]));

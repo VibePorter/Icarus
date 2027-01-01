@@ -50,6 +50,7 @@ struct SequencerGraph {
 			EnableEntries = 1,
 			Once = 2, // 1 if the entry can be used again after all
 			Finish = 3,
+			Route = 4, // index, for which state (see Patrol.h), unit and in the upper half the set, its node. 0xFFFFFFFF for none
 			Bark = 10, // index, event
 			Command = 12, // index of `commands`
 			Graph = 13, // id, 0 start, 1 stop or 2 send a symbol, symbol

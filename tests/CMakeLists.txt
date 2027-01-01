@@ -71,7 +71,7 @@ if(ICARUS_TESTS)
     target_include_directories(resource_checks PRIVATE .. ../3rdParty)
     target_compile_features(resource_checks PRIVATE cxx_std_17)
     add_test(NAME resource_layout COMMAND resource_checks)
-    add_executable(dtp_checks dtp.cpp $<TARGET_OBJECTS:libdeflate>
+    add_executable(dtp_checks dtp.cpp ../game/PlayerControls.cpp $<TARGET_OBJECTS:libdeflate>
         ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp
         ../cdcResource/GenericSection.cpp ../cdcSound/SoundConvert.cpp)
     target_include_directories(dtp_checks PRIVATE .. ../3rdParty ../eventually_generated backend_config)
@@ -145,7 +145,7 @@ if(ICARUS_TESTS)
     add_test(NAME material_layout COMMAND material_checks)
     # Objectives and missions of the engine, used by the script methods
     add_executable(native_checks natives.cpp $<TARGET_OBJECTS:libdeflate> ../game/script/game/NativeMethods.cpp
-        ../game/ObjectiveManager.cpp ../game/DX3Player.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp
+        ../game/ObjectiveManager.cpp ../game/DX3Player.cpp ../game/Actor/EnergySystem.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp
         ../cdcResource/GenericSection.cpp ../cdcSound/SoundConvert.cpp ../cdcScript/GarbageCollector.cpp
         ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
     set(script_runtime ../cdcScript/ScriptObject.cpp ../cdcScript/ScriptExec.cpp ../cdcScript/ScriptList.cpp ../cdcScript/ScriptStorage.cpp
@@ -165,7 +165,7 @@ if(ICARUS_TESTS)
     # Anchors, markers and sounds of scripts, with sounds on the silent audio device
     add_executable(value_checks gamevalues.cpp ../game/Weapon/Weapon.cpp $<TARGET_OBJECTS:libdeflate> ../game/script/game/NsUberObjectBase.cpp ../cdcObjects/UberObjectState.cpp ../game/script/game/Anchor.cpp ../game/script/game/GameValues.cpp
         ../game/script/game/NtSound.cpp ../game/script/game/NtCinematic.cpp ../game/Cinematic.cpp ../game/script/game/NtMusic.cpp ../cdcWorld/InstanceMarkers.cpp
-        ../game/script/game/NtSmartScript.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/GameState.cpp ../game/DX3Player.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
+        ../game/script/game/NtSmartScript.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/script/game/NsController.cpp ../game/GameState.cpp ../game/DX3Player.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../game/PlayerState.cpp ../game/Actor/EnergySystem.cpp ../game/Actor/AugmentationSystem.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
         ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp ../cdcCollide/Collide.cpp ../game/script/game/NtActorSensor.cpp ../game/script/game/NtTutorial.cpp ../game/script/game/NtClock.cpp ../game/script/game/NsTriggerVolume.cpp
         ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexStitching.cpp ../cdcSound/SoundPlexWave.cpp
         ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp
@@ -185,7 +185,7 @@ if(ICARUS_TESTS)
     add_executable(collide_checks collide.cpp ../cdcCollide/Collide.cpp ../cdcCollide/Walk.cpp)
     add_test(NAME collision COMMAND collide_checks)
     # Finding a way, following it, and falling over
-    add_executable(movement_checks movement.cpp ../cdcCollide/NavMesh.cpp ../game/Actor/PathFollower.cpp ../game/Actor/OccupationPlace.cpp ../cdcAnim/BodyFall.cpp ../cdcMath/Math.cpp)
+    add_executable(movement_checks movement.cpp ../cdcCollide/NavMesh.cpp ../game/Actor/Patrol.cpp ../game/Actor/PathFollower.cpp ../game/Actor/OccupationPlace.cpp ../cdcAnim/BodyFall.cpp ../cdcMath/Math.cpp)
     add_test(NAME movement COMMAND movement_checks)
     # The same with people, corpses, convex hulls and moving instances
     add_executable(collision_world_checks collisionworld.cpp $<TARGET_OBJECTS:libdeflate> ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp
@@ -204,7 +204,7 @@ if(ICARUS_TESTS)
     # Faces that speak, what they speak, and where both come from
     add_executable(face_checks faces.cpp $<TARGET_OBJECTS:libdeflate> ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
-    add_executable(health_checks health.cpp ../game/Actor/HealthSystem.cpp $<TARGET_OBJECTS:libdeflate> ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
+    add_executable(health_checks health.cpp ../game/Actor/EnergySystem.cpp ../game/Actor/HealthSystem.cpp $<TARGET_OBJECTS:libdeflate> ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
     add_executable(weapon_checks weapon.cpp ../game/Weapon/Weapon.cpp ../game/Weapon/WeaponMotion.cpp ../game/Weapon/ArmsMovement.cpp ../game/Weapon/EyeMovement.cpp ../game/Weapon/BulletMarks.cpp ../game/Weapon/CameraShakes.cpp ../game/Weapon/HitParticles.cpp ../cdcAnim/PoseMatrices.cpp ../cdcMath/Math.cpp ../cdcMath/MathUtil.cpp ../game/Actor/BodyParts.cpp ../game/Actor/HealthSystem.cpp $<TARGET_OBJECTS:libdeflate> ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
@@ -232,14 +232,14 @@ if(ICARUS_TESTS)
     # Sounds and markers are played by the engine on the silent audio device.
     add_executable(sound_checks sound.cpp $<TARGET_OBJECTS:libdeflate> ../cdcSound/CinematicCues.cpp ../cdcSound/SoundConvert.cpp ../cdcSound/StreamSegments.cpp
         ../cdcSound/SfxMarkerConvert.cpp ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp
-        ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexStitching.cpp ../cdcSound/SoundPlexWave.cpp ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp
+        ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexStitching.cpp ../cdcSound/SoundPlexWave.cpp ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp ../cdcSound/SoundComponent.cpp
         ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp ../cdcSound/SilentAudioDevice.cpp ../cdcSound/sfxmarker.cpp
         ../cdcSound/Microphone.cpp ../cdcSound/RingBuffer.cpp ../cdcLocale/localstr.cpp
         ../cdcResource/WaveSection.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/GenericSection.cpp
         ../cdcMath/Math.cpp ../cdcSys/RCObject.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp
         ../cdcFile/HackFileSystem.cpp)
     # stream.cpp loads units from files. The scene and instances are stand-ins.
-    add_executable(level_checks level.cpp $<TARGET_OBJECTS:libdeflate> ../cdcWorld/LevelConvert.cpp ../cdcWorld/IntroExtraDataConvert.cpp ../cdcWorld/stream.cpp
+    add_executable(level_checks level.cpp $<TARGET_OBJECTS:libdeflate> ../cdcWorld/LevelConvert.cpp ../cdcWorld/WaypointConvert.cpp ../cdcWorld/IntroExtraDataConvert.cpp ../cdcWorld/stream.cpp
         ../cdcWorld/Scenario.cpp ../game/script/game/NsScenario.cpp ../cdcResource/DTPTypes.cpp
         ../postprocessing/ActiveSetConvert.cpp ../cdcScene/SceneConvert.cpp ../cdcSound/SfxMarkerConvert.cpp
         ../cdcSound/SoundConvert.cpp ../cdcObjects/ObjectManager.cpp ../cdcObjects/ObjectTracker.cpp

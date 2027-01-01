@@ -6,6 +6,7 @@
 #include "cdcObjects/Objects.h"
 #include "cdcObjects/SectionMotion.h"
 #include "cdcObjects/UberObjectState.h"
+#include "cdcSound/SoundComponent.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
 
 // There is a string .\game\Objects\UberObject.cpp in DXHRDC.exe suggesting this file should go there,
@@ -52,6 +53,7 @@ class UberObjectComposite : public ObjState, private UberObjectHost {
 	std::shared_ptr<UberObjectState> state; // the only strong reference
 	std::vector<std::vector<SectionMotion>> motions; // of each section
 	std::vector<cdc::Matrix> places; // of the sections, as they were put there
+	std::vector<cdc::SoundComponent> sounds; // of each section. TODO: checkpoints don't keep them
 
 	bool HasScript() override;
 	void React(uint32_t reaction, uint32_t objectId, uint32_t user) override;
@@ -66,6 +68,8 @@ class UberObjectComposite : public ObjState, private UberObjectHost {
 	void MoveSections(float seconds);
 	cdc::Matrix PlaceOf(uint32_t section, uint32_t depth);
 	void PlaceSections();
+	cdc::SoundComponent::Place SoundPlace(uint32_t section);
+	void UpdateSounds();
 	void TriggerLinked(uint32_t object, uint32_t trigger); // all of its sections
 	bool IsHidden(cdc::VectorArg position, cdc::VectorArg direction, float distance);
 	float AnimationLength(uint32_t section, uint32_t animation) override;

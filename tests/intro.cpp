@@ -302,14 +302,14 @@ int main() {
         if (kind != 4) CHECK(converted->npc.flags == 6 && converted->npc.health == 30);
         CHECK(kind == 1 ? converted->npc.voice->kind == 1 && converted->npc.voice->number == 76 : !converted->npc.voice);
     }
-    enum { INTRO = 0, LIST = 0x84, HERE = 0x94, ENTRIES = 0xA4, END = 0xE4 };
+    enum { INTRO = 0, LIST = 0x84, HERE = 0x94, ENTRIES = 0xA4, END = 0x114 };
     auto person = [&](bool valid, const std::function<void(Part&)>& change, const std::function<void(const dtp::IntroDataNpc&)>& expect = {}) {
         Part npc{0, 7, std::vector<char>(END)}; // with two occupations
-        npc.put(0, 0x409), npc.put(0x48, 0xFFFF), npc.put(0x54, 1), npc.put(0x58, 9), npc.put(0x60, 0x41F00000), npc.put(0x18, 4);
-        npc.local(0x50, LIST), npc.local(LIST + 4, HERE), npc.local(HERE + 0xC, ENTRIES);
+        npc.put(0, 0x409), npc.put(0x48, 0xFFFF), npc.put(0x54, 1), npc.put(0x60, 0x41F00000), npc.put(0x18, 4);
+        npc.local(0x58, LIST), npc.local(LIST + 4, HERE), npc.local(HERE + 0xC, ENTRIES);
         npc.put(HERE, 100), npc.put(HERE + 8, 2);
         npc.put(ENTRIES, 0x7CD5), npc.put(ENTRIES + 4, 30), npc.put(ENTRIES + 8, 0x41200000), npc.put(ENTRIES + 0x18, 0xFFFFFFFF);
-        npc.put(ENTRIES + 0x20, 0x365), npc.put(ENTRIES + 0x24, 70);
+        npc.put(ENTRIES + 0x38, 0x365), npc.put(ENTRIES + 0x3C, 70);
         change(npc);
         GenericSection generic;
         ResolveSection* handlers[16] = {&generic};
@@ -329,12 +329,17 @@ int main() {
     };
     auto move = [&](Part& p, uint32_t site, uint32_t to) { unlink(p, site), p.local(site, to); };
     person(true, [](Part&) {}, [](const dtp::IntroDataNpc& npc) {
-        CHECK(npc.numBehaviours == 1 && npc.unknown58 == 9 && npc.health == 30 && npc.faction == 4 && !npc.settings && npc.behaviours[0].kind == dtp::NpcBehaviour::Here);
-        const auto& here = *npc.behaviours[0].here;
-        CHECK(here.count == 2 && here.unknown0[0] == 100 && here.entries[0].graph == 0x7CD5 && here.entries[0].weight == 30 && here.entries[0].min == 10);
+        CHECK(npc.start == dtp::IntroDataNpc::Occupied && npc.health == 30 && npc.faction == 4 && !npc.settings && npc.behaviour->kind == dtp::NpcBehaviour::Here);
+        const auto& here = *npc.behaviour->here;
+        CHECK(here.count == 2 && here.percent == 100 && here.entries[0].graph == 0x7CD5 && here.entries[0].weight == 30 && here.entries[0].min == 10);
         CHECK(here.entries[0].unknown10[2] == UINT32_MAX && here.entries[1].graph == 0x365 && here.entries[1].weight == 70);
     });
-    person(true, [&](Part& p) { p.put(0x54, 0); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.numBehaviours); });
+    person(true, [&](Part& p) { p.put(0x54, 2); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.behaviour && !npc.route); });
+    person(true, [&](Part& p) { unlink(p, 0x58), p.put(0x58, 0); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.behaviour); });
+    person(false, [&](Part& p) { unlink(p, 0x58); });
+    auto route = [&](Part& p) { p.put(0x54, 0), unlink(p, LIST + 4), p.local(LIST, ENTRIES), p.put(LIST + 4, 0xFFFFFFFF); }; // a way, which only the level knows
+    person(true, route, [](const dtp::IntroDataNpc& npc) { CHECK(npc.start == dtp::IntroDataNpc::Walks && npc.route->node == -1 && !npc.route->set); });
+    person(false, [&](Part& p) { route(p), move(p, 0x58, END - 4); });
     auto anchor = [&](Part& p) { // the list comes after the id of the anchor and the section
         const uint32_t at = uint32_t(p.bytes.size());
         p.bytes.resize(at + 0x18);
@@ -342,16 +347,16 @@ int main() {
         return at;
     };
     person(true, [&](Part& p) { anchor(p); }, [](const dtp::IntroDataNpc& npc) {
-        CHECK(npc.numBehaviours == 1 && npc.behaviours[0].kind == dtp::NpcBehaviour::AtAnchor);
-        const auto& at = *npc.behaviours[0].atAnchor;
-        CHECK(at.anchor == 0x50B8 && at.section == 3 && at.list.count == 2 && at.list.unknown0[0] == 100 && at.list.entries[1].graph == 0x365);
+        CHECK(npc.behaviour->kind == dtp::NpcBehaviour::AtAnchor);
+        const auto& at = *npc.behaviour->atAnchor;
+        CHECK(at.anchor == 0x50B8 && at.section == 3 && at.list.count == 2 && at.list.percent == 100 && at.list.entries[1].graph == 0x365);
     });
     person(false, [&](Part& p) { const uint32_t at = anchor(p); p.put(at + 0x10, 3); });
     person(false, [&](Part& p) { const uint32_t at = anchor(p); unlink(p, at + 0x14); });
     person(false, [&](Part& p) { anchor(p), move(p, LIST + 4, uint32_t(p.bytes.size()) - 0x10); });
-    person(true, [&](Part& p) { p.put(LIST, 2); }, [](const dtp::IntroDataNpc& npc) { CHECK(npc.behaviours[0].kind == 2 && !npc.behaviours[0].here); });
-    person(true, [&](Part& p) { p.put(HERE + 8, 0); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.behaviours[0].here->count); });
-    for (uint32_t count : {7u, 0x10000001u, UINT32_MAX}) person(false, [&](Part& p) { p.put(0x54, count); });
+    person(true, [&](Part& p) { p.put(LIST, 2); }, [](const dtp::IntroDataNpc& npc) { CHECK(npc.behaviour->kind == 2 && !npc.behaviour->here); });
+    person(true, [&](Part& p) { p.put(HERE + 8, 0); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.behaviour->here->count); });
+    for (uint32_t count : {3u, 0x10000001u, UINT32_MAX}) person(false, [&](Part& p) { p.put(HERE + 8, count); });
     auto items = [&](Part& p) { // what they carry, and which of it is in their hands
         const uint32_t at = uint32_t(p.bytes.size());
         p.bytes.resize(at + 2 * 0x2C);
@@ -364,10 +369,10 @@ int main() {
     for (uint32_t count : {3u, 0x8000000u, UINT32_MAX}) person(false, [&](Part& p) { items(p), p.put(0x70, count); });
     person(false, [&](Part& p) { items(p), unlink(p, 0x74); });
     for (uint32_t count : {3u, 0x8000000u, UINT32_MAX}) person(false, [&](Part& p) { p.put(HERE + 8, count); });
-    person(false, [&](Part& p) { move(p, 0x50, END - 8); });
+    person(false, [&](Part& p) { move(p, 0x58, END - 8); });
     person(false, [&](Part& p) { move(p, LIST + 4, END - 8); });
     person(false, [&](Part& p) { move(p, HERE + 0xC, ENTRIES + 4); });
     person(false, [&](Part& p) { move(p, HERE + 0xC, ENTRIES + 2); });
-    for (uint32_t site : {0x50u, LIST + 4u, HERE + 0xCu}) person(false, [&](Part& p) { unlink(p, site); });
+    for (uint32_t site : {0x58u, LIST + 4u, HERE + 0xCu}) person(false, [&](Part& p) { unlink(p, site); });
     std::printf("%zu-bit intro data conversion passed, %d malformed\n", sizeof(void*) * 8, malformed);
 }

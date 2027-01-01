@@ -84,7 +84,7 @@ bool effectOf(uint32_t op, Effect& effect) {
 		return true;
 	case SCMD_PUSH: case SCMD_PUSHI: case SCMD_PUSHI8: case SCMD_PUSHC:
 	case SCMD_PUSHL8: case SCMD_PUSHL16: case SCMD_PUSHL32: case SCMD_PUSHLA: case SCMD_PUSHLR:
-	case SCMD_PUSHS:
+	case SCMD_PUSHS: case SCMD_NEW:
 	case SCMD_PUSHS8: case SCMD_PUSHS16: case SCMD_PUSHS32: case SCMD_PUSHSA: case SCMD_PUSHSR:
 		effect = {0, 1};
 		return true;
@@ -543,7 +543,7 @@ ScriptExec::Result ScriptExec::Run(Frame& frame, ScriptSequence *sequence) {
 		if (!sequence && (serial || parallel || op == SCMD_START || op == SCMD_SLEEP || op == SCMD_WAIT))
 			return fail(function, "instruction %u, %s, is outside of a sequence", at, opcodeNames[op]);
 
-		const uint32_t operands = call == SCMD_CALL2 ? 2 : op == SCMD_PUSH || op == SCMD_PUSHC || op == SCMD_ISTYPE ||
+		const uint32_t operands = call == SCMD_CALL2 ? 2 : op == SCMD_PUSH || op == SCMD_PUSHC || op == SCMD_ISTYPE || op == SCMD_NEW ||
 			op == SCMD_MOVEU || op == SCMD_MOVEAU || op == SCMD_START || (call >= SCMD_CALLU && call <= SCMD_CALL5) ? 1 : 0;
 		if (operands > size - pc)
 			return fail(function, "instruction %u, %s, has no operand", at, opcodeNames[op]);
@@ -853,6 +853,16 @@ ScriptExec::Result ScriptExec::Run(Frame& frame, ScriptSequence *sequence) {
 				return wait();
 			break;
 
+		case SCMD_NEW: { // an object without an instance, 0x5DF900
+			auto *type = reinterpret_cast<ScriptType*>(operand[0]);
+			const GCPtr<ScriptObject> object(type ? type->CreateObject() : nullptr); // stays until it is on the stack
+			if (!object)
+				return fail(function, "instruction %u, %s, needs a type of which there are no objects yet", at, opcodeNames[op]);
+			object->Start();
+			set(a, uintptr_t(0));
+			a.object = object.Get();
+			break;
+		}
 		case SCMD_ISTYPE: { // null unless the object has this type
 			auto *object = static_cast<ScriptObject*>(a.object);
 			ScriptType *type = object ? object->scriptType.Get() : nullptr;

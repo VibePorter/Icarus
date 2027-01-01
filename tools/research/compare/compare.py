@@ -16,13 +16,13 @@ def env(arch):
     return json.loads(p.read_text())
 def build(name,arch,first=None): # `first`: a folder whose files are used instead of those of the checkout
     d=OUT/name; d.mkdir(parents=True,exist_ok=True); e=env(arch); path=e.get('PATH') or e['Path']
-    inc=[*([first] if first else []),REPO,REPO/'eventually_generated',REPO/'3rdParty',*(REPO/x for x in('cdcCollide','cdcAnim','cdcSound','game/AI','game/Weapon'))]
+    inc=[*([first] if first else []),REPO,REPO/'eventually_generated',REPO/'3rdParty',*(REPO/x for x in('cdcCollide','cdcAnim','cdcSound','game/AI','game/Actor','game/Weapon'))]
     def run(*a):
         r=subprocess.run([shutil.which(a[0],path=path),*map(str,a[1:])],env=e,cwd=d,capture_output=True,text=True,errors='replace')
         if r.returncode: raise SystemExit('The build of our side failed:\n'+'\n'.join(l for l in (r.stdout+r.stderr).splitlines() if 'error' in l)[:3000])
-    with ThreadPoolExecutor(7) as p:
-        list(p.map(lambda k:run('cl','/nologo','/c','/std:c++20','/O2','/EHsc','/MT','/DNOMINMAX','/DPART=%d'%k,*('/I%s'%i for i in inc),'/Fopart%d.obj'%k,HERE/'ours.cpp'),range(7)))
-    run('link','/nologo','/OUT:ours.exe','/FORCE:UNRESOLVED','/INCREMENTAL:NO',*('part%d.obj'%k for k in range(7)))
+    with ThreadPoolExecutor(8) as p:
+        list(p.map(lambda k:run('cl','/nologo','/c','/std:c++20','/O2','/EHsc','/MT','/DNOMINMAX','/DPART=%d'%k,*('/I%s'%i for i in inc),'/Fopart%d.obj'%k,HERE/'ours.cpp'),range(9)))
+    run('link','/nologo','/OUT:ours.exe','/FORCE:UNRESOLVED','/INCREMENTAL:NO',*('part%d.obj'%k for k in range(9)))
     return d/'ours.exe'
 class Ours:
     def __init__(s,exe): s.p=subprocess.Popen([str(exe)],stdin=subprocess.PIPE,stdout=subprocess.PIPE)

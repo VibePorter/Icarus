@@ -146,6 +146,20 @@ static void commands() {
         return read(w.finish(), g);
     };
     Graph g;
+    for (uint32_t list : {0u, 1u}) // the way of somebody
+        for (uint32_t index : {0u, 1u, 2u, 0x40000000u, ~0u}) {
+            Writer w;
+            w.table(0x10, 0x14, 2, {0x5071, 0x5072});
+            w.table(0x18, 0x1C, 2, {0x10072, 0x20072});
+            w.table(0x28, 0x2C, 2, {0x30072, 5, 0x40072, ~0u});
+            w.steps({{A::Route, w.words({1, 2, list, index})}}, {});
+            CHECK(read(w.finish(), g) == (index < 2 || index == ~0u));
+            if (g.nodes.empty()) continue;
+            const auto& args = g.nodes[0].actions[0].args;
+            CHECK(args[0] == 1 && args[1] == 2);
+            CHECK(args[2] == (index == ~0u ? ~0u : list ? 0x30072 + index * 0x10000 : 0x10072 + index * 0x10000));
+            CHECK(args[3] == (list && !index ? 5 : ~0u));
+        }
     for (auto [kind, a, b] : {std::array<uint32_t, 3>{A::Person, 1, 1}, {A::Person, 0, 3}, {A::Player, A::MoveTo, 1}, {A::Player, A::Input, 0}, {A::Player, A::ResetEffects, 500},
                               {A::Screen, A::Hud, 1}, {A::Screen, A::Mute, 0}, {A::Screen, 77, 77}}) {
         CHECK(one(kind, a, b, g));

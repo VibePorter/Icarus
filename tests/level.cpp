@@ -116,6 +116,7 @@ static std::vector<Part> fixture() {
     p.put(ADMDAT + 0x58, 3);
     p.local(ADMDAT + 0x5C, MARKERS);
     p.local(ADMDAT + 0x60, MARKERAT);
+    zero(p, ADMDAT + 0x6C, ADMDAT + 0x74); // no routes, see waypoints()
     p.put(ADMDAT + 0xA4, 2);
     p.local(ADMDAT + 0xA8, IMFS);
 
@@ -419,7 +420,86 @@ static void checkCollisionSection() {
     }
 }
 
+// The routes of people. What is malformed there leaves the rest of the level as it is
+static void waypoints() {
+    using Node = dtp::WaypointNode;
+    constexpr uint32_t SETS = BYTES, NODES = SETS + 2 * 0x60, DATA = NODES + 7 * 0x50, POINT = DATA + 0x40, LIST = POINT + 0x40, ENTRIES = LIST + 0x18, PERSON = ENTRIES + 2 * 0x38, START = PERSON + 0x84, ALL = START + 8;
+    auto real = [](float f) { uint32_t word; std::memcpy(&word, &f, 4); return word; };
+    auto routes = [&](Part& p) {
+        p.bytes.resize(ALL);
+        p.put(ADMDAT + 0x6C, 2), p.local(ADMDAT + 0x70, SETS);
+        for (uint32_t i = 0; i < 4; ++i) p.put(SETS + 0x60 + i * 20, real(1));
+        p.put(SETS + 0x60 + 0x30, real(1000));
+        p.put(SETS + 0x60 + 0x50, 7), p.local(SETS + 0x60 + 0x54, NODES), p.put(SETS + 0x60 + 0x58, 2);
+        const uint8_t kinds[] = {Node::Pass, Node::Wait, Node::LookAt, Node::LookForever, Node::Here, Node::AtAnchor, Node::WaitForever};
+        const uint32_t data[] = {0, DATA, DATA + 0x10, DATA + 0x10, LIST + 8, LIST, 0};
+        for (uint32_t i = 0; i < 7; ++i) {
+            const uint32_t at = NODES + i * 0x50;
+            p.put(at + 0x10, real(1)), p.put(at + 0x30, real(i * 10.f)), p.bytes[at + 0x41] = char(kinds[i]), p.put(at + 0x4C, i);
+            if (data[i]) p.local(at + 0x44, data[i]);
+        }
+        p.put(NODES + 0x44, 0xBADBAD); // not used by this kind
+        p.put(DATA, 50), p.put(DATA + 4, real(2)), p.put(DATA + 8, real(3));
+        p.put(DATA + 0x10, 60), p.local(DATA + 0x14, POINT), p.put(DATA + 0x18, real(4)), p.put(DATA + 0x1C, real(5));
+        p.put(POINT + 0x34, real(77));
+        p.put(LIST, 0x50B8), p.put(LIST + 4, 3), p.put(LIST + 8, 70), p.put(LIST + 0xC, 1), p.put(LIST + 0x10, 2), p.local(LIST + 0x14, ENTRIES);
+        p.put(ENTRIES + 0x38, 0x365), p.put(ENTRIES + 0x3C, 30);
+        p.put(PERSON, dtp::IntroDataNpc::kType), p.local(PERSON + 0x58, START), p.local(START, SETS + 0x60), p.put(START + 4, 4);
+    };
+    auto change = [&](const std::function<void(Part&)>& more, bool good) {
+        edit(true, [&](Part& p) { routes(p), more(p); }, [&](Level& level, const char*, const char*) {
+            CHECK(level.admdData->numWaypointSets == (good ? 2 : 0) && level.terrain);
+        });
+    };
+    { // a section that is still loaded would be shared with the next one
+        auto parts = fixture();
+        routes(parts[0]);
+        SectionRecord record;
+        CHECK(load(record, parts));
+        const auto base = reinterpret_cast<uintptr_t>(record.get(0)->base());
+        const auto level = convertLevel(record, base);
+        CHECK(level);
+        const ADMD& admd = *level->level.admdData;
+        CHECK(admd.numWaypointSets == 2 && !admd.waypointSets[0].numNodes);
+        const auto& set = admd.waypointSets[1];
+        CHECK(set.numNodes == 7 && set.mode == dtp::WaypointSet::BackAndForth && set.matrix[3][0] == 1000);
+        const Node* n = set.nodes;
+        CHECK(n[0].kind == Node::Pass && !n[0].data && n[0].axes[1][0] == 1 && n[3].position[0] == 30 && n[3].movement == 3);
+        CHECK(n[1].wait->percent == 50 && n[1].wait->min == 2 && n[1].wait->max == 3);
+        CHECK(n[2].look->percent == 60 && n[2].look->max == 5 && n[2].look->point->position[1] == 77);
+        CHECK(n[3].look->point->position[1] == 77 && !n[3].look->max);
+        CHECK(n[4].here->percent == 70 && n[4].here->count == 2 && n[4].here->entries[1].graph == 0x365 && n[4].here->entries[1].weight == 30);
+        CHECK(n[5].atAnchor->anchor == 0x50B8 && n[5].atAnchor->section == 3 && n[5].atAnchor->list.stays == 1);
+        // A person who walks one of them from the start
+        auto* person = static_cast<dtp::IntroDataNpc*>(level->convertIntroExtra(record, base + PERSON, 0x53));
+        CHECK(person && person->start == dtp::IntroDataNpc::Walks && person->route->set == &set && person->route->node == 4);
+    }
+    for (uint32_t to : {SETS + 0x30, NODES, SETS + 2 * 0x60}) { // none
+        auto other = fixture();
+        routes(other[0]), move(other[0], START, to);
+        SectionRecord record;
+        CHECK(load(record, other));
+        const auto base = reinterpret_cast<uintptr_t>(record.get(0)->base());
+        const auto level = convertLevel(record, base);
+        CHECK(level);
+        auto* person = static_cast<dtp::IntroDataNpc*>(level->convertIntroExtra(record, base + PERSON, 0x53));
+        CHECK(person && !person->route->set);
+    }
+    change([](Part&) {}, true);
+    change([](Part& p) { unlink(p, NODES + 0x50 + 0x44); }, true); // they pass through
+    change([](Part& p) { p.bytes[NODES + 0x50 + 0x41] = 99; }, true);
+    change([](Part& p) { unlink(p, DATA + 0x14); }, true);
+    for (uint32_t site : {ADMDAT + 0x70, SETS + 0x60 + 0x54, LIST + 0x14}) change([=](Part& p) { unlink(p, site); }, false);
+    for (uint32_t site : {ADMDAT + 0x6C, SETS + 0x60 + 0x50, LIST + 0x10})
+        for (uint32_t count : {500u, 0x20000001u, UINT32_MAX}) change([=](Part& p) { p.put(site, count); }, false);
+    for (uint32_t site : {ADMDAT + 0x70, SETS + 0x60 + 0x54, NODES + 0x50 + 0x44, DATA + 0x14, LIST + 0x14, NODES + 5 * 0x50 + 0x44}) {
+        change([=](Part& p) { stray(p, site, TEXT); }, false);
+        change([=](Part& p) { move(p, site, ALL - 4); }, false);
+    }
+}
+
 static void checkLayout() {
+    waypoints();
     checkCollisionSection();
     for (int i = 0; i < 2; ++i) { // unload and reload
         run(fixture(), true, [](Level& level, const char* bytes, const char* thing) {

@@ -20,6 +20,10 @@ void runStepNoise(const uint32_t*, uint32_t*);
 void runReaction(const uint32_t*, uint32_t*);
 void runContains(const uint32_t*, uint32_t*);
 void runSpreadOf(const uint32_t*, uint32_t*);
+void runPatrolNext(const uint32_t*, uint32_t*);
+void runPatrolNearest(const uint32_t*, uint32_t*);
+void runPatrolFacing(const uint32_t*, uint32_t*);
+void runEnergyUpdate(const uint32_t*, uint32_t*);
 #ifdef _M_IX86
 // A few instructions of our own on the real processor, to check the emulator: cdecl, arguments 1 and 2 are a double, 3 the result
 static void runCode(const uint32_t *in, uint32_t *out) { // control word, size, 16 words of code, the double
@@ -39,7 +43,7 @@ static void runCode(const uint32_t*, uint32_t*) { std::abort(); }
 int main() {
 	_setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 	SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
-	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf};
+	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate};
 	for (uint32_t head[4]; std::fread(head, 4, 4, stdin) == 4;) {
 		std::vector<uint32_t> in(size_t(head[1]) * head[2]), out(size_t(head[1]) * head[3]);
 		if (head[0] >= std::size(all) || std::fread(in.data(), 4, in.size(), stdin) != in.size())
@@ -140,5 +144,53 @@ void runSpreadOf(const uint32_t *in, uint32_t *out) { // rings, spread, which ri
 	dtp::WeaponSettings settings {};
 	std::memcpy(settings.spreadRings, in, sizeof settings.spreadRings);
 	out[0] = as<uint32_t>(Weapon::SpreadOf(settings, as<float>(in[7]), as<float>(in[8]), as<float>(in[9])));
+}
+
+#elif PART == 7
+#include "game/Actor/Patrol.cpp"
+void runPatrolNext(const uint32_t *in, uint32_t *out) { // mode, number of nodes, node, direction, blocked, a bit for each node in reach
+	dtp::WaypointSet set {};
+	set.mode = in[0];
+	set.numNodes = in[1];
+	int8_t direction = int8_t(in[3]);
+	bool blocked = in[4];
+	out[0] = PATROL_Next(set, int32_t(in[2]), direction, blocked, [&](int32_t node) { return in[5] >> node & 1; });
+	out[1] = uint8_t(direction);
+	out[2] = blocked;
+}
+void runPatrolNearest(const uint32_t *in, uint32_t *out) { // matrix, from, number of nodes, kind and position of each
+	dtp::WaypointSet set {};
+	dtp::WaypointNode nodes[6] {};
+	std::memcpy(set.matrix, in, 64);
+	set.numNodes = in[19];
+	set.nodes = nodes;
+	for (int i = 0; i < 6; i++) {
+		nodes[i].kind = uint8_t(in[20 + 4 * i]);
+		std::memcpy(nodes[i].position, in + 21 + 4 * i, 12);
+	}
+	cdc::Vector from {};
+	std::memcpy(&from, in + 16, 12);
+	out[0] = PATROL_Nearest(set, from);
+}
+void runPatrolFacing(const uint32_t *in, uint32_t *out) { // matrix, axis
+	dtp::WaypointSet set {};
+	dtp::WaypointNode nodes[2] {};
+	std::memcpy(set.matrix, in, 64);
+	std::memcpy(nodes[1].axes[1], in + 16, 12);
+	set.nodes = nodes;
+	const cdc::Vector facing = PATROL_Facing(set, 1);
+	std::memcpy(out, &facing, 12);
+}
+
+#elif PART == 8
+#define private public
+#include "game/Actor/EnergySystem.cpp"
+void runEnergyUpdate(const uint32_t *in, uint32_t *out) { // energy, time since use, seconds, delay, points per cell, cells, rate, hardest
+	EnergySystem system;
+	system.energy = as<float>(in[0]);
+	system.sinceUse = as<float>(in[1]);
+	system.Update(as<float>(in[2]), {as<float>(in[3]), as<float>(in[4]), in[5], as<float>(in[6]), in[7] != 0});
+	out[0] = as<uint32_t>(system.energy);
+	out[1] = as<uint32_t>(system.sinceUse);
 }
 #endif

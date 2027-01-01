@@ -7,6 +7,7 @@ class UnitBlobSignal;
 namespace dtp {
 
 struct IMFRef;
+struct WaypointSet;
 struct sfxmarker;
 
 // The layout is the serialized one on x86 only. Elsewhere cdcWorld/LevelConvert.h fills it.
@@ -38,8 +39,8 @@ struct ADMD {
 	sfxmarker *SfxMarkers; // 60
 	uint32_t dword64;
 	uint32_t dword68;
-	uint32_t dword6C;
-	uint32_t dword70;
+	uint32_t numWaypointSets; // 6C
+	const WaypointSet *waypointSets; // 70, see game/dtp/waypoint.h
 	uint32_t dword74;
 	uint32_t dword78;
 	uint32_t dword7C;

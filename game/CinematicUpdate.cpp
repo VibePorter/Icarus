@@ -677,6 +677,15 @@ void CINEMATIC_Update(float seconds) {
 
 const CinematicView *CINEMATIC_GetView() { return hasView ? &view : nullptr; }
 
+bool CINEMATIC_Moves(uint32_t instance) {
+	for (auto& p : playing)
+		if (p->posing)
+			for (auto& body : p->bodies)
+				if (body.id == instance)
+					return true;
+	return false;
+}
+
 // Retail does this from a menu (0x604450). A list of the level (0x15C after its post-processing, 12 bytes each) says for
 // which ones the menu has it, "setAllowSkipping". Here it depends on the graphs instead, so the intro can be skipped too.
 void CINEMATIC_Skip() {

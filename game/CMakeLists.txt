@@ -1,5 +1,6 @@
 target_sources(dxhr PRIVATE
 	Actor/AugmentationSystem.cpp
+	Actor/EnergySystem.cpp
 	Actor/Barks.cpp
 	Actor/BodyParts.cpp
 	Actor/BarksUpdate.cpp
@@ -23,6 +24,8 @@ target_sources(dxhr PRIVATE
 	Impulse.cpp
 	LensFlareAndCoronaID.cpp
 	LogicInput.cpp
+	PlayerControls.cpp
+	PlayerState.cpp
 	Main.cpp
 	ObjectiveManager.cpp
 	PackedVector.cpp
@@ -38,6 +41,8 @@ target_sources(dxhr PRIVATE
 	Actor/HealthUpdate.cpp
 	Actor/MovementUpdate.cpp
 	Actor/PathFollower.cpp
+	Actor/Patrol.cpp
+	Actor/PatrolUpdate.cpp
 	Sequencer.cpp
 	SequencerUpdate.cpp
 	Subtitles.cpp

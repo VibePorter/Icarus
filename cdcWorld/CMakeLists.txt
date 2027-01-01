@@ -13,6 +13,7 @@ target_sources(dxhr PRIVATE
 	Intro.cpp
 	IntroExtraDataConvert.cpp
 	LevelConvert.cpp
+	WaypointConvert.cpp
 	RenderLayer.cpp
 	RMIDrawableBase.cpp
 	Scenario.cpp

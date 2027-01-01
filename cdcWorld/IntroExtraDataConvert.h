@@ -35,9 +35,11 @@ struct NativeIntroExtraData {
 	dtp::IntroDataNpc npc {};
 	dtp::NpcVoice voice {};
 	std::vector<dtp::NpcItem> npcItems;
-	std::vector<dtp::NpcBehaviour> behaviours;
-	std::vector<dtp::NpcAtAnchor> occupations; // the anchor is only used by behaviours at one
-	std::vector<std::vector<dtp::NpcOccupation>> occupationEntries;
+	dtp::NpcBehaviour behaviour {};
+	dtp::NpcAtAnchor occupation {}; // the anchor is only used by behaviours at one
+	std::vector<dtp::NpcOccupation> occupationEntries;
+	dtp::NpcRoute route {};
+	uintptr_t routeSet = 0; // in the payload, for NativeLevel
 	std::vector<dtp::InitialItem> initialItems;
 	std::vector<dtp::InitialAugmentation> augmentations;
 	std::vector<std::vector<uint32_t>> upgrades;
@@ -55,6 +57,9 @@ struct NativeIntroExtraData {
 // Returns null if the family has no conversion, or if a block leaves its section. Materials
 // and textures are runtime objects and stay as they are.
 std::unique_ptr<NativeIntroExtraData> convertIntroExtraData(const SectionRecord& record, uintptr_t address, uint32_t family);
+
+// A list of them. False if it is malformed
+bool convertOccupations(const SectionRecord& record, uintptr_t address, dtp::NpcOccupations& out, std::vector<dtp::NpcOccupation>& entries);
 
 // The light of an effect (dlfxdata), for getDtp
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, DeferredRenderingExtraData*);

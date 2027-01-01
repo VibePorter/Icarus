@@ -11,6 +11,8 @@
 #include "cdc/dtp/objectproperties/intermediatemesh.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
 #include "game/LogicInput.h"
+#include "game/PlayerControls.h"
+#include "game/dtp/playercontrols.h"
 #include "game/dtp/augmentation.h"
 #include "game/dtp/gfxvideo.h"
 #include "game/dtp/objective.h"
@@ -186,6 +188,34 @@ static std::vector<Part> fixture() {
     return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book, sender, video, tutorial, settings, weapon, shake, effects, effect, particles};
 }
 
+// Input maps and the movies of HUD groups
+static std::vector<Part> controls() {
+    auto text = [](Part& p, uint32_t at, const char* s) { std::memcpy(p.bytes.data() + at, s, std::strlen(s) + 1); };
+    auto input = [&](uint32_t id, const char* name) {
+        Part p{7, id, std::vector<char>(0x30)};
+        p.local(0, 0x10), p.put(4, 2), text(p, 0x10, name);
+        return p;
+    };
+    Part map{7, 40, std::vector<char>(0x24)};
+    map.local(0, 0x18), map.put(4, 3), map.local(8, 0xC), text(map, 0x18, "calm");
+    for (uint32_t i = 0; i < 3; i++) { // handles, like the shipped ones. The last is not there
+        map.put(0xC + i * 4, i < 2 ? 41 + i : 999);
+        map.fixups[2].push_back((0xC + i * 4) / 4 | 7 << 25);
+    }
+    Part blank{7, 43, std::vector<char>(0xC)}; // no inputs
+    Part table{7, 44, std::vector<char>(0x80)};
+    table.local(0, 8), table.put(4, 3);
+    table.put(8, 1), table.local(0x10, 0x38), table.put(0x14, 2);
+    table.put(0x18, 4), table.put(0x24, 0); // nothing
+    table.put(0x28, 9), table.local(0x30, 0x48), table.put(0x34, 2);
+    table.local(0x38, 0x58), table.put(0x3C, 50), table.local(0x40, 0x64);
+    table.local(0x48, 0x70), table.put(0x50, 0); // and one without a movie
+    table.local(0x58 + 8, 0x7C), table.put(0x7C, 18);
+    table.put(0x64, 1), table.byId(0x64 + 8, 7, 41); // a movie of its own
+    table.local(0x70 + 8, 0x54), table.put(0x54, 25);
+    return {map, input(41, "locomotionwalk"), input(42, "talk"), blank, table};
+}
+
 int main() {
     GenericSection generic;
     DTPDataSection dtpHandler;
@@ -280,6 +310,29 @@ int main() {
         CHECK(getDtp<dtp::TvShow>(9)->ptr->ptr->ptr->soundPlexDtp == 56);
         later.clear();
         CHECK(!getDtp<LogicInputBlob>(1) && !getDtp<dtp::TvShow>(9) && !getDtp<dtp::IReader>(17));
+    }
+
+    {
+        CHECK(CONTROLS_Allows(40, Control::Fire) && HUD_Shows(44, 4, HudPart::Health)); // everything without the data
+        SectionRecord record;
+        load(record, controls());
+        CHECK(!std::strcmp(getDtp<dtp::InputMap>(40)->name, "calm") && getDtp<dtp::InputMap>(40)->numInputs == 3);
+        CHECK(CONTROLS_Allows(40, Control::Walk) && CONTROLS_Allows(40, Control::Use) && !CONTROLS_Allows(40, Control::Fire) && !CONTROLS_Allows(40, Control::Strafe));
+        CHECK(CONTROLS_Allows(0, Control::Fire) && CONTROLS_Allows(43, Control::Fire));
+        CHECK(HUD_Shows(44, 1, HudPart::Health) && !HUD_Shows(44, 1, HudPart::Reticle) && !HUD_Shows(44, 4, HudPart::Health));
+        CHECK(HUD_Shows(44, 9, HudPart::Reticle) && !HUD_Shows(44, 9, HudPart::Health) && !HUD_Shows(44, 7, HudPart::Health) && HUD_Shows(0, 7, HudPart::Health));
+        CHECK(getDtp<dtp::HudGroups>(44)->groups[0].entries[0].delay == 50);
+    }
+    if (native) for (int change = 0; change < 4; change++) {
+        auto parts = controls();
+        if (change == 0) parts[0].put(4, 500);
+        if (change == 1) parts[4].put(4, 500);
+        if (change == 2) parts[4].put(0x14, 0x40000000);
+        if (change == 3) parts[4].bytes.resize(0x7C);
+        if (change == 3) parts[4].fixups[0].clear();
+        SectionRecord record;
+        load(record, parts);
+        CHECK(change ? !getDtp<dtp::HudGroups>(44) || change == 3 : !getDtp<dtp::InputMap>(40));
     }
 
     if (native) {

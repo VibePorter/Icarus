@@ -29,7 +29,7 @@ public:
 	void Taken(const dtp::AnimStateGraph::Edge& edge) override;
 	bool Animation(uint32_t slot, AnimAnswer& answer) override;
 	AnimGraphChoice Standing() override { return standing; }
-	const Occupation *Occupied(bool& otherSex) override;
+	std::shared_ptr<const Occupation> Occupied(bool& otherSex) override;
 	Place AtPlace() override { return place; }
 	const Object *Loaded(uint32_t object) override;
 	bool Walking(AnimAnswer& answer) override { answer = walk; return walks && walk.animation >= 0; }

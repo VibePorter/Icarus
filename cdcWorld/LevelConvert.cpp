@@ -244,7 +244,13 @@ struct Converter {
 		COPY_WORDS(ADMD, dword50, dword54, 0x50, 0x58);
 		out.m_SfxMarkerCount = block.raw(0x58);
 		// SfxMarkers has no users. Its elements are not contiguous here.
-		COPY_WORDS(ADMD, dword64, dwordA0, 0x64, 0xA4);
+		COPY_WORDS(ADMD, dword64, dword68, 0x64, 0x6C);
+		COPY_WORDS(ADMD, dword74, dwordA0, 0x74, 0xA4);
+		uintptr_t waypoints; // people stay where they are without them
+		if (!block.pointer(0x70, waypoints) || !convertWaypoints(record, waypoints, block.word(0x6C), native.waypoints))
+			fprintf(stderr, "Level: malformed waypoints\n");
+		out.numWaypointSets = uint32_t(native.waypoints.sets.size());
+		out.waypointSets = native.waypoints.sets.data();
 		out.numIMFRefs = block.raw(0xA4);
 		out.dwordAC = block.word(0xAC);
 
@@ -317,6 +323,8 @@ void *NativeLevel::convertIntroExtra(const SectionRecord& record, uintptr_t addr
 		it->second = convertIntroExtraData(record, address, family);
 		if (!it->second)
 			fprintf(stderr, "Level: malformed intro data for object family %X\n", family);
+		else if (it->second->routeSet && !(it->second->route.set = waypoints.At(it->second->routeSet)))
+			fprintf(stderr, "Level: a person has a route that is not in the level\n");
 	}
 	return it->second ? it->second->data() : nullptr;
 }

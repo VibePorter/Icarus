@@ -492,8 +492,9 @@ health. `EngineMenu::setHealth` sends those three values to the movie's
 `initHealth` method once and `SetHealth` when they change. It runs before the
 movie is drawn, so the authored sample value is never shown as player health.
 The existing plain number remains a fallback if the health movie fails to
-load, update or render. The movie's energy bar contains sample cells without a
-gameplay source; it is hidden explicitly. The health and reticle remain
+load, update or render. The movie's energy bar was hidden at first and gets
+the energy of the player since 2027-01-01 (`EngineMenu::setEnergy`), which has
+not been looked at in the game. The checks below are from before that. The health and reticle remain
 independent overlay players, not a complete shared HUD compositor.
 
 Inspection of the locally installed movie found the methods and counter at

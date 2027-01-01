@@ -2,6 +2,8 @@
 #include "cdcCollide/NavMesh.h"
 #include "game/Actor/OccupationPlace.h"
 #include "game/Actor/PathFollower.h"
+#include "game/Actor/Patrol.h"
+#include "game/dtp/objecttypes/npcintro.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -273,8 +275,87 @@ static void places() {
     check({0, 0, 0, 0}, .5f, {0, 0, 0, {-100, -190, 0}, {0, 0, 0}}, -100 * std::cos(.5f) + 190 * std::sin(.5f), -100 * std::sin(.5f) - 190 * std::cos(.5f), 0, -std::sin(.5f), std::cos(.5f));
 }
 
+// In which order people walk along a route, and what they do on the way
+static void patrols() {
+    using Node = dtp::WaypointNode;
+    using Set = dtp::WaypointSet;
+    std::vector<Node> nodes(4);
+    Set set{};
+    for (int i = 0; i < 4; ++i) set.matrix[i][i] = 1, nodes[i].position[0] = i * 100.f, nodes[i].axes[1][1] = 1;
+    set.nodes = nodes.data(), set.numNodes = 4;
+    std::string closed;
+    auto walk = [&](uint32_t mode, int32_t node, int steps) {
+        set.mode = mode;
+        int8_t direction = 1;
+        std::string way;
+        for (int i = 0; i < steps; ++i) {
+            bool blocked = false;
+            node = PATROL_Next(set, node, direction, blocked, [&](int32_t n) { return closed.find(char('0' + n)) == std::string::npos; });
+            way += node < 0 ? '-' : char('0' + node);
+            if (blocked) way += '!';
+        }
+        return way;
+    };
+    CHECK(walk(Set::Loop, 0, 6) == "123012" && walk(Set::OneWay, 1, 4) == "23--" && walk(Set::BackAndForth, 0, 8) == "12321012");
+    closed = "2";
+    CHECK(walk(Set::Loop, 0, 3) == "13!0" && walk(Set::BackAndForth, 1, 3) == "3!1!0" && walk(Set::OneWay, 1, 1) == "3!");
+    closed = "3";
+    CHECK(walk(Set::OneWay, 2, 1) == "2!");
+    closed = "0123";
+    for (uint32_t mode : {0, 1, 2}) { const auto way = walk(mode, 1, 1); CHECK(way == "-!" || way == "1!"); }
+    closed = "";
+    for (int32_t node : {-1, 4, 99}) CHECK(walk(Set::Loop, node, 1) == "-");
+    set.numNodes = 1;
+    CHECK(walk(Set::Loop, 0, 1) == "-" && walk(Set::BackAndForth, 0, 1) == "-");
+    set.numNodes = 2;
+    CHECK(walk(Set::BackAndForth, 0, 4) == "1010");
+    set.numNodes = 4;
+
+    CHECK(PATROL_Nearest(set, {190, 0, 0, 0}) == 2);
+    nodes[2].kind = Node::Unknown8;
+    CHECK(PATROL_Nearest(set, {190, 0, 0, 0}) == 1);
+    set.matrix[3][0] = 1000;
+    CHECK(near(PATROL_Position(set, 1), 1100, 0, 0) && near(PATROL_Facing(set, 1), 0, 1, 0) && PATROL_Nearest(set, {0, 0, 0, 0}) == 0);
+    set.numNodes = 0;
+    CHECK(PATROL_Nearest(set, {}) == -1);
+    set.numNodes = 4;
+
+    using Stop = PatrolStop;
+    auto stop = [&](bool blocked = false, uint32_t roll = 50) { return PATROL_StopAt(set, 0, blocked, roll, .5f); };
+    CHECK(stop().what == Stop::Nothing && stop(true).what == Stop::Stand && stop(true).seconds == 2);
+    nodes[0].kind = Node::WaitForever;
+    CHECK(stop().what == Stop::Stand && stop().forever);
+    dtp::WaypointWait wait{50, 2, 4};
+    nodes[0].kind = Node::Wait, nodes[0].wait = &wait;
+    CHECK(stop().what == Stop::Stand && near(stop().seconds, 3) && !stop().forever && stop(false, 51).what == Stop::Nothing && stop(true, 100).what == Stop::Stand);
+    wait.percent = 0;
+    CHECK(stop(false, 1).what == Stop::Nothing);
+    nodes[0].wait = nullptr;
+    CHECK(stop().what == Stop::Nothing);
+    dtp::WaypointLook::Point point{};
+    dtp::WaypointLook look{100, &point, 1, 2};
+    nodes[0].kind = Node::LookAt, nodes[0].look = &look;
+    CHECK(stop().what == Stop::Look && near(stop().seconds, 1.5f));
+    nodes[0].kind = Node::LookForever;
+    CHECK(stop().what == Stop::Look && stop().forever);
+    look.point = nullptr;
+    CHECK(stop().what == Stop::Nothing);
+    dtp::NpcAtAnchor at{};
+    at.list.percent = 100, at.list.count = 1;
+    nodes[0].kind = Node::Here, nodes[0].here = &at.list;
+    CHECK(stop().what == Stop::Occupation && !stop().forever);
+    nodes[0].kind = Node::AtAnchor, nodes[0].atAnchor = &at;
+    at.list.stays = 1;
+    CHECK(stop().what == Stop::Occupation && stop().forever);
+    at.list.stays = 0, set.numNodes = 1;
+    CHECK(stop().forever);
+    at.list.count = 0;
+    CHECK(stop().what == Stop::Nothing);
+}
+
 int main() {
     places();
+    patrols();
     reading();
     paths();
     following();

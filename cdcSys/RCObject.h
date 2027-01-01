@@ -228,7 +228,7 @@ inline Handle<T>::~Handle() { // line 589
 }
 
 template <typename T>
-inline Handle<T>::Handle(Handle const& other) : Handle(other.Get()) {} // line 596
+inline Handle<T>::Handle(Handle const& other) : Handle(other.m_handle ? other.Get() : nullptr) {} // line 596
 
 template <typename T>
 inline Handle<T>& Handle<T>::operator=(Handle const& other) { // line 604

@@ -330,6 +330,20 @@ bool EngineMenu::setHealth(double base,double extra,double maxExtra){
     healthInitialized=true;
     return true;
 }
+bool EngineMenu::setEnergy(unsigned fullCells,double inCell,unsigned cells,double perCell){
+    if(!ready||!healthHud||!std::isfinite(inCell)||!std::isfinite(perCell)||inCell<0||perCell<=0||cells>100)return false;
+    const std::array<double,4> values{double(fullCells),std::floor(inCell+.5),double(cells),std::floor(perCell+.5)};
+    if(energyInitialized&&values==lastEnergy)return true;
+    const std::string bar="_root.mainHealthBar_mc.energyBar_mc.";
+    MovieValue ignored;
+    if(!player.runtime.invokeMethod(bar+"update",{MovieValue(values[0]),MovieValue(values[1]),MovieValue(values[2]),MovieValue(values[3])},ignored,player.report)||
+        (!energyInitialized&&!player.runtime.setVariable(bar+"_visible",MovieValue(true),error))){
+        if(!energyFailed)std::fprintf(stderr,"Energy HUD: %s\n",player.report.status.c_str());
+        energyFailed=true;return false; // it stays hidden, the health is still shown
+    }
+    lastEnergy=values;energyInitialized=true;
+    return true;
+}
 bool EngineMenu::setSubtitle(const std::string& text){
     if(!ready||!subtitleHud)return false;
     if(text==subtitle)return true;

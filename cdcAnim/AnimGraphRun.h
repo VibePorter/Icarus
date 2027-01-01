@@ -44,7 +44,7 @@ public:
 	virtual bool Animation(uint32_t slot, AnimAnswer& answer) = 0;
 	virtual AnimGraphChoice Standing() = 0; // see AnimGraph_Choose
 	// What a character does while nothing happens, null without. It stays as it is
-	virtual const Occupation *Occupied(bool& otherSex) { return nullptr; }
+	virtual std::shared_ptr<const Occupation> Occupied(bool& otherSex) { return nullptr; } // can change at any time
 	// Whether somebody is where their occupation belongs. It begins with how people arrive (sit down), except
 	// for those who are there already. Those who are away stand in the usual way.
 	enum class Place { Away, Arrived, There };

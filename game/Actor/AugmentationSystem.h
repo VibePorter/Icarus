@@ -2,6 +2,8 @@
 #include <cstdint>
 // #include <vector>
 
+struct UpgradeInfo;
+
 struct UpgradeDescriptorBase {
 	char const *m_name;
 public:
@@ -140,8 +142,14 @@ struct AugmentationSystem /* : BaseSystem */ {
 	UpgradeDescriptorBase *upgrades[kUpgradeCount]; // 40
 	// uint8_t byte144;
 public:
+	static AugmentationSystem *s_instance; // the one of the player
 	AugmentationSystem();
+	AugmentationSystem(const AugmentationSystem&) = delete;
 	~AugmentationSystem();
 	bool hasUpgrade(Upgrade u) const { return upgrades[u]->getBool(); }
 	uint32_t getUint(Upgrade u) const { return upgrades[u]->getUint32(); }
+	float getFloat(Upgrade u) const { return upgrades[u]->getFloat(); }
+	// Puts the overrides of the global data in place of the values, and takes them back. 0x65C490, 0x65BAA0
+	void Override(const UpgradeInfo& info);
+	void EndOverride();
 };

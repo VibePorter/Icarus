@@ -40,7 +40,9 @@ struct HealthDifficulty {
 	float player; // 8
 	float regenDelay; // C, of the player
 	float regenAmount; // 10
-	float unknown14[3];
+	float energyDelay; // 14, factors for the energy of the player
+	float energyRate; // 18
+	float unknown1C;
 };
 
 class HealthSystem { // vtable 0xAA621C, 0x66A110
@@ -49,6 +51,7 @@ public:
 	enum Result { Nothing, Hurt, KnockedOut, Died };
 
 	static HealthDifficulty difficulty; // the one that is chosen
+	static bool isHardest; // whether that is the last one
 
 	// `start` is what the level says, negative for all of it. 0x666560
 	void Setup(const HealthData& data, bool isPlayer, float start = -1.f, bool invulnerable = false, bool immortal = false);
@@ -57,6 +60,7 @@ public:
 	Result Damage(float amount, uint32_t type); // 0x668890 and 0x667200
 	Result Kill(uint32_t type); // 0x6679B0
 	void Heal(float amount); // 0x667C70
+	void HealBase(float amount); // without anything above the maximum. 0x666820
 	Result Land(float height); // after a fall from there. 0x665E10
 	void Update(float seconds); // 0x6694E0
 	void Restore(); // like new, but not what scripts have set

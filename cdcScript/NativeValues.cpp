@@ -45,6 +45,7 @@ constexpr Layout layouts[] = {
 	{game, "sequencergraph", 8, {0, 0}, 4, {{4, 0, 1}}}, // retail keeps the address of the record
 	{game, "action", 12, {0, 0, 0}, 8, {}, Layout::KEEPS_RECORD},
 	{game, "conversation", 8, {0, 0}, 8, {}, Layout::KEEPS_RECORD}, // a NativeConversationInit
+	{game, "inputmap", 8, {0, 0}, 4, {{4, 0, 1}}}, // id of a dtp::InputMap. Retail keeps the address of the record
 	{game, "tutorialdata", 4, {0}, 4, {{4, 0, 0}}}, // DTP id, see NtTutorial.cpp
 	// The record names the objective, the group of its locators and the one in it
 	{game, "objectivescriptablelocator", 16, {0, 0, 0, 0}, 12, {{4, 0, 3}, {4, 4, 1}, {4, 8, 2}}},
@@ -52,7 +53,6 @@ constexpr Layout layouts[] = {
 	// Scripts can have these, but what uses them is missing. So their initial values are not read.
 	{game, "soundgroup", 4, {0}, 0, {}},
 	{game, "instancestatus", 4, {0}, 0, {}},
-	{game, "inputmap", 8, {0, 0}, 0, {}},
 	{game, "animgraphtransition", 8, {0, 0}, 0, {}},
 	{game, "deferredobjanimation", 8, {0, 0}, 0, {}},
 	{game, "reverb", 4, {0}, 0, {}},
@@ -76,6 +76,7 @@ constexpr Layout layouts[] = {
 	{game, "uberobjectquery", 12, {0, none, 0}, 8, {{2, 0, 0}, {4, 4, 1}}},
 	{game, "uberobjectsectionid", 4, {none}, 8, {{4, 4, 0}}},
 	{game, "uberobjectcommand", 8, {0, 0}, 8, {}, Layout::KEEPS_RECORD},
+	{game, "waypointset", 8, {0, none}, 4, {{4, 0, 1}}}, // unit and in the upper half the set. Retail has its record before that
 	{game, "waypointnode", 16, {none, none, none, 0}, 8, {{2, 0, 0}, {2, 2, 1}, {4, 4, 2}}},
 };
 
@@ -115,6 +116,11 @@ void equalLocator(void *value, int32_t, DataValue *args, void *result) { // 0x7C
 	if (const void *other = args[0].nativeValue)
 		returnBool(result, load(value, 3) && load(value, 1) == load(other, 1) &&
 			load(value, 2) == load(other, 2) && load(value, 3) == load(other, 3));
+}
+
+void equalSet(void *value, int32_t, DataValue *args, void *result) { // the second word. 0x7D8BE0, which also takes all that are not loaded as equal
+	if (const void *other = args[0].nativeValue)
+		returnBool(result, load(value, 1) == load(other, 1));
 }
 
 void isValid(void *value, int32_t, DataValue*, void *result) {
@@ -188,6 +194,8 @@ const NativeMethod plainMethods[] = {
 	{"damagetype", 0, equal<1>},
 	{"soundendtype", 0, equal<1>},
 	{"aistate", 0, equal<1>},
+	{"hudgroup", 0, equal<1>},
+	{"inputmap", 0, equalSet}, // 0x83D0C0
 	{"pickup", 0, equal<1>},
 	{"augmentationupgrade", 0, equal<2>},
 	{"objectivescriptablelocator", 0, equalLocator},
@@ -195,6 +203,7 @@ const NativeMethod plainMethods[] = {
 	{"goal", 1, equalValid},
 	{"uberobjectevent", 0, equalEvent},
 	{"uberobjectevent", 1, getWord<1>},
+	{"waypointset", 0, equalSet},
 	{"waypointnode", 0, equal<3>},
 	{"waypointnode", 1, getWord<0>},
 	{"waypointnode", 2, getWord<1>},

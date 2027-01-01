@@ -3,7 +3,10 @@
 
 extern GlobalPlayerInfo *globalPlayerInfo;
 
+AugmentationSystem *AugmentationSystem::s_instance = nullptr;
+
 AugmentationSystem::AugmentationSystem() {
+	s_instance = this;
 	upgrades[kEnergyRegenDelay] = new UpgradeDescriptor_float {"EnergyRegenDelay", 5.0};
 	upgrades[kEnergyPointsPerCell] = new UpgradeDescriptor_float {"EnergyPointsPerCell", 50.0};
 	upgrades[kEnergyNumOfCells] = new UpgradeDescriptor_uint32 {"EnergyNumOfCells", 2};
@@ -77,7 +80,20 @@ AugmentationSystem::AugmentationSystem() {
 	}
 }
 
+void AugmentationSystem::Override(const UpgradeInfo& info) {
+	for (uint32_t i = 0; i < info.numOverrides; i++)
+		if (UpgradeInitialValue& entry = info.overrides[i]; entry.upgradeType < kUpgradeCount)
+			upgrades[entry.upgradeType]->setPtr2(&entry.data);
+}
+
+void AugmentationSystem::EndOverride() {
+	for (auto *upgrade : upgrades)
+		upgrade->setPtr2(nullptr);
+}
+
 AugmentationSystem::~AugmentationSystem() {
+	if (s_instance == this)
+		s_instance = nullptr;
 	for (auto i=0u; i<kUpgradeCount; i++)
 		delete upgrades[i];
 }

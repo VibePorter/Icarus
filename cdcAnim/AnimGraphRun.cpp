@@ -449,9 +449,7 @@ IAnimGraphNode *AnimGraphRun::Standing() {
 		auto *pose = Add(std::make_unique<AnimGraphFragmentNode>(*this, AnimAnswer {choice.pose, choice.poseList, 1}, 1.f));
 		standing = Add(std::make_unique<AnimStandingNode>(&component, pose, movement));
 	}
-	bool otherSex = false;
-	if (const Occupation *occupation = host.Occupied(otherSex))
-		standing = Add(std::make_unique<AnimOccupationNode>(*this, standing, *occupation, otherSex));
+	standing = Add(std::make_unique<AnimOccupationNode>(*this, standing));
 	return Add(std::make_unique<AnimMovementNode>(*this, standing));
 }
 

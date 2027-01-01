@@ -168,58 +168,47 @@ bool playerData(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 	return true;
 }
 
-// What a person does while nothing happens
-bool behaviours(const SectionRecord& record, const Block& npc, NativeIntroExtraData& native) {
-	const uint32_t count = npc.word(0x54);
+// What a person does by itself
+bool start(const SectionRecord& record, const Block& npc, NativeIntroExtraData& native) {
+	auto& out = native.npc;
+	out.start = npc.word(0x54);
 	uintptr_t address;
-	Block list;
-	if (!npc.pointer(0x50, address) || (count && !list.find(record, address, count, 0x10)))
+	Block block;
+	if (out.start != dtp::IntroDataNpc::Walks && out.start != dtp::IntroDataNpc::Occupied)
+		return true;
+	if (!npc.pointer(0x58, address))
 		return false;
-	native.behaviours.resize(count);
-	native.occupations.resize(count);
-	native.occupationEntries.resize(count);
-	for (uint32_t i = 0; i < count; i++) {
-		auto& behaviour = native.behaviours[i];
-		uintptr_t at;
-		Block set, entries;
-		if (!list.pointer(i * 0x10 + 4, at))
+	if (!address)
+		return true;
+	if (out.start == dtp::IntroDataNpc::Walks) {
+		if (!block.find(record, address, 1, 8) || !block.pointer(0, native.routeSet))
 			return false;
-		behaviour = {list.word(i * 0x10), {nullptr}, {list.word(i * 0x10 + 8), list.word(i * 0x10 + 12)}};
-		const bool atAnchor = behaviour.kind == dtp::NpcBehaviour::AtAnchor;
-		if ((behaviour.kind != dtp::NpcBehaviour::Here && !atAnchor) || !at)
-			continue;
-		dtp::NpcAtAnchor& place = native.occupations[i];
-		if (atAnchor) {
-			Block anchor;
-			if (!anchor.find(record, at, 1, 0x18))
-				return false;
-			place.anchor = anchor.word(0);
-			place.section = anchor.word(4);
-			at += 8;
-		}
-		if (!set.find(record, at, 1, 0x10) || !set.pointer(0xC, at))
-			return false;
-		auto& out = place.list;
-		out = {{set.word(0), set.word(4)}, set.word(8), nullptr};
-		if (out.count && !entries.find(record, at, out.count, 0x20))
-			return false;
-		auto& converted = native.occupationEntries[i];
-		converted.resize(out.count);
-		for (uint32_t k = 0; k < out.count; k++) {
-			uint32_t words[8];
-			for (uint32_t w = 0; w < 8; w++)
-				words[w] = entries.word(k * 0x20 + w * 4);
-			static_assert(sizeof words == sizeof(dtp::NpcOccupation));
-			std::memcpy(&converted[k], words, sizeof words);
-		}
-		out.entries = converted.data();
-		if (atAnchor)
-			behaviour.atAnchor = &place;
-		else
-			behaviour.here = &out;
+		native.route.node = int32_t(block.word(4));
+		out.route = &native.route;
+		return true;
 	}
-	native.npc.behaviours = native.behaviours.data();
-	native.npc.numBehaviours = count;
+	auto& behaviour = native.behaviour;
+	if (!block.find(record, address, 1, 0x10) || !block.pointer(4, address))
+		return false;
+	behaviour = {block.word(0), {nullptr}, {block.word(8), block.word(12)}};
+	out.behaviour = &behaviour;
+	const bool atAnchor = behaviour.kind == dtp::NpcBehaviour::AtAnchor;
+	if ((behaviour.kind != dtp::NpcBehaviour::Here && !atAnchor) || !address)
+		return true;
+	dtp::NpcAtAnchor& place = native.occupation;
+	if (atAnchor) {
+		if (!block.find(record, address, 1, 0x18))
+			return false;
+		place.anchor = block.word(0);
+		place.section = block.word(4);
+		address += 8;
+	}
+	if (!convertOccupations(record, address, place.list, native.occupationEntries))
+		return false;
+	if (atAnchor)
+		behaviour.atAnchor = &place;
+	else
+		behaviour.here = &place.list;
 	return true;
 }
 
@@ -242,7 +231,7 @@ bool npcData(const SectionRecord& record, uintptr_t address, NativeIntroExtraDat
 	out.settings = settings && settings->kind == 4 ? block.raw(0x38) : 0;
 #endif
 	COPY_WORDS(dtp::IntroDataNpc, unknown40, unknown4C, 0x40, 0x50);
-	COPY_WORDS(dtp::IntroDataNpc, unknown58, health, 0x58, 0x64);
+	COPY_WORDS(dtp::IntroDataNpc, flags, health, 0x5C, 0x64);
 	COPY_WORDS(dtp::IntroDataNpc, weapon, numItems, 0x64, 0x74);
 	if (!forEach(record, block, 0x74, out.numItems, sizeof(dtp::NpcItem), [&](const Block& item, uint32_t) {
 		copyWords(item, 0, sizeof(dtp::NpcItem), reinterpret_cast<char*>(&native.npcItems.emplace_back()));
@@ -256,9 +245,28 @@ bool npcData(const SectionRecord& record, uintptr_t address, NativeIntroExtraDat
 		native.voice = {voice.word(0), static_cast<uint16_t>(voice.word(4))};
 		out.voice = &native.voice;
 	}
-	return behaviours(record, block, native);
+	return start(record, block, native);
 }
 
+}
+
+bool convertOccupations(const SectionRecord& record, uintptr_t address, dtp::NpcOccupations& out, std::vector<dtp::NpcOccupation>& converted) {
+	constexpr uint32_t stride = sizeof(dtp::NpcOccupation);
+	Block set, entries;
+	if (!set.find(record, address, 1, 0x10) || !set.pointer(0xC, address))
+		return false;
+	out = {set.word(0), set.word(4), set.word(8), nullptr};
+	if (out.count && !entries.find(record, address, out.count, stride))
+		return false;
+	converted.resize(out.count);
+	for (uint32_t i = 0; i < out.count; i++) {
+		uint32_t words[stride / 4];
+		for (uint32_t w = 0; w < stride / 4; w++)
+			words[w] = entries.word(i * stride + w * 4);
+		std::memcpy(&converted[i], words, stride);
+	}
+	out.entries = converted.data();
+	return true;
 }
 
 std::unique_ptr<NativeIntroExtraData> convertIntroExtraData(const SectionRecord& record, uintptr_t address, uint32_t family) {

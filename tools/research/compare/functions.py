@@ -277,4 +277,92 @@ class SpreadOf(Function):
     @staticmethod
     def same(a,b,c): return close(a[0],b[0],0,1e-6*abs(f(c[7])))
 
-ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf)
+def route(m,matrix,mode,nodes): # a set of waypoints, nodes as parts of 0x50 bytes
+    at=m.new('nodes',0x50*max(1,len(nodes)),{i*0x50+k:v for i,n in enumerate(nodes) for k,v in n.items()})
+    return m.new('set',0x60,{0:raw(matrix),0x50:struct.pack('<3I',len(nodes),at,mode)})
+def pose(r): # a turned and moved matrix, as words
+    a=r.choice((0.,r.uniform(-math.pi,math.pi))); s,c=math.sin(a),math.cos(a)
+    return [w(x) for x in (c,s,0,0,-s,c,0,0,0,0,1,0,r.uniform(-3e4,3e4),r.uniform(-3e4,3e4),r.uniform(-3e3,3e3),1)]
+
+class PatrolNext(Function):
+    """uint __thiscall(const WaypointSet*, int node, char* direction, bool* blocked). Whether a person can get to a place (0x67F240) is
+    replaced. The place of each node is its number"""
+    name='PATROL_Next'; address=0x78D3F0; ours=9; source='game/Actor/Patrol.cpp'
+    runs=(0x78d3f0,0x714e20,0x4c7d70)
+    kinds='i'*6; labels=['mode','nodes','node','direction','blocked','in reach']; results=('next','direction','blocked'); result_kinds='iii'
+    allowed='none'
+    breaks=('next = next < 0 ? 1 : count - 2;','next = next < 0 ? 1 : count - 1;')
+    def reach(m,a): return m.reach>>round(f(m.u32(a[0])))&1
+    stubs={0x67f240:Stub(1,4,reach)}
+    @staticmethod
+    def case(r):
+        n=r.choice((0,1,2,2,3,r.randint(2,12))); return [r.randint(0,2),n,r.choice((0xFFFFFFFF,0,r.randint(0,max(0,n-1)),r.randint(0,max(0,n-1)))),r.choice((1,255)),r.choice((0,0,1)),r.choice((0,0xFFF,0xFFF,r.getrandbits(12),r.getrandbits(12)&r.getrandbits(12)))]
+    @staticmethod
+    def retail(m,c):
+        m.reach=c[5]; one=w(1.); unit=[one,0,0,0,0,one,0,0,0,0,one,0,0,0,0,one]
+        places=route(m,unit,c[0],[{0x30:struct.pack('<4f',i,0,0,1)} for i in range(c[1])])
+        mesh=m.new('mesh',0x54,{0x50:struct.pack('<I',1)}); person=m.new('person',0x8c,{0x88:struct.pack('<I',mesh)})
+        way=m.new('direction',1,{0:bytes([c[3]])}); blocked=m.new('blocked',1,{0:bytes([c[4]])})
+        out=m.call(0x78d3f0,[places,c[2],way,blocked],this=person,pops=16)
+        return [out,m.read(way,1)[0],m.read(blocked,1)[0]]
+    @staticmethod
+    def same(a,b,c): return a==b
+
+class PatrolNearest(Function):
+    """int __cdecl(const Vector* from, const WaypointSet*, float* squared distance, const int* kind to leave out). The caller (0x792240) gives 8"""
+    name='PATROL_Nearest'; address=0x714F60; ours=10; source='game/Actor/Patrol.cpp'
+    runs=(0x714f60,0x4c7d70); borderline=True
+    kinds='f'*19+'i'+'ifff'*6; labels=['m%d%d'%(i,j) for i in range(4) for j in range(4)]+['x','y','z','nodes']+[a+str(i) for i in range(6) for a in('kind','x','y','z')]
+    results=('node',); result_kinds='i'; fixed=(19,20,24,28,32,36,40)
+    allowed='none, except where a change of the input in its last digits changes retail too'
+    breaks=('kind == WaypointNode::Unknown8','kind == WaypointNode::Here')
+    @staticmethod
+    def case(r):
+        m=pose(r); n=r.randint(0,6); p=[[r.choice((0,1,2,3,4,5,6,7,8,8)),*(w(r.uniform(-5e3,5e3)) for _ in range(3))] for _ in range(6)]
+        return m+[w(f(m[12+i])+r.uniform(-5e3,5e3)) for i in range(3)]+[n]+sum(p,[])
+    @staticmethod
+    def retail(m,c):
+        nodes=[{0x30:raw(c[21+4*i:24+4*i]+[w(1.)]),0x41:bytes([c[20+4*i]])} for i in range(c[19])]
+        return [m.call(0x714f60,[m.new('from',16,{0:raw(c[16:19]+[0])}),route(m,c[:16],0,nodes),m.new('distance',4),m.new('kind',4,{0:struct.pack('<I',8)})])]
+    @staticmethod
+    def same(a,b,c): return a==b
+
+class PatrolFacing(Function):
+    """Vector* __cdecl(Vector* out, const WaypointSet*, int node)"""
+    name='PATROL_Facing'; address=0x714E70; ours=11; source='game/Actor/Patrol.cpp'
+    runs=(0x714e70,0x4c7d70)
+    kinds='f'*19; labels=['m%d%d'%(i,j) for i in range(4) for j in range(4)]+['x','y','z']; results=('x','y','z'); result_kinds='fff'
+    allowed='1e-6 of the axis'
+    breaks=('set.nodes[node].axes[1], 0.f','set.nodes[node].axes[1], 1.f')
+    @staticmethod
+    def case(r): return pose(r)+[w(r.gauss(0,1)) for _ in range(3)]
+    @staticmethod
+    def retail(m,c):
+        out=m.new('out',16); m.call(0x714e70,[out,route(m,c[:16],0,[{},{0x10:raw(c[16:19]+[0])}]),1]); return words(m.read(out,12))
+    @staticmethod
+    def same(a,b,c): return all(close(x,y,0,1e-6*sum(abs(f(v)) for v in c[16:19])) for x,y in zip(a,b))
+
+class EnergyUpdate(Function):
+    """void __thiscall(float seconds). The values of the augmentations and the record of the difficulty are replaced. Also runs 0x65EAF0, 0x65EBB0 and 0x65E9B0"""
+    name='EnergySystem::Update'; address=0x65EC50; ours=12; source='game/Actor/EnergySystem.cpp'
+    runs=(0x65ec50,0x65ebb0,0x65eaf0,0x65e9b0,0x787680); globals={0xa8aed8:None,0xa89688:None,0x1c7a5d4:bytes(4)}; borderline=True
+    kinds='fffffifi'; labels=['energy','since use','seconds','delay','points per cell','cells','rate','hardest']; results=('energy','since use'); result_kinds='ff'; fixed=(7,)
+    allowed='1e-5 of the energy, and 1e-6 of the time. Otherwise only where a change of the input in its last digits changes retail too'
+    breaks=('values.hardest ? 0.f : 1.f','values.hardest ? 1.f : 0.f')
+    def value(m,a): return f(m.case[{0:3,1:4,3:6}[a[0]]])
+    stubs={0x65c300:Stub(1,4,value,True),0x65c2c0:Stub(1,4,lambda m,a:m.case[5]),0x6ba7e0:Stub(0,0,lambda m,a:m.record)}
+    @staticmethod
+    def case(r):
+        points=r.choice((50.,50.,r.uniform(1,200))); cells=r.randint(1,6); delay=r.choice((5.,0.,r.uniform(0,20)))
+        energy=r.choice((r.uniform(0,points*cells),points*r.randint(0,cells),points*r.randint(0,cells)+r.choice((-1,1))*10**r.uniform(-5,0)))
+        return [w(max(0.,energy)),w(r.choice((0.,delay,r.uniform(0,2*delay+1)))),w(r.choice((1/30,1/60,r.uniform(1e-4,30)))),w(delay),w(points),cells,w(r.choice((0.,3.,r.uniform(0,50)))),r.randint(0,1)]
+    @staticmethod
+    def retail(m,c):
+        m.case=c; m.record=m.new('difficulty',0x20,{0x14:raw([w(1.),w(1.)])})
+        m.write(0x1c7a5d4,struct.pack('<I',m.new('settings',4,{0:struct.pack('<I',3 if c[7] else 1)})))
+        it=m.new('energy',0xc,{0:struct.pack('<I',m.new('player',4)),4:raw(c[:2])})
+        m.call(0x65ec50,[c[2]],this=it,pops=4); return words(m.read(it+4,8))
+    @staticmethod
+    def same(a,b,c): return close(a[0],b[0],1e-5,1e-5) and close(a[1],b[1],1e-6)
+
+ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate)

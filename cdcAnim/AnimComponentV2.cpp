@@ -235,6 +235,11 @@ void AnimComponentV2::SetPlace(AnimGraphHost::Place place) {
 		game->place = place;
 }
 
+void AnimComponentV2::SetOccupation(std::shared_ptr<const Occupation> occupation) {
+	if (game)
+		game->occupation = std::move(occupation);
+}
+
 bool AnimComponentV2::ShowsMovement() const {
 	return game && game->run.movementStep == game->run.step;
 }

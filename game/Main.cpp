@@ -214,6 +214,8 @@ void MAIN_DoMainInit() {
 	requestObjectNormal(generalBankId);
 	requestObjectNormal(globalSoundInfoId);
 	requestObjectNormal(globalAnimInfoId);
+	if (const uint32_t scripting = objectIdByName("globalscripting"))
+		requestObjectNormal(scripting); // its script creates the controllers of people
 
 	getDefaultFileSystem()->processAll();
 
@@ -250,6 +252,8 @@ void MAIN_DoMainUninit() { // ?
 
 	// TODO
 
+	if (const uint32_t scripting = objectIdByName("globalscripting"))
+		releaseObject(scripting);
 	releaseObject(objectIdByName("globalaniminfo"));
 	releaseObject(objectIdByName("globalsoundinfo"));
 	releaseObject(objectIdByName("generalbank"));

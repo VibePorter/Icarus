@@ -1,7 +1,8 @@
 #include <algorithm>
 #include "HealthSystem.h"
 
-HealthDifficulty HealthSystem::difficulty {0.f, 1.f, 1.f, 1.f, 1.f, {}};
+HealthDifficulty HealthSystem::difficulty {0.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 0.f};
+bool HealthSystem::isHardest = false;
 
 namespace {
 
@@ -106,6 +107,11 @@ void HealthSystem::Heal(float amount) {
 		health = data.max;
 		extra = std::min(extra + amount, data.maxExtra);
 	}
+}
+
+void HealthSystem::HealBase(float amount) {
+	if (IsSetUp() && !IsDead() && amount > 0.f)
+		health = std::min(health + amount, data.max);
 }
 
 HealthSystem::Result HealthSystem::Land(float height) {

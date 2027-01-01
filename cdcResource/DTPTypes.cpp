@@ -13,6 +13,7 @@
 #include "game/dtp/hiteffect.h"
 #include "game/dtp/objective.h"
 #include "game/dtp/pickup.h"
+#include "game/dtp/playercontrols.h"
 #include "game/dtp/weaponsettings.h"
 #include "input/Input.h"
 #include <map>
@@ -453,6 +454,35 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 					dst.numActions = entry.raw(0xC);
 					return array(record, entry, 8, dst.numActions, 0x10, storage, dst.actions, action);
 				});
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::InputMap*) {
+	return convert<dtp::InputMap>(record, address, 0xC, [&](const auto& block, auto& out, Blocks& storage) {
+		out.numInputs = block.raw(4);
+		return storage.string(record, block, 0, out.name) &&
+			array(record, block, 8, out.numInputs, 4, storage, out.inputs,
+				[](const SectionBlock& entry, uint32_t& id) { id = entry.word(0); return true; });
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::HudGroups*) {
+	return convert<dtp::HudGroups>(record, address, 8, [&](const auto& block, auto& out, Blocks& storage) {
+		out.numGroups = block.raw(4);
+		return array(record, block, 0, out.numGroups, 0x10, storage, out.groups, [&](const SectionBlock& entry, dtp::HudGroup& group) {
+			group.id = entry.raw(0);
+			group.flags = entry.raw(4);
+			group.numEntries = entry.raw(0xC);
+			return array(record, entry, 8, group.numEntries, 8, storage, group.entries, [&](const SectionBlock& place, dtp::HudEntry& item) {
+				item.delay = place.raw(4);
+				return array(record, place, 0, place.address(0) ? 1 : 0, 0xC, storage, item.movie, [&](const SectionBlock& reference, dtp::HudMovie& movie) {
+					movie.type = reference.raw(0);
+					movie.dword4 = reference.word(4);
+					return movie.type || array(record, reference, 8, 1, 4, storage, movie.index,
+						[](const SectionBlock& number, uint32_t& index) { index = number.word(0); return true; });
+				});
+			});
+		});
 	});
 }
 

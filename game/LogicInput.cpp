@@ -21,6 +21,7 @@ using namespace cdc;
 }
 
 static ResolveObject *s_logicInputResolveObject = nullptr;
+static ResolveObject *s_inputMapResolveObject = nullptr; // for PlayerControls.cpp
 static LogicInput *s_logicInputs = nullptr;
 static uint32_t s_numLogicInputs = 0;
 
@@ -31,15 +32,25 @@ void logicinput_unload_database() {
 	if (s_logicInputResolveObject)
 		s_logicInputResolveObject->Release();
 	s_logicInputResolveObject = nullptr;
+	if (s_inputMapResolveObject)
+		s_inputMapResolveObject->Release();
+	s_inputMapResolveObject = nullptr;
+}
+
+static ResolveObject *loadDatabase(char (&path)[256], const char *name) {
+	GameShell::LOAD_ObjectFileName(path, name);
+	return ResolveObject::create(
+		path, nullptr, nullptr, nullptr,
+		nullptr, nullptr, nullptr, 0, cdc::FileRequest::NORMAL);
 }
 
 void logicinput_load_database() {
 	logicinput_unload_database();
 	char path[256]{};
-	GameShell::LOAD_ObjectFileName(path, "logicinput_database");
-	s_logicInputResolveObject = ResolveObject::create(
-		path, nullptr, nullptr, nullptr,
-		nullptr, nullptr, nullptr, 0, cdc::FileRequest::NORMAL);
+	s_logicInputResolveObject = loadDatabase(path, "logicinput_database");
+	getDefaultFileSystem()->processAll();
+	char maps[256]{};
+	s_inputMapResolveObject = loadDatabase(maps, "inputmap_database"); // 0x4ACD10. It refers to the logic inputs, so they have to be there
 	getDefaultFileSystem()->processAll();
 
 	std::vector<uint32_t> ids;

@@ -5,6 +5,7 @@
 namespace dtp {
 
 struct NpcSettings;
+struct WaypointSet;
 
 // What a level says about a person. Little of it is known. Serialized on
 // x86, else cdcWorld/IntroExtraDataConvert.cpp fills it.
@@ -17,12 +18,13 @@ struct NpcVoice {
 struct NpcOccupation {
 	uint32_t graph; // id, see cdcResource/OccupationData.h
 	uint32_t weight;
-	float min, max; // probably seconds until another one is chosen
-	uint32_t unknown10[4];
+	float min, max; // seconds until it is over, 0x652520
+	uint32_t unknown10[10];
 };
 
 struct NpcOccupations {
-	uint32_t unknown0[2];
+	uint32_t percent; // how likely at a node of a route
+	uint32_t stays; // for good, only the low byte
 	uint32_t count; // 8
 	const NpcOccupation *entries; // C
 };
@@ -42,6 +44,12 @@ struct NpcBehaviour {
 		const NpcAtAnchor *atAnchor;
 	};
 	uint32_t unknown8[2];
+};
+
+// The way a person walks by itself, 0x792240
+struct NpcRoute {
+	const WaypointSet *set;
+	int32_t node; // where it starts, or -1 for the nearest one
 };
 
 struct NpcItem {
@@ -69,9 +77,13 @@ struct IntroDataNpc {
 	uint16_t ownVoice; // 48, 0xFFFF for none
 	uint16_t unknown4A;
 	uint32_t unknown4C;
-	const NpcBehaviour *behaviours; // 50
-	uint32_t numBehaviours; // 54
-	uint32_t unknown58;
+	uint32_t unknown50; // mostly the same pointer as 58
+	enum Start : uint32_t { Walks = 0, Occupied = 1 };
+	uint32_t start; // 54
+	union { // 58, by that. Null for other kinds, except on x86
+		const NpcRoute *route;
+		const NpcBehaviour *behaviour;
+	};
 	uint32_t flags; // 5C, 1 invulnerable, 2 immortal, 4 the health is used
 	float health; // 60
 	int32_t weapon; // 64, one of the items, or -1. 0x66F8F0
@@ -82,7 +94,7 @@ struct IntroDataNpc {
 };
 
 static_assert(sizeof(NpcItem) == 0x2C);
-static_assert(sizeof(NpcOccupation) == 0x20 && (sizeof(void*) != 4 || (sizeof(NpcOccupations) == 0x10 && sizeof(NpcAtAnchor) == 0x18 && sizeof(NpcBehaviour) == 0x10)));
-static_assert(sizeof(void*) != 4 || (offsetof(IntroDataNpc, faction) == 0x18 && offsetof(IntroDataNpc, voice) == 0x3C && offsetof(IntroDataNpc, behaviours) == 0x50 && offsetof(IntroDataNpc, flags) == 0x5C && offsetof(IntroDataNpc, weapon) == 0x64 && sizeof(IntroDataNpc) == 0x78));
+static_assert(sizeof(NpcOccupation) == 0x38 && (sizeof(void*) != 4 || (sizeof(NpcOccupations) == 0x10 && sizeof(NpcAtAnchor) == 0x18 && sizeof(NpcBehaviour) == 0x10)));
+static_assert(sizeof(void*) != 4 || (offsetof(IntroDataNpc, faction) == 0x18 && offsetof(IntroDataNpc, voice) == 0x3C && offsetof(IntroDataNpc, behaviour) == 0x58 && offsetof(IntroDataNpc, flags) == 0x5C && offsetof(IntroDataNpc, weapon) == 0x64 && sizeof(IntroDataNpc) == 0x78));
 
 }

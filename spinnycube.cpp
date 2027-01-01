@@ -53,6 +53,8 @@
 #include "game/Actor/LookAtPlayer.h"
 #include "game/Gameloop.h"
 #include "game/GameState.h"
+#include "game/PlayerControls.h"
+#include "game/PlayerState.h"
 #include "game/Checkpoint.h"
 #include "game/script/game/NtSmartScript.h"
 #include "game/Actor/HealthUpdate.h"
@@ -155,6 +157,7 @@
 #include "cdcCollide/Walk.h"
 #include "cdcWorld/CollisionWorld.h"
 #include "game/Actor/MovementUpdate.h"
+#include "game/Actor/PatrolUpdate.h"
 #include "game/AI/EnemyUpdate.h"
 #include "game/Actor/Occupations.h"
 #include "game/Subtitles.h"
@@ -272,6 +275,8 @@ public:
 
 #if ENABLE_IMGUI
 // In case the movie of the subtitles is not available
+static bool showsHud(HudPart part) { return HUD_Shows(GAME_GetControls().hudTable, GAME_GetHudGroup(), part); }
+
 static void drawPlainSubtitle(const std::string& text) {
 	if (text.empty())
 		return;
@@ -1078,6 +1083,7 @@ int spinnyCube(HWND window,
 	cdc::ScriptManager::s_instance->defaultUnitType = defaultScripts.unit;
 	cdc::ScriptManager::s_instance->defaultInstanceType = defaultScripts.instance;
 	cdc::ScriptManager::s_instance->globalsType = defaultScripts.globals;
+	cdc::ScriptManager::s_instance->scriptingType = getControllerFactory(cdc::getByObjectListIndex(cdc::objectIdByName("globalscripting")));
 
 	auto bottleTexture = (cdc::PCDX11Texture*)cdc::g_resolveSections[5]->GetBasePointer(0x0396);
 	printf("have bottle cdc texture: %p\n", bottleTexture);
@@ -1670,6 +1676,20 @@ int spinnyCube(HWND window,
 		if (icarus::video::active() || usesKeypad) videoInput = true;
 		else if (videoInput) videoInput = std::any_of(std::begin(mouseKeyboard->state.keys), std::end(mouseKeyboard->state.keys), [](char key) { return key != 0; });
 		if (videoInput) mouseKeyboard->state = cdc::InputState();
+		if (!gamePaused && !mainMenuActive && startupUnit && camera.walks && !CINEMATIC_GetView()) {
+			// What the level or a script has taken away. A cinematic can still be skipped with the same keys
+			const PlayerControls& controls = GAME_GetControls();
+			const uint32_t map = controls.fallInputMap ? controls.fallInputMap : controls.inputMap;
+			static constexpr std::pair<Control, cdc::EInput> keys[] {
+				{Control::Walk, cdc::Input_MovementWS}, {Control::Strafe, cdc::Input_MovementAD}, {Control::Jump, cdc::Input_Jump},
+				{Control::Crouch, cdc::Input_Crouch}, {Control::Sprint, cdc::Input_Sprint}, {Control::Fire, cdc::Input_WeaponFire},
+				{Control::Reload, cdc::Input_WeaponReload}, {Control::Holster, cdc::Input_WeaponHolster}, {Control::Use, cdc::Input_Action}};
+			for (const auto& [control, key] : keys)
+				if (mouseKeyboard->state.keys[key] && !CONTROLS_Allows(map, control))
+					mouseKeyboard->state.keys[key] = 0;
+			if (mouseKeyboard->state.deltaX && !CONTROLS_Allows(map, Control::LookSideways)) mouseKeyboard->state.deltaX = 0;
+			if (mouseKeyboard->state.deltaY && !CONTROLS_Allows(map, Control::LookUp)) mouseKeyboard->state.deltaY = 0;
+		}
 #if ENABLE_IMGUI
 		BriefingOption briefingOptions[4];
 		if (mouseLook && !gamePaused && !mainMenuActive && !videoInput && !io.WantTextInput && BRIEFING_GetOptions(briefingOptions)) {
@@ -1890,6 +1910,8 @@ int spinnyCube(HWND window,
 			else
 				std::fprintf(stderr, "The player cannot be moved to instance %x, it is not in the level\n", move.instance);
 		}
+		if (float pitch; startupUnit && !mainMenuActive && !gamePaused && GAME_TakeTilt(pitch))
+			camera.cameraRotation.x = pitch;
 		if (camera.walks) {
 			camera.walk(forward, sideways, sprint, jump, gamePaused?0.f:frameSeconds);
 			if (camera.fell > 0.f && startupUnit && !mainMenuActive && PlayerPair::s_pair)
@@ -2017,7 +2039,9 @@ int spinnyCube(HWND window,
 		SEQUENCER_Update(fullVideoSmoke && icarus::video::active() ? 0.25f : gameTrackerX.seconds);
 		GAME_UpdateFade(gameTrackerX.seconds);
 		if (globalDatabase) HealthSystem::difficulty = globalDatabase->difficulties[std::clamp(settings.difficulty, 1u, 3u) - 1];
+		HealthSystem::isHardest = settings.difficulty >= 3;
 		HEALTH_Update(gameTrackerX.seconds);
+		PLAYER_Update(gameTrackerX.seconds);
 		if (fullVideoSmoke) {
 			if (icarus::video::active()) fullVideoSeen = true;
 			else if (fullVideoSeen) {
@@ -2047,7 +2071,7 @@ int spinnyCube(HWND window,
 #endif
             if(found&&!typing){
 #if ENABLE_IMGUI
-                if(!GAME_IsHudHidden()&&!GAME_GetFade()){ // nothing of the HUD over a black picture
+                if(!GAME_IsHudHidden()&&!GAME_GetFade()&&showsHud(HudPart::UsePrompt)){ // nothing of the HUD over a black picture
                 const auto key=mouseKeyboard->keybinds.keybinds[cdc::Keyboard_Action].keycode[0];
                 char keyName[80]{};
 #ifdef _WIN32
@@ -2115,6 +2139,7 @@ int spinnyCube(HWND window,
 			OCCUPATION_Update();
 			ENEMY_Update(player ? player->instance : nullptr, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, camera.cameraPosition,
 				camera.walks && camera.walker.grounded && !camera.crouches ? camera.getMovement().speed : 0.f, gameTrackerX.seconds);
+			PATROL_Update(gameTrackerX.seconds);
 			MOVEMENT_Update(player && player->instance, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, gameTrackerX.seconds);
 		}
 
@@ -2453,7 +2478,7 @@ int spinnyCube(HWND window,
 
 		if (!editorMode)
 			g_scene->RenderWithoutCellTracing(renderViewport);
-		if (!smoke && !editorMode && startupUnit && !mainMenuActive && !CINEMATIC_GetView())
+		if (!smoke && !editorMode && startupUnit && !mainMenuActive && !CINEMATIC_GetView() && !GAME_IsPlayerHidden())
 			WEAPON_Draw(fromPlayer ? aimMatrix : viewMatrix, calmEyes, fromPlayer);
 
 		{
@@ -2910,9 +2935,11 @@ int spinnyCube(HWND window,
                 hudSubtitles=std::make_unique<icarus::movie::EngineMenu>();
                 if(!hudSubtitles->initialize(renderDevice->getD3DDeviceContext(),false,87504,&settings))hudSubtitles.reset();
             }
-            if(const auto* health=HEALTH_Of(PlayerPair::s_pair?PlayerPair::s_pair->getPlayer()->instance:nullptr);health&&!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()){
+            if(const auto* health=HEALTH_Of(PlayerPair::s_pair?PlayerPair::s_pair->getPlayer()->instance:nullptr);health&&!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&showsHud(HudPart::Health)){
                 bool movieShown=false;
                 if(hudHealth&&hudHealth->setHealth(health->Base(),health->Extra(),health->MaxExtra())){
+                    const auto values=PLAYER_GetEnergyValues();const auto& energy=PlayerPair::s_pair->getPlayer()->energy;
+                    hudHealth->setEnergy(energy.FullCells(values),energy.InCell(values),values.cells,values.pointsPerCell);
                     hudHealth->draw(frameSeconds);
                     movieShown=hudHealth->active();
                     if(movieShown&&!healthHudReported&&std::getenv("ICARUS_HEALTH_HUD_SMOKE")){
@@ -2926,14 +2953,14 @@ int spinnyCube(HWND window,
                     ImGui::GetBackgroundDrawList()->AddText({view->WorkPos.x+30,view->WorkPos.y+view->WorkSize.y-50},health->IsLow()?IM_COL32(255,90,60,255):IM_COL32(255,200,90,255),text);
                 }
             }
-            if(!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&!usesKeypad&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
-            if(WeaponHud weapon;!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&!usesKeypad&&!CINEMATIC_GetView()&&WEAPON_GetHud(weapon)){
+            if(!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&!usesKeypad&&hudReticle&&settings.value("ShowReticle")&&showsHud(HudPart::Reticle))hudReticle->draw(frameSeconds);
+            if(WeaponHud weapon;!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&!usesKeypad&&!CINEMATIC_GetView()&&showsHud(HudPart::Weapon)&&WEAPON_GetHud(weapon)){
                 // Not the authored HUD: rounds in the lower right corner, and four lines as far apart as shots go
                 const auto* view=ImGui::GetMainViewport();auto* list=ImGui::GetBackgroundDrawList();
                 char text[48];std::snprintf(text,sizeof(text),weapon.reloading?"Reloading  %u / %u":"%u / %u",weapon.loaded,weapon.reserve);
                 if(weapon.endless)std::snprintf(text,sizeof(text),weapon.reloading?"Reloading  %u":"%u",weapon.loaded);
                 list->AddText({view->WorkPos.x+view->WorkSize.x-30-ImGui::CalcTextSize(text).x,view->WorkPos.y+view->WorkSize.y-50},weapon.loaded?IM_COL32(255,200,90,255):IM_COL32(255,90,60,255),text);
-                if(settings.value("ShowReticle")){
+                if(settings.value("ShowReticle")&&showsHud(HudPart::Reticle)){
                     const ImVec2 middle=view->GetCenter();const float gap=3+weapon.spread*view->Size.x*.5f;
                     for(const ImVec2 way:{ImVec2{1,0},ImVec2{-1,0},ImVec2{0,1},ImVec2{0,-1}})
                         list->AddLine({middle.x+way.x*gap,middle.y+way.y*gap},{middle.x+way.x*(gap+8),middle.y+way.y*(gap+8)},IM_COL32(255,200,90,220),2);

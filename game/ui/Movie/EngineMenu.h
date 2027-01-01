@@ -35,6 +35,8 @@ class EngineMenu {
     std::string subtitle;
     double subtitleQuiet=1; // seconds since the last one was taken away
     std::array<double,3> lastHealth{};
+    std::array<double,4> lastEnergy{};
+    bool energyInitialized=false,energyFailed=false;
     std::set<std::string> reported; // missing services, functions and movies already named
     double pointerX=0,pointerY=0;
     std::function<bool(float,float,float*)> worldPointer;
@@ -52,6 +54,7 @@ public:
     bool confirmationShowing()const{return pauseSession&&pauseSession->showing();}
     bool capturePreview(const std::string& path,std::string& error);
     bool setHealth(double base,double extra,double maxExtra);
+    bool setEnergy(unsigned fullCells,double inCell,unsigned cells,double perCell); // 0x7E6960
     bool setSubtitle(const std::string&); // empty for none. The movie fades and sizes them
     // Read-only diagnostics for the opt-in two-mission input smoke check.
     std::string missionDetailText();

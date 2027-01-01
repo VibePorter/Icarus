@@ -9,10 +9,10 @@
 
 using namespace cdc;
 
-static constexpr uint32_t databaseBytes = 0x5B0, goalBytes = 0x78, playerInfoBytes = 0xE50, upgradeInfoBytes = 0x10, loadingBytes = 0x1C4;
+static constexpr uint32_t databaseBytes = 0x5B0, goalBytes = 0x78, playerInfoBytes = 0xE50, upgradeInfoBytes = 0x20, loadingBytes = 0x1C4;
 static constexpr uint32_t kEffectsDtp = 0x5A0; // postprocess/effects/dx3_postprocess_v2.ppfx, from globalloading.drm
 
-static_assert(sizeof(UpgradeInitialValue) == 8); // borrowed
+static_assert(sizeof(UpgradeInitialValue) == 8 && sizeof(PlayerEffect) == 0xC); // borrowed
 
 template<class T>
 static std::unique_ptr<T> malformed(const char *part) {
@@ -110,7 +110,7 @@ std::unique_ptr<NativeGlobalDatabase> convertGlobalDatabase(const SectionRecord&
 std::unique_ptr<NativeGlobalPlayerInfo> convertGlobalPlayerInfo(const SectionRecord& record, uintptr_t address) {
 	auto native = std::make_unique<NativeGlobalPlayerInfo>();
 	SectionBlock block, upgrades, array;
-	uintptr_t jensens, upgradesAt, values;
+	uintptr_t jensens, upgradesAt, values, overrides, effects;
 	if (!block.find(record, address, 1, playerInfoBytes) || !block.pointer(0x00, upgradesAt) || !block.pointer(0xE4C, jensens))
 		return malformed<NativeGlobalPlayerInfo>("GlobalPlayerInfo");
 	{
@@ -123,7 +123,8 @@ std::unique_ptr<NativeGlobalPlayerInfo> convertGlobalPlayerInfo(const SectionRec
 		out.upgradeInfo = &native->upgradeInfo;
 	}
 	// Required, the augmentation system does not check it
-	if (!upgrades.find(record, upgradesAt, 1, upgradeInfoBytes) || !upgrades.pointer(0x0C, values))
+	if (!upgrades.find(record, upgradesAt, 1, upgradeInfoBytes) || !upgrades.pointer(0x0C, values) ||
+		!upgrades.pointer(0x14, overrides) || !upgrades.pointer(0x1C, effects))
 		return malformed<NativeGlobalPlayerInfo>("upgrade info");
 	UpgradeInfo& out = native->upgradeInfo;
 	out.numAugmentations = upgrades.raw(0x00);
@@ -137,6 +138,13 @@ std::unique_ptr<NativeGlobalPlayerInfo> convertGlobalPlayerInfo(const SectionRec
 	if (out.numInitialValues && !array.find(record, values, out.numInitialValues, sizeof(UpgradeInitialValue)))
 		return malformed<NativeGlobalPlayerInfo>("upgrade info");
 	out.initialValues = reinterpret_cast<UpgradeInitialValue*>(values);
+	out.numOverrides = upgrades.raw(0x10);
+	out.numEffects = upgrades.raw(0x18);
+	if ((out.numOverrides && !array.find(record, overrides, out.numOverrides, sizeof(UpgradeInitialValue))) ||
+		(out.numEffects && !array.find(record, effects, out.numEffects, sizeof(PlayerEffect))))
+		return malformed<NativeGlobalPlayerInfo>("upgrade info");
+	out.overrides = reinterpret_cast<UpgradeInitialValue*>(overrides);
+	out.effects = reinterpret_cast<PlayerEffect*>(effects);
 	return native;
 }
 
@@ -224,6 +232,26 @@ GlobalPlayerInfo *getGlobalPlayerInfo(ObjectTracker *tracker) {
 	return native ? &native->data : nullptr;
 #else
 	return static_cast<GlobalPlayerInfo*>(data);
+#endif
+}
+
+uint32_t getControllerFactory(ObjectTracker *tracker) {
+	const Object *object = tracker ? tracker->objBlob : nullptr;
+	const void *data = object && object->dtpData ? object->dtpData->TuneDataPtr : nullptr;
+	if (!data) {
+		fprintf(stderr, "Global data: globalscripting is missing\n");
+		return 0;
+	}
+#ifdef ICARUS_NATIVE_RESOURCES
+	SectionBlock block;
+	if (!tracker->resolveObject || !tracker->resolveObject->m_pRecord ||
+		!block.find(*tracker->resolveObject->m_pRecord, reinterpret_cast<uintptr_t>(data), 1, 4)) {
+		fprintf(stderr, "Global data: malformed globalscripting\n");
+		return 0;
+	}
+	return block.raw(0);
+#else
+	return *static_cast<const uint32_t*>(data);
 #endif
 }
 

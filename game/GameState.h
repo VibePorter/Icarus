@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <vector>
 #include "cdcScript/GCObject.h"
 #include "cdcScript/ScriptObject.h"
 
@@ -8,8 +9,24 @@
 // Shows it again only after as many calls as hid it. Retail counts as well, 0x73D3B0 and 0x73D3F0
 void GAME_HideHud();
 void GAME_ShowHud();
-bool GAME_IsHudHidden();
+bool GAME_IsHudHidden(); // also if the group says so
+// The parts of it that are shown, as a stack. Group 0 has none. For the others see PlayerControls.h
+void GAME_SetHudGroup(uint32_t group); // 0x81DE20
+void GAME_PushHudGroup(uint32_t group); // 0x81DE80
+void GAME_PopHudGroup(); // 0x81DF00
+uint32_t GAME_GetHudGroup();
+const std::vector<uint32_t>& GAME_GetHudGroups(); // the last one counts
 int GAME_GetHudHides(); // how often
+
+// What the player can do and see, see PlayerControls.h. The spawn point says it, and scripts change it
+struct PlayerControls {
+	uint32_t inputMap = 0; // id, 0 if everything works. 12F8 of the player
+	uint32_t fallInputMap = 0; // instead of it, while a script says so
+	uint32_t hudTable = 0; // id. 12D0
+	bool pacific = false; // 130D
+};
+const PlayerControls& GAME_GetControls();
+void GAME_SetControls(const PlayerControls& controls);
 
 // Makes the picture black or clear again over a time, 0 for at once. Later calls go on from what is seen. 0x59EB10
 void GAME_Fade(bool black, float seconds);
@@ -20,6 +37,12 @@ float GAME_GetFade(); // 0 clear to 1 black
 // Takes the input of the player away: walking, looking and using things. Not counted. 0x7875B0, 0x7875C0
 void GAME_LockPlayer(bool locked);
 bool GAME_IsPlayerLocked();
+// The arms and the weapon, for cinematics with somebody else in the place of the player. 0x7B9A60
+void GAME_HidePlayer(bool hidden);
+bool GAME_IsPlayerHidden();
+// Lets the player look up or down, in radians. 0x7B9340
+void GAME_TiltPlayer(float pitch);
+bool GAME_TakeTilt(float& pitch); // once per request
 
 // To where an instance is placed in its level. 0x789260
 void GAME_MovePlayer(uint32_t instance);
@@ -48,6 +71,8 @@ void GAME_CheckpointTaken();
 // The script object with the variables of the game. It is created when it is first asked for, null
 // if its script is not loaded. 0x4E1410
 cdc::ScriptObject *GAME_GetGlobals();
+// The same for the one that creates controllers, 0x77DCE0
+cdc::ScriptObject *GAME_GetScripting();
 
 // When a level is left. Nothing of the above goes on in the next one
 void GAME_Reset();

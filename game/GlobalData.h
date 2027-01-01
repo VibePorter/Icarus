@@ -27,6 +27,8 @@ struct DefaultScripts {
 	uint32_t globals = 0; // of the object with the variables of the game
 };
 DefaultScripts getDefaultScripts(cdc::ObjectTracker *generalBank); // zeros if it is missing or malformed
+// The script type that creates controllers, which the tune data of "globalscripting" begins with. 0 as above
+uint32_t getControllerFactory(cdc::ObjectTracker *globalScripting);
 
 struct GlobalLoadingData {
 	GlobalLoading *loading = nullptr;

@@ -9,6 +9,7 @@ class ObjectBlobAnim;
 
 namespace dtp {
 
+struct AnimEntry;
 struct AnimGraphRootRef;
 struct AnimStateGraph;
 struct NpcMovement;

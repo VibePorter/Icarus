@@ -10,6 +10,7 @@ using Graph = SequencerGraph;
 
 struct Reader : GraphReader {
 	Graph& out;
+	SharedBlock head {};
 
 	bool known(uint32_t index) const { return index < out.instances.size() || index == Graph::none; }
 
@@ -82,7 +83,7 @@ struct Reader : GraphReader {
 		case A::Line: case A::EnableEntries: case A::Bark: case A::Briefing:
 		case A::Person: case A::Player: case A::Screen: words = 2; break;
 		case A::SetVariable: case A::Graph: case A::Instance: case A::Cinematic: words = 3; break;
-		case A::CallScript: case A::Video: words = 4; break;
+		case A::CallScript: case A::Video: case A::Route: words = 4; break;
 		default: return true; // without data that is used here
 		}
 		SharedBlock block;
@@ -91,6 +92,20 @@ struct Reader : GraphReader {
 		for (uint32_t i = 0; i < words; i++)
 			action.args[i] = id(block, i * 4);
 		switch (action.kind) {
+		case A::Route: { // 0x6D9F20
+			const uint32_t list = action.args[2], index = action.args[3];
+			action.args[2] = action.args[3] = Graph::none;
+			SharedBlock entry;
+			if (index != Graph::none && list <= 1) {
+				const uint32_t offset = list ? 0x28 : 0x18, stride = list ? 8 : 4;
+				if (index >= head.raw(offset + 4) || !head.follow(offset, address) || !open(entry, address, index + 1, stride))
+					return false;
+				action.args[2] = entry.raw(index * stride);
+				if (list)
+					action.args[3] = entry.raw(index * stride + 4);
+			}
+			return known(action.args[0]);
+		}
 		case A::Video: // after what shows it
 			action.args[0] = action.args[3];
 			action.args[1] = action.args[2] = action.args[3] = 0;
@@ -185,7 +200,6 @@ struct Reader : GraphReader {
 	}
 
 	bool read() {
-		SharedBlock head;
 		if (!open(head, start, 1, 0x68))
 			return false;
 		out.script = id(head, 4);

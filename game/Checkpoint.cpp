@@ -22,6 +22,7 @@
 #include "cdcWorld/stream.h"
 #include "game/Actor/HealthUpdate.h"
 #include "game/Actor/MovementUpdate.h"
+#include "game/Actor/PatrolUpdate.h"
 #include "game/script/game/GameValues.h"
 #include "game/script/game/NsTriggerVolume.h"
 #include "game/script/game/NtSmartScript.h"
@@ -48,7 +49,12 @@ struct SavedLevel {
 	std::vector<uint32_t> scenarios; // that are active
 	std::map<uint32_t, SavedInstance> instances; // those that the level places, by id
 	std::map<uint32_t, TriggerVolumeFlags> volumes;
+	std::map<uint32_t, PatrolState> patrols;
 	int hudHides;
+	std::vector<uint32_t> hudGroups;
+	PlayerControls controls;
+	AugmentationFailure failure;
+	bool stopsUpdates;
 	Sequencer::Saved graphs;
 };
 
@@ -56,6 +62,7 @@ struct Checkpoint {
 	PlayerPickups pickups;
 	PlayerAugmentations augmentations;
 	HealthSystem health;
+	EnergySystem energy;
 	Weapon weapon;
 	uint32_t weaponPickup;
 	bool endlessAmmunition;
@@ -91,6 +98,7 @@ std::unique_ptr<Checkpoint> save(DX3Player& player) {
 	to->pickups = player.pickups;
 	to->augmentations = player.augmentations;
 	to->health = player.health;
+	to->energy = player.energy;
 	to->weapon = player.weapon;
 	to->weaponPickup = player.weaponPickup;
 	to->endlessAmmunition = player.endlessAmmunition;
@@ -123,7 +131,12 @@ SavedLevel saveLevel(const DX3Player& player, const CheckpointPlace& place) {
 		to.instances.emplace(instance->introUniqueID, std::move(saved));
 	}
 	to.volumes = SaveTriggerVolumes();
+	to.patrols = PATROL_Save();
 	to.hudHides = GAME_GetHudHides();
+	to.hudGroups = GAME_GetHudGroups();
+	to.controls = GAME_GetControls();
+	to.failure = player.failure;
+	to.stopsUpdates = player.stopsUpdates;
 	to.graphs = SEQUENCER_Save();
 	return to;
 }
@@ -197,6 +210,7 @@ void CHECKPOINT_RestorePlayer() {
 	player->pickups = checkpoint->pickups;
 	player->augmentations = checkpoint->augmentations;
 	player->health = checkpoint->health;
+	player->energy = checkpoint->energy;
 	player->weapon = checkpoint->weapon;
 	player->weaponPickup = checkpoint->weaponPickup;
 	player->endlessAmmunition = checkpoint->endlessAmmunition;
@@ -208,7 +222,7 @@ void CHECKPOINT_RestorePlayer() {
 }
 
 bool CHECKPOINT_RestoreLevel(CheckpointPlace& place) {
-	const DX3Player *player = getPlayer();
+	DX3Player *player = getPlayer();
 	if (!checkpoint || !checkpoint->level || !player)
 		return false;
 	const SavedLevel& from = *checkpoint->level;
@@ -220,11 +234,19 @@ bool CHECKPOINT_RestoreLevel(CheckpointPlace& place) {
 	}
 	SCENARIO_Update();
 	restoreInstances(from, *player);
+	PATROL_Restore(from.patrols);
 	RestoreTriggerVolumes(from.volumes);
-	while (GAME_IsHudHidden())
+	while (GAME_GetHudHides())
 		GAME_ShowHud();
 	for (int i = 0; i < from.hudHides; i++)
 		GAME_HideHud();
+	GAME_SetHudGroup(from.hudGroups.empty() ? 0 : from.hudGroups[0]);
+	for (size_t i = 1; i < from.hudGroups.size(); i++)
+		GAME_PushHudGroup(from.hudGroups[i]);
+	GAME_SetControls(from.controls);
+	PLAYER_SetFailure(from.failure);
+	player->stopsUpdates = from.stopsUpdates;
+	GAME_HidePlayer(false);
 	SEQUENCER_Restore(from.graphs); // last, the others can tell graphs about what they do
 	GAME_LockPlayer(false);
 	GAME_Fade(true, 0.f); // doors move to their places meanwhile

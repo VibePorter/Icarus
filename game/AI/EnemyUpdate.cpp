@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <random>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include "Awareness.h"
 #include "BurstFire.h"
@@ -56,6 +57,7 @@ struct Enemy {
 };
 std::unordered_map<int32_t, Enemy> enemies; // by id
 float shotNoise = 0.f; // since the last update
+std::unordered_set<int32_t> noticed; // people whom a script told about the player, since the last update
 
 float random01() {
 	static std::minstd_rand generator{std::random_device{}()};
@@ -220,8 +222,15 @@ void ENEMY_Pause() {
 		silence(enemy, SoundTypes::k6);
 }
 
+void ENEMY_Notice(int32_t person) { noticed.insert(person); }
+
 void ENEMY_HearShot(float radius) {
 	shotNoise = std::max(shotNoise, radius);
+}
+
+AiState ENEMY_State(int32_t person) {
+	const auto it = enemies.find(person);
+	return it == enemies.end() ? AiState::Calm : it->second.mind.state;
 }
 
 void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed, float seconds) {
@@ -261,6 +270,10 @@ void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed,
 			}
 			enemy.health = now;
 		}
+		if (noticed.erase(person->introUniqueID) && target && enemy.mind.Attacked(feet)) {
+			fprintf(stderr, "Enemy %x: was told about the player, hostile\n", person->introUniqueID);
+			act(*person, enemy.mind, true);
+		}
 		auto hear = [&](float radius, const char *what) {
 			if (!target || enemy.mind.state == AiState::Hostile || !hears(*person, feet, radius) || !enemy.mind.Heard(feet))
 				return;
@@ -285,6 +298,7 @@ void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed,
 		enemy.isFree = seen && !isFriendBetween(*person, *player, from, feet + (eyes + -feet) * 0.75f);
 		attack(*person, player, target, enemy, from, feet, eyes, seconds);
 	}
+	noticed.clear();
 	for (auto it = enemies.begin(); it != enemies.end();) {
 		if (it->second.met == frame) {
 			++it;

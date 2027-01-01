@@ -14,6 +14,7 @@
 #include "cdcScript/ScriptExec.h"
 #include "cdcScript/ScriptManager.h"
 #include "cdcSound/AudioMix.h"
+#include "game/Actor/PatrolUpdate.h"
 #include "game/GameState.h"
 #include "cdcScript/ScriptStorage.h"
 #include "cdcSound/Sound.h"
@@ -27,6 +28,7 @@
 #include "cdcWorld/InstanceManager.h"
 #include "cdcWorld/Object.h"
 #include "cdcWorld/UserDataComponent.h"
+#include "game/Actor/AugmentationSystem.h"
 #include "game/Actor/HealthUpdate.h"
 #include "game/dtp/objecttypes/npcintro.h"
 #include "cdcWorld/Object.h"
@@ -40,6 +42,12 @@
 #include "game/dtp/objecttypes/globalplayerinfo.h"
 #include "game/script/game/GameValues.h"
 #include "game/script/game/NsActor.h"
+#include "game/script/game/NsController.h"
+#include "cdcWorld/InstncG2.h"
+#include "game/AI/EnemyUpdate.h"
+#include "game/Actor/Barks.h"
+#include "game/Actor/MovementUpdate.h"
+#include "game/Actor/Occupations.h"
 #include "game/script/game/NsTriggerVolume.h"
 #include "game/script/game/NsUberObjectBase.h"
 #include "game/script/game/NtActorSensor.h"
@@ -58,6 +66,15 @@ static std::map<uint32_t, Instance*> instances;
 static Instance* animationTarget;
 static Instance* fallen;
 void MOVEMENT_Fall(Instance* instance) { fallen = instance; }
+void PATROL_Assign(Instance*, uint32_t, PatrolRoute) {}
+static std::string steered; // what controllers did
+static Euler placedRotation;
+void MOVEMENT_Stop(Instance* i) { steered += "stop" + std::to_string(i->introUniqueID) + ' '; }
+void OCCUPATION_End(Instance& i) { steered += "end" + std::to_string(i.introUniqueID) + ' '; }
+bool BARK_Say(Instance* i, uint32_t event) { steered += "say" + std::to_string(i->introUniqueID) + ':' + std::to_string(event) + ' '; return true; }
+AiState ENEMY_State(int32_t person) { return person == 77 ? AiState::Alert : AiState::Calm; }
+void ENEMY_Notice(int32_t person) { steered += "notice" + std::to_string(person) + ' '; }
+namespace cdc { void G2Instance_Place(Instance* i, const cdc::Vector3& position, const cdc::Euler& rotation) { i->position = position; placedRotation = rotation; } }
 static int32_t animationTrigger;
 namespace cdc { bool ANIM_TriggerTransition(Instance* instance, int32_t trigger) {
     animationTarget=instance;animationTrigger=trigger;return instance&&uint16_t(trigger)==0x1234;
@@ -127,7 +144,8 @@ struct InstanceType final : NativeScriptType {
 };
 
 enum : uint32_t { USER = 1, INSTANCE, ANCHOR, MODELMARKER, SOUND, CINEMATIC, MUSIC, UBEROBJECT, ACTORSENSOR, GAMEBASE, ACTOR, VOLUME, PLANE, SMART,
-    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, TUTORIAL, COREBASE, SMARTFUNCTION, SMARTREACTION, CONVERSATION, TUTORIALDATA, KILLVOLUME, ACTORPLAYER };
+    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, TUTORIAL, COREBASE, SMARTFUNCTION, SMARTREACTION, CONVERSATION, TUTORIALDATA, KILLVOLUME, ACTORPLAYER,
+    CONTROLLER, PLAYERCONTROLLER, AICONTROLLER, FACTORY, HUDGROUP };
 enum : uint32_t { SOUND1, SOUND2, HOSTED, UNKNOWN, ADDED, MOVED, NOTHING, CINEMATIC1, CINEMATIC2, SONG1, SONG2, SILENCE, SENSOR,
     SHARED1, SHARED2, NUMBER, FIXED, OWN, EXPRESSION, NOSMART,
     DONE, STEPS, OTHERSTEPS, HEIGHT, TIMER, TICKER, TALK, LINE, NOTALK, OFFER, NUM_MEMBERS };
@@ -175,6 +193,11 @@ static Part nativeType(uint32_t id, const char* name, uint32_t count = 30, uint3
         b.part.local(table + i * 0x1C, prototype);
         b.part.local(states + 4, table + i * 0x1C);
         b.part.local(virtuals + i * 4, states);
+    }
+    if (id == ACTOR || id == FACTORY) { // the virtual function that it declares itself
+        const auto declared = b.array(1, {0, 0x0102, 0x00040003, 0, DataType::SCRIPT, 0, 0});
+        b.part.byId(declared, SCRIPT, id);
+        b.part.local(0x34, declared);
     }
     b.part.put(0x3C, count);
     b.part.local(0x44, virtuals);
@@ -255,7 +278,9 @@ static std::vector<Part> scripts() {
         nativeType(STICKYINT, "stickyint"), nativeType(STICKYFLOAT, "stickyfloat"), nativeType(INSTANCE, "instance"), nativeType(ANCHOR, "anchor"), nativeType(MODELMARKER, "modelmarker"), nativeType(SOUND, "sound"),
         nativeType(CINEMATIC, "cinematic"), nativeType(MUSIC, "music"), nativeType(UBEROBJECT, "uberobjectbase"),
         nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor", 120, 3, INSTANCE), nativeType(ACTORNPC, "actornpc", 31, 1, ACTOR), nativeType(ACTORPLAYER, "actorplayer", 61, 1, ACTOR),
-        nativeType(CLOCK, "clock", 30, 0, 0, "game/script/core/core"), nativeType(COREBASE, "corebase", 29, 1, 0, "game/script/core/core"),
+        nativeType(CLOCK, "clock", 30, 0, 0, "game/script/core/core"), nativeType(CONTROLLER, "controller", 32, 2), nativeType(PLAYERCONTROLLER, "playercontroller", 13, 1, CONTROLLER), nativeType(AICONTROLLER, "aicontroller", 51, 1, CONTROLLER),
+        nativeType(FACTORY, "globalscriptbase", 2, 1), nativeType(HUDGROUP, "hudgroup", 1, 1),
+        nativeType(COREBASE, "corebase", 29, 1, 0, "game/script/core/core"),
         nativeType(VOLUME, "triggervolumebase", 21, 2), nativeType(PLANE, "triggerplanebase", 10, 1, VOLUME), nativeType(KILLVOLUME, "volume", 1, 0, VOLUME),
         nativeType(SMARTFUNCTION, "smartfunction", 1), nativeType(SMARTREACTION, nullptr, 1, 0, SMARTFUNCTION)};
 }
@@ -364,6 +389,7 @@ int main() {
     manager.RegisterNativeScriptType(&actorPlayerType);
     RegisterGameValues(manager);
     RegisterTriggerVolumes(manager);
+    RegisterControllers(manager);
     SOUND_Init();
 
     // Two segments. The first one does not take part, the second one has markers.
@@ -436,6 +462,161 @@ int main() {
         person->m_instance = instance;
         game.call(ACTORNPC, 30, static_cast<ScriptObject*>(person), nullptr, DataValue{.int32Value = 1});
         person->m_instance = nullptr;
+    }
+
+    { // controllers
+        auto& scripted = game.type(ACTORNPC)->blob->m_functions[0]; // the script overrides that of actor
+        const Function original = scripted;
+        static Game* current;
+        static int created;
+        static uint32_t kind;
+        current = &game, created = 0, kind = AICONTROLLER;
+        scripted.flags |= Function::NATIVE;
+        scripted.prototype->callType = 0;
+        scripted.prototype->args.m_ptr = nullptr; // it takes none
+        scripted.nativeFunc = [](void*, int32_t, DataValue*, void* result) {
+            ++created;
+            *static_cast<GCObject**>(result) = kind ? current->type(kind)->CreateObject() : nullptr;
+        };
+        auto actorOf = [&](uint32_t type) {
+            auto* actor = static_cast<NsInstance*>(game.type(type)->CreateObject());
+            actor->m_instance = instance;
+            return actor;
+        };
+        auto controllerOf = [&](GCPtr<ScriptObject>& actor) {
+            GCObject* found = nullptr;
+            game.call(ACTOR, 9, actor.Get(), &found);
+            return static_cast<ScriptObject*>(found);
+        };
+        const Vector3 before = instance->position;
+        {
+            GCPtr<ScriptObject> actor(actorOf(ACTORNPC));
+            GarbageCollector::s_instance->Collect(); // what earlier tests left
+            const int32_t objects = GarbageCollector::s_instance->NumObjects();
+            ScriptObject* controller = controllerOf(actor);
+            CHECK(controller && controllerOf(actor) == controller && created == 1);
+            GarbageCollector::s_instance->Collect(); // its actor keeps it
+            CHECK(GarbageCollector::s_instance->NumObjects() == objects + 1 && controllerOf(actor) == controller);
+            GCObject* back = nullptr;
+            game.call(CONTROLLER, 11, controller, &back);
+            CHECK(back == actor.Get());
+
+            auto& state = *static_cast<NsController*>(controller);
+            game.call(CONTROLLER, 2, controller, nullptr, DataValue{.int32Value = 0});
+            CHECK(!state.enabled);
+            game.call(CONTROLLER, 2, controller, nullptr, DataValue{.int32Value = 1});
+            CHECK(state.enabled && !game.ask(CONTROLLER, 0, controller) && !game.ask(CONTROLLER, 3, controller));
+            int32_t handle = 0;
+            game.call(CONTROLLER, 12, controller, &handle);
+            CHECK(handle == -1);
+
+            uint32_t event[2]{5};
+            steered.clear();
+            game.call(CONTROLLER, 19, controller);
+            game.call(CONTROLLER, 30, controller, nullptr, DataValue{.nativeValue = event});
+            event[0] = ~0u;
+            game.call(CONTROLLER, 30, controller, nullptr, DataValue{.nativeValue = event});
+            game.call(CONTROLLER, 30, controller);
+            game.call(AICONTROLLER, 2, controller);
+            CHECK(steered == "stop77 say77:5 end77 ");
+            uint32_t ai = 9;
+            game.call(AICONTROLLER, 1, controller, &ai);
+            CHECK(ai == uint32_t(AiState::Alert));
+
+            uint8_t at[16 * slotScale]{}, turned[16 * slotScale]{};
+            const float numbers[] = {1, 2, 3}, yaw = 1.5f, bad = NAN;
+            for (int i = 0; i < 3; ++i) std::memcpy(at + i * 4 * slotScale, &numbers[i], 4);
+            std::memcpy(turned + 8 * slotScale, &yaw, 4);
+            DataValue both[2]{};
+            both[0].nativeValue = at, both[1].nativeValue = turned;
+            auto* placeAt = game.type(CONTROLLER)->blob->m_functions[28].nativeFunc;
+            placeAt(controller, 2, both, nullptr);
+            CHECK(instance->position.x == 1 && instance->position.z == 3 && placedRotation.z == 1.5f && !placedRotation.x);
+            std::memcpy(at, &bad, 4);
+            placeAt(controller, 2, both, nullptr);
+            both[0].nativeValue = nullptr;
+            placeAt(controller, 2, both, nullptr);
+            CHECK(instance->position.x == 1);
+
+            instance->rotation = Euler {0, 0, 0.5f};
+            instance->position = Vector3 {7, 8, 9};
+            Value anchor(game.native(ANCHOR));
+            GCPtr<ScriptObject> host(actorOf(INSTANCE));
+            game.call(INSTANCE, 7, host.Get(), anchor);
+            game.call(CONTROLLER, 27, controller, nullptr, DataValue{.nativeValue = anchor});
+            CHECK(instance->position.x == 7 && std::fabs(placedRotation.z - 0.5f) < 1e-5f);
+            instances.erase(77); // what it is on is gone
+            placedRotation.z = 4;
+            game.call(CONTROLLER, 27, controller, nullptr, DataValue{.nativeValue = anchor});
+            Value nowhere(game.native(ANCHOR));
+            game.call(CONTROLLER, 27, controller, nullptr, DataValue{.nativeValue = nowhere});
+            CHECK(placedRotation.z == 4);
+            instances[77] = instance;
+
+            static_cast<NsInstance*>(actor.Get())->m_instance = static_cast<NsInstance*>(host.Get())->m_instance = nullptr; // and then the actor
+            steered.clear();
+            for (uint32_t i : {19u, 27u}) game.call(CONTROLLER, i, controller, nullptr, DataValue{.nativeValue = anchor});
+            game.call(AICONTROLLER, 3, controller), game.call(AICONTROLLER, 1, controller, &ai);
+            CHECK(steered.empty() && ai == 0xC);
+            actor = nullptr, host = nullptr;
+            GarbageCollector::s_instance->Collect(); // both go, though they know each other
+            CHECK(GarbageCollector::s_instance->NumObjects() == objects - 1);
+        }
+        for (uint32_t other : {0u, uint32_t(ACTORNPC)}) { // none, or something else
+            kind = other, created = 0;
+            GCPtr<ScriptObject> actor(actorOf(ACTORNPC));
+            CHECK(!controllerOf(actor) && !controllerOf(actor) && created == 1);
+            static_cast<NsInstance*>(actor.Get())->m_instance = nullptr;
+        }
+        instance->position = before;
+        instance->rotation = Euler {};
+        scripted = original;
+
+        // By name, from a script that is an object of its own
+        CHECK(!CONTROLLER_Create("a") && !CONTROLLER_Create(nullptr));
+        auto& factory = game.type(FACTORY)->blob->m_functions[0];
+        factory.flags |= Function::NATIVE;
+        factory.prototype->callType = 0;
+        factory.nativeFunc = [](void*, int32_t count, DataValue* args, void* result) {
+            CHECK(count == 1);
+            *static_cast<GCObject**>(result) = std::strcmp(args[0].stringValue, "known") ? nullptr : current->type(AICONTROLLER)->CreateObject();
+        };
+        g_resolveSections[8] = &game.handlers.scripts;
+        manager.scriptingType = FACTORY;
+        CHECK(!CONTROLLER_Create("unknown"));
+        GCPtr<ScriptObject> made(CONTROLLER_Create("known"));
+        CHECK(made && made.Get()->GetType() == game.type(AICONTROLLER));
+        manager.scriptingType = 0;
+        GAME_Reset();
+        CHECK(!CONTROLLER_Create("known"));
+        g_resolveSections[8] = nullptr;
+
+        // What the player sees
+        void* self = made.Get();
+        auto group = [&](uint32_t method, uint32_t value) {
+            uint32_t words[2]{value}, now = 99;
+            game.call(PLAYERCONTROLLER, method, self, nullptr, DataValue{.nativeValue = words});
+            game.call(PLAYERCONTROLLER, 7, self, &now);
+            return now;
+        };
+        CHECK(GAME_GetHudGroup() == 1 && group(9, 0) == 1 && !GAME_IsHudHidden()); // the first one stays
+        CHECK(group(8, 0) == 0 && GAME_IsHudHidden() && !GAME_GetHudHides() && group(9, 0) == 1 && !GAME_IsHudHidden());
+        CHECK(group(8, 5) == 5 && group(6, 3) == 3 && GAME_GetHudGroups().size() == 1);
+        CHECK(group(9, 0) == 0 && GAME_IsHudHidden() && group(9, 0) == 0); // another one does not stay
+        game.call(PLAYERCONTROLLER, 4, self);
+        CHECK(GAME_IsPlayerHidden());
+        game.call(PLAYERCONTROLLER, 5, self);
+        CHECK(!GAME_IsPlayerHidden());
+        float pitch = 0;
+        game.call(PLAYERCONTROLLER, 1, self, nullptr, DataValue{.floatValue = NAN});
+        CHECK(!GAME_TakeTilt(pitch));
+        game.call(PLAYERCONTROLLER, 1, self, nullptr, DataValue{.floatValue = -90});
+        CHECK(GAME_TakeTilt(pitch) && std::fabs(pitch + 1.5707964f) < 1e-5f && !GAME_TakeTilt(pitch));
+        game.call(PLAYERCONTROLLER, 4, self);
+        GAME_Reset();
+        CHECK(!GAME_IsPlayerHidden() && GAME_GetHudGroup() == 1);
+        uint32_t one[2]{1}, same[2]{1}, two[2]{2};
+        CHECK(game.ask(HUDGROUP, 0, one, same) && !game.ask(HUDGROUP, 0, one, two));
     }
 
     { // the state of the whole game
@@ -741,8 +922,96 @@ int main() {
             CHECK(health(107) == 0 && health(109) == 1 && health(111) == 1);
             health(108, no), health(104, kind);
             CHECK(health(110) == 1 && health(111) == 0 && health(113) == 0 && isReady() == 0);
+            player.health.Setup(data, true);
+
+            // Energy and healing by scripts
+            auto run = [&](uint32_t method, DataValue argument = {}) {
+                uint32_t word = 0xCCCCCC00;
+                game.type(ACTORPLAYER)->blob->m_functions[method].nativeFunc(self, 1, &argument, &word);
+                return word;
+            };
+            auto asFloat = [&](uint32_t method) { const uint32_t word = run(method); float f; std::memcpy(&f, &word, 4); return f; };
+            auto asBool = [&](uint32_t method, DataValue argument = {}) { return (run(method, argument) & 0xFF) != 0; };
+            const float full = player.health.Total();
+            player.health.Damage(20, 0);
+            run(17, DataValue{.floatValue = 15});
+            CHECK(player.health.Total() == full - 5);
+            run(17, DataValue{.floatValue = 500});
+            CHECK(player.health.Total() == full);
+            CHECK(asFloat(4) == 0 && asFloat(8) == 100 && asFloat(9) == 5 && asFloat(10) == 50 && run(11) == 2 && asFloat(12) == 3);
+            run(16);
+            CHECK(asFloat(4) == 100 && run(5) == 1 && std::fabs(asFloat(6) - 50) < .01f && !asBool(7));
+            CHECK(asBool(13, DataValue{.floatValue = 60}) && !asBool(13, DataValue{.floatValue = 60}) && asFloat(4) == 40);
+            run(15, DataValue{.floatValue = asFloat(10) - asFloat(6)}); // what the scripts of pickups do
+            CHECK(asFloat(4) == 50);
+            run(14);
+            CHECK(asFloat(4) == 0 && asBool(7));
+            PLAYER_Update(6), PLAYER_Update(1);
+            const float back = asFloat(4);
+            CHECK(back > 0);
+            run(40, DataValue{.int8Value = 1}), PLAYER_Update(1);
+            CHECK(asFloat(4) == back);
+            run(40, DataValue{.int8Value = 0}), PLAYER_Update(1);
+            CHECK(asFloat(4) > back);
+
+            // Augmentations that fail
+            UpgradeInitialValue values[] {{kEnergyRechargeRate, 0}};
+            PlayerEffect effects[] {{1, 2.f, 0x101}, {5, -1.f, 0}};
+            UpgradeInfo info {};
+            info.numOverrides = 1, info.overrides = values, info.numEffects = 2, info.effects = effects;
+            auto playerInfo = std::make_unique<GlobalPlayerInfo>();
+            playerInfo->upgradeInfo = &info;
+            playerInfo->fallInputMap = 51, playerInfo->pacificFallInputMap = 52;
+            globalPlayerInfo = playerInfo.get();
+            {
+                AugmentationSystem augmentations;
+                CHECK(!asBool(25));
+                run(23, DataValue{.floatValue = 1});
+                CHECK(asBool(25) && asFloat(12) == 0);
+                PLAYER_Update(.5f);
+                CHECK(asBool(25));
+                PLAYER_Update(.6f);
+                CHECK(!asBool(25) && asFloat(12) == 3);
+                run(23, DataValue{.floatValue = NAN}), run(23, DataValue{.floatValue = -1});
+                CHECK(!asBool(25));
+                run(22), run(23, DataValue{.floatValue = 1}), PLAYER_Update(50);
+                CHECK(asBool(25)); // until it is taken back
+                run(24);
+                CHECK(!asBool(25) && asFloat(12) == 3);
+                run(26, DataValue{.int32Value = 1});
+                CHECK(GAME_GetHudGroup() == 14 && asBool(25));
+                run(26, DataValue{.int32Value = 77}); // unknown
+                run(26, DataValue{.int32Value = 5}); // instead of the first one
+                CHECK(GAME_GetHudGroup() == 20 && GAME_GetHudGroups().size() == 2);
+                PLAYER_Update(3);
+                CHECK(GAME_GetHudGroup() == 20 && !asBool(25));
+                run(26, DataValue{.int32Value = 1}), PLAYER_Update(3);
+                CHECK(GAME_GetHudGroup() == 1 && GAME_GetHudGroups().size() == 1);
+                player.failure = {};
+            }
+
+            // What the keys do
+            uint32_t map[2 * slotScale] {};
+            map[slotScale] = 77;
+            run(49, DataValue{.nativeValue = map}), run(49);
+            CHECK(GAME_GetControls().inputMap == 77 && !GAME_GetControls().fallInputMap);
+            run(51, DataValue{.int8Value = 1});
+            CHECK(GAME_GetControls().fallInputMap == 51 && GAME_GetControls().inputMap == 77);
+            run(51, DataValue{.int8Value = 0});
+            CHECK(!GAME_GetControls().fallInputMap);
+            GAME_SetControls({77, 0, 0, true});
+            run(51, DataValue{.int8Value = 1});
+            CHECK(GAME_GetControls().fallInputMap == 52);
+            GAME_SetControls({});
+            run(39);
+            CHECK(GAME_IsPlayerLocked());
+            run(37);
+            CHECK(!GAME_IsPlayerLocked());
+            globalPlayerInfo = nullptr;
+
+            player.energy.Add(5, EnergyValues());
             player.TakeEquipment();
-            CHECK(!player.health.IsSetUp());
+            CHECK(!player.health.IsSetUp() && !player.energy.Get());
         }
         { // people start as the level says
             Object object {};
