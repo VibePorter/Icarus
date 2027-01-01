@@ -23,7 +23,7 @@ DXMT expects the macOS driver of Wine and finds it with `dlsym(RTLD_DEFAULT, "ma
 ## Differences from Windows
 
 * No D3DCompile. The shaders of the GPU menu renderer and of brightness and contrast come compiled, in `game/ui/Movie/Dx11MovieShaders.h` and `game/ui/DisplayAdjustmentShaders.h`. They were made with vkd3d 2.2 from the HLSL in `Dx11MovieRenderer.cpp` and `DisplayAdjustment.cpp` and have to be made again when that changes. vkd3d is not needed to build.
-* Videos are decoded by pl_mpeg and heard through miniaudio, instead of Media Foundation and XAudio2. See [VIDEO](VIDEO.md).
+* Videos are heard through miniaudio instead of XAudio2. The decoder is the same. See [VIDEO](VIDEO.md).
 * No mouse buttons in the game, as in the Linux build.
 * Keypads and electronic newspapers close at once. `spinnycube.cpp` opens their movies only on Windows.
 * A file that is missing stops the game, Windows only prints a message. Units list objects such as `base_computer` that have no file, so these are skipped before loading.

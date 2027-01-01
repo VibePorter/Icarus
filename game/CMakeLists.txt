@@ -63,7 +63,7 @@ target_sources(dxhr PRIVATE
 	objects/UberObject_DX3.cpp)
 
 if(MSVC)
-	target_link_libraries(dxhr PRIVATE mfplat mfuuid mf ole32 xaudio2)
+	target_link_libraries(dxhr PRIVATE ole32 xaudio2)
 endif()
 
 add_subdirectory(script/game)

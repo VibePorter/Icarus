@@ -40,18 +40,18 @@ The output probe submits a two-second slice and checks that the voice consumes
 it. The synthetic test uses no installed assets. The probe reads local assets
 without writing any into the tree.
 
-## Outside of Windows
+## Decoder
 
-`Mpeg2Decoder` uses `3rdParty/pl_mpeg` instead of Media Foundation, and `VideoAudio`
-miniaudio instead of XAudio2. Both are portable, so Linux gets the same code. Only
-macOS was tried.
+`Mpeg2Decoder` uses `3rdParty/pl_mpeg` on all systems. Windows had Media Foundation until
+2027-01-01. Outside of Windows `VideoAudio` uses miniaudio instead of XAudio2. Linux gets the
+same code, but was not tried.
 
 The videos are MPEG-1 by syntax: none of the 63 has the sequence extension of MPEG-2.
 They differ from the standard in one point. Their intra DC coefficients have 11 bits
 instead of 8. The encoder notes that in the user data, as `IDCPREC` with the value 3.
 A decoder that ignores it shows blocks with far too much contrast. The decoder of
-macOS (VideoToolbox) does that, so it is not used. What Media Foundation
-makes of it was not checked. The quantization matrices also change within
+macOS (VideoToolbox) does that, so it is not used. Media Foundation was worse: in the opening
+video nothing but smeared red and blue areas was left, and some frames came out of order. The quantization matrices also change within
 some videos. `3rdParty/pl_mpeg/README.md` lists what was changed in the library.
 
 Checked on macOS arm64 on 2026-12-31:
@@ -68,8 +68,11 @@ Checked on macOS arm64 on 2026-12-31:
   sound samples reaching Core Audio. Other keys did nothing, Escape skipped it, and the level
   went on.
 
-The hashes of the first frame differ from Windows, but they are of different frames,
-so the pictures were not compared.
+Checked on Windows on 2027-01-01, x64 and x86: all 63 videos decode completely, with as many
+frames as packets and rising times. Four frames of the opening video were looked at next to those
+of Media Foundation, and are right. In the accelerated run it ends at 210.250 seconds, with the same hash
+of the first frame on both widths (`75c4351ce7591a84`). All four test suites pass. Not checked: the picture
+in the window at normal speed, and sound. Hashes and frame counts in the older checks below are from Media Foundation.
 
 ## Checks
 

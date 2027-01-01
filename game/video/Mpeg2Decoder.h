@@ -5,13 +5,8 @@
 #include <string>
 #include <vector>
 
-#if defined(_WIN32) && defined(_MSC_VER)
-#include <mftransform.h>
-#include <wrl/client.h>
-#else
 struct plm_buffer_t; // 3rdParty/pl_mpeg
 struct plm_video_t;
-#endif
 
 namespace icarus::video {
 
@@ -33,14 +28,9 @@ private:
     bool drain(std::string& error);
     uint32_t width = 0, height = 0;
     std::deque<VideoFrame> ready;
-#if defined(_WIN32) && defined(_MSC_VER)
-    Microsoft::WRL::ComPtr<IMFTransform> transform;
-    bool comInitialized = false, mfStarted = false;
-#else
     plm_buffer_t* buffer = nullptr; // owned by video once that exists
     plm_video_t* video = nullptr;
     std::deque<int64_t> times; // of the packets whose frames are still to come
-#endif
 };
 
 }
