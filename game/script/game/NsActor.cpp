@@ -338,7 +338,7 @@ static void setFalling(void*, int32_t, DataValue *args, void*) {
 	GAME_SetControls(controls);
 }
 
-// Augmentations that are switched on: any, and the upgrades 0x35 and 0x36. Those here are never. 0x787760
+// Augmentations that are switched on: any, and the upgrades 0x35 to 0x37. Those here are never. 0x787760
 static void usesAugmentation(void*, int32_t, DataValue*, void *result) { returnBool(result, false); }
 
 static void putWeaponAway(void *self, int32_t, DataValue*, void*) { // 0x787E90
@@ -379,6 +379,7 @@ void InitActorPlayerMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(30, usesAugmentation);
 	type.InitFunction(31, usesAugmentation);
 	type.InitFunction(32, usesAugmentation);
+	type.InitFunction(33, usesAugmentation); // upgrade 0x37, 0x787810
 	type.InitFunction(34, skipped<"function 34 of the player">); // 0x787A80
 	type.InitFunction(35, skipped<"the removal of some pickups of the player">); // 0x787AA0
 	type.InitFunction(37, lock<false>);

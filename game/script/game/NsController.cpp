@@ -5,11 +5,15 @@
 #include "Anchor.h"
 #include "GameValues.h"
 #include "cdcNative/game/NsInstance.h"
+#include "cdcNative/game/NsUnit.h"
 #include "cdcScript/NativeScriptType.h"
+#include "cdcScript/NativeValues.h"
 #include "cdcScript/ScriptStorage.h"
 #include "cdcScript/Skipped.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstncG2.h"
+#include "cdcWorld/StreamUnit.h"
+#include "cdcWorld/stream.h"
 #include "game/AI/EnemyUpdate.h"
 #include "game/Actor/Barks.h"
 #include "game/Actor/MovementUpdate.h"
@@ -230,6 +234,26 @@ public:
 	ScriptObject *CreateObject(ScriptType *scriptType) override { return new Object(scriptType); }
 };
 
+// Tells the scripts of all units that are loaded about the player. Retail leaves it out while a saved game loads. 0x78ABD0
+void tellUnits(void*, int32_t, DataValue*, void*) {
+	DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+	if (!player || !player->instance)
+		return;
+	const GCPtr<ScriptObject> who(player->instance->m_scriptObject.Get());
+	for (StreamUnit& unit : StreamTracker) {
+		const GCPtr<NsUnit> script(unit.IsLoaded() ? unit.scriptObject.Get() : nullptr); // it can unload its unit
+		if (!script)
+			continue;
+		if (Function *function = FindNativeFunction(script.Get()->GetType(), "unit", 9, 1)) {
+			DataValue argument {};
+			argument.object = who.Get();
+			script.Get()->CallFunction(script.Get()->GetFunction(script.Get()->GetState(), function->prototype->vtIndex), 1, &argument, nullptr);
+		}
+	}
+}
+
+void initGameGlobals(NativeScriptType& type) { type.InitFunction(3, tellUnits); }
+
 // What a script function without a body of its own returns is null
 GCPtr<ScriptObject> callForObject(ScriptObject& object, int32_t virtualIndex, int32_t count, DataValue *args) {
 	GCObject *result = nullptr;
@@ -244,6 +268,7 @@ void RegisterControllers(ScriptManager& manager) {
 	manager.RegisterNativeScriptType(new ObjectType<NsController>("playercontroller", initPlayerController));
 	manager.RegisterNativeScriptType(new ObjectType<NsController>("aicontroller", initAiController));
 	manager.RegisterNativeScriptType(new ObjectType<NsGameObject>("globalscriptbase", initGlobalScript));
+	manager.RegisterNativeScriptType(new ObjectType<NsGameObject>("gameglobalsbase", initGameGlobals));
 }
 
 ScriptObject *CONTROLLER_Create(const char *name) {

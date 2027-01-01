@@ -176,6 +176,8 @@ static void conversationPerson(void *value, int32_t, DataValue*, void *result) {
 	memcpy(result, &person, 4);
 }
 
+static void doNothing(void*, int32_t, DataValue*, void*) {}
+
 static void conversationSymbol(void *value, int32_t, DataValue*, void *result) { // 0x7CC6F0
 	const NativeConversationInit *init;
 	memcpy(&init, value, sizeof(init));
@@ -374,6 +376,11 @@ std::vector<NativeMethod> GetPlayerMethods() {
 		{"briefing", 5, isAnyBriefingPlaying},
 		{"briefing", 6, testBriefing<BRIEFING_WasHeard>}, // 0x7CC490
 		{"briefing", 7, onBriefing<BRIEFING_Stop>}, // 0x7CC4C0
+
+		{"scaleformmovie", 1, doNothing}, // 0x7CFFC0 only loads the movie ahead. Here it is when it starts
+		{"health", 6, skipped<"function 6 of a health value">}, // 0x4D8C60 sends message 0x16
+		{"defendpoint", 0, skipped<"a place for people to defend">}, // 0x7CC910
+		{"defendpoint", 1, skipped<"a place for people to defend">}, // 0x7CC960
 
 		{"conversation", 1, startConversation},
 

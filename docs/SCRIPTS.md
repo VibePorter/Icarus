@@ -4,19 +4,22 @@ What runs of the game's scripts, and what is missing. The newest section is firs
 
 ## Most of the last 59 functions of the first level (2027-01-01)
 
-The scripts of the first level now lack 19 native functions. All meanings are read in the code of retail. A 20 s run of the level ended normally on both widths without a malformed value, but it does not show which of these were called.
+The scripts of the first level now lack 14 native functions. All meanings are read in the code of retail. A 20 s run of the level ended normally on both widths without a malformed value, but it does not show which of these were called.
 
 * Values: `action` 1 (is it of a kind), `conversation` 3, `unitref` 6 and 7, `smartscript` 4, 8 and 18 (floats), `gamebase` 57, `dlcsystem` 0 (the Director's Cut has 1, 2 and 4), and the types `stance`, `occupation`, `animgraphrtvalue` and `upgradedescriptor`.
 * Objects: `instance` 13 and 16 (hidden, visible), 55 (a variable of the animation graph has the value of a smartscript from then on, also when that changes), `uberobjectbase` 9.
 * People: `actor` 28 (puts the weapon away and says whether there was one), 78 and 79, 137 (height of the fall so far), 146, `actornpc` 12, 27 and 32, and `aicontroller` 5, 8, 9 and 45: a script can give a person an occupation for some seconds.
 * `triggervolumebase` 18 harms who is inside. The first level has 28 fires with 5 points per second for the player and 0.5 for others. The energy that a volume takes goes by calls and not by time, as in retail.
-* Skipped and reported: `actor` 24 and 139, `actornpc` 14, `triggervolumebase` 19 and 20, `uberobjectbase` 14, `gamebase` 36, 37 and 49 (end of the game), `trophy` 7.
+* `gameglobalsbase` 3 (0x78ABD0) calls function 9 of the script of every loaded unit with the player. `actorplayer` 33 (is upgrade 0x37 in use) is always false, like 30 to 32. `scaleformmovie` 1 would load a movie ahead and does nothing, because movies load when they start here.
+* Values of `scaleformmovie`, `marker`, `defendpoint` and `health` can be stored, but their initial value is not read yet.
+* Three scenes (scripts 0x8B0D, 0x8AD8 and 0x7C27) get no script object: none of their parents names a native type. What retail does with them is unknown.
+* Skipped and reported: `defendpoint` 0 and 1, `health` 6, `actor` 24 and 139, `actornpc` 14, `triggervolumebase` 19 and 20, `uberobjectbase` 14, `gamebase` 36, 37 and 49 (end of the game), `trophy` 7.
 
 Still missing, and why:
 
 * `smartbase` 2 and 3, `smartfunction_actor` 2 and four `smartfloat_` types (7): one expression for aiming from cover uses them, and there is no cover.
 * `cinematicmanager` 0 to 2, `video` 0 and 2: only the script of cinematic managers calls them. The level has none.
-* `projectile` 1 and 6, `defendpoint` 1, `health` 6, `scaleformmovie` 1, `gameglobalsbase` 3, `actorplayer` 33.
+* `projectile` 1 and 6: there are no projectiles yet.
 
 Added after that:
 

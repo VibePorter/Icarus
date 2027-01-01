@@ -60,6 +60,10 @@ constexpr Layout layouts[] = {
 
 	// Scripts can have these, but what uses them is missing. So their initial values are not read.
 	{game, "instancestatus", 4, {0}, 0, {}},
+	{game, "scaleformmovie", 8, {0, 0}, 0, {}}, // the movie and, once it is loaded, its instance. 0x7CFFA0
+	{game, "health", 4, {0}, 0, {}},
+	{game, "marker", 4, {0}, 0, {}},
+	{game, "defendpoint", 8, {0, 0}, 0, {}},
 	{game, "animgraphtransition", 8, {0, 0}, 0, {}},
 	{game, "deferredobjanimation", 8, {0, 0}, 0, {}},
 	{game, "globalparams", 8, {0, 0}, 0, {}},

@@ -77,3 +77,8 @@ triggerplanebase	4	set: for other objects
 triggerplanebase	5	for other objects
 triggerplanebase	6	ignores the cloaked
 triggerplanebase	7	set: ignores the cloaked
+gameglobalsbase	3	calls function 9 of the script of every loaded unit with the player
+scaleformmovie	1	loads the movie ahead
+defendpoint	0	switch the place on
+defendpoint	1	switch the place off
+actorplayer	33	is upgrade 0x37 switched on

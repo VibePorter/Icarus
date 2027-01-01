@@ -156,7 +156,7 @@ struct InstanceType final : NativeScriptType {
 
 enum : uint32_t { USER = 1, INSTANCE, ANCHOR, MODELMARKER, SOUND, CINEMATIC, MUSIC, UBEROBJECT, ACTORSENSOR, GAMEBASE, ACTOR, VOLUME, PLANE, SMART,
     STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, TUTORIAL, COREBASE, SMARTFUNCTION, SMARTREACTION, CONVERSATION, TUTORIALDATA, KILLVOLUME, ACTORPLAYER,
-    CONTROLLER, PLAYERCONTROLLER, AICONTROLLER, FACTORY, HUDGROUP, DEADBODY };
+    CONTROLLER, PLAYERCONTROLLER, AICONTROLLER, FACTORY, HUDGROUP, DEADBODY, GLOBALS, UNIT };
 enum : uint32_t { SOUND1, SOUND2, HOSTED, UNKNOWN, ADDED, MOVED, NOTHING, CINEMATIC1, CINEMATIC2, SONG1, SONG2, SILENCE, SENSOR,
     SHARED1, SHARED2, NUMBER, FIXED, OWN, EXPRESSION, NOSMART,
     DONE, STEPS, OTHERSTEPS, HEIGHT, TIMER, TICKER, TALK, LINE, NOTALK, OFFER, NUM_MEMBERS };
@@ -290,7 +290,7 @@ static std::vector<Part> scripts() {
         nativeType(CINEMATIC, "cinematic"), nativeType(MUSIC, "music"), nativeType(UBEROBJECT, "uberobjectbase"),
         nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor", 150, 3, INSTANCE), nativeType(ACTORNPC, "actornpc", 40, 1, ACTOR), nativeType(ACTORPLAYER, "actorplayer", 61, 1, ACTOR),
         nativeType(CLOCK, "clock", 30, 0, 0, "game/script/core/core"), nativeType(CONTROLLER, "controller", 32, 2), nativeType(PLAYERCONTROLLER, "playercontroller", 13, 1, CONTROLLER), nativeType(AICONTROLLER, "aicontroller", 51, 1, CONTROLLER),
-        nativeType(FACTORY, "globalscriptbase", 2, 1), nativeType(HUDGROUP, "hudgroup", 1, 1), nativeType(DEADBODY, "deadbodybase", 2, 0, INSTANCE),
+        nativeType(FACTORY, "globalscriptbase", 2, 1), nativeType(HUDGROUP, "hudgroup", 1, 1), nativeType(GLOBALS, "gameglobalsbase", 4), nativeType(UNIT, "unit", 14, 1), nativeType(DEADBODY, "deadbodybase", 2, 0, INSTANCE),
         nativeType(COREBASE, "corebase", 29, 1, 0, "game/script/core/core"),
         nativeType(VOLUME, "triggervolumebase", 21, 2), nativeType(PLANE, "triggerplanebase", 10, 1, VOLUME), nativeType(KILLVOLUME, "volume", 1, 0, VOLUME),
         nativeType(SMARTFUNCTION, "smartfunction", 1), nativeType(SMARTREACTION, nullptr, 1, 0, SMARTFUNCTION)};
@@ -1213,6 +1213,35 @@ int main() {
         GCObject* controller = nullptr;
         game.call(ACTOR, 9, self, &controller);
         CHECK(!controller);
+        { // the units that are loaded hear about the player
+            static std::vector<GCObject*> told;
+            auto& entered = game.type(UNIT)->blob->m_functions[9];
+            entered.flags |= Function::NATIVE;
+            entered.prototype->callType = 0;
+            entered.nativeFunc = [](void*, int32_t count, DataValue* args, void*) {
+                CHECK(count == 1);
+                told.push_back(args[0].object);
+                StreamTracker[4].scriptObject = nullptr; // a script can unload a unit
+            };
+            auto tell = [&] { told.clear(); game.call(GLOBALS, 3, self); return told.size(); };
+            Level loaded {};
+            CHECK(tell() == 0); // no units
+            for (int i : {2, 4, 6, 7, 8}) StreamTracker[i].used = 1, StreamTracker[i].level = &loaded;
+            StreamTracker[6].level = nullptr; // still loading
+            for (int i : {2, 4, 6}) StreamTracker[i].scriptObject = new NsUnit(game.type(UNIT));
+            StreamTracker[7].scriptObject = new NsUnit(game.type(ACTOR)); // no unit script
+            const GCPtr<NsInstance> was(instance->m_scriptObject.Get());
+            GCPtr<ScriptObject> playerScript(new NsInstance(game.type(ACTORPLAYER)));
+            instance->m_scriptObject = static_cast<NsInstance*>(playerScript.Get());
+            CHECK(tell() == 1 && told[0] == playerScript.Get());
+            StreamTracker[4].scriptObject = new NsUnit(game.type(UNIT));
+            CHECK(tell() == 1);
+            player.instance = nullptr;
+            StreamTracker[4].scriptObject = new NsUnit(game.type(UNIT));
+            CHECK(tell() == 0); // nobody to tell about
+            instance->m_scriptObject = was.Get();
+            for (int i : {2, 4, 6, 7, 8}) StreamTracker[i].scriptObject = nullptr, StreamTracker[i].level = nullptr, StreamTracker[i].used = 0;
+        }
         player.instance = nullptr;
         PlayerPair::uninit_a();
     }
