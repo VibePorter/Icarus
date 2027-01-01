@@ -54,6 +54,14 @@ CinematicView SCREEN_LookFrom(const Matrix& bone, float fov) {
 	return makeView(forward, bone.m[2], bone.m[3], fov);
 }
 
+CinematicView SCREEN_LookAt(const Matrix& bone, cdc::VectorArg place, float fov) {
+	float forward[] {place.x - bone.m[3][0], place.y - bone.m[3][1], place.z - bone.m[3][2]};
+	if (!normalize(forward))
+		return SCREEN_LookFrom(bone, fov);
+	const float up[] {0.f, 0.f, 1.f};
+	return makeView(forward, up, bone.m[3], fov);
+}
+
 float SCREEN_Fov(const Matrix& from, const Matrix& to, float otherwise) {
 	const float offset[] {to.m[3][0] - from.m[3][0], to.m[3][1] - from.m[3][1], to.m[3][2] - from.m[3][2]};
 	const float degrees = dot(offset, from.m[0]) / unitsPerMeter * 100.f;

@@ -125,6 +125,23 @@ static void views() {
     CHECK(!SCREEN_Hit({}, device, view.position, {-1, 0, 0, 0}, uv));
 }
 
+// The camera bone of a computer isn't turned, so its -y points away from the screen
+static void looksAt() {
+    const Matrix bone = matrix({1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -300, 400});
+    CHECK(near(SCREEN_Ray(SCREEN_LookFrom(bone, 1.f), 1.5f, .5f, .5f), 0, -1, 0));
+    const auto view = SCREEN_LookAt(bone, {0, 100, 100, 1}, 1.f);
+    CHECK(near(view.position, 0, -300, 400) && view.fov == 1.f);
+    CHECK(near(SCREEN_Ray(view, 1.5f, .5f, .5f), 0, .8f, -.6f));
+    const float expected[3][3] {{1, 0, 0}, {0, .6f, .8f}, {0, .8f, -.6f}}; // right, up, forward
+    for (int i = 0; i < 3; ++i) for (int axis = 0; axis < 3; ++axis) CHECK(near(view.matrix.m[i][axis], expected[axis][i]));
+
+    // However the bone is turned, the horizon stays level
+    const auto turned = SCREEN_LookAt(matrix({0, 0, 1, 1, 0, 0, 0, 1, 0, 0, -300, 400}), {0, 100, 100, 1}, 1.f);
+    CHECK(!std::memcmp(&turned.matrix, &view.matrix, sizeof(view.matrix)));
+    // At the camera itself there is nothing to look at
+    CHECK(near(SCREEN_Ray(SCREEN_LookAt(bone, {0, -300, 400, 1}, 1.f), 1.5f, .5f, .5f), 0, -1, 0));
+}
+
 static void moves() {
     const auto from = SCREEN_LookFrom(matrix({0, -1, 0, 1, 0, 0, 0, 0, 1, 100, 0, 0}), 1.f);
     const auto to = SCREEN_LookFrom(matrix({1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 100, 50}), .5f);
@@ -181,6 +198,7 @@ static void frames() {
 int main() {
     triangles();
     views();
+    looksAt();
     moves();
     frames();
     std::puts("device screen: ok");

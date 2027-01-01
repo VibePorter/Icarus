@@ -22,9 +22,11 @@ class DeviceScreen {
 	CinematicView view;
 	uint32_t section = 0; // id of the instance
 	uint32_t cameraBone = 0;
+	int32_t lookAtMarker = 0;
 	bool open = false;
 
 	void SetTexture(cdc::TextureMap *map);
+	CinematicView Look(Instance *instance, float fov) const;
 public:
 	DeviceScreen();
 	~DeviceScreen();

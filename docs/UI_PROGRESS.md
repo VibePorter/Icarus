@@ -795,7 +795,8 @@ picture. The fix was not seen in the game yet.
 
 As in retail the movie is on the device itself and the camera moves in front of
 it (game/ui/DeviceScreen.cpp, 0x6A1C50). SectionProp says where: + 0x110 is the
-bone of the camera, which looks along its -y, and the distance between the bones
+bone of the camera, which looks at the marker with the id + 0x11C with the horizon
+level (0x6A1A50, 0x828660), and the distance between the bones
 + 0x114 and + 0x118 along x is the field of view, 1 cm for each degree (0x6A4CF0).
 For the keypad of Sarif HQ that is about a metre away with 50 degrees. The
 movie is instance texture 1 of the materials that ask for it. The mouse is a ray
@@ -858,7 +859,15 @@ checkpoint the action of the current state runs again.
 Checks: `uber_objects` covers the checkpoint and failed before. CTest passed
 48/48 on x64 and 50/50 on Win32, AddressSanitizer 44/44 and 46/46 (MSVC 19.44,
 RelWithDebInfo, Rust off). No test covers the change of the material itself or
-the drawing, and it was not seen in the game.
+the drawing. In the game the monitor was found then, but the camera looked away
+from it: our camera looked along the -y of its bone. That bone is turned towards
+the screen on the keypad, and not turned at all on the computer. The camera looks
+at the marker now. In the installed data that is the middle of the monitor, and
+for the keypad nearly the same direction as before. Without such a marker it
+still looks along -y.
+
+Checks: `device_screen` and `uber_objects` have new synthetic cases, with the same
+numbers of passed tests as above. Not seen in the game.
 
 ## Electronic newspapers (2026-12-31)
 

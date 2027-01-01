@@ -1,5 +1,6 @@
 #include <cstdio>
 #include "DeviceScreen.h"
+#include "cdcObjects/SectionPlace.h"
 #include "cdcObjects/UberObject.h"
 #include "cdcRender/CommonRenderModelInstance.h"
 #include "cdcRender/PCDX11Material.h"
@@ -50,6 +51,15 @@ void DeviceScreen::SetTexture(cdc::TextureMap *map) {
 			}
 }
 
+CinematicView DeviceScreen::Look(Instance *instance, float fov) const {
+	const cdc::Matrix *bones = instance->GetTransformComponent().m_matrix;
+	auto *model = instance->GetMeshComponent().GetBaseModel();
+	if (!model || InstanceMarkers::Find(model, uint32_t(lookAtMarker)) == InstanceMarkers::none)
+		return SCREEN_LookFrom(bones[cameraBone], fov);
+	const cdc::Matrix place = SECTION_Point(model, dtp::UberObjectProp::SectionProp::AtMarker, lookAtMarker, bones);
+	return SCREEN_LookAt(bones[cameraBone], {place.m[3][0], place.m[3][1], place.m[3][2], 1.f}, fov);
+}
+
 bool DeviceScreen::Open(cdc::PCDX11RenderDevice *device, uint32_t object, uint32_t sectionIndex, float ownFov) {
 	Close();
 	auto *prop = UBEROBJECT_GetSectionProp(object, sectionIndex, section);
@@ -75,10 +85,11 @@ bool DeviceScreen::Open(cdc::PCDX11RenderDevice *device, uint32_t object, uint32
 		return false;
 	}
 	cameraBone = prop->cameraBone;
+	lookAtMarker = prop->lookAtMarker;
 	float fov = ownFov;
 	if (prop->fovBone < numBones && prop->fovOriginBone < numBones)
 		fov = SCREEN_Fov(bones[prop->fovOriginBone], bones[prop->fovBone], ownFov);
-	view = SCREEN_LookFrom(bones[cameraBone], fov);
+	view = Look(instance, fov);
 	texture = std::make_unique<MovieTexture>(device);
 	SetTexture(texture.get());
 	open = true;
@@ -103,7 +114,7 @@ void DeviceScreen::Close() {
 void DeviceScreen::Update(float seconds) {
 	Instance *instance = open ? Instance::Find(section) : nullptr;
 	if (instance && instance->GetTransformComponent().m_matrix) // it can move, for example in an elevator
-		view = SCREEN_LookFrom(instance->GetTransformComponent().m_matrix[cameraBone], view.fov);
+		view = Look(instance, view.fov);
 	camera.Update(instance ? &view : nullptr, seconds);
 }
 

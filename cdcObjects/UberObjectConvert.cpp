@@ -121,7 +121,7 @@ class Converter {
 		out.numScreens = block.raw(0x4C);
 		COPY_WORDS(Prop::SectionProp, pad50, pad50, 0x50, 0xB4);
 		out.numMotions = block.raw(0xB4);
-		COPY_WORDS(Prop::SectionProp, padBC, pad11C, 0xBC, 0x120);
+		COPY_WORDS(Prop::SectionProp, padBC, lookAtMarker, 0xBC, 0x120);
 		COPY_WORDS(Prop::SectionProp, pad148, pad148, 0x148, 0x2F0);
 		return use(block, 0x120, out.use) && array(block, 0x18, out.numTransitions, 0x40, out.transitions,
 				[&](const Block& entry, Prop::Transition& t) { return transition(entry, t); }) &&

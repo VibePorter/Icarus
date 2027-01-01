@@ -134,7 +134,7 @@ struct UberObjectProp {
 		uint32_t cameraBone; // 110, where the camera is while the player uses its screen. 0x6A1C50
 		uint32_t fovBone; // 114, how far it is from the next one along x tells the field of view
 		uint32_t fovOriginBone; // 118
-		uint8_t pad11C[0x120-0x11C];
+		int32_t lookAtMarker; // 11C, id of the marker that the camera looks at. 0x6A1A50
 		Use use; // 120, that of the object counts if there is none
 		uint8_t pad148[0x2F0-0x148];
 	};

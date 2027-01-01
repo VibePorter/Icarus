@@ -4,10 +4,15 @@
 #include "cdcRender/MeshTriangles.h"
 #include "game/CinematicStream.h"
 
-// How the player looks at the screen of an object, and what they point at on it. Two parts of the object tell,
-// see SectionProp::cameraBone: the camera is at one bone, and the distance of two others is its field of view.
+// How the player looks at the screen of an object, and what they point at on it. Parts of the object tell, see
+// SectionProp::cameraBone: the camera is at a bone and looks at a marker, and the distance of two other bones is
+// its field of view.
 
-// 0x828320: retail turns such bones half around, so the camera looks along -y with z up
+// 0x828660: from the bone to that place, with the horizon level. How the bone is turned doesn't matter: that of
+// the keypad points at its screen, but that of the computer points away from it
+CinematicView SCREEN_LookAt(const cdc::Matrix& bone, cdc::VectorArg place, float fov);
+
+// Without a marker. 0x828320: retail turns such bones half around, so the camera looks along -y with z up
 CinematicView SCREEN_LookFrom(const cdc::Matrix& bone, float fov);
 
 // 0x6A4CF0: one centimetre is one degree. Less than 5 leaves the field of view as it is
