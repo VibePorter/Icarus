@@ -58,6 +58,7 @@ public:
 	cdc::Vector3 oldPosition; // F0
 	cdc::Euler oldRotation; // 100
 	bool isNew = true; // since then. Retail has a table of these
+	bool wasPlaced = false; // since then, for example by a cinematic that starts. It did not walk
 	cdc::ObjectComponent objectComponent; // 138
 
 	InstanceMarkers markers; // 170, retail has a table of all collision shapes per model

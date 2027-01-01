@@ -78,6 +78,7 @@ struct Body {
 	Euler rotation;
 	dtp::Model *model = nullptr; // that `bones` are for
 	std::vector<CinematicBone> bones;
+	bool placed = false; // at its first place in the cinematic
 	std::shared_ptr<FacePlayer> face {}; // null until they speak, and for those with an animation component
 
 	void MapBones(dtp::Model *to) { // 0x47DC60
@@ -435,6 +436,8 @@ struct Playing final : CinematicSource {
 			if (!stream.Pose(*body.actor, fraction, body.bones, matrices))
 				return false;
 			Speak(body, *instance, *model, matrices);
+			if (!body.placed)
+				body.placed = instance->wasPlaced = true;
 			for (int i = 0; i < 3; i++) {
 				instance->position.vec128[i] = matrices[0].m[3][i];
 				if (!instance->GetTransformComponent().GetNotAnimated())

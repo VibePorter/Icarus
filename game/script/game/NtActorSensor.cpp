@@ -95,12 +95,12 @@ bool inCone(const Vector3& place, const float *axis, float range, float degrees,
 // `axis` and has its middle at `place`. Seen from above. 0x7C9DF0
 // TODO: in retail those who fight count wherever they walk
 bool walksThrough(const Instance& instance, const Vector3& place, const float *axis, float width, float seconds) {
-	if (seconds <= 0.0f)
+	if (seconds <= 0.0f || instance.wasPlaced)
 		return false;
 	const Vector3 &from = instance.oldPosition, &to = instance.position;
 	const float x = (to.x - from.x) / seconds, y = (to.y - from.y) / seconds, z = (to.z - from.z) / seconds;
 	const float square = x * x + y * y + z * z;
-	// Retail knows who was moved to another place. Here nobody is that fast
+	// Retail knows who was moved to another place. Not all who do that here say so, but nobody is that fast
 	constexpr float tooFast = 20.0f * unitsPerMeter;
 	if (square < 1.0f || square > tooFast * tooFast)
 		return false;

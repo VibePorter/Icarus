@@ -925,6 +925,9 @@ int main() {
             CHECK(walk({102, 0, 1}, {102, 0, 1}) == "" && walk({102.01f, 0, 1}, {102, 0, 1}) == ""); // stands
             CHECK(walk({102, -1, 1}, {102, 0, 1}) == "" && walk({103, 2, 1}, {102, 3, 1}) == ""); // along it, past it
             CHECK(walk({900, 0, 1}, {102, 0, 1}) == ""); // was put there
+            npc->wasPlaced = true; // also when that looks slow, as in a long frame
+            CHECK(walk({103, 0, 1}, {102, 0, 1}) == "");
+            npc->wasPlaced = false;
             CHECK(walk({110, 0, 1}, {109, 0, 1}) == ""); // still far away
             CHECK(walk({103, 0, 1}, {102, 0, 1}) == "2+1 " && walk({102, 0, 1}, {102, 0, 1}) == ""); // waits in it
             CHECK(walk({102, 0, 1}, {99, 0, 1}) == "2-0 "); // behind the anchor

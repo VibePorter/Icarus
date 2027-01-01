@@ -220,6 +220,7 @@ void UpdateTriggerVolumes(Instance *player, const Vector3& playerPosition) { // 
 		instance->oldPosition = instance->position;
 		instance->oldRotation = instance->rotation;
 		instance->isNew = false;
+		instance->wasPlaced = false;
 	}
 
 	for (const Report& report : reports) {
