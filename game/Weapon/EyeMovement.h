@@ -9,7 +9,7 @@ struct EyePose {
 	float turn[3] {}; // axis and angle, in the same space
 };
 
-// From the matrix of the bone. `height` is that of the eyes of a player who stands still.
+// From the matrix of the bone. `height` is that of the bone while the player stands still.
 EyePose EYES_FromBone(const cdc::Matrix& bone, float height);
 
 class EyeMovement {

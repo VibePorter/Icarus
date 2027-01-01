@@ -160,7 +160,7 @@ From the installed files:
 * **Pistol**: `weapon_pistol_equip`. Part 0 is the plain pistol. The others are upgrades, silencer, laser and cartridge, and are left out.
 * **Animations** are those of this object, 297 of them, made for the bones of the player. Number 86 is the only complete pose for standing. Drawing (89), shooting (91), putting away (93), resting (94) and reloading (95) only hold movement, which is added to it. The pistol has its own for each: 1 to 4, 260 for a slide that stays back, and 296 for reloading while there are rounds left.
 * **Hand**: the pose places the pistol where bone 149 of the player is, to a thousandth of a unit.
-* **Eyes** are bone 92, at a height of 521.5. The poses for looking straight up and down (874 and 877) turn the pistol around that point.
+* **Eyes** are bone 92, at a height of 521.5 in the animations. The camera is higher ([PLAYER](PLAYER.md)), and the arms go with it. The poses for looking straight up and down (874 and 877) turn the pistol around that point.
 * **Adding** movement as the sum of the stored rotations, as AnimAdditiveNode does, fits these two poses best: the hands are at most 26 units from a plain turn around the eyes, with the two other orders 61 to 103.
 
 Assumed:

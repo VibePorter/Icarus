@@ -41,7 +41,7 @@ namespace {
 
 constexpr float pi = 3.14159265f;
 // Not from retail
-constexpr float bodyHeight = 1.8f * walkMetre, bodyRadius = 0.25f * walkMetre; // of the player, at most up to the eyes and a bit
+constexpr float bodyHeight = 629.f, bodyRadius = 0.25f * walkMetre; // of the player, at most up to the eyes and a bit
 constexpr float aimTolerance = 0.35f; // how far to the side they can shoot
 constexpr uint32_t burstRow = 1; // retail has goals for short, medium and long bursts
 

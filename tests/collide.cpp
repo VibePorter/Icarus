@@ -528,9 +528,9 @@ static void walking() {
         g.run(0.5f);
         CHECK(!g.walker.grounded && near(g.at().z, 5 - 16.3f * 0.125f, 0.02f));
         g.run(0.5f);
-        CHECK(g.walker.grounded && near(g.at(), {}, 1e-3f) && near(g.walker.eyes().z / walkMetre, 1.65f, 0.05f));
+        CHECK(g.walker.grounded && near(g.at(), {}, 1e-3f) && near(g.walker.eyes().z / walkMetre, 1.87f, 0.05f));
         g.run(1);
-        CHECK(near(g.walker.eyes().z / walkMetre, 1.65f, 1e-3f));
+        CHECK(near(g.walker.eyes().z / walkMetre, 1.87f, 1e-3f));
         for (const float frame : {1 / 144.f, 1 / 60.f, 1 / 20.f, 1 / 5.f}) { // as far at each frame rate
             g.place(0, 0, 0);
             g.run(0.2f, 0, 0, false, false, false, frame);
