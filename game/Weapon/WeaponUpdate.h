@@ -11,7 +11,7 @@ namespace dtp { struct WeaponSettings; }
 // game is paused.
 struct WeaponView {
 	cdc::Vector position, forward, right, up;
-	float edge; // tangent of the angle between the middle and the upper edge of the picture
+	float edge; // tangent of the angle between the middle and the side of the picture, 0x761AA0
 	ArmsMovement::Player moves {};
 };
 struct WeaponKeys {
@@ -38,7 +38,7 @@ void WEAPON_GivePistol();
 struct WeaponHud {
 	uint32_t loaded, reserve;
 	bool reloading;
-	float spread; // 1 = from the middle to the upper edge of the picture
+	float spread; // 1 = from the middle to the side of the picture
 	bool shown; // the arms and the weapon were drawn in the last picture
 	bool endless; // the reserve does not count
 };

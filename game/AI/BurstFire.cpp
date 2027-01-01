@@ -50,6 +50,12 @@ uint32_t BurstFire::Update(const dtp::WeaponSettings& settings, uint32_t row, bo
 	return shots;
 }
 
+float PersonSpread(const dtp::WeaponSettings& settings, float fieldOfView, float difficulty) {
+	if (!(fieldOfView > 0.f && fieldOfView < 180.f))
+		return 0.f;
+	return settings.spreadMin * 0.01f * std::tan(fieldOfView * 3.14159265f / 360.f) / (difficulty > 0.f ? difficulty : 1.f);
+}
+
 Vector ShotDirection(const dtp::WeaponSettings& settings, VectorArg from, VectorArg to, float spread, float ring, float within, float angle) {
 	Vector f {to.x - from.x, to.y - from.y, to.z - from.z, 0.f};
 	const float length = std::sqrt(f.x * f.x + f.y * f.y + f.z * f.z);

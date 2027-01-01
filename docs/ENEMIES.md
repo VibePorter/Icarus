@@ -2,7 +2,7 @@
 
 How hostile people see the player, notice them, decide and attack in retail, what of it runs here, and the plan for the rest.
 
-Certainty: **read** means read in the code or data of retail. **Guess** is a guess. **Ours** is an assumption of Icarus that replaces something not read or not built. Nothing here was compared with retail or seen in the running game.
+Certainty: **read** means read in the code or data of retail. **Guess** is a guess. **Ours** is an assumption of Icarus that replaces something not read or not built. The noise of steps, the reaction times, the shape of what they see and the rings of the spread were compared with retail in an emulator ([COMPARE](COMPARE.md)). Nothing else here was, and nothing was seen in the running game.
 
 ## Step 2: hearing (2027-01-01)
 
@@ -14,7 +14,7 @@ Hostile people hear the steps and the shots of the player, become suspicious and
 
 The console says `Enemy 502b: heard steps, suspicious` or `heard a shot, suspicious`.
 
-Checks: test `enemies` (the curve, its reader with malformed data, what hearing does to the state) and `dtp`. The part that joins it to the level was only compiled. **Not run in the game, and not compared with retail.**
+Checks: test `enemies` (the curve, its reader with malformed data, what hearing does to the state) and `dtp`. The part that joins it to the level was only compiled. **Not run in the game.** What was compared with retail is in [COMPARE](COMPARE.md).
 
 Uncertain or ours:
 
@@ -32,12 +32,11 @@ Hostile people shoot bursts at a player in sight. A person of a hostile faction 
 
 The console says which weapon each enemy has, `Enemy 502b: hits the player, health 100.0 -> 86.0`, and `was hit, hostile`.
 
-Checks: test `enemies` (bursts, pauses, reloading, interrupted bursts, long frames, the cone of bullets, hits on a body, broken settings), and new parts of `dtp`, `intro` and `game_values`. **Not run in the game, and not compared with retail.**
+Checks: test `enemies` (bursts, pauses, reloading, interrupted bursts, long frames, the cone of bullets, hits on a body, broken settings), and new parts of `dtp`, `intro` and `game_values`. **Not run in the game.** What was compared with retail is in [COMPARE](COMPARE.md).
 
 Assumptions of ours in these steps:
 
 * Always the second of the five kinds of bursts, which looks like the short one. In retail goals and scripts choose.
-* The spread is a part of the picture. Half its height is taken as 0.5 at a distance of 1, which is about our own field of view.
 * Bullets start at the eyes, and aim at 75 % of the height of the player. The player is an upright cylinder of 0.25 m radius, and all of it counts the same.
 * They only shoot if the player is at most 0.35 rad to the side, was seen in the last look, and nobody stands on the line to them. Retail looks for friends in a wider space.
 * Reloading takes as long as for the player, and ammunition never ends.
@@ -117,7 +116,7 @@ The attack starts at 0x78C7C0 and plays the action Weapon_FireLoop (0x79BF70). 0
 
 * **Weapon**: the intro data has the number of the item in the hands at +0x64, of the grenade at +0x68, and the items at +0x70 and +0x74, 0x2C bytes each (0x66F8F0). A pickup names two objects, one for the player and one for people (0x777040, 0x777020), with settings of their own in the same format. All nine soldiers of the opening level hold the combat rifle 10570 and also have a pistol.
 * **Bursts** (0x7978C0): the settings have five kinds at +0x3C. Each gives the least and most bursts, shots per burst, and seconds between them. 0x78D1E0 waits as long between attacks.
-* **Spread**: as for the player, but divided by the first number of the difficulty.
+* **Spread**: a part of the way from the middle to the side of a picture of 75 degrees (`GlobalPlayerInfo` +0xC90), divided by the first number of the difficulty (0x761AA0).
 
 | Weapon of people | Damage | Between shots | Spread | Range | Magazine | Second kind of burst |
 |---|---|---|---|---|---|---|

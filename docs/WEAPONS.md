@@ -192,14 +192,13 @@ From retail:
 * **Settings** are in `primaryweaponsettings_database.drm`, which is now loaded with the other databases, and read as `dtp::WeaponSettings` (`game/dtp/weaponsettings.h`). The pistol (data 7811) has 10 rounds, 0.4 s between shots, 12 damage of type 1 and a range of 40 m. Damage does not fall off.
 * **Rounds** come from pickup 1532, the pistol is pickup 1531. A new weapon is full (0x74D150) unless the level says how many rounds are in it. When it is empty it reloads by itself (settings 0x18).
 * **Reloading** takes 1.8 s, the length of `wpn_reload`. Its effects give the sounds and their frames.
-* **Spread** (0x74D450, 0x74F0C0, 0x7522C0, 0x761AA0) grows from 1 to 8 percent of the picture with each shot and comes back. A bullet falls into one of seven rings, mostly the inner ones.
+* **Spread** (0x74D450, 0x74F0C0, 0x7522C0, 0x761AA0) grows from 1 to 8 percent of the picture with each shot and comes back. It is measured from the middle to the side of the picture. A bullet falls into one of seven rings, mostly the inner ones.
 * **Parts of the body** (0x6661A0): the object of a person lists the segments of each part (base data 0xA0). The global data (0x49C) has a factor for each part, 2.5 for the head and 1 for the others. The person's own (tune data 0x4DC) are added: 5 more for the head of civilians, 100 for that of guards. Headgear can replace the factor of the head.
 * Resistances and difficulty apply as for all damage ([HEALTH](HEALTH.md)).
 
 Assumed:
 
 * The new rounds are in the weapon when the animation ends. Retail may add them earlier.
-* Spread is measured from the middle to the upper edge of the picture.
 * Part 3 is the head for headgear. Retail looks it up in a table that was not followed.
 * A shot stops at the first thing that also stops a look, so glass and thin walls may differ.
 * The sound of the empty trigger is that of the revolver, which the files of the pistol name.

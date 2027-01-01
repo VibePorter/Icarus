@@ -24,6 +24,10 @@ private:
 	float wait = 0.f; // until the next shot
 };
 
+// The largest distance that a person misses by at a distance of 1. The spread is a part of the way from the middle of a picture
+// to its side, with the field of view of the global data in degrees. Divided by a number of the difficulty. 0x761AA0
+float PersonSpread(const dtp::WeaponSettings& settings, float fieldOfView, float difficulty);
+
 // From one point towards another one. `ring`, `within` and `angle` are from 0 to 1. `spread` is the largest distance
 // from the middle after a way of 1
 cdc::Vector ShotDirection(const dtp::WeaponSettings& settings, cdc::VectorArg from, cdc::VectorArg to, float spread, float ring, float within, float angle);

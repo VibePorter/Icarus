@@ -16,7 +16,9 @@ struct UpgradeInfo {
 
 struct GlobalPlayerInfo {
 	UpgradeInfo *upgradeInfo; // 0
-	char pad4[0xE44];
+	char pad4[0xC8C];
+	float fieldOfView; // C90, horizontal, in degrees
+	char padC94[0x1B4];
 	uint32_t numJensens; // E48
 	uint16_t *jensens; // E4C
 };

@@ -225,6 +225,7 @@ static void check(GlobalPlayerInfo& d, const char* bytes, const char*, bool conv
     const auto source = player()[0].bytes;
     CHECK(!std::memcmp(d.pad4, source.data() + 4, 4) && !std::memcmp(d.pad4 + 8, source.data() + 12, sizeof d.pad4 - 8));
     if (converted) CHECK(!drm::word(d.pad4 + 4));
+    SAME(d, fieldOfView, 0xC90);
     CHECK(d.numJensens == 3 && is(d.jensens, bytes + MODELS + 2));
     CHECK(d.jensens[0] == 11 && d.jensens[1] == 12 && d.jensens[2] == 13);
     CHECK(d.upgradeInfo->numAugmentations == 2);

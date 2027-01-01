@@ -192,7 +192,12 @@ static void spread() {
 
     CHECK(Weapon::SpreadOf(s, .7f, 0, 0) == 0 && near(Weapon::SpreadOf(s, .7f, .5f, 1), .1f));
     CHECK(near(Weapon::SpreadOf(s, .7f, .9f, 0), .6f) && near(Weapon::SpreadOf(s, .7f, 1, 1), .7f)); // the rings between have no weight
-    s.spreadRings[0] = s.spreadRings[6] = 0;
+    for (int i = 1; i < 2000; ++i) { // rings without weight at the end are never hit, whatever the sums lose
+        const float weights[7] {i * .137f, 0, i * .0531f, .7f, 1.f / i, 0, 0};
+        std::copy(weights, weights + 7, s.spreadRings);
+        CHECK(Weapon::SpreadOf(s, 7, .99999994f, 0) <= 4);
+    }
+    std::fill(s.spreadRings, s.spreadRings + 7, 0.f);
     CHECK(std::isfinite(Weapon::SpreadOf(s, .7f, .5f, .5f)));
 }
 

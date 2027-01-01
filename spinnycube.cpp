@@ -2062,7 +2062,7 @@ int spinnyCube(HWND window,
                 static const bool weaponSmoke=std::getenv("ICARUS_WEAPON_SMOKE");
                 const bool armed=!typing&&mouseLook&&!usesKeypad&&!CINEMATIC_GetView()&&!GAME_IsPlayerLocked();
                 const auto axis=[&](int i){return cdc::Vector{viewMatrix.m[0][i],viewMatrix.m[1][i],viewMatrix.m[2][i],0.f};};
-                WEAPON_Update(gameTrackerX.seconds,{camera.cameraPosition,direction,axis(0),axis(1),std::tan(renderViewport.fov*.5f),camera.getMovement()},
+                WEAPON_Update(gameTrackerX.seconds,{camera.cameraPosition,direction,axis(0),axis(1),std::tan(renderViewport.fov*.5f)*renderViewport.aspect,camera.getMovement()},
                     {armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponFire),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponReload),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponHolster),armed&&inputSystem.IsKeyDown(cdc::Input_WeaponFire)});
                 if(weaponSmoke&&icarus::video::active())icarus::video::skip();
                 else if(weaponSmoke&&!videoInput){
@@ -2916,7 +2916,7 @@ int spinnyCube(HWND window,
                 if(weapon.endless)std::snprintf(text,sizeof(text),weapon.reloading?"Reloading  %u":"%u",weapon.loaded);
                 list->AddText({view->WorkPos.x+view->WorkSize.x-30-ImGui::CalcTextSize(text).x,view->WorkPos.y+view->WorkSize.y-50},weapon.loaded?IM_COL32(255,200,90,255):IM_COL32(255,90,60,255),text);
                 if(settings.value("ShowReticle")){
-                    const ImVec2 middle=view->GetCenter();const float gap=3+weapon.spread*view->Size.y*.5f;
+                    const ImVec2 middle=view->GetCenter();const float gap=3+weapon.spread*view->Size.x*.5f;
                     for(const ImVec2 way:{ImVec2{1,0},ImVec2{-1,0},ImVec2{0,1},ImVec2{0,-1}})
                         list->AddLine({middle.x+way.x*gap,middle.y+way.y*gap},{middle.x+way.x*(gap+8),middle.y+way.y*(gap+8)},IM_COL32(255,200,90,220),2);
                 }

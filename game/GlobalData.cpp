@@ -115,7 +115,7 @@ std::unique_ptr<NativeGlobalPlayerInfo> convertGlobalPlayerInfo(const SectionRec
 		return malformed<NativeGlobalPlayerInfo>("GlobalPlayerInfo");
 	{
 		GlobalPlayerInfo& out = native->data;
-		COPY_WORDS(GlobalPlayerInfo, pad4, pad4, 0x04, 0xE48);
+		COPY_WORDS(GlobalPlayerInfo, pad4, padC94, 0x04, 0xE48);
 		out.numJensens = block.raw(0xE48);
 		if (out.numJensens && !array.find(record, jensens, out.numJensens, 2, 2))
 			return malformed<NativeGlobalPlayerInfo>("list of player models");

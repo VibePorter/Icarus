@@ -25,6 +25,7 @@
 #include "game/Actor/MovementUpdate.h"
 #include "game/Actor/PathFollower.h"
 #include "game/dtp/objecttypes/globaldatabase.h"
+#include "game/dtp/objecttypes/globalplayerinfo.h"
 #include "game/GameState.h"
 #include "game/Weapon/WeaponKinds.h"
 #include "game/Weapon/WeaponUpdate.h"
@@ -34,6 +35,7 @@
 using namespace cdc;
 
 extern GlobalDatabase *globalDatabase;
+extern GlobalPlayerInfo *globalPlayerInfo;
 
 namespace {
 
@@ -42,7 +44,6 @@ constexpr float pi = 3.14159265f;
 constexpr float bodyHeight = 1.8f * walkMetre, bodyRadius = 0.25f * walkMetre; // of the player, at most up to the eyes and a bit
 constexpr float aimTolerance = 0.35f; // how far to the side they can shoot
 constexpr uint32_t burstRow = 1; // retail has goals for short, medium and long bursts
-constexpr float pictureEdge = 0.5f; // the spread is a part of the picture of the player, which is about this high at 1
 
 struct Enemy {
 	Awareness mind;
@@ -172,8 +173,7 @@ void playShot(Enemy& enemy, VectorArg at) {
 }
 
 void shoot(const Instance& person, Instance& player, const dtp::WeaponSettings& settings, VectorArg from, VectorArg feet, VectorArg eyes) {
-	const float divisor = HealthSystem::difficulty.unknown0 > 0.f ? HealthSystem::difficulty.unknown0 : 1.f;
-	const float spread = settings.spreadMin * 0.01f * pictureEdge / divisor;
+	const float spread = PersonSpread(settings, globalPlayerInfo ? globalPlayerInfo->fieldOfView : 75.f, HealthSystem::difficulty.unknown0);
 	const Vector chest = feet + (eyes + -feet) * 0.75f;
 	const uint32_t ignored[] {uint32_t(person.introUniqueID), uint32_t(player.introUniqueID)};
 	for (uint32_t i = 0; i < std::clamp(settings.bullets, 1u, 32u); i++) {

@@ -39,7 +39,7 @@ struct WeaponSettings {
 	float noise; // F8, how far a shot is heard. 0x752E4A
 	float noiseOther; // FC, the same with something at the weapon that is not known
 	uint32_t pad100[6];
-	float spreadMin; // 118, percent of the way from the middle of the picture to its edge. 0x74D450
+	float spreadMin; // 118, percent of the way from the middle of the picture to its side. 0x74D450
 	float spreadMax; // 11C
 	float spreadShot; // 120, how much each shot adds. 0x74F0C0
 	float spreadMovement[2]; // 124, meaning not checked

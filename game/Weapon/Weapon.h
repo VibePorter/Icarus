@@ -26,7 +26,7 @@ public:
 	uint32_t Loaded() const { return loaded; }
 	bool IsReloading() const { return reloadLeft > 0.f; }
 	bool CanShoot() const { return !IsReloading() && cooldown <= 0.f; }
-	float Spread(const dtp::WeaponSettings& settings) const; // widest, 1 = from the middle to the edge of the picture
+	float Spread(const dtp::WeaponSettings& settings) const; // widest, 1 = from the middle to the side of the picture
 
 	// How far from the middle a bullet goes, for two random numbers from 0 to 1. 0x761AA0
 	static float SpreadOf(const dtp::WeaponSettings& settings, float spread, float ring, float within);

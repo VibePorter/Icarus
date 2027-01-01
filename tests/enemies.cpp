@@ -177,7 +177,10 @@ static void bursts() {
 }
 
 static void directions() {
-    const auto s = rifle();
+    auto s = rifle();
+    s.spreadMin = 10;
+    CHECK(std::fabs(PersonSpread(s, 90, 1) - .1f) < 1e-6f && std::fabs(PersonSpread(s, 90, 2) - .05f) < 1e-6f); // to the side of a picture of 90 degrees
+    CHECK(PersonSpread(s, 90, 0) == PersonSpread(s, 90, 1) && PersonSpread(s, 0, 1) == 0 && PersonSpread(s, NAN, 1) == 0 && PersonSpread(s, 180, 1) == 0);
     const Vector from {0, 0, 10, 0}, to {0, -50, 10, 0};
     Vector d = ShotDirection(s, from, to, .1f, 0, 0, 0);
     CHECK(d.x == 0 && d.y == -1 && d.z == 0);

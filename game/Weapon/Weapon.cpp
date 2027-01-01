@@ -51,8 +51,9 @@ float Weapon::SpreadOf(const dtp::WeaponSettings& settings, float spread, float 
 	float sum = 0.f;
 	for (float weight : settings.spreadRings)
 		sum += weight;
-	uint32_t i = 0;
-	for (float left = ring * sum; i < numRings - 1 && (left -= settings.spreadRings[i]) > 0.f;)
-		i++;
+	const float pick = ring * sum;
+	uint32_t i = 0; // adds up in the same way as the sum, or the last ring could be hit without having a weight
+	for (float total = settings.spreadRings[0]; i < numRings - 1 && total < pick;)
+		total += settings.spreadRings[++i];
 	return (float(i) + within) * spread / numRings;
 }

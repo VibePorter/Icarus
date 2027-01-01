@@ -2,7 +2,7 @@
 
 ## When and how
 
-This is step 4 of the workflow in [AGENTS.md](../AGENTS.md). A run of all functions takes about 25 seconds. The work is in connecting a function once.
+This is step 4 of the workflow in [AGENTS.md](../AGENTS.md). A run of all functions takes about a minute. The work is in connecting a function once.
 
 It fits calculations with clear inputs and results. It does not fit code that needs the running engine (levels, collision, sound output, rendering), or behavior that is our own design. Those need the game.
 
@@ -20,14 +20,26 @@ Run all functions again after changing one of them.
 
 ## Waiting for a comparison
 
-These were read in retail and have synthetic tests, but were not compared:
+Nothing at the moment. New calculations that were only read in retail go here, with their addresses.
 
-| Ours | Retail |
-|---|---|
-| `StepNoise::Radius`, its curve | 0x461820 |
-| `dtp::ReactionCurve::Seconds` | 0x64A970 |
-| `SightShape::Contains` | 0x648CC0 |
-| The rings in `Weapon::SpreadOf` | 0x761AA0 |
+## Four functions for enemies and weapons (2027-01-01)
+
+Same tool and same method as below: 100000 inputs each for x64 and Win32, three seeds, a quarter of them also with the x87 in 24-bit mode. A mistake put into each of ours on purpose was noticed.
+
+| Function | Retail | Result |
+|---|---|---|
+| `StepNoise::Radius` | 0x461820 | Same, nothing changed |
+| `dtp::ReactionCurve::Seconds` | 0x64A970 | Same, nothing changed. Inputs at a step of the curve can fall to either side |
+| `SightShape::Contains` | 0x648CC0 and 0x648420 | Same, nothing changed. About 1 of 10000 points is nearer to a side than retail can round. Shapes had 0.03 to 8 times their range as width and height, as retail gets coarse beyond that |
+| `Weapon::SpreadOf` | 0x761AA0 | Same, after a fix. The random numbers come from the input |
+
+Fixed, the first two with a synthetic test:
+
+* If the outer rings have no weight, about 1 of 3000 random inputs still hit the outermost one, as ours subtracted and lost digits. Retail adds up. The test fails without the fix.
+* The spread of people used an assumed width of the picture, 0.5 at a distance of 1. Retail takes the tangent of half the horizontal field of view in `GlobalPlayerInfo` (+0xC90, 75 degrees), which is 0.77. They were about 1.5 times too accurate.
+* The spread of the player went to the upper edge of the picture. Retail multiplies with the aspect ratio (0x617E00), so it goes to the side, 1.78 times as far at 16:9. That the angle it uses is the vertical one was read in 0x6A15C0 and 0x6A04B0. The four lines around the reticle follow.
+
+The last two are in what surrounds the rings. They were **read in the code**, as the tool replaces the field of view. So were the callers: the halved widths (0x649140), the squared distance (0x64B590), and the speed and radius of steps (0x781E50).
 
 ## Four functions (2027-01-01)
 
