@@ -1,0 +1,5 @@
+workspace.txt
+__pycache__/
+*.pkl
+*.exe
+ghidra-export/

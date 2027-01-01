@@ -1,0 +1,908 @@
+address	level	what	name	bytes	places	library	note
+45d770	read	named in our source	FUN_0045d770	21	cdcAnim/AnimGraph.cpp:41 cdcAnim/AnimGraphRun.cpp:164 docs/ANIMATION.md:213		// and unset ones are zero (0x45D770). Numbers from 0x86 come from elsewhere (0x45D8C0).
+45d890	read	named in our source	FUN_0045d890	42	game/Animation/AnimNodes/AnimAdditiveLookAtNode.h:36		// The weight of a bone in a set, 0x45D890. Null is the set of all bones.
+45d8c0	read	named in our source	FUN_0045d8c0	184	cdcAnim/AnimGraph.cpp:41 cdcAnim/AnimGraphRun.h:70		// and unset ones are zero (0x45D770). Numbers from 0x86 come from elsewhere (0x45D8C0).
+45d980	read	named in our source	FUN_0045d980	32	cdcAnim/AnimGraph.h:47		// A bone set of an object, null for all bones: for number 0xFFFF and if the object has no such set. 0x45D980
+45d9a0	read	named in our source	FUN_0045d9a0	95	cdcAnim/AnimGraphRun.cpp:95 docs/ANIMATION.md:111		// 0x45D9A0. Includes the triggers that are sent meanwhile, but no more than fit in the queue.
+45da90	read	only in docs	FUN_0045da90	56	docs/ANIMATION.md:241		* Settings of nodes are offsets into the `ext` block of the graph that is running, so objects that share a graph can differ (0x45DA90).
+45ded0	read	named in our source	FUN_0045ded0	216	cdcAnim/AnimComponentV2.h:64 cdcAnim/AnimGraphRun.h:83 docs/ANIMATION.md:111		// Sends a trigger to the animation graph. Whether that took a transition, 0x45DED0
+45e8a0	read	named in our source	FUN_0045e8a0	497	cdcAnim/AnimGraphRun.cpp:104 docs/ANIMATION.md:108		// 0x45E8A0. The step ends early where an animation or a blend does, so that the transition which
+45ec30	read	named in our source	FUN_0045ec30	278	cdcAnim/FaceFx.h:73 cdcAnim/FaceFx.h:70 docs/ANIMATION.md:28 docs/SCRIPTS.md:454		// be scaled. `segments` are those of the model. 0x45EC30
+45f390	read	only in docs	FUN_0045f390	157	docs/ANIMATION.md:242		* An AutoHosted node runs one of the hosted graphs of the object. Its number is a byte in that block (0x45F390).
+460580	read	named in our source	cdc::AnimExitStateNode::vf1	29	cdcAnim/AnimStateGraph.cpp:176 docs/ANIMATION.md:109		if (exits) // 0x460580
+460e60	read	has a counterpart	AnimStateGraph::Node	626	cdcAnim/AnimStateGraph.cpp:43 docs/ANIMATION.md:109 docs/ANIMATION.md:238		IAnimGraphNode *AnimStateGraph::Node(uint32_t index) { // 0x460E60
+4615d0	read	has a counterpart	AnimInterpNode::GetNextSyncPoint	199	cdcAnim/AnimInterpNode.cpp:26		float AnimInterpNode::GetNextSyncPoint(AnimSyncInfoData *sync) { // 0x4615D0
+4616a0	read	has a counterpart	AnimInterpNode::GetSyncInfo	13	cdcAnim/AnimInterpNode.cpp:31		void AnimInterpNode::GetSyncInfo(AnimSyncInfoData *sync, float *elapsedOut, float *durationOut) { // 0x4616A0
+4616b0	read	has a counterpart	AnimInterpNode::Update	136	cdcAnim/AnimInterpNode.cpp:36 docs/ANIMATION.md:113		void AnimInterpNode::Update(AnimUpdateData *data) { // 0x4616B0
+461820	compared	named in our source	FUN_00461820	180	cdcAnim/AnimInterpNode.cpp:53 game/AI/Awareness.h:27 docs/ANIMATION.md:113 docs/COMPARE.md:31		// TODO: transitions can name a curve, which is in the global data (0x461820)
+4618e0	read	has a counterpart	AnimInterpNode::PrePhysics	1481	cdcAnim/AnimInterpNode.cpp:45		void AnimInterpNode::PrePhysics(AnimContextData *data) { // 0x4618E0
+462190	read	has a counterpart	AnimPipelineNode::TriggerTransition	73	cdcAnim/AnimPipelineNode.cpp:53 docs/ANIMATION.md:111		bool AnimPipelineNode::TriggerTransition(Instance *instance, int16_t trigger) { // 0x462190
+462df0	read	named in our source	FUN_00462df0	588	cdcAnim/AnimNodes/AnimGraphFragmentNode.cpp:145		else if (!data->pose->clearedByFragment) // 0x462DF0
+4641b0	read	has a counterpart	AnimStateGraph::EndBlend	242	cdcAnim/AnimStateGraph.cpp:208		void AnimStateGraph::EndBlend() { // 0x4641B0
+4642e0	read	named in our source	FUN_004642e0	18	cdcAnim/AnimGraphRun.cpp:425 docs/ANIMATION.md:132		// These do nothing as long as the value of another input is zero, which is the default (0x4642E0).
+464300	read	has a counterpart	AnimStateGraph::Deactivate	162	cdcAnim/AnimStateGraph.cpp:239		void AnimStateGraph::Deactivate(Instance*) { // 0x464300
+4644a0	read	has a counterpart	AnimStateGraph::Update	56	cdcAnim/AnimStateGraph.cpp:260		void AnimStateGraph::Update(AnimUpdateData *data) { // 0x4644A0
+4645e0	read	named in our source	FUN_004645e0	1529	cdcAnim/AnimStateGraph.cpp:111 cdcAnim/AnimStateGraph.h:10 docs/ANIMATION.md:109 docs/ANIMATION.md:113		// 0x4645E0. Passes transient states, which can also lead on by a trigger of their own. The first
+464ca0	read	has a counterpart	AnimStateGraph::TriggerTransition	91	cdcAnim/AnimStateGraph.cpp:274 docs/ANIMATION.md:111		bool AnimStateGraph::TriggerTransition(Instance *instance, int16_t trigger) { // 0x464CA0
+4650b0	read	has a counterpart	AnimStateGraph::GetNextSyncPoint	102	cdcAnim/AnimStateGraph.cpp:247 docs/ANIMATION.md:112		float AnimStateGraph::GetNextSyncPoint(AnimSyncInfoData *sync) { // 0x4650B0
+465120	read	has a counterpart	AnimStateGraph::GetSyncInfo	87	cdcAnim/AnimStateGraph.cpp:254		void AnimStateGraph::GetSyncInfo(AnimSyncInfoData *sync, float *elapsedOut, float *durationOut) { // 0x465120
+4651f0	read	has a counterpart	AnimStateGraph::Activate	209	cdcAnim/AnimStateGraph.cpp:221		void AnimStateGraph::Activate(Instance*, float at) { // 0x4651F0
+465320	read	has a counterpart	AnimGraphRun::Compare	155	cdcAnim/AnimGraphRun.h:109 cdcAnim/AnimGraph.cpp:55 docs/ANIMATION.md:110		static bool Compare(float value, uint32_t comparison, float with); // 0x465320
+4653d0	read	has a counterpart	AnimStateGraph::Matches	631	cdcAnim/AnimStateGraph.cpp:88 cdcAnim/AnimGraph.cpp:40 cdcAnim/AnimGraphRun.cpp:164 docs/ANIMATION.md:110		bool AnimStateGraph::Matches(const Graph::Edge& edge, int16_t trigger) { // 0x4653D0
+465930	read	only in docs	FUN_00465930	335	docs/GAMEPLAY.md:139		The player then rode down by hand. The buttons flew towards the player when used and came back. Their model has a single bone, and in such a model every bone of an animation is that one (0x4659B4, ret
+466480	compared	has a counterpart	logarithm	224	cdcAnim/FaceFx.cpp:116 docs/ANIMATION.md:23 docs/COMPARE.md:51		Vector logarithm(const FaceQuat& q) { // 0x466480
+4665a0	read	named in our source	FUN_004665a0	633	cdcAnim/FaceFx.cpp:267 cdcAnim/FaceFx.h:67 docs/ANIMATION.md:22 docs/COMPARE.md:60		// Retail turns the sign around first (0x4665A0). Rotations of the shipped faces have a negative w, so this is the short way
+466a80	read	named in our source	FUN_00466a80	2279	cdcAnim/FaceFx.h:65 docs/ANIMATION.md:22		// What the actor looks like with these values of its nodes. 0x466A80
+468480	read	has a counterpart	readFace	96	cdcResource/CharacterData.cpp:7		bool readFace(const SectionRecord& record, uintptr_t base, FaceActor& out) { // 0x468480
+46e1e0	read	named in our source	cdc::AnimFaceFxNode::vf6	727	cdcAnim/AnimNodes/AnimFaceFxNode.h:10 docs/ANIMATION.md:25		// Puts what the face of the instance speaks over a pose. 0x46E1E0
+46e620	read	only in docs	FUN_0046e620	159	docs/ANIMATION.md:243		* A Fragment node reads a pair of 16-bit numbers from it: mode 0 is an entry of the animation list of the object, 1 of its second list, 2 a weighted random set (0x46E620, 0x46E6C0).
+46e6c0	read	named in our source	FUN_0046e6c0	366	cdcAnim/AnimNodes/AnimGraphFragmentNode.cpp:15 eventually_generated/cdc/dtp/animgamedata.h:9 docs/ANIMATION.md:114 docs/ANIMATION.md:243		// 0x46E6C0. The weights do not have to have a sum of 1.
+46e8e0	read	only in docs	FUN_0046e8e0	337	docs/ANIMATION.md:240		* Each node type registers a factory at startup, for example Fragment (0x46E8E0) and AutoHosted (0x7672B0).
+46f350	read	has a counterpart	AnimGraphFragmentNode::Activate	161	cdcAnim/AnimNodes/AnimGraphFragmentNode.cpp:95 docs/ANIMATION.md:114		void AnimGraphFragmentNode::Activate(Instance*, float time) { // 0x46F350
+46f800	read	has a counterpart	AnimGraphFragmentNode::Update	1096	cdcAnim/AnimNodes/AnimGraphFragmentNode.cpp:118 docs/ANIMATION.md:114		void AnimGraphFragmentNode::Update(AnimUpdateData *data) { // 0x46F800
+471610	read	named in our source	cdc::AnimMirrorNode::vf6	355	cdcAnim/AnimGraphRun.cpp:426 docs/ANIMATION.md:132		// Mostly the game sets it, for walking and cover. Nothing does here. 0x471610, 0x471ED0
+471ed0	read	named in our source	cdc::AnimOverlayNode::vf6	856	cdcAnim/AnimGraphRun.cpp:426 docs/ANIMATION.md:132		// Mostly the game sets it, for walking and cover. Nothing does here. 0x471610, 0x471ED0
+47c820	read	has a counterpart	Cinematics::IsPlaying	24	game/Cinematic.h:53		bool IsPlaying(CinematicId id) const; // 0x47C820
+47cf80	read	named in our source	FUN_0047cf80	36	game/Cinematic.h:45		// Tells that it is skipped. It ends one update later, so that a graph with steps for both takes those for the skip. 0x47CF80
+47cfc0	read	named in our source	FUN_0047cfc0	387	game/CinematicStream.cpp:404		// 0x47CFC0, the camera jumps to the next frame. TODO: retail can also find jumps by their size
+47d300	read	named in our source	FUN_0047d300	55	game/CinematicUpdate.cpp:654		for (auto& p : playing) { // the last one with a camera wins, 0x47D300
+47d760	read	named in our source	FUN_0047d760	279	game/CinematicStream.cpp:300		// 0x47D760
+47dc60	read	has a counterpart	Body::MapBones	390	game/CinematicUpdate.cpp:84 game/CinematicStream.cpp:439		void MapBones(dtp::Model *to) { // 0x47DC60
+47dec0	read	named in our source	FUN_0047dec0	3383	game/CinematicStream.cpp:316 docs/SCRIPTS.md:442		// 0x47DEC0. TODO: the last four channels of a bone, which characters of retail use for something else
+47ec00	read	named in our source	FUN_0047ec00	1302	game/CinematicStream.cpp:398		for (const Camera& camera : cameras) // 0x47EC00
+47f8b0	read	has a counterpart	Playing::Release	1203	game/CinematicUpdate.cpp:471 game/CinematicStream.cpp:369		void Release(const Body& body) { // 0x47F8B0
+47fe10	read	named in our source	FUN_0047fe10	822	game/CinematicUpdate.cpp:396		// Finds everybody, and adds those that the level does not have yet. 0x47FE10
+4801d0	read	has a counterpart	CinematicView::VerticalFov	5	game/CinematicStream.cpp:117		float CinematicView::VerticalFov(float aspect) const { // 0x4801D0
+4802c0	read	has a counterpart	Cinematics::Stop	168	game/Cinematic.cpp:39		void Cinematics::Stop(CinematicId id) { // 0x4802C0
+480370	read	has a counterpart	CinematicStream::Describe	3260	game/CinematicStream.cpp:171 game/CinematicStream.h:7		bool CinematicStream::Describe(const char *data, uint32_t bytes, uint32_t& end) { // 0x480370
+481040	read	has a counterpart	Cinematics::Release	51	game/Cinematic.h:48		void Release(CinematicId id, uint32_t instance) { if (Find(id)) host.Release(id, instance); } // 0x481040
+481180	read	has a counterpart	CinematicStream::Decode	1616	game/CinematicStream.cpp:250 game/Cinematic.h:6 game/CinematicStream.h:7 game/CinematicStream.cpp:297		bool CinematicStream::Decode(const char *data, uint32_t bytes) { // 0x481180
+481820	read	has a counterpart	Playing::Id	17	game/CinematicUpdate.cpp:239		int32_t Id(int32_t index) const { // 0x481820
+489290	read	has a counterpart	InstanceMarkers::Add	144	cdcWorld/InstanceMarkers.cpp:27		uint32_t InstanceMarkers::Add(dtp::Model *model, uint32_t modelIndex, HMarker marker) { // 0x489290
+4899d0	read	named in our source	FUN_004899d0	1130	cdcWorld/InstanceMarkers.cpp:43		for (uint32_t i = 0; i < numModels; i++) { // 0x4899D0
+48e3c0	read	named in our source	FUN_0048e3c0	548	cdcWorld/CollisionWorld.cpp:93 cdcWorld/InstanceMarkers.cpp:5		if (!segment.hInfo || (segment.flags & 8)) // 0x48E3C0
+48e740	read	has a counterpart	InstanceMarkers::Find	27	cdcWorld/InstanceMarkers.cpp:21		uint32_t InstanceMarkers::Find(dtp::Model *model, uint32_t id) { // 0x48E740
+48f920	compared	has a counterpart	lineHitsTriangle	474	cdcCollide/Collide.cpp:79 cdcCollide/Collide.h:8 docs/COMPARE.md:50		bool lineHitsTriangle(VectorArg from, VectorArg delta, const Vector (&v)[3], CollideHit& hit) { // 0x48F920
+495280	read	named in our source	FUN_00495280	325	game/script/game/NsTriggerVolume.cpp:107		for (uint32_t i = 0; i < 3; i++) // 0x495280
+499b80	read	named in our source	FUN_00499b80	1678	cdcCollide/Collide.h:7		// Questions about collision geometry, without engine dependencies. Lines follow retail (0x499B80,
+4a9450	read	named in our source	FUN_004a9450	1277	cdcWorld/CollisionData.cpp:24		// Nodes of a geometry, see 0x4A9450: two pointers, the kind, the number of words behind the header, a
+4b6e20	read	named in our source	FUN_004b6e20	337	cdcWorld/StreamUnit.h:33 docs/PLAYER.md:89		float origin[4]; // 40, place of the collision meshes. Retail can move a loaded level to another one (0x4B6E20)
+4b9cb0	read	only in docs	FUN_004b9cb0	190	docs/GAMEPLAY.md:139		The player then rode down by hand. The buttons flew towards the player when used and came back. Their model has a single bone, and in such a model every bone of an animation is that one (0x4659B4, ret
+4c08d0	read	only in docs	FUN_004c08d0	972	docs/GAMEPLAY.md:139		The player then rode down by hand. The buttons flew towards the player when used and came back. Their model has a single bone, and in such a model every bone of an animation is that one (0x4659B4, ret
+4c51d0	read	named in our source	FUN_004c51d0	4069	cdcCollide/Walk.h:7		// own, as retail moves the player by scripts, animations and a general contact solver (0x4C51D0).
+4c6fd0	read	named in our source	FUN_004c6fd0	801	cdcWorld/CollisionWorld.cpp:74		const bool hides = flags & 0x40; // 0x4C6FD0
+4c95f0	read	named in our source	MultibodyClient::vf24	608	cdcWorld/CollisionWorld.h:7		// people. Retail asks its scene, see 0x4C95F0.
+4c99a0	read	named in our source	MultibodyClient::vf10	149	cdcWorld/CollisionWorld.cpp:67		void placeShapes(Instance *instance) { // see 0x4C9A40 and 0x4C99A0
+4c9a40	read	named in our source	MultibodyClient::vf28	1469	cdcWorld/CollisionWorld.cpp:64 cdcWorld/CollisionWorld.cpp:67		// that only lines hit, and 0x4C9A40 leaves these spheres out.
+4cdaa0	read	named in our source	FUN_004cdaa0	111	game/CinematicStream.cpp:61		m.m[column][row] = rows[row][column] * scale[row]; // 0x4CDAA0, after the rotation
+4ce6a0	read	has a counterpart	Quaternion	296	game/CinematicStream.cpp:67 cdcWorld/CollisionData.cpp:63 docs/SCRIPTS.md:449		void Quaternion(const float *euler, float *q) { // 0x4CE6A0, about x first, then y, then z
+4cf750	read	has a counterpart	Slerp	429	game/CinematicStream.cpp:77		void Slerp(const float *a, const float *b, float t, float *q) { // 0x4CF750
+4d2030	read	named in our source	FUN_004d2030	257	game/CinematicStream.cpp:208 game/CinematicStream.cpp:291 docs/SCRIPTS.md:442		// In the file they lead from the bone to the model. 0x4D2030, which also takes out a scale. No file has one
+4d4380	read	only in docs	NsCoreBase::vf4	81	docs/SCRIPTS.md:186		`game/script/game/NtClock.cpp` has the script type `clock` of `game/script/core/core` with all nine functions: start, stop, pause, go on, whether it runs, its time, its limit, a new limit, and whether
+4d45c0	read	has a counterpart	NtClock_ScriptType::AttachValue	18	game/script/game/NtClock.cpp:127		void AttachValue(void *value, ScriptObject *owner) override { // 0x4D45C0
+4d45e0	read	has a counterpart	start	29	game/script/game/NtClock.cpp:66		void start(void *value, int32_t, DataValue*, void*) { // 0x4D45E0, from zero unless it runs
+4d4600	read	named in our source	script_clock::native01_stop	10	game/script/game/NtClock.cpp:75		void stop(void *value, int32_t, DataValue*, void*) { clockOf(value).state = Clock::STOPPED; } // 0x4D4600
+4d4610	read	named in our source	script_clock::native02_change_Clock_RUNNING_Clock_PAUSED	16	game/script/game/NtClock.cpp:77		template<Clock::State from, Clock::State to> void change(void *value, int32_t, DataValue*, void*) { // 0x4D4610, 0x4D4620
+4d4620	read	named in our source	script_clock::native03_change_Clock_PAUSED_Clock_RUNNING	16	game/script/game/NtClock.cpp:77		template<Clock::State from, Clock::State to> void change(void *value, int32_t, DataValue*, void*) { // 0x4D4610, 0x4D4620
+4d4630	read	has a counterpart	isRunning	14	game/script/game/NtClock.cpp:82		void isRunning(void *value, int32_t, DataValue*, void *result) { // 0x4D4630
+4d4640	read	has a counterpart	getTime	6	game/script/game/NtClock.cpp:86		void getTime(void *value, int32_t, DataValue*, void *result) { memcpy(result, &clockOf(value).time, 4); } // 0x4D4640
+4d4650	read	has a counterpart	getLimit	6	game/script/game/NtClock.cpp:87		void getLimit(void *value, int32_t, DataValue*, void *result) { memcpy(result, &clockOf(value).limit, 4); } // 0x4D4650
+4d4660	read	has a counterpart	setLimit	18	game/script/game/NtClock.cpp:89		void setLimit(void *value, int32_t, DataValue *args, void*) { // 0x4D4660
+4d4680	read	has a counterpart	Clock::vtable_or_ctor	168	game/script/game/NtClock.cpp:17		struct Clock { // 0x4D4680
+4d47a0	read	has a counterpart	Clock::update	220	game/script/game/NtClock.cpp:46		void Clock::update(float seconds) { // 0x4D47A0
+4d4880	read	named in our source	FUN_004d4880	127	game/script/game/NtClock.cpp:117		void InitValue(void *value, const void *record) override { // 0x4D4880, 0x4D4900
+4d4900	read	named in our source	FUN_004d4900	51	game/script/game/NtClock.cpp:117 docs/SCRIPTS.md:186		void InitValue(void *value, const void *record) override { // 0x4D4880, 0x4D4900
+4d4fb0	read	named in our source	FUN_004d4fb0	12	game/script/game/NativeMethods.cpp:136		GCAssign<GCObject>(*static_cast<GCObject**>(result), GAME_GetGlobals()); // 0x4D4FB0
+4d5010	read	named in our source	script_gamebase::native05	18	game/script/game/NativeMethods.cpp:240		{"gamebase", 5, skipped<"function 5 of the game">}, // 0x4D5010, sends message 0x1D1
+4d5180	read	has a counterpart	anchorPosition	102	game/script/game/GameValues.cpp:43		static void anchorPosition(void *value, int32_t, DataValue*, void *result) { // 0x4D5180
+4d5370	read	has a counterpart	instanceAnchor	69	game/script/game/GameValues.cpp:156		static void instanceAnchor(void *self, int32_t, DataValue*, void *result) { // 0x4D5370
+4d53c0	read	has a counterpart	instanceSegmentAnchor	74	game/script/game/GameValues.cpp:160		static void instanceSegmentAnchor(void *self, int32_t, DataValue *args, void *result) { // 0x4D53C0
+4d5410	read	has a counterpart	instanceModelMarkerAnchor	67	game/script/game/GameValues.cpp:168		static void instanceModelMarkerAnchor(void *self, int32_t, DataValue *args, void *result) { // 0x4D5410
+4d5460	read	named in our source	script_instance::native11_instanceRemove	58	game/script/game/GameValues.cpp:189 docs/SCRIPTS.md:119		// to the object if a flag says so. 0x4D5460
+4d54a0	read	has a counterpart	instanceReference	32	game/script/game/GameValues.cpp:173		static void instanceReference(void *self, int32_t, DataValue*, void *result) { // 0x4D54A0, an instanceref
+4d5670	read	has a counterpart	instanceSetVisible	198	game/script/game/GameValues.cpp:178		static void instanceSetVisible(void *self, int32_t, DataValue *args, void*) { // 0x4D5670, also for collisions
+4d5740	read	named in our source	FUN_004d5740	62	game/script/game/GameValues.cpp:203		type.InitFunction(5, [](void*, int32_t, DataValue*, void*) {}); // 0x4D5740 only makes a name for debugging
+4d58d0	read	has a counterpart	instanceTriggerAnimation	57	game/script/game/GameValues.cpp:145 cdcAnim/AnimTransition.h:9 docs/ANIMATION.md:118		static void instanceTriggerAnimation(void *self, int32_t, DataValue *args, void *result) { // 0x4D58D0
+4d6650	read	has a counterpart	preload	13	game/script/game/NsScenario.cpp:24		static void preload(void *self, int32_t, DataValue*, void*) { // 0x4D6650
+4d6660	read	has a counterpart	start	36	game/script/game/NsScenario.cpp:29		static void start(void *self, int32_t, DataValue*, void*) { // 0x4D6660
+4d6690	read	has a counterpart	stop	41	game/script/game/NsScenario.cpp:40		static void stop(void *self, int32_t, DataValue *args, void*) { stop(scenarioOf(self), args[0].int8Value); } // 0x4D6690
+4d66c0	read	has a counterpart	isActive	14	game/script/game/NsScenario.cpp:44		static void isActive(void *self, int32_t, DataValue*, void *result) { // 0x4D66C0
+4d68c0	read	has a counterpart	track	47	game/script/game/NsTriggerVolume.cpp:75		void track(void *self, int32_t, DataValue *args, void*) { // 0x4D68C0
+4d7070	read	named in our source	FUN_004d7070	81	game/script/game/NsUberObjectBase.cpp:40 docs/SCRIPTS.md:201		// An anchor at a marker of a section. 0x4D7070
+4d70e0	read	named in our source	script_uberobjectbase::native00_testQuery	234	game/script/game/NsUberObjectBase.cpp:19		// Whether a query of the object holds, for example that a door is open. 0x4D70E0
+4d71d0	read	named in our source	script_uberobjectbase::native01_sendCommand	180	game/script/game/NsUberObjectBase.cpp:30		// Sends an event to the object, for example to open a door. 0x4D71D0
+4d7640	read	has a counterpart	anchorTo	105	game/script/game/GameValues.cpp:47		static void anchorTo(void *value, int32_t, DataValue *args, void *result) { // 0x4D7640
+4d7f00	read	named in our source	script_cinematic::native12_wait_WaitForCinematic_Started_false	80	game/script/game/NtCinematic.cpp:108		void wait(void *value, int32_t, DataValue *args, void *result) { // 0x4D7F00, 0x4D8180, 0x4D8200, 0x4D7F50
+4d7f50	read	named in our source	script_cinematic::native15_wait_WaitForCinematic_Ended_false	86	game/script/game/NtCinematic.cpp:108		void wait(void *value, int32_t, DataValue *args, void *result) { // 0x4D7F00, 0x4D8180, 0x4D8200, 0x4D7F50
+4d8080	read	has a counterpart	load	67	game/script/game/NtCinematic.cpp:29		void load(void *value, int32_t, DataValue*, void *result) { // 0x4D8080
+4d80d0	read	named in our source	script_cinematic::native02_isThere	32	game/script/game/NtCinematic.cpp:42		void isThere(void *value, int32_t, DataValue*, void *result) { returnBool(result, exists(get(value))); } // 0x4D80D0, 0x4D80F0
+4d80f0	read	named in our source	script_cinematic::native03_isThere	53	game/script/game/NtCinematic.cpp:42		void isThere(void *value, int32_t, DataValue*, void *result) { returnBool(result, exists(get(value))); } // 0x4D80D0, 0x4D80F0
+4d8130	read	has a counterpart	stop	41	game/script/game/NtCinematic.cpp:57		void stop(void *value, int32_t, DataValue*, void*) { // 0x4D8130
+4d8160	read	has a counterpart	Cinematics::Keep	27	game/Cinematic.h:47 game/script/game/NtCinematic.cpp:62		void Keep(CinematicId id) { if (Find(id)) host.Keep(id); } // 0x4D8160
+4d8180	read	named in our source	script_cinematic::native13_wait_WaitForCinematic_After_true	113	game/script/game/NtCinematic.cpp:108		void wait(void *value, int32_t, DataValue *args, void *result) { // 0x4D7F00, 0x4D8180, 0x4D8200, 0x4D7F50
+4d8200	read	named in our source	script_cinematic::native14_wait_WaitForCinematic_BeforeEnd_true	115	game/script/game/NtCinematic.cpp:108		void wait(void *value, int32_t, DataValue *args, void *result) { // 0x4D7F00, 0x4D8180, 0x4D8200, 0x4D7F50
+4d82f0	read	named in our source	NtCineSequence::vf6	397	game/script/game/NtCinematic.cpp:73		// Until a moment of the cinematic, or its end. Gives up if it does not begin after a while. 0x4D82F0
+4d8480	read	has a counterpart	start	65	game/script/game/NtCinematic.cpp:34		void start(void *value, int32_t, DataValue *args, void *result) { // 0x4D8480
+4d84d0	read	has a counterpart	release	69	game/script/game/NtCinematic.cpp:67		void release(void *value, int32_t, DataValue *args, void*) { // 0x4D84F0
+4d8520	read	has a counterpart	isPlaying	36	game/script/game/NtCinematic.cpp:43		void isPlaying(void *value, int32_t, DataValue*, void *result) { returnBool(result, playing(get(value))); } // 0x4D8520
+4d8550	read	has a counterpart	stopPlaying	32	game/script/game/NtCinematic.cpp:52		void stopPlaying(void *value, int32_t, DataValue*, void*) { // 0x4D8550
+4d8750	read	has a counterpart	NtCinematic_ScriptType::InitValue	33	game/script/game/NtCinematic.cpp:138		void InitValue(void *value, const void *record) override { // 0x4D8750, values with the same record are equal
+4d8990	read	named in our source	script_globaleffect::native00_isNotFading	11	game/script/game/NativeMethods.cpp:308		{"globaleffect", 0, isNotFading}, // 0x4D8990
+4d89a0	read	named in our source	script_globaleffect::native01_fadeSeconds_true	23	game/script/game/NativeMethods.cpp:309		{"globaleffect", 1, fadeSeconds<true>}, // 0x4D89A0
+4d89c0	read	named in our source	script_globaleffect::native02_fadeSeconds_false	23	game/script/game/NativeMethods.cpp:310		{"globaleffect", 2, fadeSeconds<false>}, // 0x4D89C0
+4d89e0	read	named in our source	script_globaleffect::native03_fadeSlot	41	game/script/game/NativeMethods.cpp:311		{"globaleffect", 3, fadeSlot}, // 0x4D89E0
+4d8a10	read	named in our source	script_globaleffect::native04_fadeFrames_true	20	game/script/game/NativeMethods.cpp:312		{"globaleffect", 4, fadeFrames<true>}, // 0x4D8A10
+4d8a30	read	named in our source	script_globaleffect::native05_fadeFrames_false	20	game/script/game/NativeMethods.cpp:313		{"globaleffect", 5, fadeFrames<false>}, // 0x4D8A30
+4d8fa0	read	named in our source	FUN_004d8fa0	112	game/script/game/NativeMethods.cpp:139		// Adds the instance if it is not there. Here all are added with their level. 0x4D8FA0
+4d9640	read	named in our source	FUN_004d9640	94	game/script/game/NtSticky.cpp:84		template<class T> void read(void *self, int32_t, DataValue*, void *result) { // 0x4D9710, 0x4D9640, 0x4D96A0
+4d96a0	read	named in our source	FUN_004d96a0	103	game/script/game/NtSticky.cpp:84		template<class T> void read(void *self, int32_t, DataValue*, void *result) { // 0x4D9710, 0x4D9640, 0x4D96A0
+4d9710	read	named in our source	FUN_004d9710	91	game/script/game/NtSticky.cpp:84		template<class T> void read(void *self, int32_t, DataValue*, void *result) { // 0x4D9710, 0x4D9640, 0x4D96A0
+4da410	read	has a counterpart	NtModelMarker_ScriptType::setInstance	180	game/script/game/GameValues.cpp:93		static void setInstance(void *value, int32_t, DataValue *args, void*) { // 0x4DA410
+4da500	read	has a counterpart	NtModelMarker_ScriptType::InitValue	73	game/script/game/GameValues.cpp:125		void InitValue(void *value, const void *record) override { // 0x4DA500
+4de130	read	has a counterpart	NtMusic_ScriptType::equal	31	game/script/game/NtMusic.cpp:26		static void equal(void *value, int32_t, DataValue *args, void *result) { // 0x4DE130
+4de180	read	has a counterpart	NtMusic_ScriptType::play	58	game/script/game/NtMusic.cpp:33		static void play(void *value, int32_t, DataValue *args, void*) { // 0x4DE180, fades the previous song out and this one in
+4de1c0	read	has a counterpart	NtMusic_ScriptType::stop	41	game/script/game/NtMusic.cpp:43		static void stop(void *value, int32_t, DataValue *args, void*) { // 0x4DE1C0, whatever plays in the slot
+4deec0	read	has a counterpart	start	60	game/script/game/NtSound.cpp:54		void start(SoundState& state, const Anchor *anchor) { // 0x4DEEC0
+4df060	read	named in our source	script_playerref::native04_playerWait	61	game/script/game/NativeMethods.cpp:45		// Lets the script wait until there is a player in the level. 0x4DF060
+4df570	read	has a counterpart	ScenarioRefGet	16	game/script/game/NsScenario.cpp:58		void ScenarioRefGet(void *value, int32_t, DataValue*, void *result) { // 0x4DF570
+4df680	read	has a counterpart	NtSound_ScriptType::DestroyValue	166	game/script/game/NtSound.cpp:154		void DestroyValue(void *value) override { // 0x4DF680
+4dfa80	read	named in our source	NtSoundThread::vf4	558	game/script/game/NtSound.cpp:187		void UpdateScriptSounds() { // see 0x4DFA80
+4e03d0	read	named in our source	script_soundgroup::native07	21	game/script/game/NativeMethods.cpp:316		{"soundgroup", 7, skipped<"function 7 of a sound group">}, // 0x4E03D0
+4e1410	read	named in our source	FUN_004e1410	122	game/GameState.h:49		// if its script is not loaded. 0x4E1410
+4e1a70	read	has a counterpart	SCENARIO_LevelLoaded	202	cdcWorld/Scenario.cpp:153		void SCENARIO_LevelLoaded(StreamUnit *level) { // 0x4E1A70
+4e1b40	read	has a counterpart	stopAll	112	game/script/game/NsScenario.cpp:49		static void stopAll(void*, int32_t, DataValue *args, void*) { // 0x4E1B40
+4e1e90	read	has a counterpart	SCENARIO_Destroy	202	cdcWorld/Scenario.cpp:137		void SCENARIO_Destroy() { // 0x4E1E90
+4e2100	read	has a counterpart	SCENARIO_Create	329	cdcWorld/Scenario.cpp:97		void SCENARIO_Create(const std::vector<uint32_t>& ids) { // 0x4E2100
+4e2250	read	has a counterpart	SCENARIO_Update	174	cdcWorld/Scenario.cpp:161		void SCENARIO_Update() { // 0x4E2250
+4e2380	read	has a counterpart	SCENARIO_LoadDatabase	263	cdcWorld/Scenario.cpp:117		bool SCENARIO_LoadDatabase() { // 0x4E2380
+4e2c10	read	has a counterpart	ResetStickyValues	31	game/script/game/NtSticky.cpp:140		void ResetStickyValues() { // 0x4E2C10
+4ed0d0	read	has a counterpart	ObjectComponent::SetProcessFunctions	46	cdcObjects/ObjectComponent.cpp:12		void ObjectComponent::SetProcessFunctions() { // 0x4ED0D0
+4eee40	read	named in our source	UberObjectSection::vf3	373	cdcAnim/AnimComponentV2.cpp:135 cdcAnim/AnimGraphGame.cpp:60 docs/ANIMATION.md:115		else if (game && instance->objectFamilyId == 2) // a section without an animation, 0x4EEE40
+4ef060	read	has a counterpart	UberObjectComposite::PlayAnimation	160	cdcObjects/UberObject.cpp:562 docs/ANIMATION.md:116		void UberObjectComposite::PlayAnimation(uint32_t index, uint32_t animation, bool loop) { // 0x4EF060
+4ef230	read	has a counterpart	UberObjectState::ProcessQueue	58	cdcObjects/UberObjectState.cpp:230		void UberObjectState::ProcessQueue(uint32_t s) { // 0x4EF230
+4efed0	read	has a counterpart	UberObjectState::Holds	435	cdcObjects/UberObjectState.cpp:37		bool UberObjectState::Holds(const Prop::Query *query) const { // 0x4EFED0
+4f0090	read	has a counterpart	UberObjectState::Event	209	cdcObjects/UberObjectState.cpp:331		void UberObjectState::Event(uint32_t index) { // 0x4F0090
+4f0c60	read	has a counterpart	UberObjectState::SetFlag	199	cdcObjects/UberObjectState.cpp:323		void UberObjectState::SetFlag(uint32_t s, uint32_t bit, bool value) { // 0x4F0C60
+4f1c00	read	named in our source	FUN_004f1c00	326	cdcObjects/UberObjectState.cpp:407		const Prop::ConditionalAction *conditional, uint32_t numConditional) // 0x4F1C00
+4f2560	read	has a counterpart	UberObjectState::SendStartEvents	212	cdcObjects/UberObjectState.cpp:343 docs/GAMEPLAY.md:121		void UberObjectState::SendStartEvents(const uint32_t *events, uint32_t count) { // 0x4F25E9
+4f31b0	read	named in our source	FUN_004f31b0	398	cdcObjects/UberObjectState.h:29		// state, 0x4F31B0 starts a transition), including what happens if one leads to another.
+4f3340	read	has a counterpart	UberObjectState::CheckTransitions	116	cdcObjects/UberObjectState.cpp:243		void UberObjectState::CheckTransitions(uint32_t s) { // 0x4F3340
+4f3400	read	has a counterpart	UberObjectState::SendTrigger	138	cdcObjects/UberObjectState.h:45 cdcObjects/UberObjectState.cpp:254		void SendTrigger(uint32_t section, uint32_t trigger); // 0x4F3400
+4f3510	read	has a counterpart	UberObjectState::Process	308	cdcObjects/UberObjectState.cpp:114		void UberObjectState::Process(float seconds) { // 0x4F3510
+4f3c60	read	named in our source	FUN_004f3c60	103	cdcObjects/UberObjectState.cpp:254		// Starts the first transition that waits for this. 0x4F3400, 0x4F3C60 and 0x4F3CD0
+4f3cd0	read	named in our source	FUN_004f3cd0	103	cdcObjects/UberObjectState.cpp:254		// Starts the first transition that waits for this. 0x4F3400, 0x4F3C60 and 0x4F3CD0
+4f3e10	read	named in our source	UberObjectSection::vf4	276	cdcObjects/UberObjectState.h:28		// when they are entered and left. The behavior is that of the 32-bit DXHRDC.exe (0x4F3E10 enters a
+4f4070	read	has a counterpart	UberObjectComposite::Broadcast	64	cdcObjects/UberObject.cpp:428		void UberObjectComposite::Broadcast(uint32_t signal) { // 0x4F4070
+4f4490	read	only in docs	FUN_004f4490	109	docs/SCRIPTS.md:119		* instance 11 removes the instance at the end of the frame (0x4D5460). The sections of an uber object go with it, as in retail (0x4F4490).
+4f4700	read	named in our source	FUN_004f4700	1036	cdcObjects/UberObject.cpp:162 docs/ANIMATION.md:116		child->animComponentV2->SetSectionAnimation(info->animation, info->choosesLoop ? info->loop != 0 : -1); // 0x4F4AA7
+4f51d0	read	has a counterpart	UberObjectComposite::Act	1477	cdcObjects/UberObject.cpp:433		bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action& action) { // 0x4F51D0
+4fb550	read	named in our source	FUN_004fb550	115	cdcWorld/CollisionWorld.cpp:63		// What the rank of a shape means for lines and bodies: 0x4FB550 puts all but the first rank into a group
+5453f0	read	named in our source	FUN_005453f0	229	cdcRender/PCDX11RenderPassCallbacks.cpp:280 docs/WEAPONS.md:98		// Materials can't read what they are drawn into, so they get a copy of what is there so far. 0x5453F0
+5933f0	read	named in our source	FUN_005933f0	16127	game/Weapon/HitParticles.h:9 game/dtp/hiteffect.h:43 docs/WEAPONS.md:58		// Smoke, sparks and splinters where bullets hit. Follows 0x597520 and 0x5933F0, see docs/WEAPONS.md
+597520	read	named in our source	FUN_00597520	6961	game/Weapon/HitParticles.h:9 game/dtp/hiteffect.h:43 docs/WEAPONS.md:58		// Smoke, sparks and splinters where bullets hit. Follows 0x597520 and 0x5933F0, see docs/WEAPONS.md
+59eb10	read	named in our source	FUN_0059eb10	153	game/GameState.h:14 docs/SCRIPTS.md:426		// Makes the picture black or clear again over a time, 0 for at once. Later calls go on from what is seen. 0x59EB10
+59ecd0	read	named in our source	FUN_0059ecd0	333	game/GameState.h:17		void GAME_UpdateFade(float seconds); // once per frame, not while the game is paused. 0x59ECD0
+59ee20	read	only in docs	FUN_0059ee20	1021	docs/SCRIPTS.md:427		* The black layer is drawn over the scene and behind subtitles, menus and videos, and the HUD is not drawn during it. Retail's quad has an alpha of at most 128 (0x59EEDF), which is taken as opaque, be
+5a5680	read	has a counterpart	convertBoneSets	1696	cdcAnim/AnimConvert.cpp:459 eventually_generated/cdc/dtp/npcmovement.h:11 docs/ANIMATION.md:159 docs/ANIMATION.md:201		bool convertBoneSets(const SectionRecord& record, uintptr_t base, uint32_t numBones, BoneSets& out) { // 0x5A5758
+5ac5c0	read	named in our source	FUN_005ac5c0	97	cdcWorld/Scenario.cpp:61		// TODO: retail restores the states of its objects that Stop has saved (0x5AC5C0)
+5b15d0	read	has a counterpart	Scenario::Preload	149	cdcWorld/Scenario.cpp:44		void Scenario::Preload() { // 0x5B15D0
+5b1670	read	has a counterpart	Scenario::Start	228	cdcWorld/Scenario.cpp:53		bool Scenario::Start() { // 0x5B1670
+5b17e0	read	has a counterpart	Scenario::Stop	39	cdcWorld/Scenario.cpp:69		bool Scenario::Stop(bool save) { // 0x5B17E0
+5c4470	read	named in our source	FUN_005c4470	1165	cdcWorld/InstanceDrawable.cpp:191 docs/SCENE_RUNS.md:69		// scene flags (0x60BCBB), and the scene skips what has none (0x5C46B5).
+5ca2f0	read	named in our source	FUN_005ca2f0	998	cdcScene/cdcSceneCookdata.h:34 docs/RENDERER.md:9		CellStreamData *void_terrain_maybe; // 18, null without. Retail draws both like cells (0x5CA3FC)
+5d89c0	read	only in docs	FUN_005d89c0	58	docs/SCRIPTS.md:17		Read in the code: 0x844260 creates the 352 native script types, with the constructors 0x5D8A00 and 0x5D89C0 (package, name). Each sets its functions in `InitType` (slot 3 of the vtable) by calling 0x5
+5d8a00	read	only in docs	FUN_005d8a00	73	docs/SCRIPTS.md:17		Read in the code: 0x844260 creates the 352 native script types, with the constructors 0x5D8A00 and 0x5D89C0 (package, name). Each sets its functions in `InitType` (slot 3 of the vtable) by calling 0x5
+5d8af0	read	only in docs	FUN_005d8af0	51	docs/SCRIPTS.md:17		Read in the code: 0x844260 creates the 352 native script types, with the constructors 0x5D8A00 and 0x5D89C0 (package, name). Each sets its functions in `InitType` (slot 3 of the vtable) by calling 0x5
+5d94d0	read	named in our source	FUN_005d94d0	29	cdcScript/ScriptList.cpp:66		case SIZE: // 0x5d94d0
+5d9530	read	has a counterpart	ScriptList::destroy	51	cdcScript/ScriptList.cpp:26		void ScriptList::destroy(uint32_t first, uint32_t end) { // 0x5d9530
+5d95b0	read	has a counterpart	ScriptList::grow	102	cdcScript/ScriptList.cpp:38		void ScriptList::grow(uint32_t minimum, const DataValue *added) { // 0x5d95b0
+5d9620	read	named in our source	FUN_005d9620	120	cdcScript/ScriptList.cpp:73		case RESIZE: { // 0x5d9620. Retail does not check the size
+5d9720	read	named in our source	FUN_005d9720	30	cdcScript/ScriptList.cpp:85		case REMOVE: { // 0x5d9720, an index outside is ignored
+5d9740	read	named in our source	FUN_005d9740	82	cdcScript/ScriptList.cpp:69		case CLEAR: // 0x5d9740
+5d9800	read	named in our source	FUN_005d9800	100	cdcScript/ScriptList.cpp:97		case PUSH: // 0x5d9800
+5d9870	read	named in our source	FUN_005d9870	38	cdcScript/ScriptList.cpp:106		case POP: // 0x5d9870
+5d9970	read	has a counterpart	ScriptList::MarkChildren	76	cdcScript/ScriptList.cpp:16		void ScriptList::MarkChildren() { // 0x5d9970
+5d99c0	read	named in our source	FUN_005d99c0	107	cdcScript/ScriptList.cpp:8 docs/SCRIPTS.md:238		ScriptList::ScriptList(const ScriptField& list) : // 0x5d99c0
+5d9b00	read	has a counterpart	ScriptList::Assign	119	cdcScript/ScriptList.cpp:54		void ScriptList::Assign(const ScriptList& other) { // 0x5d9b00
+5daa60	read	has a counterpart	ScriptManager::Process	289	cdcScript/ScriptManager.cpp:32		void ScriptManager::Process(float seconds) { // 0x5daa60
+5dd980	read	has a counterpart	ScriptExec::StartState	210	cdcScript/ScriptExec.cpp:350		bool ScriptExec::StartState(ScriptObject *object) { // 0x5dd980
+5dde00	read	named in our source	FUN_005dde00	5650	cdcScript/ScriptExec.h:24 docs/SCRIPTS.md:399		// Behavior that is not obvious from an instruction follows the retail interpreter (0x5dde00).
+5df640	read	has a counterpart	ScriptSequence::Process	567	cdcScript/ScriptExec.cpp:380		void ScriptSequence::Process(float seconds) { // 0x5df640
+5e7120	read	named in our source	cdc::MultiplexStreamImpl::vf0	174	game/Cinematic.cpp:96		// The sound tells the time, and after its end the clock goes on (0x5E7120, 0x5FAE70). Its position
+5e8540	read	named in our source	FUN_005e8540	981	cdcAnim/AnimComponentV2.h:67 docs/ANIMATION.md:24		// Moves the face like the voice. False if there is no face, or if it already speaks (0x5E8540)
+5e8e00	read	has a counterpart	MultiplexStream::CreateCinematicStream	113	cdcSound/MultiplexStream.cpp:91		MultiplexStream *MultiplexStream::CreateCinematicStream( // 0x5E8E00
+5f00e0	compared	has a counterpart	vary	86	cdcSound/SoundPlexAssignment.cpp:7 docs/AUDIO.md:17 docs/COMPARE.md:52		static float vary(float value, float variation) { // 0x5F00E0
+5f29f0	read	named in our source	FUN_005f29f0	417	cdcSound/SoundPlexAssignment.cpp:33		// What is above can change at any time. 0x5F29F0 TODO: pitch, which adds up, and reverb
+5f3970	read	has a counterpart	SoundPlexCollection::StopAll	113	cdcSound/SoundPlex.cpp:225		void SoundPlexCollection::StopAll(dtp::SoundPlex *snd) { // 0x5F3970
+5f4140	read	only in docs	FUN_005f4140	881	docs/AUDIO.md:17		**An Assignment now applies its volume**, with its random variation (0x5F4140, 0x5F00E0). Volumes multiply down the tree, and `SoundOwner::controls` begins with 1. Until now all sounds were played at 
+5f7280	read	named in our source	cdc::SoundPlexStream::vf1	722	cdcSound/SoundPlexStream.cpp:105		// TODO: with 2 in the low byte of dword8 a conversation shows the text in retail (0x5F7400)
+5f8a90	compared	has a counterpart	SoundPlexStitching::FindSwitch	745	cdcSound/SoundPlexStitching.cpp:52 docs/AUDIO.md:7 docs/COMPARE.md:53		SoundPlexStitching::Switch SoundPlexStitching::FindSwitch( // 0x5F8A90
+5fae70	read	named in our source	FUN_005fae70	611	game/Cinematic.cpp:96		// The sound tells the time, and after its end the clock goes on (0x5E7120, 0x5FAE70). Its position
+6010d0	read	only in docs	FUN_006010d0	67	docs/COMPARE.md:52		| `vary`, with the random numbers of 0x6010D0 | 0x5F00E0 | Same, nothing changed |
+601120	read	named in our source	FUN_00601120	38	game/AI/BurstFire.cpp:10		static uint32_t between(uint32_t min, uint32_t max, float random) { // both included, 0x601120
+602e50	read	named in our source	cdc::BaseInstanceAnchor::vf2	124	game/script/game/Anchor.cpp:39		Vector3 Anchor::GetPosition() const { // 0x602E50, 0x6030D0, 0x612A00
+6030d0	read	named in our source	cdc::BaseInstanceBoneAnchor::vf3	126	game/script/game/Anchor.cpp:39		Vector3 Anchor::GetPosition() const { // 0x602E50, 0x6030D0, 0x612A00
+604290	read	named in our source	FUN_00604290	134	cdcSound/CinematicSound.h:9		// retail, whose slots give their voices no 3D controls (0x604290).
+604320	read	named in our source	FUN_00604320	188	game/Cinematic.h:6		// The timing of cinematics, like the 32-bit DXHRDC.exe (slots 0x604320, one that plays 0x481180).
+604450	read	named in our source	FUN_00604450	8	game/CinematicUpdate.cpp:680		// Retail does this from a menu (0x604450). A list of the level (0x15C after its post-processing, 12 bytes each) says for
+604460	read	named in our source	FUN_00604460	321	game/CinematicUpdate.cpp:523		auto& tails = *new std::vector<Tail>; // sounds that are longer than their picture, and end by themselves (0x604460)
+604d70	read	has a counterpart	CinematicCues::Read	369	cdcSound/CinematicCues.cpp:79 game/CinematicUpdate.cpp:329 docs/SCRIPTS.md:447		bool CinematicCues::Read(const SectionRecord& record, uintptr_t address, uint32_t size) { // 0x604D70
+605370	read	only in docs	FUN_00605370	544	docs/WEAPONS.md:16		* **Animations** of `weapon_combatrifle_equip` have the same numbers as those of the pistol, without the one for reloading while rounds are left. Reloading takes 3.16 s and has eleven sounds. Correcti
+606e40	read	has a counterpart	INSTANCE_PlainDeath	117	cdcWorld/InstanceProcess.h:17		void INSTANCE_PlainDeath(Instance*); // 0x606E40
+607240	read	has a counterpart	INSTANCE_AdditionalCollideAll	135	cdcWorld/InstanceProcess.h:14		void INSTANCE_AdditionalCollideAll(GameTracker*); // 0x607240
+607ef0	read	named in our source	FUN_00607ef0	492	cdcWorld/Instance.cpp:133		// TODO: retail sends the instance a message before and after this (0x607ef0)
+608e30	read	has a counterpart	INSTANCE_ProcessAll	641	cdcWorld/InstanceProcess.h:10		void INSTANCE_ProcessAll(GameTracker*); // 0x608E30
+60bcb0	read	named in our source	cdc::InstanceDrawable::vf3	146	cdcWorld/InstanceDrawable.cpp:191 docs/SCENE_RUNS.md:69		// scene flags (0x60BCBB), and the scene skips what has none (0x5C46B5).
+60d5c0	read	named in our source	FUN_0060d5c0	1167	cdcAnim/AnimComponentV2.h:53 docs/GAMEPLAY.md:123		// Animations move all the rest around that point, so none of them moves the point itself. 0x60D5C0
+60dbe0	read	named in our source	FUN_0060dbe0	570	cdcAnim/AnimComponentV2.cpp:305 cdcWorld/InstncG2.cpp:83 game/CinematicUpdate.cpp:453 docs/GAMEPLAY.md:139		// this matrix anew from the place of the instance each time (0x60DCBB). A character stands where
+612a00	read	named in our source	cdc::ModelMarkerAnchor::vf2	202	game/script/game/Anchor.cpp:39		Vector3 Anchor::GetPosition() const { // 0x602E50, 0x6030D0, 0x612A00
+617e00	read	only in docs	FUN_00617e00	7	docs/COMPARE.md:40		* The spread of the player went to the upper edge of the picture. Retail multiplies with the aspect ratio (0x617E00), so it goes to the side, 1.78 times as far at 16:9. That the angle it uses is the v
+61d2c0	read	has a counterpart	ObjectStreamingCallback::SameUnitName	150	cdcWorld/stream.cpp:724		static bool SameUnitName(const char *a, const char *b) { // 0x61D2C0
+61e5a0	read	named in our source	FUN_0061e5a0	249	cdcWorld/stream.cpp:549 cdcWorld/stream.cpp:523		dtp::ADMD *admd = unit.level->admdData; // 0x61E5A0
+61e720	read	has a counterpart	STREAM_IsLoading	153	cdcWorld/stream.cpp:516		bool STREAM_IsLoading() { // 0x61E720
+61ec60	read	has a counterpart	createUnitScript	292	cdcWorld/stream.cpp:322		static void createUnitScript(StreamUnit *unit) { // 0x61ec60
+61f640	read	has a counterpart	STREAM_LoadScenarioUnit	233	cdcWorld/stream.cpp:478		StreamUnit *STREAM_LoadScenarioUnit(const char *name, StreamUnit *parent, uint32_t scenarioId) { // 0x61F640
+624d00	read	has a counterpart	UpdateTriggerVolumes	1467	game/script/game/NsTriggerVolume.cpp:182		void UpdateTriggerVolumes(Instance *player, const Vector3& playerPosition) { // 0x624D00
+62ff60	read	named in our source	FUN_0062ff60	3058	cdcWorld/stream.cpp:82 game/SequencerUpdate.h:16 docs/PLAYER.md:33		// or else at the first (0x630223).
+631190	read	named in our source	FUN_00631190	2098	cdcWorld/InstanceProcess.h:6 docs/GAMEPLAY.md:7		// The parts of a frame in which objects act, in the order of retail (0x631190). Animations are updated
+632610	read	only in docs	FUN_00632610	87	docs/SCRIPTS.md:261		* Values stay when a level is unloaded, so they are there again when it is loaded later. New Game in the menu clears them, as retail does at 0x632610.
+637a60	read	named in our source	AiStateController::FUN_00637a60	196	game/AI/Awareness.cpp:89		// 0x638080, 0x637A60, 0x637BA0 and 0x637DE0, as far as what they ask exists here
+637ba0	read	named in our source	AiStateController::FUN_00637ba0	562	game/AI/Awareness.cpp:89		// 0x638080, 0x637A60, 0x637BA0 and 0x637DE0, as far as what they ask exists here
+637de0	read	named in our source	AiStateController::FUN_00637de0	156	game/AI/Awareness.cpp:89		// 0x638080, 0x637A60, 0x637BA0 and 0x637DE0, as far as what they ask exists here
+637fd0	read	named in our source	AiStateController::FUN_00637fd0	165	game/script/game/AnimConditions.h:8 docs/ANIMATION.md:212		// (0x637FD0), which is not read yet.
+638080	read	named in our source	AiStateController::FUN_00638080	224	game/AI/Awareness.cpp:89		// 0x638080, 0x637A60, 0x637BA0 and 0x637DE0, as far as what they ask exists here
+63a480	read	has a counterpart	readSight	32	cdcResource/CharacterData.cpp:119		bool readSight(const SectionRecord& record, uintptr_t tuneData, SightData& out) { // 0x63A480
+63a4b0	read	has a counterpart	settingsOf	61	game/AI/EnemyUpdate.cpp:77		const dtp::NpcSettings *settingsOf(const Instance& person) { // 0x63A4B0
+641b30	read	only in docs	FUN_00641b30	2944	docs/ENEMIES.md:111		A planner (0x641B30) picks from 113 goals with names, such as Attack, FaceThreat, SeekLostTarget, Investigate, TakeOffensiveCover and Reload. It looks for a chain of actions that makes the symbols of 
+642990	read	named in our source	FUN_00642990	266	game/Actor/LookAtPlayer.h:20 docs/ANIMATION.md:155		// The choice is made once each time the player comes near. 0x642990, 0x673C80
+648230	read	only in docs	SenseManager::FUN_00648230	154	docs/ENEMIES.md:88		0x648230: each move of the player has a noise radius from a curve over speed (0x781E50), none while sneaking with the augmentation or in some stances. The way of the sound counts, not the straight lin
+648310	read	has a counterpart	Awareness::Shape	65	game/AI/Awareness.h:51 docs/ENEMIES.md:84		const SightShape& Shape(const SightData& sight) const; // 0x648310
+648420	read	only in docs	SenseManager::FUN_00648420	125	docs/COMPARE.md:33 docs/ENEMIES.md:76		| `SightShape::Contains` | 0x648CC0 and 0x648420 | Same, nothing changed. About 1 of 10000 points is nearer to a side than retail can round. Shapes had 0.03 to 8 times their range as width and height,
+648cc0	compared	named in our source	FUN_00648cc0	1148	game/AI/Awareness.h:11 docs/COMPARE.md:33 docs/ENEMIES.md:76		// What the eyes cover, 0x648CC0: a pyramid without its tip. Serialized layout
+649140	read	only in docs	SenseManager::vf26	474	docs/COMPARE.md:42		The last two are in what surrounds the rings. They were **read in the code**, as the tool replaces the field of view. So were the callers: the halved widths (0x649140), the squared distance (0x64B590)
+649880	read	named in our source	SenseManager::vf8	89	game/AI/EnemyUpdate.cpp:91 docs/ENEMIES.md:84		// 0x649880: in the shape, and nothing between the eyes and a part of the body. Retail takes three bones
+64a260	read	named in our source	ThreatManager::vf8	110	game/dtp/objecttypes/globaldatabase.h:36		uint32_t kind; // 3 is a friend, 0x64A260
+64a970	compared	has a counterpart	dtp::ReactionCurve::Seconds	240	game/AI/Awareness.cpp:25 eventually_generated/cdc/dtp/lookat.h:41 docs/COMPARE.md:32		float dtp::ReactionCurve::Seconds(float distance) const { // 0x64A970
+64b590	read	only in docs	FUN_0064b590	193	docs/COMPARE.md:42		The last two are in what surrounds the rings. They were **read in the code**, as the tool replaces the field of view. So were the callers: the halved widths (0x649140), the squared distance (0x64B590)
+64c150	read	named in our source	ThreatManager::vf11	361	game/AI/EnemyUpdate.cpp:70 game/dtp/objecttypes/globaldatabase.h:33 docs/ENEMIES.md:70		// 0x64C150. TODO: retail also lets others become hostile, by what the player does and where they are
+64cbf0	read	named in our source	ThreatManager::FUN_0064cbf0	1160	game/AI/Awareness.cpp:72 docs/ENEMIES.md:94		// 0x64CBF0. Two stages: something is there, then it is a threat. Both take longer the further away it is
+64e130	read	named in our source	ThreatManager::vf2	1128	game/AI/Awareness.h:43 docs/ENEMIES.md:94		static constexpr float interval = 0.5f; // between two looks, 0x64E130
+64ed10	read	only in docs	FUN_0064ed10	120	docs/ANIMATION.md:62		* A state can have a second animation for the other sex (0x64ED10). The flag is in the tune data of the person at +0x14 (0x650257, 0x77E0B0). It is 1 for Megan and 0 for David Sarif.
+64ef70	read	named in our source	FUN_0064ef70	154	game/Actor/Occupations.cpp:119		// 0x64EF70. TODO: with several, retail changes after a while. No list of the opening level has more than one
+64f280	read	named in our source	FUN_0064f280	271	cdcAnim/AnimNodes/AnimOccupationNode.cpp:13 docs/ANIMATION.md:59		// The way on by weight, null without. 0x64F280
+650020	read	named in our source	FUN_00650020	92	cdcAnim/AnimNodes/AnimOccupationNode.cpp:37 docs/ANIMATION.md:59 docs/ANIMATION.md:60		const bool skipped = index == occupation.start && run.host.AtPlace() == AnimGraphHost::Place::There; // 0x650057
+650120	read	named in our source	FUN_00650120	403	cdcAnim/AnimNodes/AnimOccupationNode.h:9 cdcResource/CharacterData.h:29 docs/ANIMATION.md:62		// they are not loaded, and if there is no way on. Retail has a player beside the graph (0x650120), which
+650420	read	has a counterpart	AnimOccupationNode::Enter	290	cdcAnim/AnimNodes/AnimOccupationNode.cpp:33 docs/ANIMATION.md:59		void AnimOccupationNode::Enter(uint32_t index, float blend) { // 0x650420
+650550	read	named in our source	FUN_00650550	440	cdcAnim/AnimNodes/AnimOccupationNode.cpp:104 docs/ANIMATION.md:59		if (const Occupation::Exit *exit = Exit(state)) // 0x650550
+651d20	read	named in our source	FUN_00651d20	230	eventually_generated/cdc/dtp/objecttypes/uberobject.h:125 game/Actor/Occupations.cpp:40 docs/ANIMATION.md:60		int32_t occupiedMarker; // E4, and of the one where they are at a chair or a railing, less than 0 for the same. 0x651D20
+6547f0	read	named in our source	FUN_006547f0	115	cdcObjects/ObjectScreen.cpp:73		if (!std::exchange(reported, true)) // TODO: 0x6547F0
+6562a0	read	has a counterpart	BodyParts::Has	65	game/Actor/BodyParts.h:28		bool Has(uint16_t part, uint32_t segment) const; // 0x6562A0
+656630	read	named in our source	FUN_00656630	32	cdcResource/CharacterData.cpp:111		// TODO: a person who wears the look of another object (family 5D) has the headgear of that. 0x656630
+658c50	read	named in our source	AnimationSystem::vf1	2117	eventually_generated/cdc/dtp/npcmovement.h:22 docs/ANIMATION.md:202		// Which hosted graph the Hosted nodes with a slot number run. 0x6593D8
+65baa0	read	named in our source	FUN_0065baa0	82	game/script/game/NsActor.cpp:230		type.InitFunction(24, skipped<"a change of 65 values of the player">); // 0x65BAA0
+65bb70	read	named in our source	FUN_0065bb70	87	game/PlayerAugmentations.cpp:44		// Whether links lead to it from the augmentation itself. 0x65BB70
+65c490	read	named in our source	FUN_0065c490	181	game/script/game/NsActor.cpp:228		type.InitFunction(22, skipped<"a change of 65 values of the player">); // 0x65C490
+65c550	read	named in our source	FUN_0065c550	46	game/script/game/NsActor.cpp:229		type.InitFunction(23, skipped<"a change of 65 values of the player">); // 0x65C550
+65c770	read	has a counterpart	PlayerAugmentations::IsInstalled	70	game/PlayerAugmentations.cpp:29		bool PlayerAugmentations::IsInstalled(uint32_t augmentation, uint32_t upgrade) const { // 0x65C770
+65c7c0	read	named in our source	FUN_0065c7c0	120	game/PlayerAugmentations.cpp:34		// Whether every upgrade that it needs is there. 0x65C7C0
+65de10	read	has a counterpart	PlayerAugmentations::Install	124	game/PlayerAugmentations.cpp:73		bool PlayerAugmentations::Install(uint32_t augmentation, uint32_t upgrade) { // 0x65DE10
+65de90	read	has a counterpart	PlayerAugmentations::InstallFree	187	game/PlayerAugmentations.cpp:82 docs/SCRIPTS.md:116		void PlayerAugmentations::InstallFree(uint32_t augmentation, uint32_t from) { // 0x65DE90
+65df50	read	has a counterpart	PlayerAugmentations::Add	184	game/PlayerAugmentations.cpp:100		void PlayerAugmentations::Add(uint32_t augmentation) { // 0x65DF50
+65e010	read	named in our source	FUN_0065e010	128	game/PlayerAugmentations.cpp:110 docs/SCRIPTS.md:116		for (uint32_t i = 0; i < numAugmentations(); i++) { // 0x65E010
+65e390	read	has a counterpart	PlayerAugmentations::Start	438	game/PlayerAugmentations.cpp:108		void PlayerAugmentations::Start(const dtp::IntroDataPlayer *intro) { // 0x65E390
+665b00	read	has a counterpart	HealthSystem::KnocksOut	120	game/Actor/HealthSystem.h:86		bool KnocksOut(uint32_t type) const; // 0x665B00
+665c80	read	has a counterpart	HealthSystem::Total	27	game/Actor/HealthSystem.h:64		float Total() const { return extra > 0.f ? health + extra : health; } // 0x665C80
+665d30	read	has a counterpart	HealthSystem::LowFactor	214	game/Actor/HealthSystem.h:87		float LowFactor() const; // 0x665D30
+665e10	read	named in our source	FUN_00665e10	258	game/Actor/HealthSystem.h:60 docs/HEALTH.md:13		Result Land(float height); // after a fall from there. 0x665E10
+6661a0	read	has a counterpart	readBodyParts	550	cdcResource/CharacterData.cpp:79 game/Actor/BodyParts.h:31 docs/WEAPONS.md:196		bool readBodyParts(const SectionRecord& record, uintptr_t base, uintptr_t tuneData, BodyParts& out) { // 0x6661A0
+6663e0	read	named in our source	FUN_006663e0	57	game/Actor/HealthSystem.h:71		bool IsUnconscious() const { return IsSetUp() && Total() > 0.f && stamina <= 0.f; } // 0x6663E0
+666560	read	has a counterpart	readHealth	693	cdcResource/CharacterData.cpp:31 game/Actor/HealthSystem.h:53 docs/HEALTH.md:9		bool readHealth(const SectionRecord& record, uintptr_t base, uintptr_t tuneData, HealthData& out) { // 0x666560
+666b70	read	has a counterpart	HealthSystem::IsLow	73	game/Actor/HealthSystem.h:72		bool IsLow() const { return Total() < data.max * data.lowPercent / 100.f; } // 0x666B70
+667200	read	named in our source	FUN_00667200	1848	game/Actor/HealthSystem.h:57 docs/HEALTH.md:11		Result Damage(float amount, uint32_t type); // 0x668890 and 0x667200
+6679b0	read	has a counterpart	HealthSystem::Kill	472	game/Actor/HealthSystem.h:58		Result Kill(uint32_t type); // 0x6679B0
+667c70	read	has a counterpart	HealthSystem::Heal	217	game/Actor/HealthSystem.h:59 docs/HEALTH.md:12		void Heal(float amount); // 0x667C70
+668890	read	named in our source	FUN_00668890	247	game/Actor/HealthSystem.h:57 docs/HEALTH.md:11		Result Damage(float amount, uint32_t type); // 0x668890 and 0x667200
+6694e0	read	has a counterpart	HealthSystem::Update	2632	game/Actor/HealthSystem.h:61		void Update(float seconds); // 0x6694E0
+66a110	read	named in our source	FUN_0066a110	319	game/Actor/HealthSystem.h:46		class HealthSystem { // vtable 0xAA621C, 0x66A110
+66c190	read	named in our source	FUN_0066c190	131	eventually_generated/cdc/dtp/objecttypes/uberobject.h:250 docs/UI_PROGRESS.md:838		// TODO: 1C, number and ids of things the player learns from it, 0x66C190
+66f8f0	read	named in our source	InventorySystem::vf19	515	game/AI/EnemyUpdate.cpp:131 game/DX3Player.cpp:48 game/dtp/objecttypes/npcintro.h:77 game/dtp/objecttypes/playerintro.h:28		// 0x66F8F0. Their inventory is not built, so they have this weapon and rounds without end
+672bd0	read	named in our source	FUN_00672bd0	204	cdcAnim/AnimComponentV2.h:30 docs/ANIMATION.md:156		// By a rule for a point. The first gains are the default, `tunings` replace them. 0x672BD0, 0x673080
+673080	read	named in our source	FUN_00673080	308	cdcAnim/AnimComponentV2.h:30		// By a rule for a point. The first gains are the default, `tunings` replace them. 0x672BD0, 0x673080
+673ab0	read	named in our source	FUN_00673ab0	1527	eventually_generated/cdc/dtp/lookat.h:8 game/Actor/LookAtPlayer.h:20		// An occasion to look at something, from the table of GlobalDatabase. 0x673C80
+689170	read	named in our source	FUN_00689170	165	cdcObjects/UberObjectUse.h:34		// Whether someone who looks into this direction faces that side of an object. 0x689170
+68faa0	read	named in our source	FUN_0068faa0	123	game/Actor/Barks.cpp:46 docs/ANIMATION.md:30		// used again, then there is a new choice. 0x68FAA0
+68fe90	read	named in our source	FUN_0068fe90	163	game/Actor/Barks.h:50		// Chooses what one person says. 0x7B0840, 0x68FE90, 0x690370
+690130	read	named in our source	FUN_00690130	571	game/Actor/Barks.cpp:113		if (!sound) // 0x690130
+690370	read	named in our source	FUN_00690370	543	game/Actor/Barks.cpp:70 game/Actor/Barks.h:50 docs/ANIMATION.md:30		if (lastEvent == event && GoesOn(search, history, now)) { // 0x690370
+6a04b0	read	only in docs	CameraManager::vf41	192	docs/COMPARE.md:40		* The spread of the player went to the upper edge of the picture. Retail multiplies with the aspect ratio (0x617E00), so it goes to the side, 1.78 times as far at 16:9. That the angle it uses is the v
+6a15c0	read	only in docs	CameraManager::vf2	590	docs/COMPARE.md:40		* The spread of the player went to the upper edge of the picture. Retail multiplies with the aspect ratio (0x617E00), so it goes to the side, 1.78 times as far at 16:9. That the angle it uses is the v
+6a1a50	read	named in our source	FUN_006a1a50	140	eventually_generated/cdc/dtp/objecttypes/uberobject.h:137 docs/UI_PROGRESS.md:799		int32_t lookAtMarker; // 11C, id of the marker that the camera looks at. 0x6A1A50
+6a1c50	read	named in our source	CameraMode_Hacking::vf3	360	eventually_generated/cdc/dtp/objecttypes/uberobject.h:134 game/ui/DeviceScreen.h:15 docs/UI_PROGRESS.md:797		uint32_t cameraBone; // 110, where the camera is while the player uses its screen. 0x6A1C50
+6a21d0	read	has a counterpart	setData	12	game/script/game/NtTutorial.cpp:36 docs/UI_PROGRESS.md:1012		void setData(void *value, int32_t, DataValue *args, void*) { // 0x6A21D0
+6a2210	read	has a counterpart	LookAtAngle::Ease	100	game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp:45		void LookAtAngle::Ease(float left, float seconds) { // 0x6A2210
+6a4cf0	read	named in our source	CameraOperation_AnimationFOV::vf2	251	cdcObjects/ScreenView.h:18 docs/UI_PROGRESS.md:800		// 0x6A4CF0: one centimetre is one degree. Less than 5 leaves the field of view as it is
+6b93c0	read	has a counterpart	Talks::Stop	45	game/Conversation.h:76		void Stop(uint32_t talk); // 0x6B93C0. This and Leave take effect with the next update
+6b93f0	read	has a counterpart	Talks::Leave	45	game/Conversation.h:77		void Leave(uint32_t talk); // 0x6B93F0, but its place is remembered
+6b9bb0	read	has a counterpart	Talks::Start	441	game/Conversation.h:75 cdcResource/ConversationData.cpp:238 docs/SCRIPTS.md:46		void Start(uint32_t talk, uint32_t conversation, std::unique_ptr<ConversationHost> host, bool resumes); // 0x6B9BB0
+6b9d70	read	named in our source	FUN_006b9d70	37	game/Conversation.h:74		// Nothing happens if this conversation is running. `resumes` begins where it was left, 0x6B9D70
+6baa60	read	named in our source	FUN_006baa60	196	game/Sequencer.h:9		// Runs sequencer graphs like the 32-bit DXHRDC.exe (manager 0x6BAB00, graph 0x6D8500).
+6bab40	read	named in our source	FUN_006bab40	68	game/BriefingUpdate.cpp:142		case Action::Graph: // 0x6BAB40
+6bab90	read	has a counterpart	Host::SetVariable	199	game/SequencerUpdate.cpp:104 game/BriefingUpdate.cpp:150		void SetVariable(const Graph::Action& action) override { // 0x6BAB90
+6bada0	read	has a counterpart	Host::Call	93	game/SequencerUpdate.cpp:139		uint32_t Call(SequencerScript& script, uint16_t name, const std::vector<Graph::Argument>& values) override { // 0x6BADA0
+6baf10	read	named in our source	FUN_006baf10	94	game/BriefingUpdate.cpp:156 game/SequencerUpdate.cpp:199		case Action::Briefing: // 0x6BAF10
+6bb110	read	named in our source	FUN_006bb110	128	game/SequencerUpdate.cpp:207		case Action::Video: // 0x6BB110
+6bb510	read	has a counterpart	Sequencer::Start	133	game/Sequencer.h:49		void Start(uint32_t id); // 0x6BB510
+6bb5a0	read	has a counterpart	Sequencer::Stop	52	game/Sequencer.h:50		void Stop(uint32_t id); // 0x6BB5A0, takes effect with the next update
+6bb5e0	read	named in our source	FUN_006bb5e0	52	game/Sequencer.h:51		void Pause(uint32_t id, bool paused); // 0x6BB5E0, 0x6BB620
+6bb620	read	named in our source	FUN_006bb620	52	game/Sequencer.h:51		void Pause(uint32_t id, bool paused); // 0x6BB5E0, 0x6BB620
+6bb6a0	read	has a counterpart	Sequencer::IsPlaying	42	game/Sequencer.h:52		bool IsPlaying(uint32_t id) const; // 0x6BB6A0
+6bb6d0	read	has a counterpart	Sequencer::SendSymbol	115	game/Sequencer.cpp:90		void Sequencer::SendSymbol(uint32_t id, uint16_t symbol) { // 0x6BB6D0
+6bb7e0	read	has a counterpart	Sequencer::Update	179	game/Sequencer.h:53		void Update(float seconds); // 0x6BB7E0
+6bbfa0	read	named in our source	FUN_006bbfa0	133	game/Actor/BarksUpdate.cpp:236		const bool handled = person && SEQUENCER_Talk(hit.instance, usual); // 0x6BBFA0
+6bc540	read	named in our source	FUN_006bc540	42	game/Conversation.h:105		bool IsPlaying(uint32_t id) const { return runner && current == id; } // 0x6BC540
+6bc570	read	named in our source	FUN_006bc570	9	game/Conversation.h:106		bool IsAnyPlaying() const { return runner != nullptr; } // 0x6BC570
+6bc5a0	read	named in our source	FUN_006bc5a0	10	game/Conversation.h:103		void OfferNext() { offersNext = true; } // 0x6BC5A0. The player decides whether the next one is played
+6bc690	read	named in our source	FUN_006bc690	58	game/Conversation.h:107		bool WasHeard(uint32_t id) const { return heard.count(id) != 0; } // 0x6BC690
+6bc7c0	read	has a counterpart	Briefings::Finish	127	game/Conversation.cpp:357		void Briefings::Finish() { // 0x6BC7C0
+6bc840	read	has a counterpart	Briefings::Stop	118	game/Conversation.h:102		void Stop(uint32_t id); // 0x6BC840, also if it is yet to come
+6bc950	read	named in our source	FUN_006bc950	63	game/Conversation.cpp:322		if (offersNext) { // 0x6BC950
+6bcb00	read	has a counterpart	Briefings::Play	390	game/Conversation.h:101		void Play(uint32_t id); // 0x6BCB00
+6bd250	read	has a counterpart	Briefings::Trigger	60	game/Conversation.h:104		void Trigger(); // 0x6BD250, by the player: plays what is offered, or stops it
+6bd310	read	named in our source	FUN_006bd310	443	game/Conversation.h:11 game/BriefingUpdate.cpp:26 docs/SCRIPTS.md:66		// Runs conversations like the 32-bit DXHRDC.exe (graph 0x6C3C50, briefings 0x6BD310)
+6c13c0	read	only in docs	ConversationBase::vf2	1302	docs/SCRIPTS.md:427		* The black layer is drawn over the scene and behind subtitles, menus and videos, and the HUD is not drawn during it. Retail's quad has an alpha of at most 128 (0x59EEDF), which is taken as opaque, be
+6c3850	read	named in our source	FUN_006c3850	169	game/Conversation.cpp:233		if (chosen == Conversation::none && !node.exits.empty()) // 0x6C3850
+6c3c50	read	named in our source	FUN_006c3c50	206	game/Conversation.h:11		// Runs conversations like the 32-bit DXHRDC.exe (graph 0x6C3C50, briefings 0x6BD310)
+6c3d20	read	named in our source	FUN_006c3d20	104	game/Conversation.cpp:46		const bool same = uint32_t(host.ObjectiveState(query.args[0])) == query.args[2]; // 0x6C3D20
+6c3fd0	read	has a counterpart	ConversationRunner::Fits	293	game/Conversation.cpp:37		bool ConversationRunner::Fits(const std::vector<Conversation::Query>& queries, bool& known) { // 0x6C3FD0
+6c6640	read	named in our source	FUN_006c6640	43	cdcResource/ConversationData.cpp:196		if (node.type == Node::Speech) { // 0x6C6640. The other two have the same class, 0x6CA160
+6c7880	read	has a counterpart	Host::Say	344	game/BriefingUpdate.cpp:88 game/Conversation.cpp:97		void Say(const Conversation::Line& line) override { // 0x6C7880
+6c7b30	read	named in our source	FUN_006c7b30	525	game/Conversation.cpp:84		case Node::Line: // 0x6C7B30
+6c7dd0	read	named in our source	FUN_006c7dd0	6	game/Conversation.cpp:123		case Node::Shown: // 0x6C7DD0, 0x6DB4C0
+6c8830	read	has a counterpart	ConversationRunner::Offer	277	game/Conversation.cpp:198		bool ConversationRunner::Offer(const Node& node) { // 0x6C8830
+6c8960	read	has a counterpart	BRIEFING_GetOptions	857	game/BriefingUpdate.cpp:255		bool BRIEFING_GetOptions(BriefingOption (&options)[4]) { // 0x6C8960
+6c9390	read	named in our source	FUN_006c9390	839	game/Conversation.cpp:174 docs/SCRIPTS.md:64		case Node::Choice: // 0x6C9390, without a time limit
+6c9950	read	named in our source	FUN_006c9950	28	game/Conversation.cpp:126		case Node::Delay: // 0x6C9950
+6c9ba0	read	has a counterpart	BARK_SayLine	781	game/Actor/BarksUpdate.cpp:179		bool BARK_SayLine(Instance *person, uint32_t soundId) { // 0x6C9BA0
+6c9eb0	read	named in our source	FUN_006c9eb0	156	game/Conversation.cpp:105		case Node::Speech: // 0x6C9EB0, 0x6CA510
+6ca160	read	named in our source	FUN_006ca160	85	cdcResource/ConversationData.cpp:196		if (node.type == Node::Speech) { // 0x6C6640. The other two have the same class, 0x6CA160
+6ca510	read	named in our source	FUN_006ca510	176	game/Conversation.cpp:105		case Node::Speech: // 0x6C9EB0, 0x6CA510
+6cace0	read	named in our source	FUN_006cace0	625	game/Conversation.cpp:142		case Node::Call: { // 0x6CACE0
+6cb460	read	named in our source	FUN_006cb460	161	game/Conversation.cpp:56		template<class T> static bool compare(uint32_t how, T a, T b) { // 0x6CB460, 0x6CB520
+6cb520	read	named in our source	FUN_006cb520	152	game/Conversation.cpp:56		template<class T> static bool compare(uint32_t how, T a, T b) { // 0x6CB460, 0x6CB520
+6cb5d0	read	named in our source	FUN_006cb5d0	632	game/Conversation.cpp:161 docs/SCRIPTS.md:63		case Node::SmartScript: // 0x6CB5D0. If no exit fits, any of them is taken
+6cf020	read	named in our source	DeadBody::vf1	90	cdcAnim/AnimGraphGame.cpp:64 eventually_generated/cdc/dtp/animgamedata.h:37 docs/ANIMATION.md:115		if (family == 0x55 && slot == 0xC) { // 0x6CF020
+6cf1e0	read	named in our source	FUN_006cf1e0	136	cdcWorld/CollisionData.h:19		// Bodies lying about only stop others if the level says so (0x6CF1E0)
+6d4db0	read	named in our source	FUN_006d4db0	40	game/script/game/NsActor.cpp:139		if (args[2].int8Value) { // a store of its own, 0x6D4DB0
+6d79c0	read	has a counterpart	Objective::updateForScriptableLocator	77	game/ObjectiveManager.cpp:339		bool Objective::updateForScriptableLocator(uint32_t groupIndex, uint32_t uiLocatorId, bool active) { // 0x6D79C0
+6d7ac0	read	has a counterpart	GAME_RequestCheckpoint	718	game/ObjectiveManager.cpp:424 docs/CHECKPOINTS.md:9		GAME_RequestCheckpoint(); // 0x6D7D28
+6d84a0	read	named in our source	FUN_006d84a0	108	game/Sequencer.h:9		// Runs sequencer graphs like the 32-bit DXHRDC.exe (manager 0x6BAB00, graph 0x6D8500).
+6d86a0	read	has a counterpart	Sequencer::Enable	106	game/Sequencer.cpp:222		void Sequencer::Enable(Runner& runner, const std::vector<Graph::Enable>& entries, bool chainEnded) { // 0x6D86A0
+6d8750	read	has a counterpart	instanceAt	16	game/Sequencer.cpp:9		static uint32_t instanceAt(const Graph& graph, uint32_t index) { // 0x6D8750
+6d8b00	read	has a counterpart	Sequencer::Enter	107	game/Sequencer.cpp:244		void Sequencer::Enter(Runner& runner, int32_t index) { // 0x6D8B00
+6d8b70	read	has a counterpart	Sequencer::Update	249	game/Sequencer.cpp:335		bool Sequencer::Update(Runner& runner, float seconds) { // 0x6D8B70
+6d92b0	read	named in our source	SequencerGraphNode::vf26	256	game/Sequencer.cpp:339		if (c.kind == Condition::Cinematic) // 0x6D935E
+6d98a0	read	has a counterpart	Sequencer::Reaction	88	game/Sequencer.cpp:96		bool Sequencer::Reaction(uint32_t instance, uint32_t reaction) { // 0x6D98A0
+6d9950	read	has a counterpart	Sequencer::Talk	135	game/Sequencer.cpp:105		bool Sequencer::Talk(uint32_t person, bool& usual) { // 0x6D9950
+6d9a40	read	has a counterpart	Sequencer::BarkEnded	88	game/Sequencer.cpp:115		bool Sequencer::BarkEnded(uint32_t person, uint32_t event) { // 0x6D9A40
+6d9b00	read	has a counterpart	Sequencer::Video	108	game/Sequencer.cpp:127		bool Sequencer::Video(uint32_t id, uint32_t event) { // 0x6D9B00
+6d9bd0	read	has a counterpart	Sequencer::Unit	136	game/Sequencer.cpp:214		bool Sequencer::Unit(uint32_t number, Graph::UnitEvent event) { // 0x6D9BD0
+6d9c60	read	has a counterpart	Sequencer::Cinematic	115	game/Sequencer.cpp:133		bool Sequencer::Cinematic(uint32_t index, uint32_t unit, uint32_t event, uint32_t frame) { // 0x6D9C60
+6d9e50	read	has a counterpart	Offer	190	game/Sequencer.cpp:338 game/SequencerUpdate.cpp:181		Offer(runner, [this](const Graph& graph, const Condition& c) { // 0x6D9E50, asked each time
+6da110	read	named in our source	FUN_006da110	72	game/SequencerUpdate.cpp:189		case Action::Bark: // 0x6DA110
+6da160	read	named in our source	FUN_006da160	108	game/SequencerUpdate.cpp:192		case Action::Command: { // 0x6DA190
+6da200	read	has a counterpart	nameOf	105	game/CinematicUpdate.cpp:53		const char *nameOf(CinematicId id) { // 0x6DA200
+6da270	read	named in our source	FUN_006da270	352	game/SequencerUpdate.cpp:214 game/SequencerUpdate.cpp:224		case Action::Cinematic: { // 0x6DA270
+6da3f0	read	named in our source	FUN_006da3f0	314	game/SequencerUpdate.cpp:276 docs/SCRIPTS.md:419		case Action::Screen: // 0x6DA3F0
+6da860	read	named in our source	FUN_006da860	369	game/SequencerUpdate.cpp:247 cdcResource/SequencerData.cpp:99 docs/MOVEMENT.md:23 docs/SCRIPTS.md:422		case Action::Person: // 0x6DA860
+6da9f0	read	named in our source	FUN_006da9f0	505	game/SequencerUpdate.cpp:260 game/SequencerUpdate.cpp:268 docs/SCRIPTS.md:421		case Action::Player: // 0x6DA9F0
+6dad00	read	has a counterpart	Sequencer::Act	515	game/Sequencer.cpp:298		void Sequencer::Act(Runner& runner, const Graph::Action& action) { // 0x6DAD00
+6daf70	read	has a counterpart	Sequencer::StartSteps	377	game/Sequencer.cpp:270		void Sequencer::StartSteps(Runner& runner, uint32_t index) { // 0x6DAF70
+6db340	read	named in our source	SequencerGraphNode_Action::vf2	189	game/Sequencer.cpp:362		} else if (data.type == Type::Steps) { // 0x6DB340
+6db400	read	named in our source	SequencerGraphNode_Entry::vf1	34	game/Sequencer.cpp:259		if (isEntry) { // 0x6DB400
+6db430	read	has a counterpart	Enable	22	game/Sequencer.cpp:241		Enable(runner, data.entries, false); // 0x6DB430
+6db450	read	has a counterpart	Sequencer::ChainEnded	32	game/Sequencer.cpp:228		void Sequencer::ChainEnded(Runner& runner) { // 0x6DB450, of the entry that began it
+6db470	read	named in our source	SequencerGraphNode_Entry::vf2	42	game/Sequencer.cpp:360		if (data.type == Type::Entry) { // 0x6DB470
+6db4c0	read	named in our source	FUN_006db4c0	6	game/Conversation.cpp:123		case Node::Shown: // 0x6C7DD0, 0x6DB4C0
+6e83d0	read	named in our source	FUN_006e83d0	136	cdcAnim/AnimGraphGame.cpp:19 eventually_generated/cdc/dtp/animgamedata.h:23		for (uint32_t i = 0; table && table->entries && i < table->count; i++) // 0x6E83D0
+6e8460	read	named in our source	FUN_006e8460	634	cdcAnim/AnimGraphGame.cpp:47 docs/ANIMATION.md:117		if (family == 0x5A) // 0x6E8460. TODO: it also plays the sounds of the transition
+6e86e0	read	named in our source	FUN_006e86e0	163	cdcAnim/AnimGraphGame.cpp:38 eventually_generated/cdc/dtp/animgamedata.h:23 docs/ANIMATION.md:117		if (family == 0x5A && condition.type == 0xC) { // 0x6E86E0
+6e87b0	read	only in docs	FUN_006e87b0	20	docs/ANIMATION.md:250		* Two such functions were found: 0x6E87B0, which knows type 0xC only, and 0x78AC80, which asks another object. A search for constants cannot find one that is stored from a register.
+6e89d0	read	has a counterpart	HealthData::Resistance	134	game/Actor/HealthSystem.h:33 docs/HEALTH.md:11		float Resistance(uint32_t type) const; // 0x6E89D0
+704d00	read	has a counterpart	UberObjectState::Message	105	cdcObjects/UberObjectState.cpp:296 docs/SCRIPTS.md:146		void UberObjectState::Message(const char *name) { // 0x704D00
+704df0	read	has a counterpart	SEQUENCER_Reaction	59	cdcObjects/UberObject.cpp:401 docs/SCRIPTS.md:408		SEQUENCER_Reaction(uint32_t(instance->introUniqueID), reaction); // 0x704DF0, always as this object
+704f40	read	has a counterpart	UberObjectComposite::TriggerLinked	100	cdcObjects/UberObject.cpp:259		void UberObjectComposite::TriggerLinked(uint32_t object, uint32_t trigger) { // 0x704F40
+704fb0	read	named in our source	FUN_00704fb0	158	cdcObjects/UberObject.cpp:457		case 0x4D: // 0x704FB0
+705050	read	named in our source	FUN_00705050	176	cdcObjects/UberObject.cpp:458		case 0x50: // 0x705050
+706aa0	read	has a counterpart	UberObjectState::GetUse	149	cdcObjects/UberObjectState.cpp:269		const Prop::Use *UberObjectState::GetUse(uint32_t s) const { // 0x706AA0
+707500	read	has a counterpart	SectionMotion::Set	84	cdcObjects/SectionMotion.cpp:26		void SectionMotion::Set(uint32_t to) { // 0x707500
+707560	read	has a counterpart	SECTION_IsAttached	280	cdcObjects/SectionPlace.cpp:43 cdcObjects/UberObject.cpp:208 eventually_generated/cdc/dtp/objecttypes/uberobject.h:127 docs/GAMEPLAY.md:123		bool SECTION_IsAttached(const Section& section, uint32_t index, uint32_t numSections) { // 0x7075C8
+708450	read	has a counterpart	UberObjectComposite::Use	148	cdcObjects/UberObject.cpp:376 cdcObjects/UberObjectState.cpp:289		void UberObjectComposite::Use(uint32_t section, int32_t transition) { // 0x708450
+708bd0	read	has a counterpart	UberObjectComposite::OpenScreen	136	cdcObjects/UberObject.cpp:494		bool UberObjectComposite::OpenScreen(uint32_t index, int32_t screen) { // 0x708BD0
+708f60	read	named in our source	FUN_00708f60	372	cdcObjects/UberObject.cpp:471 docs/UI_PROGRESS.md:857		case 0x3D: { // 0x708F60, for example a monitor that is switched on
+7095a0	read	has a counterpart	UberObjectComposite::FindTarget	601	cdcObjects/UberObject.cpp:323 cdcObjects/UberObjectState.cpp:277		bool UberObjectComposite::FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target) { // 0x7095A0
+70d820	read	has a counterpart	UberObjectComposite::MoveSections	10141	cdcObjects/UberObject.cpp:248 cdcObjects/SectionMotion.h:6 cdcObjects/SectionPlace.h:27 docs/GAMEPLAY.md:119		void UberObjectComposite::MoveSections(float seconds) { // 0x70E7A0
+710990	read	has a counterpart	UBEROBJECT_Process	61	cdcObjects/UberObject.cpp:34		void UBEROBJECT_Process(Instance *instance, GameTracker *gameTracker) { // 0x710990
+711ac0	read	has a counterpart	UberObjectComposite::SendOutput	304	cdcObjects/UberObject.cpp:404 docs/SCRIPTS.md:408		void UberObjectComposite::SendOutput(uint32_t output) { // 0x711AC0, of the DX3 object
+711d30	read	named in our source	UberObjectSection_DX3::vf6	3137	cdcObjects/UberObject.cpp:450 cdcObjects/UberObject.cpp:452 docs/UI_PROGRESS.md:882		case 0x26: // 0x711F6D, a movie over the picture. The game can also keep one from the last time
+729600	read	only in docs	FUN_00729600	129	docs/UI_PROGRESS.md:274		* `PlaySound` uses only the number (0x7315f7, 0x729600). The count is at 8 in the descriptor and the list at 0xc. It holds data ids.
+72cb00	read	named in our source	FUN_0072cb00	114	eventually_generated/cdc/dtp/objecttypes/uberobject.h:88		struct Screen { // 0x72CB00 finds its description
+731120	read	only in docs	FUN_00731120	2137	docs/UI_PROGRESS.md:274		* `PlaySound` uses only the number (0x7315f7, 0x729600). The count is at 8 in the descriptor and the list at 0xc. It holds data ids.
+73bf20	read	named in our source	FUN_0073bf20	13	game/GameState.h:43		// Asks for a checkpoint, which is taken once nothing is in its way (Checkpoint.h). 0x73D0C0 and 0x73BF20
+73c590	read	named in our source	FUN_0073c590	177	game/Checkpoint.cpp:167 docs/CHECKPOINTS.md:11		// What a checkpoint could not bring back. Retail waits for videos and cinematics (0x73C590), and keeps the rest
+73d0c0	read	named in our source	FUN_0073d0c0	247	game/GameState.h:43		// Asks for a checkpoint, which is taken once nothing is in its way (Checkpoint.h). 0x73D0C0 and 0x73BF20
+73d3b0	read	named in our source	FUN_0073d3b0	52	game/GameState.h:8		// Shows it again only after as many calls as hid it. Retail counts as well, 0x73D3B0 and 0x73D3F0
+73d3f0	read	named in our source	FUN_0073d3f0	52	game/GameState.h:8		// Shows it again only after as many calls as hid it. Retail counts as well, 0x73D3B0 and 0x73D3F0
+73e220	read	named in our source	FUN_0073e220	1827	game/Checkpoint.h:4		// The place that the game goes back to when the player dies, like the autosaves of retail (0x73E220). It is
+73eba0	read	only in docs	FUN_0073eba0	19	docs/ANIMATION.md:203		* The graph ends in the walking system: a SmartMovement node (0x76B0B0) mixes seven DynamicFragment inputs, which the game fills. The weight of the seventh is zero unless a move is being made (0x76A8E
+73ebf0	read	named in our source	FUN_0073ebf0	316	cdcAnim/AnimGraph.cpp:314 docs/MOVEMENT.md:21		// 0x740250, 0x73EBF0. The modes 0 to 2 have the same set in all people that were looked at, 3 runs.
+73f310	read	named in our source	FUN_0073f310	97	cdcAnim/AnimGraph.cpp:268 docs/ANIMATION.md:211		// system first runs), the weapon in use (0x73F310, none here) and the AI state (0x7857B0)
+73f3d0	read	named in our source	FUN_0073f3d0	323	cdcAnim/AnimGraph.cpp:264 docs/ANIMATION.md:204		// 0x73F3D0. Every enabled set gets a score, and the first of the highest wins. A criterion that
+73fb00	read	named in our source	FUN_0073fb00	169	cdcAnim/AnimGraph.cpp:182 cdcAnim/AnimGraph.cpp:301 cdcAnim/AnimGraphRun.cpp:438 docs/ANIMATION.md:185		// It mixes the poses for walking, which the game chooses (0x76A8E0, 0x73FB00)
+740250	read	named in our source	FUN_00740250	424	cdcAnim/AnimGraph.cpp:314 eventually_generated/cdc/dtp/npcmovement.h:47 docs/MOVEMENT.md:21		// 0x740250, 0x73EBF0. The modes 0 to 2 have the same set in all people that were looked at, 3 runs.
+740b50	read	named in our source	FUN_00740b50	204	cdcAnim/AnimGraph.cpp:300 docs/ANIMATION.md:185		// The planner plays the idle animation while it stands (0x740B50, 0x7441C5). The start is the pose
+7440f0	read	named in our source	SmartMovementPlanner::vf1	609	cdcAnim/AnimGraphGame.cpp:71 cdcAnim/AnimGraph.cpp:300 docs/ANIMATION.md:115 docs/ANIMATION.md:185		if (family == 0x53 && slot == 5 && standing.pose >= 0) { // 0x7440F0
+74d150	read	named in our source	PrimaryWeapon::vf11	51	game/Weapon/Weapon.h:14 docs/WEAPONS.md:193		// Full if the level does not say how many rounds are in it. 0x74D150
+74d450	read	named in our source	FUN_0074d450	219	game/dtp/weaponsettings.h:42 docs/WEAPONS.md:195		float spreadMin; // 118, percent of the way from the middle of the picture to its side. 0x74D450
+74d540	read	named in our source	FUN_0074d540	102	game/dtp/weaponsettings.h:49		float interval; // 504, seconds between shots. 0x74D540
+74deb0	read	named in our source	PrimaryWeapon::vf17	59	game/dtp/weaponsettings.h:31		uint32_t flags; // 18, 1 = reloads by itself when it is empty (0x74DEB0)
+74f0c0	read	named in our source	FUN_0074f0c0	208	game/dtp/weaponsettings.h:44 docs/WEAPONS.md:195		float spreadShot; // 120, how much each shot adds. 0x74F0C0
+750590	read	named in our source	FUN_00750590	103	game/dtp/weaponsettings.h:57		float damage; // 580. 0x750590
+750c10	read	named in our source	PrimaryWeapon::vf16	111	game/Weapon/Weapon.h:20 game/Weapon/WeaponUpdate.cpp:223 docs/WEAPONS.md:27 docs/WEAPONS.md:8		bool Reload(const dtp::WeaponSettings& settings, uint32_t reserve, float seconds); // starts it, 0x750C10
+750cb0	read	named in our source	FUN_00750cb0	272	game/Weapon/WeaponUpdate.cpp:223 docs/WEAPONS.md:27		const bool endless = player->endlessAmmunition; // 0x750C10, 0x750CB0
+7522c0	read	named in our source	FUN_007522c0	209	game/dtp/weaponsettings.h:46 docs/WEAPONS.md:195		float spreadRecovery; // 12C, per second. 0x7522C0
+752d10	read	named in our source	FUN_00752d10	5462	game/dtp/weaponsettings.h:39 game/dtp/weaponsettings.h:59 docs/ENEMIES.md:90		float noise; // F8, how far a shot is heard. 0x752E4A
+761aa0	compared	named in our source	FUN_00761aa0	480	game/AI/BurstFire.h:28 game/Weapon/Weapon.h:31 game/Weapon/WeaponUpdate.h:14 game/dtp/weaponsettings.h:47		// to its side, with the field of view of the global data in degrees. Divided by a number of the difficulty. 0x761AA0
+761d50	read	named in our source	FUN_00761d50	782	cdcCollide/CollisionMesh.h:16 docs/WEAPONS.md:95		uint8_t surface; // A, a number for its material. 0x761DDE
+766130	read	named in our source	FUN_00766130	391	game/Animation/AnimNodes/AnimAdditiveLookAtNode.h:32 docs/ANIMATION.md:158		// Of the nine animations: rows by pitch, columns by yaw, from -1 to 1. 0x766130
+7663f0	read	named in our source	FUN_007663f0	2517	game/Animation/AnimNodes/AnimAdditiveLookAtNode.h:13 docs/ANIMATION.md:158		// Turns towards a direction like a person: quickly at first, without going too far. 0x7663F0
+766e20	read	has a counterpart	AnimAdditiveLookAtNode::Turn	179	game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp:141		void AnimAdditiveLookAtNode::Turn() { // 0x766E20
+7671e0	read	has a counterpart	AnimAdditiveLookAtNode::PrePhysics	196	game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp:161		void AnimAdditiveLookAtNode::PrePhysics(AnimContextData *data) { // 0x7671E0
+7672b0	read	only in docs	FUN_007672b0	81	docs/ANIMATION.md:240		* Each node type registers a factory at startup, for example Fragment (0x46E8E0) and AutoHosted (0x7672B0).
+76a8e0	read	named in our source	cdc::AnimSmartMovementNode::vf6	240	cdcAnim/AnimGraph.cpp:182 cdcAnim/AnimGraphRun.cpp:438 docs/ANIMATION.md:203		// It mixes the poses for walking, which the game chooses (0x76A8E0, 0x73FB00)
+76b0b0	read	named in our source	FUN_0076b0b0	73	cdcAnim/AnimNodes/AnimMovementNode.h:8 docs/ANIMATION.md:203		// retail (0x76B0B0), which mixes seven animations. The walk goes on the spot here: its root bone stays,
+770fa0	read	has a counterpart	SoundPlexStitching::End	110	cdcSound/SoundPlexStitching.cpp:113 docs/AUDIO.md:7		void SoundPlexStitching::End(EndType end) { // 0x770FA0
+771030	read	has a counterpart	SoundPlexStitching::SoundPlexStitching	325	cdcSound/SoundPlexStitching.cpp:17 docs/AUDIO.md:7		SoundPlexStitching::SoundPlexStitching( // 0x771030
+7711f0	read	has a counterpart	SoundPlexStitching::Update	940	cdcSound/SoundPlexStitching.cpp:78 docs/AUDIO.md:7 docs/COMPARE.md:67		SoundPlex *SoundPlexStitching::Update(float time) { // 0x7711F0
+7719f0	read	named in our source	FUN_007719f0	104	game/Weapon/CameraShakes.cpp:13 docs/WEAPONS.md:94		// -1 to 1. 0x7719F0
+771a60	read	named in our source	FUN_00771a60	166	game/Weapon/CameraShakes.cpp:18 docs/WEAPONS.md:94		// `at` goes from 0 to 1. 0x771A60
+771c50	read	named in our source	FUN_00771c50	757	game/Weapon/CameraShakes.h:7		// Moves the picture for a moment, from 0x771C50 and 0x772500. Several add up. Knows only numbers.
+772500	read	named in our source	FUN_00772500	845	game/Weapon/CameraShakes.h:7		// Moves the picture for a moment, from 0x771C50 and 0x772500. Several add up. Knows only numbers.
+772960	read	named in our source	FUN_00772960	67	game/Weapon/BulletMarks.h:9 docs/WEAPONS.md:95		// The holes that bullets leave in the level. Follows 0x772960 and 0x772EC0.
+772ec0	read	named in our source	FUN_00772ec0	1102	game/Weapon/BulletMarks.h:9		// The holes that bullets leave in the level. Follows 0x772960 and 0x772EC0.
+773d20	read	has a counterpart	Playing::Call	120	game/CinematicUpdate.cpp:307 docs/SCRIPTS.md:448		void Call(const CinematicCue& cue) { // 0x773D20
+773da0	read	named in our source	FUN_00773da0	2461	cdcSound/CinematicCues.cpp:103		if ((kind & What) == Effect && bytes >= 20 && uint16_t(row.raw(12)) == 0x48 && // 0x7741D0
+777020	read	named in our source	FUN_00777020	20	game/Weapon/WeaponKinds.h:68 docs/ENEMIES.md:117		// The same weapons in the hands of people, with settings of their own. The pickup names both objects (0x777020)
+777040	read	only in docs	FUN_00777040	20	docs/ENEMIES.md:117		* **Weapon**: the intro data has the number of the item in the hands at +0x64, of the grenade at +0x68, and the items at +0x70 and +0x74, 0x2C bytes each (0x66F8F0). A pickup names two objects, one fo
+77be50	guess	named in our source	FUN_0077be50	197	cdcWorld/CollisionWorld.cpp:152 cdcWorld/CollisionWorld.cpp:80		// once they are dead or, it seems, unconscious (0x77BE50), which they can't be here.
+77c030	read	named in our source	FUN_0077c030	446	cdcWorld/CollisionWorld.cpp:115 cdcWorld/CollisionWorld.cpp:151		// Lines miss the spheres of characters and most are removed (0x77C030)
+77ccd0	read	named in our source	NsSmartFunction_Actor_Movement_Teleport::vf14	434	game/CinematicUpdate.cpp:268 docs/SCRIPTS.md:448		// Takes the player along to where the cinematic is. The two in the installed files that were read use one place each. 0x77CCD0
+77e030	read	named in our source	script_actor::native08	20	game/script/game/NsActor.cpp:166		type.InitFunction(8, getController); // the one with a name, 0x77E030
+77e0b0	read	only in docs	FUN_0077e0b0	32	docs/ANIMATION.md:62		* A state can have a second animation for the other sex (0x64ED10). The flag is in the tune data of the person at +0x14 (0x650257, 0x77E0B0). It is 1 for Megan and 0 for David Sarif.
+77e420	read	named in our source	FUN_0077e420	17	cdcAnim/AnimGraph.cpp:267 docs/ANIMATION.md:210		// What the criteria are compared with: the mode of movement (0x77E420, zero until the movement
+77e440	read	named in our source	FUN_0077e440	113	cdcCollide/Walk.h:37 docs/PLAYER.md:59		constexpr float walkSpeedCrouched = 790.14f; // object of the player, at 0x64, 0x74 and 0x78 (0x77E440)
+77e920	read	has a counterpart	kill	31	game/script/game/NsActor.cpp:96		static void kill(void *self, int32_t, DataValue *args, void*) { HEALTH_Kill(instanceOf(self), damageTypeOf(args[0])); } // 0x77E920
+77e940	read	has a counterpart	damage	71	game/script/game/NsActor.cpp:97		static void damage(void *self, int32_t, DataValue *args, void*) { // 0x77E940
+77e990	read	named in our source	FUN_0077e990	15	game/script/game/NsActor.cpp:100		template<bool HealthSystem::*flag> static void setFlag(void *self, int32_t, DataValue *args, void*) { // 0x77E990, 0x77E9C0
+77e9a0	read	named in our source	FUN_0077e9a0	25	game/script/game/NsActor.cpp:104		template<bool HealthSystem::*flag> static void getFlag(void *self, int32_t, DataValue*, void *result) { // 0x77E9A0, 0x77E9E0
+77e9c0	read	named in our source	script_actor::native108_setFlag_HealthSystem_immortal	20	game/script/game/NsActor.cpp:100		template<bool HealthSystem::*flag> static void setFlag(void *self, int32_t, DataValue *args, void*) { // 0x77E990, 0x77E9C0
+77e9e0	read	named in our source	script_actor::native109_getFlag_HealthSystem_immortal	25	game/script/game/NsActor.cpp:104		template<bool HealthSystem::*flag> static void getFlag(void *self, int32_t, DataValue*, void *result) { // 0x77E9A0, 0x77E9E0
+77ea00	read	named in our source	FUN_0077ea00	17	game/script/game/NsActor.cpp:127		// Set by a hit of type 0x15 that stuns, which hits do not do here. 0x77EA00
+77eb50	read	has a counterpart	getHitDirection	29	game/script/game/NsActor.cpp:130		static void getHitDirection(void*, int32_t, DataValue*, void *result) { // 0x77EB50, 0 without a hit
+77f250	read	has a counterpart	FallHeight::Update	53	game/Actor/HealthSystem.h:96		float Update(bool grounded, float z) { // 0x77F250
+77fa20	read	named in our source	FUN_0077fa20	56	cdcWorld/CollisionData.h:16		// Whether an NPC is one of the robots, which stop bodies with their own shapes: trait 5 (0x77FA20)
+780160	read	has a counterpart	addPickup	39	game/script/game/NsActor.cpp:147		static void addPickup(void *self, int32_t, DataValue *args, void*) { // 0x780160
+780430	read	named in our source	FUN_00780430	87	game/SequencerUpdate.cpp:248		if (action.args[1] == 1) // TODO: with what is attached to them, and for good. 0x780430
+7816e0	read	named in our source	FUN_007816e0	82	cdcWorld/CollisionWorld.cpp:358		// From GlobalPlayerInfo at 0xEF4 and 0xEF8. Retail does not limit some objects (0x7816E0), which could not
+781e50	read	has a counterpart	readSteps	294	cdcResource/CharacterData.cpp:137 game/AI/Awareness.h:27 docs/COMPARE.md:42 docs/ENEMIES.md:88		bool readSteps(const SectionRecord& record, uintptr_t tuneData, StepNoise& out) { // 0x781E50
+782b40	read	named in our source	NeActor::vf15	79	game/script/game/AnimConditions.cpp:10 docs/ANIMATION.md:252		// Retail calls the script of the value with the actor (0x782B40, 0x7D3A70). The only one that is
+782f40	read	has a counterpart	CollisionWalkSpace::carried	2447	cdcWorld/CollisionWorld.h:44 cdcCollide/Walk.cpp:57		cdc::Vector carried(cdc::VectorArg feet, float seconds) override; // 0x782F40
+783c40	read	only in docs	FUN_00783c40	406	docs/ENEMIES.md:84		The player has to be in the shape, then lines to bones of the player must be free (0x649880, 0x783C40). The shape is chosen by 0x648310.
+784780	read	named in our source	script_actor::native68_giveItem	138	game/script/game/NsActor.cpp:159		static void giveItem(void *self, int32_t, DataValue *args, void*) { // an inventoryitem, 0x784780
+785790	read	named in our source	script_actornpc::native30	20	game/script/game/NsActor.cpp:253		type.InitFunction(30, skipped<"a setting of an NPC">); // 0x785790, a bool for its AI. Barks are function 30 of controllers
+7857b0	read	named in our source	FUN_007857b0	92	cdcAnim/AnimGraph.cpp:268 docs/ANIMATION.md:212		// system first runs), the weapon in use (0x73F310, none here) and the AI state (0x7857B0)
+7864a0	read	has a counterpart	voiceOf	271	game/Actor/BarksUpdate.cpp:134		int32_t voiceOf(const Instance& person) { // 0x7864D7
+786d00	read	named in our source	script_actornpc::native07	55	game/script/game/NsActor.cpp:249		type.InitFunction(7, skipped<"waypoints for an NPC">); // 0x786D00
+7875b0	read	named in our source	FUN_007875b0	11	game/GameState.h:20		// Takes the input of the player away: walking, looking and using things. Not counted. 0x7875B0, 0x7875C0
+7875c0	read	named in our source	FUN_007875c0	11	game/GameState.h:20		// Takes the input of the player away: walking, looking and using things. Not counted. 0x7875B0, 0x7875C0
+7875d0	read	named in our source	script_actorplayer::native39	49	game/script/game/NsActor.cpp:235		type.InitFunction(39, skipped<"function 39 of the player">); // 0x7875D0
+787610	read	named in our source	FUN_00787610	34	game/script/game/NsActor.cpp:236		type.InitFunction(40, skipped<"function 40 of the player">); // 0x787610, sets a flag at +0x12F1
+787a80	read	named in our source	script_actorplayer::native34	27	game/script/game/NsActor.cpp:231		type.InitFunction(34, skipped<"function 34 of the player">); // 0x787A80
+787aa0	read	named in our source	script_actorplayer::native35	19	game/script/game/NsActor.cpp:232		type.InitFunction(35, skipped<"the removal of some pickups of the player">); // 0x787AA0
+787af0	read	has a counterpart	setEndlessAmmunition	74	game/script/game/NsActor.cpp:79 docs/WEAPONS.md:27		static void setEndlessAmmunition(void *self, int32_t, DataValue *args, void*) { // 0x787AF0
+787b90	read	named in our source	script_actorplayer::native44_NsActorPlayer_IsInBriefing	14	eventually_generated/game/script/_NativeScripts.cpp:63		// 0x787B90
+787ba0	read	named in our source	script_actorplayer::native45	14	game/script/game/NsActor.cpp:239		type.InitFunction(45, skipped<"function 45 of the player">); // 0x787BA0
+787bb0	read	named in our source	FUN_00787bb0	10	game/script/game/NsActor.cpp:240		type.InitFunction(46, skipped<"ending some actions of the player">); // 0x787BB0
+787bc0	read	named in our source	script_actorplayer::native48	215	game/script/game/NsActor.cpp:214		// 0x787BC0. Retail also says no during some actions, which do not exist here
+787d60	read	named in our source	script_actorplayer::native49	52	game/script/game/NsActor.cpp:242		type.InitFunction(49, skipped<"another input map for the player">); // 0x787D60
+787da0	read	named in our source	script_actorplayer::native50	65	game/script/game/NsActor.cpp:243		type.InitFunction(50, skipped<"another input map for the player">); // 0x787DA0
+787e90	read	has a counterpart	putWeaponAway	5	game/script/game/NsActor.cpp:209		static void putWeaponAway(void *self, int32_t, DataValue*, void*) { // 0x787E90
+7882c0	read	named in our source	script_actorplayer::native42_isIgnoredByAi	6	game/script/game/NsActor.cpp:192		// "AI/Ignore Player", a setting of the debug menu of retail, which is off by default. 0x7882C0
+7882d0	read	named in our source	script_actorplayer::native51	135	game/script/game/NsActor.cpp:244		type.InitFunction(51, skipped<"function 51 of the player">); // 0x7882D0
+789260	read	has a counterpart	moveTo	269	game/script/game/NsActor.cpp:195 game/GameState.h:24		static void moveTo(void*, int32_t, DataValue *args, void*) { // 0x789260
+789eb0	read	named in our source	NeActorPlayer::vf13	494	game/DX3Player.cpp:48 game/dtp/objecttypes/playerintro.h:28 docs/WEAPONS.md:8		// What a new player has. 0x789EB0, the items 0x66F8F0. TODO: a secondary weapon, and
+78a690	read	named in our source	script_gamebase::native31_requestCheckpoint	14	game/script/game/NativeMethods.cpp:241 docs/CHECKPOINTS.md:8		{"gamebase", 31, requestCheckpoint}, // 0x78A690
+78a6a0	read	named in our source	script_gamebase::native32_requestCheckpoint	11	game/script/game/NativeMethods.cpp:242 docs/CHECKPOINTS.md:8		{"gamebase", 32, requestCheckpoint}, // 0x78A6A0, where retail does not wait for a moment without a save
+78a6b0	read	named in our source	script_gamebase::native33	11	game/script/game/NativeMethods.cpp:243		{"gamebase", 33, skipped<"the save for a New Game+">}, // 0x78A6B0
+78a6c0	read	has a counterpart	hudShow	70	game/script/game/NativeMethods.cpp:201		static void hudShow(void*, int32_t, DataValue*, void*) { GAME_ShowHud(); } // 0x78A6C0
+78a710	read	has a counterpart	hudHide	70	game/script/game/NativeMethods.cpp:202		static void hudHide(void*, int32_t, DataValue*, void*) { GAME_HideHud(); } // 0x78A710
+78a8c0	read	has a counterpart	GAME_ChangeLevel	262	game/GameState.h:40		void GAME_ChangeLevel(const LevelChange& change); // 0x78A8C0, once the scripts of this frame are done
+78a9d0	read	has a counterpart	levelStart	25	game/script/game/NativeMethods.cpp:212		static void levelStart(void*, int32_t, DataValue *args, void*) { changeLevel(args[0], 0, &args[2]); } // 0x78A9D0
+78a9f0	read	has a counterpart	levelEnter	45	game/script/game/NativeMethods.cpp:213		static void levelEnter(void*, int32_t, DataValue *args, void*) { changeLevel(args[0], firstWord(args[1]), &args[3]); } // 0x78A9F0
+78aa20	read	has a counterpart	levelGoTo	50	game/script/game/NativeMethods.cpp:214		static void levelGoTo(void*, int32_t, DataValue *args, void*) { changeLevel(args[0], firstWord(args[1]), nullptr); } // 0x78AA20
+78ac80	read	only in docs	FUN_0078ac80	24	docs/ANIMATION.md:250		* Two such functions were found: 0x6E87B0, which knows type 0xC only, and 0x78AC80, which asks another object. A search for constants cannot find one that is stored from a register.
+78b2d0	read	only in docs	NeInstance::vf15	34	docs/ANIMATION.md:252		Type 0xB is answered by the script object of the instance: 0x782B40 for actors, 0x78B2D0 for others. It calls a script with the arguments of the condition.
+78b590	read	has a counterpart	requestCheckpoint	196	game/script/game/NsTriggerVolume.cpp:114 docs/CHECKPOINTS.md:8		void requestCheckpoint(void*, int32_t, DataValue*, void*) { GAME_RequestCheckpoint(); } // 0x78B590
+78bbe0	read	named in our source	script_uberobjectbase::native15_testSetting	76	game/script/game/NsUberObjectBase.cpp:56 docs/SCRIPTS.md:218		// is false without it. Retail crashes if the object has no such data, here it is false. 0x78BBE0
+78c7c0	read	named in our source	FUN_0078c7c0	68	game/AI/EnemyUpdate.cpp:197 docs/ENEMIES.md:115		// 0x78C7C0, 0x79BF70
+78c860	read	has a counterpart	isFriendBetween	636	game/AI/EnemyUpdate.cpp:145 docs/ENEMIES.md:115		bool isFriendBetween(const Instance& person, const Instance& player, VectorArg from, VectorArg to) { // 0x78C860 looks at a wider space
+78d1e0	read	named in our source	FUN_0078d1e0	67	game/AI/BurstFire.h:10 docs/ENEMIES.md:118		// Shots come in bursts with pauses. 0x7978C0, 0x78D1E0
+78d270	read	named in our source	FUN_0078d270	48	game/SequencerUpdate.cpp:250 docs/MOVEMENT.md:23		if (action.args[1] == 0) { // 0x78D270
+7978c0	read	named in our source	FUN_007978c0	517	game/AI/BurstFire.h:10 game/dtp/weaponsettings.h:36 docs/ENEMIES.md:118		// Shots come in bursts with pauses. 0x7978C0, 0x78D1E0
+79bd40	read	only in docs	FUN_0079bd40	249	docs/ENEMIES.md:115		The attack starts at 0x78C7C0 and plays the action Weapon_FireLoop (0x79BF70). 0x79BD40 and 0x78C860 look for friends in the line of fire.
+79bf70	read	named in our source	FUN_0079bf70	139	game/AI/EnemyUpdate.cpp:197 docs/ENEMIES.md:115		// 0x78C7C0, 0x79BF70
+7a0300	read	only in docs	FUN_007a0300	1542	docs/ENEMIES.md:90		A shot sends message 0x98 with a radius of the weapon settings, +0xF8 or +0xFC (0x752E4A). 0x7A0300 receives it and keeps one of two kinds of memories: a sure one if the way is within the radius, or i
+7a7f30	read	named in our source	NsAiController::vf17	807	game/Actor/Occupations.cpp:40 game/Actor/OccupationPlace.h:11 docs/ANIMATION.md:60 docs/ANIMATION.md:61		// Who is there when the level starts did not have to arrive. 0x651D20, called by 0x7A7F30
+7af3d0	read	named in our source	FUN_007af3d0	56	cdcObjects/UberObject.cpp:332 docs/GAMEPLAY.md:73		// TODO: retail shows no prompt while the player does one of use->playerActions (0x7AF3D0)
+7af570	read	named in our source	FUN_007af570	207	game/AI/EnemyUpdate.cpp:106 docs/ENEMIES.md:88		// 0x7AF570: the way there counts, not the walls. Closed doors do not matter here
+7b0840	read	named in our source	FUN_007b0840	126	game/Actor/Barks.h:50		// Chooses what one person says. 0x7B0840, 0x68FE90, 0x690370
+7bc0d0	read	only in docs	FUN_007bc0d0	1464	docs/PLAYER.md:59		* From retail: both bodies (object of the player at 0x78C and 0x790: radius 0.3 m, 1.66 m high and 0.33 m above the feet, crouched 0.61 m and 0.27 m), the speeds at 0x64, 0x74 and 0x78 (2.5 m/s crouch
+7c2990	read	named in our source	script_smarteuler_instancerotation::native00	172	game/CinematicUpdate.cpp:282 docs/SCRIPTS.md:448		// People look the other way at the same angle. 0x7C2990
+7c7d70	read	named in our source	script_smartvector_findground::native01	454	game/CinematicUpdate.cpp:294		const bool found = COLLISION_Floor(at.position, depth, hit); // 0x7C7D70, which else stays at the camera
+7c8d60	read	named in our source	FUN_007c8d60	89	game/script/game/NsTriggerVolume.cpp:137 docs/UI_PROGRESS.md:832		// Volumes that act on everything inside them when a script says so, 0x7C8D60. The one in the
+7c90e0	read	named in our source	FUN_007c90e0	14	game/script/game/NativeMethods.cpp:218		// Of two actions of scripts. 0x7C90E0 compares their ids, which are not always kept here. Names are unique as well
+7c95a0	read	has a counterpart	equal	18	game/script/game/NtClock.cpp:94		void equal(void *value, int32_t, DataValue *args, void *result) { // 0x7C95A0
+7c95e0	read	has a counterpart	ActorSensor::report	195	game/script/game/NtActorSensor.cpp:125 docs/SCRIPTS.md:199		void ActorSensor::report(uint32_t id, bool entered) { // 0x7C95E0
+7c99f0	read	has a counterpart	inCone	480	game/script/game/NtActorSensor.cpp:83		bool inCone(const Vector3& place, const float *axis, float range, float degrees, const Vector& point, bool& near) { // 0x7C99F0
+7c9df0	read	named in our source	FUN_007c9df0	621	game/script/game/NtActorSensor.cpp:95 docs/GAMEPLAY.md:43		// `axis` and has its middle at `place`. Seen from above. 0x7C9DF0
+7ca0f0	read	has a counterpart	ActorSensor::setEnabled	23	game/script/game/NtActorSensor.cpp:163		void ActorSensor::setEnabled(bool value) { // 0x7CA0F0
+7ca1c0	read	has a counterpart	forgetOthers	172	game/script/game/NtActorSensor.cpp:287		void forgetOthers(void *value, int32_t, DataValue*, void*) { // 0x7CA1C0
+7ca320	read	has a counterpart	ActorSensor::set	202	game/script/game/NtActorSensor.cpp:150		void ActorSensor::set(uint32_t id, bool player, bool inside) { // 0x7CA320
+7ca720	read	named in our source	FUN_007ca720	175	game/script/game/NtActorSensor.cpp:188		if (init->shape == ActorSensorInit::SPHERE) { // 0x7CA720
+7ca7d0	read	named in our source	FUN_007ca7d0	269	game/script/game/NtActorSensor.cpp:190		} else if (init->shape == ActorSensorInit::CONE) { // 0x7CA7D0
+7ca8e0	read	named in our source	FUN_007ca8e0	423	game/script/game/NtActorSensor.cpp:215		} else { // 0x7CA8E0, 0x7CAA90
+7caa90	read	named in our source	FUN_007caa90	498	game/script/game/NtActorSensor.cpp:215		} else { // 0x7CA8E0, 0x7CAA90
+7cac90	read	named in our source	FUN_007cac90	184	game/script/game/NtActorSensor.cpp:202		} else if (init->shape == ActorSensorInit::BEAM) { // 0x7CAC90
+7cb7a0	read	has a counterpart	ActorSensor::update	294	game/script/game/NtActorSensor.cpp:232		void ActorSensor::update(Instance *player, const Vector3& playerPosition, const std::vector<uint32_t>& npcs, float seconds) { // 0x7CB7A0
+7cbf00	read	named in our source	script_aimanager::native16	12	game/script/game/NativeMethods.cpp:296		{"aimanager", 16, skipped<"function 16 of the AI">}, // 0x7CBF00
+7cbfd0	read	named in our source	FUN_007cbfd0	65	game/script/game/NativeMethods.cpp:107		static void testUpgrade(void *value, int32_t, DataValue*, void *result) { // 0x7CBFD0, 0x7CC020
+7cc020	read	has a counterpart	PlayerAugmentations::CanInstall	155	game/PlayerAugmentations.cpp:65 game/script/game/NativeMethods.cpp:107		bool PlayerAugmentations::CanInstall(uint32_t augmentation, uint32_t upgrade) const { // 0x7CC020
+7cc0c0	read	has a counterpart	installUpgrade	72	game/script/game/NativeMethods.cpp:115		static void installUpgrade(void *value, int32_t, DataValue*, void*) { // 0x7CC0C0
+7cc3f0	read	has a counterpart	offerNextBriefing	29	game/script/game/NativeMethods.cpp:132		static void offerNextBriefing(void*, int32_t, DataValue*, void*) { BRIEFING_OfferNext(); } // 0x7CC3F0
+7cc410	read	named in our source	script_briefing::native02_onBriefing_BRIEFING_Play	42	game/script/game/NativeMethods.cpp:283		{"briefing", 2, onBriefing<BRIEFING_Play>}, // 0x7CC410
+7cc440	read	named in our source	script_briefing::native04_testBriefing_BRIEFING_IsPlaying	34	game/script/game/NativeMethods.cpp:284		{"briefing", 4, testBriefing<BRIEFING_IsPlaying>}, // 0x7CC440
+7cc470	read	has a counterpart	isAnyBriefingPlaying	24	game/script/game/NativeMethods.cpp:133		static void isAnyBriefingPlaying(void*, int32_t, DataValue*, void *result) { returnBool(result, BRIEFING_IsAnyPlaying()); } // 0x7CC470
+7cc490	read	named in our source	script_briefing::native06_testBriefing_BRIEFING_WasHeard	34	game/script/game/NativeMethods.cpp:286		{"briefing", 6, testBriefing<BRIEFING_WasHeard>}, // 0x7CC490
+7cc4c0	read	named in our source	script_briefing::native07_onBriefing_BRIEFING_Stop	32	game/script/game/NativeMethods.cpp:287		{"briefing", 7, onBriefing<BRIEFING_Stop>}, // 0x7CC4C0
+7cc610	read	named in our source	FUN_007cc610	220	game/script/game/NativeMethods.cpp:154 docs/SCRIPTS.md:44		// Conversations of people. The first word is the address of the record. 0x7CC610
+7ce890	read	named in our source	FUN_007ce890	61	game/script/game/NativeMethods.cpp:297		{"npcinteraction", 1, skipped<"another voice for a person">}, // 0x7CE890
+7cee90	read	has a counterpart	equalLocator	101	cdcScript/NativeValues.cpp:114		void equalLocator(void *value, int32_t, DataValue *args, void *result) { // 0x7CEE90
+7cef00	read	named in our source	script_objectivescriptablelocator::native02_setLocator_true	65	game/script/game/NativeMethods.cpp:92		template<bool active> static void setLocator(void *value, int32_t, DataValue*, void*) { // 0x7CEF00, 0x7CEF50
+7cef50	read	named in our source	script_objectivescriptablelocator::native03_setLocator_false	65	game/script/game/NativeMethods.cpp:92		template<bool active> static void setLocator(void *value, int32_t, DataValue*, void*) { // 0x7CEF00, 0x7CEF50
+7d0100	read	has a counterpart	sequencerEquals	22	game/script/game/NativeMethods.cpp:149		static void sequencerEquals(void *value, int32_t, DataValue *args, void *result) { // 0x7D0100
+7d07f0	read	has a counterpart	gameVariable	26	game/script/game/NtSmartScript.cpp:205		static SmartValue gameVariable(uint32_t id) { // 0x7D07F0
+7d2e00	read	has a counterpart	getBool	495	game/script/game/NtSmartScript.cpp:149		void getBool(void *self, int32_t, DataValue*, void *result) { // 0x7D2E00
+7d3440	read	has a counterpart	getInt	493	game/script/game/NtSmartScript.cpp:155		void getInt(void *self, int32_t, DataValue*, void *result) { // 0x7D3440
+7d3a70	read	named in our source	FUN_007d3a70	155	game/script/game/AnimConditions.cpp:10		// Retail calls the script of the value with the actor (0x782B40, 0x7D3A70). The only one that is
+7d3ee0	read	named in our source	FUN_007d3ee0	1423	cdcSound/CinematicCues.cpp:9 cdcScript/NativeInit.h:65		// (0x7D3EE0). A call names a resource with another value at 0x1C, which is a call as well, or in the end the
+7d4620	read	has a counterpart	NtSmartScript_ScriptType::InitValue	138	game/script/game/NtSmartScript.cpp:177 cdcScript/NativeInit.h:47		void InitValue(void *value, const void *record) override { // 0x7D4620
+7d4fd0	read	has a counterpart	execute	149	game/script/game/NtSmartScript.cpp:135 docs/UI_PROGRESS.md:832		void execute(void *self, int32_t, DataValue*, void*) { // 0x7D4FD0
+7d5070	read	has a counterpart	setBool	205	game/script/game/NtSmartScript.cpp:139		void setBool(void *self, int32_t, DataValue *args, void*) { // 0x7D5070
+7d52f0	read	has a counterpart	setInt	205	game/script/game/NtSmartScript.cpp:143		void setInt(void *self, int32_t, DataValue *args, void*) { // 0x7D52F0
+7d87f0	read	has a counterpart	hide	18	game/script/game/NtTutorial.cpp:22 docs/UI_PROGRESS.md:1012		void hide(void *value, int32_t, DataValue*, void*) { // 0x7D87F0
+7d88b0	read	has a counterpart	show	33	game/script/game/NtTutorial.cpp:29 docs/UI_PROGRESS.md:1011		void show(void *value, int32_t, DataValue*, void*) { // 0x7D88B0, replaces the one it has
+7da7a0	read	has a counterpart	Host::IsDeveloper	83	game/BriefingUpdate.cpp:78		bool IsDeveloper(uint32_t speaker) override { // 0x7DA7A0
+7dc390	read	only in docs	NsConfigMovieController::vf20	13766	docs/UI_PROGRESS.md:273		* The field of view is a position: 0 to 5 for 75 to 100 degrees. The list comes through a callback while the request still runs (0x7df1bb).
+7e4e90	read	named in our source	FUN_007e4e90	420	game/ui/Movie/EngineMenu.cpp:181 cdcObjects/UberObject.cpp:316 eventually_generated/cdc/dtp/objecttypes/uberobject.h:247 docs/UI_PROGRESS.md:832		if(name=="ComputerEmails_OnEmailRead"){ // 0x7E4E90
+7f05f0	read	has a counterpart	EngineMenu::startEBook	680	game/ui/Movie/EngineMenu.cpp:231 eventually_generated/cdc/dtp/objecttypes/uberobject.h:309 docs/UI_PROGRESS.md:949		bool EngineMenu::startEBook(const ObjectScreen& screen){ // 0x7F05F0. SetReadableData also opens the book
+7f0cf0	read	has a counterpart	SCREEN_Accepts	793	cdcObjects/ObjectScreen.h:68		bool SCREEN_Accepts(const ObjectScreen& screen, const std::string& code); // 0x7F0CF0
+7f1710	read	has a counterpart	EngineMenu::prepareComputer	913	game/ui/Movie/EngineMenu.cpp:170 docs/UI_PROGRESS.md:830		void EngineMenu::prepareComputer(const ObjectScreen& screen){ // 0x7F1710
+7f1ab0	read	named in our source	FUN_007f1ab0	442	eventually_generated/cdc/dtp/objecttypes/uberobject.h:348 game/ui/Movie/ComputerScreens.cpp:15		uint8_t gap34[4]; // a float, seconds of the lockout of a computer, see 0x7F1AB0
+7f1dc0	read	has a counterpart	ComputerScreens::openLogin	283	game/ui/Movie/ComputerScreens.cpp:14 docs/UI_PROGRESS.md:830		bool ComputerScreens::openLogin(MoviePlayer& player,const std::string& username,std::string& error){ // 0x7F1DC0
+7f6e00	read	only in docs	NsMissionLogMovieController::vf4	863	docs/UI_PROGRESS.md:433		* DXHRDC.exe (0x7F6E70 to 0x7F7450) skips missions and objectives that are not assigned. For a mission it passes its data id, Mission::getMissionIndex, name, description, 1 for a main mission and 2 fo
+7f7160	read	only in docs	NsMissionLogMovieController::vf25	762	docs/UI_PROGRESS.md:433		* DXHRDC.exe (0x7F6E70 to 0x7F7450) skips missions and objectives that are not assigned. For a mission it passes its data id, Mission::getMissionIndex, name, description, 1 for a main mission and 2 fo
+7f7890	read	named in our source	FUN_007f7890	1495	cdcObjects/ObjectScreen.h:70 docs/UI_PROGRESS.md:888		// 0x7F7890. False if no main or no secondary article is for the player now, the movie then shows none.
+7f7e70	read	has a counterpart	NewsReader::open	292	game/ui/Movie/NewsReader.cpp:10 docs/UI_PROGRESS.md:888		bool NewsReader::open(MoviePlayer& player,const Text* text,const std::vector<std::string>& headlinePictures,const std::vector<std::string>& ads,std::string& error){ // 0x7F7E70
+810750	read	has a counterpart	Subtitles::Show	278	game/Subtitles.cpp:31 docs/UI_PROGRESS.md:743		bool Subtitles::Show(uint32_t id, const char *text, uint32_t kind, const std::shared_ptr<cdc::Speech>& voice) { // 0x810750
+8126e0	read	named in our source	FUN_008126e0	679	game/ui/Movie/Tutorial.cpp:40 docs/UI_PROGRESS.md:1018		// 0x8126E0: each line once, and one cue at a time there
+812a40	read	named in our source	FUN_00812a40	483	game/video/VideoPlayer.cpp:76 docs/VIDEO.md:29		// Retail plays channel 0 and the one after the number of the language, see 0x812A90
+812c30	read	named in our source	FUN_00812c30	124	game/dtp/gfxvideo.h:14		struct GfxVideoCue { // in the order of their times, see 0x812C30
+813c10	read	named in our source	FUN_00813c10	462	game/video/VideoPlayer.cpp:102 docs/VIDEO.md:12		// goes away (0x813D46). Most graphs only wait for the second.
+814a40	read	named in our source	FUN_00814a40	89	game/video/VideoPlayer.cpp:101 docs/VIDEO.md:11		// Retail sends VideoSkipped (0x814A81), and VideoEnded for every video that
+81e9b0	read	named in our source	FUN_0081e9b0	422	game/Main.cpp:91		// Settings that the data of people refers to, so it has to be there before them (0x81E9F2)
+822cc0	read	has a counterpart	LookAtAngle::Step	173	game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp:20 docs/ANIMATION.md:158		float LookAtAngle::Step(const dtp::LookAtGains& gains, float error, float seconds) { // 0x822CC0
+822d70	read	named in our source	FUN_00822d70	12	game/Animation/AnimNodes/AnimAdditiveLookAtNode.h:22		void Reset() { integral = previous = 0.f; } // 0x822D70
+828320	read	named in our source	FUN_00828320	256	cdcObjects/ScreenView.h:15 game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp:148 docs/ANIMATION.md:158		// Without a marker. 0x828320: retail turns such bones half around, so the camera looks along -y with z up
+828660	read	named in our source	SmartVariable_RotationToTarget::vf1	123	cdcObjects/ScreenView.h:11 docs/UI_PROGRESS.md:799		// 0x828660: from the bone to that place, with the horizon level. How the bone is turned doesn't matter: that of
+82ebc0	read	named in our source	FUN_0082ebc0	165	game/SequencerUpdate.h:14		// Starts the graphs that a unit lists, once its instances exist. 0x82EBC0
+82edf0	read	named in our source	FUN_0082edf0	189	game/SequencerUpdate.h:18		void SEQUENCER_UnitDumped(const StreamUnit& unit); // while it is still there. 0x82EDF0
+82f820	read	native function	script_clock::native00_start_call	9	natives.tsv		clock 0: yes
+82f830	read	native function	script_clock::native01_stop_call	9	natives.tsv		clock 1: yes
+82f840	read	native function	script_clock::native02_change_Clock_RUNNING_Clock_PAUSED_call	9	natives.tsv		clock 2: yes
+82f850	read	native function	script_clock::native03_change_Clock_PAUSED_Clock_RUNNING_call	9	natives.tsv		clock 3: yes
+82f860	read	native function	script_clock::native04_isRunning_call	16	natives.tsv		clock 4: yes
+82f870	read	native function	script_clock::native05_getTime_call	16	natives.tsv		clock 5: yes
+82f880	read	native function	script_clock::native06_getLimit_call	16	natives.tsv		clock 6: yes
+82f890	read	native function	script_clock::native07_setLimit_call	20	natives.tsv		clock 7: yes
+82f910	read	native function	script_corebase::native00_nothing_call	35	natives.tsv		corebase 0: empty
+82f940	read	native function	script_corebase::native01_nothing_call	42	natives.tsv		corebase 1: empty
+82f970	read	native function	script_corebase::native02_nothing_call	40	natives.tsv		corebase 2: empty
+82f9a0	read	native function	script_corebase::native03_nothing_call	33	natives.tsv		corebase 3: empty
+82f9d0	read	native function	script_corebase::native04_nothing_call	28	natives.tsv		corebase 4: empty
+82f9f0	read	native function	script_corebase::native05_nothing_call	35	natives.tsv		corebase 5: empty
+82fa20	read	native function	script_shared::native_82fa20_call	31	natives.tsv		corebase 6: empty
+82fa40	read	native function	script_corebase::native07_nothing_call	26	natives.tsv		corebase 7: empty
+82fa60	read	native function	script_corebase::native08_randomInt_call	27	natives.tsv		corebase 8: yes
+82fa80	read	native function	script_corebase::native09_randomFloat_call	35	natives.tsv		corebase 9: yes
+82fb20	read	native function	script_corebase::native13_isOdd_call	23	natives.tsv		corebase 13: yes
+830020	read	native function	script_symbol::native00_equalSymbol	30	natives.tsv		symbol 0: yes
+830140	read	native function	script_action::native00_call	47	natives.tsv		action 0: yes
+830520	read	native function	script_actor::native25	63	natives.tsv		actor 25: skipped
+830560	read	named in our source	script_actor::native26_perform_call	81	game/script/game/NsActor.cpp:65 docs/WEAPONS.md:25 natives.tsv		// 0x830560. Performs an action, and says whether it did. Only the player draws a weapon
+8306a0	read	native function	script_actor::native63_hasPickup_call	51	natives.tsv		actor 63: yes
+8306e0	read	native function	script_actor::native64_addPickup_call	41	natives.tsv		actor 64: yes
+830710	read	native function	script_actor::native65_removePickup_call	41	natives.tsv		actor 65: yes
+830740	read	named in our source	script_actor::native66_call	27	game/script/game/NsActor.cpp:173 natives.tsv		type.InitFunction(66, skipped<"a setting of an NPC">); // 0x830740, of its AI
+8307a0	read	native function	script_actor::native68_giveItem_call	46	natives.tsv		actor 68: yes
+830b50	read	named in our source	script_actor::native92_isInActionState_call	26	game/script/game/NsActor.cpp:23 natives.tsv		// Actions are up to the controller. Retail returns false without one. 0x830B50
+830b70	read	named in our source	script_actor::native93_isInAction_call	30	game/script/game/NsActor.cpp:40 natives.tsv		// 0x830B70. Of the actions of the player only this one is known, which is a key and not a movement
+830cc0	read	native function	script_actor::native104_kill	36	natives.tsv		actor 104: yes
+830cf0	read	native function	script_actor::native105_damage	45	natives.tsv		actor 105: yes
+830d20	read	native function	script_actor::native106_setFlag_HealthSystem_invulnerable_call	27	natives.tsv		actor 106: yes
+830d40	read	native function	script_actor::native107_getFlag_HealthSystem_invulnerable_call	19	natives.tsv		actor 107: yes
+830d60	read	native function	script_actor::native108_setFlag_HealthSystem_immortal_call	27	natives.tsv		actor 108: yes
+830d80	read	native function	script_actor::native109_getFlag_HealthSystem_immortal_call	19	natives.tsv		actor 109: yes
+830da0	read	has a counterpart	hasDied	19	game/script/game/NsActor.cpp:108 natives.tsv		static void hasDied(void *self, int32_t, DataValue*, void *result) { // 0x830DA0
+830dc0	read	has a counterpart	isAlive	24	game/script/game/NsActor.cpp:112 natives.tsv		static void isAlive(void *self, int32_t, DataValue*, void *result) { // 0x830DC0
+830de0	read	native function	script_actor::native112_call	19	natives.tsv		actor 112: yes
+830e00	read	native function	script_actor::native113_isUnconscious_call	19	natives.tsv		actor 113: yes
+830e40	read	native function	script_actor::native115_call	12	natives.tsv		actor 115: skipped
+830e50	read	native function	script_actor::native116_call	19	natives.tsv		actor 116: yes
+830e70	read	has a counterpart	getDamageType	36	game/script/game/NsActor.cpp:121 natives.tsv		static void getDamageType(void *self, int32_t, DataValue*, void *result) { // 0x830E70
+831bb0	read	native function	script_actornpc::native07_call	24	natives.tsv		actornpc 7: skipped
+831bd0	read	native function	script_actornpc::native08_call	24	natives.tsv		actornpc 8: skipped
+831c30	read	native function	script_actornpc::native11_call	24	natives.tsv		actornpc 11: skipped
+831d50	read	native function	script_actornpc::native21_call	24	natives.tsv		actornpc 21: skipped
+831e90	read	native function	script_actornpc::native30_call	27	natives.tsv		actornpc 30: skipped
+831f00	read	named in our source	script_actornpc::native39	38	game/script/game/NsActor.cpp:254 natives.tsv		type.InitFunction(39, skipped<"function 39 of an NPC">); // 0x831F00
+832100	read	native function	script_actorplayer::native01_moveTo_call	39	natives.tsv		actorplayer 1: yes
+8321a0	read	named in our source	script_actorplayer::native06_getEnergy_call	25	game/script/game/NsActor.cpp:222 natives.tsv		type.InitFunction(6, getEnergy); // 0x8321A0
+832220	read	named in our source	script_actorplayer::native10_getEnergy_call	25	game/script/game/NsActor.cpp:223 natives.tsv		type.InitFunction(10, getEnergy); // 0x832220
+8322d0	read	native function	script_actorplayer::native15_call	29	natives.tsv		actorplayer 15: skipped
+8322f0	read	named in our source	script_actorplayer::native16_call	18	game/script/game/NsActor.cpp:225 natives.tsv		type.InitFunction(16, skipped<"a reset of the player">); // 0x8322F0
+832310	read	named in our source	script_actorplayer::native17_call	23	game/script/game/NsActor.cpp:226 natives.tsv		type.InitFunction(17, skipped<"healing the player">); // 0x832310
+8323b0	read	native function	script_actorplayer::native22_call	33	natives.tsv		actorplayer 22: skipped
+8323e0	read	native function	script_actorplayer::native23_call	40	natives.tsv		actorplayer 23: skipped
+832410	read	native function	script_actorplayer::native24_call	18	natives.tsv		actorplayer 24: skipped
+832520	read	native function	script_actorplayer::native34_call	26	natives.tsv		actorplayer 34: skipped
+832540	read	native function	script_actorplayer::native35_call	12	natives.tsv		actorplayer 35: skipped
+832560	read	native function	script_actorplayer::native37_lock_false_call	12	natives.tsv		actorplayer 37: yes
+832570	read	native function	script_actorplayer::native38_lock_true_call	12	natives.tsv		actorplayer 38: yes
+832580	read	native function	script_actorplayer::native39_call	12	natives.tsv		actorplayer 39: skipped
+832590	read	native function	script_actorplayer::native40_call	27	natives.tsv		actorplayer 40: skipped
+8325d0	read	native function	script_actorplayer::native42_isIgnoredByAi_call	19	natives.tsv		actorplayer 42: yes
+8325f0	read	native function	script_actorplayer::native43_setEndlessAmmunition_call	27	natives.tsv		actorplayer 43: yes
+832610	read	native function	script_actorplayer::native44_NsActorPlayer_IsInBriefing_call	19	natives.tsv		actorplayer 44: yes
+832630	read	native function	script_actorplayer::native45_call	12	natives.tsv		actorplayer 45: skipped
+832640	read	native function	script_actorplayer::native46_call	12	natives.tsv		actorplayer 46: skipped
+832650	read	native function	script_actorplayer::native48_call	19	natives.tsv		actorplayer 48: yes
+832670	read	native function	script_actorplayer::native49_call	24	natives.tsv		actorplayer 49: skipped
+832690	read	native function	script_actorplayer::native50_call	24	natives.tsv		actorplayer 50: skipped
+8326b0	read	native function	script_actorplayer::native51_call	27	natives.tsv		actorplayer 51: skipped
+832750	read	native function	script_actorplayer::native60_call	12	natives.tsv		actorplayer 60: yes
+832a10	read	native function	script_actorsensor::native00_setEnabled_call	24	natives.tsv		actorsensor 0: yes
+832a30	read	native function	script_actorsensor::native02_setAnchor_call	21	natives.tsv		actorsensor 2: yes
+832a50	read	native function	script_actorsensor::native03_setOnlyTrespassers_call	24	natives.tsv		actorsensor 3: yes
+832a70	read	native function	script_actorsensor::native05_setIgnored_call	36	natives.tsv		actorsensor 5: yes
+832aa0	read	native function	script_actorsensor::native06_forgetOthers_call	9	natives.tsv		actorsensor 6: yes
+832ab0	read	native function	script_actorsensor::native07_ignore_call	24	natives.tsv		actorsensor 7: yes
+832ad0	read	native function	script_actorsensor::native08_ignore_call	24	natives.tsv		actorsensor 8: yes
+833980	read	native function	script_shared::native_833980_call	17	natives.tsv		aimanager 5: skipped
+8339a0	read	native function	script_aimanager::native06_call	17	natives.tsv		aimanager 6: skipped
+8339d0	read	native function	script_aimanager::native09_call	17	natives.tsv		aimanager 9: skipped
+833aa0	read	native function	script_aimanager::native16_call	9	natives.tsv		aimanager 16: skipped
+834350	read	native function	script_shared::native_834350_call	16	natives.tsv		corebase 17: fixed answer
+8346a0	read	native function	script_shared::native_8346a0_call	29	natives.tsv		aistate 0: yes
+834700	read	native function	script_anchor::native00_anchorPosition_call	50	natives.tsv		anchor 0: yes
+834780	read	native function	script_anchor::native02_anchorTo	61	natives.tsv		anchor 2: yes
+834b90	read	native function	script_augmentationupgrade::native00_equal_2_call	47	natives.tsv		augmentationupgrade 0: yes
+834bc0	read	native function	script_augmentationupgrade::native01_testUpgrade_PlayerAugmentations_IsInstalled_call	16	natives.tsv		augmentationupgrade 1: yes
+834bd0	read	native function	script_augmentationupgrade::native02_testUpgrade_PlayerAugmentations_CanInstall_call	16	natives.tsv		augmentationupgrade 2: yes
+834be0	read	native function	script_augmentationupgrade::native03_installUpgrade_call	9	natives.tsv		augmentationupgrade 3: yes
+834f40	read	has a counterpart	equal	27	game/script/game/NtCinematic.cpp:47 natives.tsv		void equal(void *value, int32_t, DataValue *args, void *result) { // 0x834F40
+834f60	read	native function	script_briefing::native01_offerNextBriefing_call	17	natives.tsv		briefing 1: yes
+834f80	read	native function	script_briefing::native02_onBriefing_BRIEFING_Play_call	17	natives.tsv		briefing 2: yes
+834fc0	read	native function	script_briefing::native04_testBriefing_BRIEFING_IsPlaying_call	23	natives.tsv		briefing 4: yes
+834fe0	read	native function	script_briefing::native05_isAnyBriefingPlaying_call	23	natives.tsv		briefing 5: yes
+835000	read	native function	script_briefing::native06_testBriefing_BRIEFING_WasHeard_call	23	natives.tsv		briefing 6: yes
+835020	read	native function	script_briefing::native07_onBriefing_BRIEFING_Stop_call	17	natives.tsv		briefing 7: yes
+835150	read	native function	script_cinematic::native00_load_call	16	natives.tsv		cinematic 0: yes
+835160	read	native function	script_cinematic::native01_start_call	30	natives.tsv		cinematic 1: yes
+835180	read	native function	script_cinematic::native02_isThere_call	16	natives.tsv		cinematic 2: yes
+835190	read	native function	script_cinematic::native03_isThere_call	16	natives.tsv		cinematic 3: yes
+8351a0	read	native function	script_cinematic::native04_isPlaying_call	16	natives.tsv		cinematic 4: yes
+8351b0	read	native function	script_cinematic::native06_stopPlaying_call	9	natives.tsv		cinematic 6: yes
+8351c0	read	native function	script_cinematic::native07_stop_call	9	natives.tsv		cinematic 7: yes
+8351d0	read	native function	script_cinematic::native08_keep_call	9	natives.tsv		cinematic 8: yes
+8351e0	read	native function	script_cinematic::native09_release_call	17	natives.tsv		cinematic 9: yes
+835200	read	native function	script_shared::native_835200_call	16	natives.tsv		cinematic 10: fixed answer
+835210	read	native function	script_cinematic::native12_wait_WaitForCinematic_Started_false_call	9	natives.tsv		cinematic 12: yes
+835220	read	native function	script_cinematic::native13_wait_WaitForCinematic_After_true_call	20	natives.tsv		cinematic 13: yes
+835240	read	native function	script_cinematic::native14_wait_WaitForCinematic_BeforeEnd_true_call	20	natives.tsv		cinematic 14: yes
+835260	read	native function	script_cinematic::native15_wait_WaitForCinematic_Ended_false_call	9	natives.tsv		cinematic 15: yes
+835860	read	only in docs	bark	21	docs/ANIMATION.md:26 docs/SCRIPTS.md:21		* What people say is in the tune data of their object: a tree of lines for each event, by voice and city, with conditions, weights and shortest times between two lines. The script function controller 
+835b10	read	native function	script_conversation::native01_startConversation_call	17	natives.tsv		conversation 1: yes
+835ba0	read	native function	script_shared::native_835ba0	17	natives.tsv		goal 0: yes
+835db0	read	native function	script_deferredlight::native02_call	9	natives.tsv		deferredlight 2: skipped
+835e70	read	native function	script_deferredobjgroup::native02_call	21	natives.tsv		deferredobjgroup 2: skipped
+8363f0	read	only in docs	FUN_008363f0	15	docs/UI_PROGRESS.md:1029		is missing`). A `tutorialdata` in the scripts is one DTP id of 4 bytes (0x8363F0
+836580	read	native function	script_gamebase::native02_nothing_call	28	natives.tsv		gamebase 2: empty
+8365e0	read	native function	script_gamebase::native05_call	9	natives.tsv		gamebase 5: skipped
+836610	read	native function	script_gamebase::native07_getSoundVariable_call	23	natives.tsv		gamebase 7: yes
+836630	read	native function	script_gamebase::native08_setSoundVariable_call	21	natives.tsv		gamebase 8: yes
+836650	read	native function	script_gamebase::native09_changeSoundVariable_1_call	21	natives.tsv		gamebase 9: yes
+836670	read	native function	script_gamebase::native10_changeSoundVariable_1_call	21	natives.tsv		gamebase 10: yes
+836690	read	native function	script_gamebase::native23_increment_call	26	natives.tsv		gamebase 23: yes
+8366b0	read	native function	script_gamebase::native24_choose_false_call	30	natives.tsv		gamebase 24: yes
+8366d0	read	native function	script_gamebase::native25_choose_true_call	30	natives.tsv		gamebase 25: yes
+836750	read	native function	script_gamebase::native28_toMeters_call	29	natives.tsv		gamebase 28: yes
+836770	read	native function	script_gamebase::native29_fromMeters_call	29	natives.tsv		gamebase 29: yes
+8367b0	read	native function	script_gamebase::native31_requestCheckpoint_call	12	natives.tsv		gamebase 31: yes
+8367c0	read	native function	script_gamebase::native32_requestCheckpoint_call	12	natives.tsv		gamebase 32: yes
+8367d0	read	native function	script_gamebase::native33_call	12	natives.tsv		gamebase 33: skipped
+8367e0	read	native function	script_gamebase::native34_hudShow	28	natives.tsv		gamebase 34: yes
+836800	read	native function	script_gamebase::native35_hudHide	28	natives.tsv		gamebase 35: yes
+836880	read	native function	script_gamebase::native41_constant_false_call	19	natives.tsv		gamebase 41: fixed answer
+8368c0	read	native function	script_gamebase::native43_call	19	natives.tsv		gamebase 43: yes
+8368e0	read	native function	script_gamebase::native44_levelStart_call	44	natives.tsv		gamebase 44: yes
+836910	read	native function	script_gamebase::native45_levelEnter_call	53	natives.tsv		gamebase 45: yes
+836950	read	native function	script_gamebase::native46_levelGoTo_call	33	natives.tsv		gamebase 46: yes
+8370d0	read	native function	script_globaleffect::native00_isNotFading_call	16	natives.tsv		globaleffect 0: yes
+8370e0	read	native function	script_globaleffect::native01_fadeSeconds_true_call	20	natives.tsv		globaleffect 1: yes
+837100	read	native function	script_globaleffect::native02_fadeSeconds_false_call	20	natives.tsv		globaleffect 2: yes
+837120	read	native function	script_globaleffect::native03_fadeSlot_call	21	natives.tsv		globaleffect 3: yes
+837140	read	native function	script_globaleffect::native04_fadeFrames_true_call	17	natives.tsv		globaleffect 4: yes
+837160	read	native function	script_globaleffect::native05_fadeFrames_false_call	17	natives.tsv		globaleffect 5: yes
+8372e0	read	native function	script_globalparams::native00_call	9	natives.tsv		globalparams 0: skipped
+837360	read	native function	script_goal::native01_equalValid_call	29	natives.tsv		goal 1: yes
+837c60	read	native function	script_instance::native04_instanceTriggerAnimation_call	27	natives.tsv		instance 4: yes
+837c80	read	native function	script_instance::native05_call	24	natives.tsv		instance 5: yes
+837cc0	read	native function	script_instance::native07_instanceAnchor	34	natives.tsv		instance 7: yes
+837cf0	read	native function	script_instance::native08_instanceSegmentAnchor	42	natives.tsv		instance 8: yes
+837d20	read	native function	script_instance::native09_instanceMarkerAnchor	42	natives.tsv		instance 9: yes
+837d50	read	native function	script_instance::native10_instanceModelMarkerAnchor	55	natives.tsv		instance 10: yes
+837d90	read	native function	script_instance::native11_instanceRemove_call	9	natives.tsv		instance 11: yes
+837de0	read	native function	script_instance::native15_instanceSetVisible_call	24	natives.tsv		instance 15: yes
+837e10	read	native function	script_instance::native17_instanceReference_call	28	natives.tsv		instance 17: yes
+838940	read	native function	script_instanceref::native03_instanceSpawn_call	9	natives.tsv		instanceref 3: yes
+838a80	read	native function	script_shared::native_838a80_call	29	natives.tsv		pickup 0: yes
+838da0	read	native function	script_light::native01_call	24	natives.tsv		light 1: skipped
+8398c0	read	native function	script_shared::native_8398c0_call	27	natives.tsv		instanceref 0: yes
+839b70	read	native function	script_mission::native02_isInState_Mission_kNotAssigned_call	16	natives.tsv		mission 2: yes
+839b80	read	native function	script_mission::native03_isInState_Mission_kInProgress_call	16	natives.tsv		mission 3: yes
+839b90	read	native function	script_mission::native04_isInState_Mission_kCancelled_call	16	natives.tsv		mission 4: yes
+839ba0	read	native function	script_mission::native05_isInState_Mission_kCompleted_call	16	natives.tsv		mission 5: yes
+839bb0	read	native function	script_mission::native06_isInState_Mission_kFailed_call	16	natives.tsv		mission 6: yes
+839bd0	read	native function	script_mission::native08_changeState_Mission_kInProgress_true_call	9	natives.tsv		mission 8: yes
+839be0	read	native function	script_mission::native09_changeState_Mission_kCompleted_true_call	9	natives.tsv		mission 9: yes
+839bf0	read	native function	script_mission::native10_changeState_Mission_kFailed_true_call	9	natives.tsv		mission 10: yes
+839c00	read	native function	script_mission::native11_changeState_Mission_kDeleted_true_call	9	natives.tsv		mission 11: yes
+839c10	read	native function	script_mission::native12_changeState_Mission_kCancelled_false_call	9	natives.tsv		mission 12: yes
+839d30	read	native function	script_modelmarker::native00_equal_call	27	natives.tsv		modelmarker 0: yes
+839d50	read	native function	script_modelmarker::native01_setInstance_call	17	natives.tsv		modelmarker 1: yes
+83abd0	read	native function	script_music::native00_equal_call	27	natives.tsv		music 0: yes
+83ac10	read	native function	script_music::native02_play_call	29	natives.tsv		music 2: yes
+83ac30	read	native function	script_music::native03_stop_call	20	natives.tsv		music 3: yes
+83adc0	read	native function	script_npcinteraction::native01_call	9	natives.tsv		npcinteraction 1: skipped
+83ae10	read	native function	script_objective::native02_changeState_Objective_kInProgress_false_call	9	natives.tsv		objective 2: yes
+83ae20	read	native function	script_objective::native03_changeState_Objective_kCancelled_false_call	9	natives.tsv		objective 3: yes
+83ae30	read	native function	script_objective::native04_changeState_Objective_kCompleted_false_call	9	natives.tsv		objective 4: yes
+83ae40	read	native function	script_objective::native05_changeState_Objective_kFailed_false_call	9	natives.tsv		objective 5: yes
+83ae50	read	native function	script_objective::native06_changeState_Objective_kDeleted_false_call	9	natives.tsv		objective 6: yes
+83ae60	read	native function	script_objective::native07_changeState_Objective_kCancelled_true_call	9	natives.tsv		objective 7: yes
+83ae70	read	native function	script_objective::native08_isInState_Objective_kNotAssigned_call	16	natives.tsv		objective 8: yes
+83ae80	read	native function	script_objective::native09_isInState_Objective_kInProgress_call	16	natives.tsv		objective 9: yes
+83ae90	read	native function	script_objective::native10_isInState_Objective_kCancelled_call	16	natives.tsv		objective 10: yes
+83aea0	read	native function	script_objective::native11_isInState_Objective_kCompleted_call	16	natives.tsv		objective 11: yes
+83aeb0	read	native function	script_objective::native12_isInState_Objective_kFailed_call	16	natives.tsv		objective 12: yes
+83aec0	read	native function	script_objective::native13_isInState_Objective_kDeleted_call	16	natives.tsv		objective 13: yes
+83b070	read	native function	script_objectivescriptablelocator::native00_equalLocator_call	27	natives.tsv		objectivescriptablelocator 0: yes
+83b0b0	read	native function	script_objectivescriptablelocator::native02_setLocator_true_call	9	natives.tsv		objectivescriptablelocator 2: yes
+83b0c0	read	native function	script_objectivescriptablelocator::native03_setLocator_false_call	9	natives.tsv		objectivescriptablelocator 3: yes
+83c0e0	read	native function	script_playerref::native02_playerIndex_call	16	natives.tsv		playerref 2: yes
+83c0f0	read	native function	script_playerref::native03_playerExists_call	16	natives.tsv		playerref 3: yes
+83c100	read	native function	script_playerref::native04_playerWait_call	9	natives.tsv		playerref 4: yes
+83c5c0	read	native function	script_radarmanager::native00_call	17	natives.tsv		radarmanager 0: skipped
+83c5e0	read	native function	script_radarmanager::native01_call	17	natives.tsv		radarmanager 1: skipped
+83c600	read	native function	script_radarmanager::native02_call	17	natives.tsv		radarmanager 2: skipped
+83c620	read	native function	script_radarmanager::native03_call	25	natives.tsv		radarmanager 3: skipped
+83c640	read	native function	script_radarmanager::native04_call	17	natives.tsv		radarmanager 4: skipped
+83c750	read	native function	script_reverb::native01_call	9	natives.tsv		reverb 1: skipped
+83c790	read	native function	script_reverbpreset::native01_call	9	natives.tsv		reverbpreset 1: skipped
+83cab0	read	native function	script_scaleformmoviecontroller::native00_ProcessMovieFunction_call	25	natives.tsv		scaleformmoviecontroller 0: yes
+83cc70	read	native function	script_scenario::native00_preload_call	9	natives.tsv		scenario 0: yes
+83cc80	read	native function	script_scenario::native01_start_call	9	natives.tsv		scenario 1: yes
+83cc90	read	native function	script_scenario::native02_stop_call	24	natives.tsv		scenario 2: yes
+83ccb0	read	native function	script_scenario::native04_isActive_call	16	natives.tsv		scenario 4: yes
+83cda0	read	native function	script_scenariomanager::native00_stopAll_call	24	natives.tsv		scenariomanager 0: yes
+83d0c0	read	native function	script_shared::native_83d0c0_call	27	natives.tsv		sequencergraph 0: yes
+83d0e0	read	native function	script_sequencergraph::native01_onSequencer_SEQUENCER_Start_call	9	natives.tsv		sequencergraph 1: yes
+83d0f0	read	native function	script_sequencergraph::native02_onSequencer_SEQUENCER_Stop_call	9	natives.tsv		sequencergraph 2: yes
+83d100	read	native function	script_sequencergraph::native03_sequencerSend_call	21	natives.tsv		sequencergraph 3: yes
+83d120	read	native function	script_sequencergraph::native04_sequencerIsPlaying_call	16	natives.tsv		sequencergraph 4: yes
+83d130	read	native function	script_sequencergraph::native05_pauseSequencer_true_call	9	natives.tsv		sequencergraph 5: yes
+83d140	read	native function	script_sequencergraph::native06_pauseSequencer_false_call	9	natives.tsv		sequencergraph 6: yes
+83d400	read	named in our source	FUN_0083d400	78	game/script/game/NtSmartScript.cpp:104		if (smart.hasParameters) { // TODO: 0x83D400 gives them to the members. None of the e-mails has any
+83ef90	read	named in our source	script_shared::native_83ef90	34	game/script/game/AnimConditions.cpp:11 docs/ANIMATION.md:212		// understood asks for the AI state (0x83EF90).
+83f5a0	read	native function	script_smartscript::native01_execute_call	9	natives.tsv		smartscript 1: yes
+83f5b0	read	native function	script_smartscript::native02_setBool_call	24	natives.tsv		smartscript 2: yes
+83f610	read	native function	script_smartscript::native05_setInt_call	17	natives.tsv		smartscript 5: yes
+83f6e0	read	native function	script_smartscript::native16_getBool_call	16	natives.tsv		smartscript 16: yes
+83f740	read	native function	script_smartscript::native19_getInt_call	16	natives.tsv		smartscript 19: yes
+83fff0	read	native function	script_shared::native_83fff0_call	27	natives.tsv		sound 0: yes
+840010	read	native function	script_sound::native01_playAtAndWait	22	natives.tsv		sound 1: yes
+840030	read	native function	script_sound::native02_playAndWait_call	9	natives.tsv		sound 2: yes
+840040	read	native function	script_sound::native03_playAt_call	21	natives.tsv		sound 3: yes
+840060	read	native function	script_sound::native04_play_call	9	natives.tsv		sound 4: yes
+840070	read	native function	script_sound::native05_end	29	natives.tsv		sound 5: yes
+840090	read	native function	script_sound::native06_onlyWait_call	9	natives.tsv		sound 6: yes
+8400b0	read	native function	script_sound::native08_isPlaying_call	16	natives.tsv		sound 8: yes
+8400e0	read	native function	script_sound::native10_stop_call	9	natives.tsv		sound 10: yes
+840150	read	native function	script_soundgroup::native01_call	29	natives.tsv		soundgroup 1: skipped
+840190	read	native function	script_soundgroup::native03_call	29	natives.tsv		soundgroup 3: skipped
+840210	read	native function	script_soundgroup::native07_call	24	natives.tsv		soundgroup 7: skipped
+840340	read	native function	script_shared::native_840340	13	natives.tsv		waypointnode 1: yes
+840350	read	native function	script_shared::native_840350	14	natives.tsv		uberobjectevent 1: yes
+840420	read	native function	script_shared::native_840420_call	9	natives.tsv		scenario 3: empty
+840a70	read	native function	script_triggervolumebase::native00_track_call	17	natives.tsv		triggervolumebase 0: yes
+840a90	read	native function	script_triggervolumebase::native01_stopTracking_call	17	natives.tsv		triggervolumebase 1: yes
+840ab0	read	native function	script_triggervolumebase::native02_set_NsTriggerVolume_visible_call	24	natives.tsv		triggervolumebase 2: yes
+840ad0	read	native function	script_triggervolumebase::native03_get_NsTriggerVolume_visible_call	16	natives.tsv		triggervolumebase 3: yes
+840ae0	read	native function	script_triggervolumebase::native04_set_NsTriggerVolume_forPlayer_call	24	natives.tsv		triggervolumebase 4: yes
+840b00	read	native function	script_triggervolumebase::native05_get_NsTriggerVolume_forPlayer_call	16	natives.tsv		triggervolumebase 5: yes
+840b10	read	native function	script_triggervolumebase::native06_set_NsTriggerVolume_forOthers_call	24	natives.tsv		triggervolumebase 6: yes
+840b30	read	native function	script_triggervolumebase::native07_get_NsTriggerVolume_forOthers_call	16	natives.tsv		triggervolumebase 7: yes
+840b40	read	native function	script_triggervolumebase::native08_set_NsTriggerVolume_ignoresCloaked_call	24	natives.tsv		triggervolumebase 8: yes
+840b60	read	native function	script_triggervolumebase::native09_get_NsTriggerVolume_ignoresCloaked_call	16	natives.tsv		triggervolumebase 9: yes
+840b70	read	native function	script_triggervolumebase::native16_requestCheckpoint_call	12	natives.tsv		triggervolumebase 16: yes
+840e30	read	native function	script_trophy::native00_call	9	natives.tsv		trophy 0: skipped
+840f40	read	native function	script_tutorial::native00_show_call	9	natives.tsv		tutorial 0: yes
+840f50	read	native function	script_tutorial::native01_hide_call	9	natives.tsv		tutorial 1: yes
+840f60	read	native function	script_tutorial::native02_setData_call	21	natives.tsv		tutorial 2: yes
+841020	read	native function	script_uberobjectbase::native00_testQuery_call	47	natives.tsv		uberobjectbase 0: yes
+841050	read	native function	script_uberobjectbase::native01_sendCommand_call	21	natives.tsv		uberobjectbase 1: yes
+841070	read	native function	script_uberobjectbase::native02_sectionAnchor	49	natives.tsv		uberobjectbase 2: yes
+8410e0	read	native function	script_uberobjectbase::native07_call	20	natives.tsv		uberobjectbase 7: skipped
+841100	read	native function	script_uberobjectbase::native08_call	20	natives.tsv		uberobjectbase 8: skipped
+841200	read	native function	script_uberobjectbase::native15_testSetting_call	19	docs/SCRIPTS.md:218 natives.tsv		uberobjectbase 15 no longer stops the scripts of uber objects (game/script/game/NsUberObjectBase.cpp). Behavior follows the 32-bit DXHRDC.exe (0x841200, 0x78bbe0).
+841300	read	has a counterpart	UberObjectComposite::ScriptAllowsUse	65	cdcObjects/UberObject.cpp:366		bool UberObjectComposite::ScriptAllowsUse() { // 0x841300
+841460	read	native function	script_uberobjectevent::native00_equalEvent_call	53	natives.tsv		uberobjectevent 0: yes
+841c30	read	native function	script_volume::native00_call	9	natives.tsv		volume 0: skipped
+841d90	read	native function	script_waypointnode::native00_equal_3_call	27	natives.tsv		waypointnode 0: yes
+841db0	read	native function	script_waypointnode::native03_getWord_2	14	natives.tsv		waypointnode 3: yes
+844260	read	only in docs	FUN_00844260	22282	docs/SCRIPTS.md:17		Read in the code: 0x844260 creates the 352 native script types, with the constructors 0x5D8A00 and 0x5D89C0 (package, name). Each sets its functions in `InitType` (slot 3 of the vtable) by calling 0x5
+849e80	read	native function	script_actorsensor::native01_isEnabled	16	natives.tsv		actorsensor 1: yes
+84cb90	read	has a counterpart	equal	70	game/script/game/NtSticky.cpp:92		void equal(void *self, int32_t, DataValue *args, void *result) { // 0x84CB90, the same variable
+84ccd0	read	native function	script_actor::native08_call	44	natives.tsv		actor 8: yes
+84cd00	read	native function	script_actor::native09_getController_call	39	natives.tsv		actor 9: yes
+84cef0	read	native function	script_shared::native_84cef0_call	36	natives.tsv		globalsref 0: yes
+84cf60	read	native function	script_instanceref::native07_NtInstanceRef_Get_call	36	natives.tsv		instanceref 7: yes
+84d4f0	read	native function	script_playerref::native00_playerGet_call	36	natives.tsv		playerref 0: yes
+84d730	read	native function	script_scenarioref::native01_ScenarioRefGet_call	36	natives.tsv		scenarioref 1: yes
+84d8e0	read	has a counterpart	NtSticky_ScriptType::CopyValue	81	game/script/game/NtSticky.cpp:120		void CopyValue(void *value, const void *from) override { // 0x84D8E0, refers to the same variable then
+84d940	read	native function	script_shared::native_84d940_call	27	natives.tsv		stickybool 3: yes
+84da20	read	native function	script_unitref::native10_NtUnitRef_Get_call	36	natives.tsv		unitref 10: yes
+8562c0	read	has a counterpart	resolve	249	game/script/game/NtSticky.cpp:48		bool resolve(Sticky& sticky) { // 0x8562C0
+856620	read	named in our source	script_stickybool::native00_set_T	94	game/script/game/NtSticky.cpp:72		template<class T> void set(void *self, int32_t, DataValue *args, void*) { // 0x856620, 0x8566F0, 0x856680
+856680	read	named in our source	script_stickyfloat::native00_set_T	97	game/script/game/NtSticky.cpp:72		template<class T> void set(void *self, int32_t, DataValue *args, void*) { // 0x856620, 0x8566F0, 0x856680
+8566f0	read	named in our source	script_stickyint::native00_set_T	94	game/script/game/NtSticky.cpp:72		template<class T> void set(void *self, int32_t, DataValue *args, void*) { // 0x856620, 0x8566F0, 0x856680
+856750	read	native function	script_stickybool::native00_set_T_call	24	natives.tsv		stickybool 0: yes
+856770	read	native function	script_shared::native_856770	68	natives.tsv		stickybool 1: yes
+8567c0	read	native function	script_stickyfloat::native00_set_T_call	20	natives.tsv		stickyfloat 0: yes
+8567e0	read	native function	script_shared::native_8567e0	68	natives.tsv		stickyfloat 1: yes
+856830	read	native function	script_stickyint::native00_set_T_call	17	natives.tsv		stickyint 0: yes
+856850	read	native function	script_shared::native_856850	68	natives.tsv		stickyint 1: yes
+904990	read	only in docs	FUN_00904990	105	docs/UI_PROGRESS.md:272	Scaleform GFx, interface movies	* `Math.min(a, b)` and `Math.max(a, b)` give `b` when either is NaN (0x904a00, 0x904990). Spinners need this before they have options.
+904a00	read	only in docs	FUN_00904a00	105	docs/UI_PROGRESS.md:272	Scaleform GFx, interface movies	* `Math.min(a, b)` and `Math.max(a, b)` give `b` when either is NaN (0x904a00, 0x904990). Spinners need this before they have options.
+a11d60	read	has a counterpart	FacePlayer::Update	739	cdcAnim/FaceFx.cpp:296 docs/ANIMATION.md:24	FaceFX (OC3Ent)	void FacePlayer::Update(float seconds) { // 0xA11D60
+a27630	read	has a counterpart	FaceAnimation::Get	387	cdcAnim/FaceFx.h:52 docs/ANIMATION.md:22	FaceFX (OC3Ent)	float Get(float time) const; // 0xA27630
+a2d8d0	read	named in our source	FUN_00a2d8d0	1953	cdcAnim/FaceFx.h:101	FaceFX (OC3Ent)	void GetValues(std::vector<float>& values) const; // of the nodes, 0xA2D8D0

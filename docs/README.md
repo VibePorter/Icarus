@@ -23,6 +23,7 @@ Details by topic, with commands and results:
 * [NATIVE_DATA.md](NATIVE_DATA.md): converting 32-bit game data, and loading and unloading sections
 * [SCENE_RUNS.md](SCENE_RUNS.md): running installed scenes, comparing both widths, memory across reloads
 * [UI_PROGRESS.md](UI_PROGRESS.md): milestones of the UI movie player
+* [tools/research](../tools/research/README.md): Ghidra, lookups in the retail exe, comparing with it, and building everything at once
 
 Design:
 

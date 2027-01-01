@@ -2,6 +2,8 @@
 
 ## When and how
 
+`python tools/research/compare/compare.py` runs it. Setup: [tools/research](../tools/research/README.md).
+
 This is step 4 of the workflow in [AGENTS.md](../AGENTS.md). A run of all functions takes about a minute. The work is in connecting a function once.
 
 It fits calculations with clear inputs and results. It does not fit code that needs the running engine (levels, collision, sound output, rendering), or behavior that is our own design. Those need the game.
@@ -43,7 +45,7 @@ The last two are in what surrounds the rings. They were **read in the code**, as
 
 ## Four functions (2027-01-01)
 
-A local tool runs single functions of the 32-bit retail executable in an emulator (Unicorn 2.1.4) and ours, from the source files of this checkout, with the same inputs. The game is not started. The tool needs the executable, so it is not part of this repository.
+A local tool runs single functions of the 32-bit retail executable in an emulator (Unicorn 2.1.4) and ours, from the source files of this checkout, with the same inputs. The game is not started. The tool is `compare/compare.py` in [tools/research](../tools/research/README.md). It needs the executable from your own copy of the game, which is not part of this repository.
 
 | Function | Retail | Result |
 |---|---|---|

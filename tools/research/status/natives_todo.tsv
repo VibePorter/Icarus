@@ -1,0 +1,94 @@
+type	index	address	implementation	icarus	sure	what	signature	level_calls	level_scripts	global_calls	all_calls	class	package	source
+controller	19	835700		no	address read; meaning read, in part	a virtual function of the controller, at +0x58 of its vtable	void ()	6	4	3	9	NsController_ScriptType	game/script/game/game	
+controller	3	835500	7b0690	no	address read; meaning read, in part	sends message 0x53 with the action to its object and is true if the answer is 2 (0x7B0690, 0x7AECF0)	bool (action)	6	3	3	15	NsController_ScriptType	game/script/game/game	
+playercontroller	8	83bfa0	7b9910	no	address read; meaning read, in part	adds to or takes from the lists of hidden HUD groups at +0x494 (0x7B9910, 0x81DE80)	void (hudgroup)	5	3	1	9	NsPlayerController_ScriptType	game/script/game/game	
+controller	5	835540	7b06d0	no	address read; meaning read, in part	passes the action on to 0x7AEEA0 (0x7B06D0)	void (action)	4	3	0	7	NsController_ScriptType	game/script/game/game	
+playercontroller	9	83bfc0	7b9940	no	address read; meaning read, in part	goes over the same lists of HUD groups (0x7B9940, 0x81DF00)	void (bool)	4	2	0	6	NsPlayerController_ScriptType	game/script/game/game	
+controller	30	835860	7b09a0	no	address read; meaning read, in part	says a line of its person, a bark (0x7B09A0)	void (barkevent)	2	2	14	15	NsController_ScriptType	game/script/game/game	docs/ANIMATION.md:26
+playercontroller	4	83bf40	7b9a60	no	address read; meaning unknown		void ()	2	2	0	2	NsPlayerController_ScriptType	game/script/game/game	
+playercontroller	5	83bf50	7b9aa0	no	address read; meaning unknown		void ()	2	2	0	2	NsPlayerController_ScriptType	game/script/game/game	
+action	1	830170	7c9110	no	address read; meaning read, in part	compares a byte at +5 of the data of the action with a number (0x7C9110)	bool (ntenum)	2	1	14	19	NtAction_ScriptType	game/script/game/game	
+actornpc	31	831eb0	785b60	no	address read; meaning unknown		bool ()	2	1	0	2	NsActorNpc_ScriptType	game/script/game/game	
+actornpc	32	831ed0	785b70	no	address read; meaning unknown		bool ()	2	1	0	2	NsActorNpc_ScriptType	game/script/game/game	
+cinematicmanager	0	835390	7aeb40	no	address read; meaning unknown		void ()	2	1	0	6	NsCinematicManager_ScriptType	game/script/game/game	
+cinematicmanager	1	8353a0	7aea90	no	address read; meaning unknown		void ()	2	1	0	6	NsCinematicManager_ScriptType	game/script/game/game	
+controller	2	8354e0	7aeca0	no	address read; meaning read, in part	turns the controller on or off: +0x90 becomes 1 or 2 (0x7AECA0)	void (bool)	2	1	0	2	NsController_ScriptType	game/script/game/game	
+controller	11	84ce90	7af310	no	address read; meaning read, in part	the actor of the controller, +0x84 (0x7AF310)	actor object ()	2	1	20	20	NsController_ScriptType	game/script/game/game	
+conversation	3	835b50	7cc5c0	no	address read; meaning unknown		instanceref ()	2	1	2	2	NtConversation_ScriptType	game/script/game/game	
+projectile	1	83c230	7c0410	no	address read; meaning unknown		void ()	2	1	0	2	NsProjectile_ScriptType	game/script/game/game	
+triggervolumebase	18	840ba0	78b7e0	no	address read; meaning unknown		void (instance object)	2	1	0	2	NsTriggerVolumeBase_ScriptType	game/script/game/game	
+uberobjectbase	14	8411e0	78bb90	no	address read; meaning unknown		void (uberobjectsectionid, float)	2	1	0	2	NsUberObjectBase_ScriptType	game/script/game/game	
+unitref	7	841930	4e0c80	no	address read; meaning unknown		float ()	2	1	0	2	NtUnitRef_ScriptType	game/script/game/game	
+actor	24	830500		no	address read; meaning unknown		void (bool)	1	1	0	4	NsActor_ScriptType	game/script/game/game	
+actor	28	830600	782350	no	address read; meaning unknown		bool ()	1	1	1	1	NsActor_ScriptType	game/script/game/game	
+actor	70	8307d0	77f000	no	address read; meaning unknown		void ()	1	1	1	1	NsActor_ScriptType	game/script/game/game	
+actor	78	830910		no	address read; meaning unknown		bool ()	1	1	4	4	NsActor_ScriptType	game/script/game/game	
+actor	101	830c60	77e8d0	no	address read; meaning unknown		bool ()	1	1	1	1	NsActor_ScriptType	game/script/game/game	
+actor	137	8310f0	77f250	no	address read; meaning partly known		float ()	1	1	1	1	NsActor_ScriptType	game/script/game/game	game/Actor/HealthSystem.h:96
+actor	139	831130	77f1a0	no	address read; meaning unknown		void (stance)	1	1	0	2	NsActor_ScriptType	game/script/game/game	
+actor	146	831210	77ec20	no	address read; meaning unknown		bool (bool)	1	1	1	2	NsActor_ScriptType	game/script/game/game	
+actornpc	4	831b50	786c40	no	address read; meaning unknown		void (waypointset)	1	1	0	1	NsActorNpc_ScriptType	game/script/game/game	
+actornpc	6	831b90	786cc0	no	address read; meaning unknown		void (waypointset)	1	1	0	1	NsActorNpc_ScriptType	game/script/game/game	
+actornpc	10	831c10	786e00	no	address read; meaning unknown		void (waypointnode)	1	1	0	16	NsActorNpc_ScriptType	game/script/game/game	
+actornpc	12	831c50		no	address read; meaning unknown		aistate ()	1	1	1	11	NsActorNpc_ScriptType	game/script/game/game	
+actornpc	14	831ca0	785850	no	address read; meaning unknown		void (aifaction)	1	1	0	30	NsActorNpc_ScriptType	game/script/game/game	
+actornpc	27	831e10	785a20	no	address read; meaning unknown		void (instanceref)	1	1	0	15	NsActorNpc_ScriptType	game/script/game/game	
+actorplayer	26	832450	7895d0	no	address read; meaning unknown		void (int)	1	1	1	6	NsActorPlayer_ScriptType	game/script/game/game	
+actorplayer	30	8324c0	787760	no	address read; meaning unknown		bool ()	1	1	2	2	NsActorPlayer_ScriptType	game/script/game/game	
+actorplayer	31	8324e0		no	address read; meaning unknown		bool ()	1	1	1	1	NsActorPlayer_ScriptType	game/script/game/game	
+actorplayer	32	832500		no	address read; meaning unknown		bool ()	1	1	1	1	NsActorPlayer_ScriptType	game/script/game/game	
+actorplayer	33	831290		no	address read; meaning unknown		bool ()	1	1	1	1	NsActorPlayer_ScriptType	game/script/game/game	
+aicontroller	1	832b60		no	address read; meaning unknown		aistate ()	1	1	1	2	NsAiController_ScriptType	game/script/game/game	
+aicontroller	2	832b80	78d8a0	no	address read; meaning unknown		void ()	1	1	0	1	NsAiController_ScriptType	game/script/game/game	
+aicontroller	4	832ba0	78d8c0	no	address read; meaning unknown		void ()	1	1	0	1	NsAiController_ScriptType	game/script/game/game	
+aicontroller	5	832bb0	78d840	no	address read; meaning unknown		void (occupation, float)	1	1	0	1	NsAiController_ScriptType	game/script/game/game	
+aicontroller	8	832c10		no	address read; meaning unknown		occupation ()	1	1	0	1	NsAiController_ScriptType	game/script/game/game	
+aicontroller	9	832c30	78d890	no	address read; meaning unknown		bool ()	1	1	0	1	NsAiController_ScriptType	game/script/game/game	
+aicontroller	12	832c80	78d270	no	address read; meaning partly known		void (instanceref)	1	1	1	2	NsAiController_ScriptType	game/script/game/game	docs/MOVEMENT.md:23
+aicontroller	44	833140	78d820	no	address read; meaning unknown		void (float)	1	1	0	1	NsAiController_ScriptType	game/script/game/game	
+aicontroller	45	833160	78d870	no	address read; meaning unknown		bool (occupation)	1	1	0	1	NsAiController_ScriptType	game/script/game/game	
+aicontroller	50	833200	78da60	no	address read; meaning unknown		void (goapscriptsymbol, bool)	1	1	0	1	NsAiController_ScriptType	game/script/game/game	
+cinematicmanager	2	8353b0	7aeae0	no	address read; meaning unknown		void ()	1	1	0	3	NsCinematicManager_ScriptType	game/script/game/game	
+controller	13	835640	7b09c0	no	address read; meaning unknown		int (instanceref, lookat, int)	1	1	10	11	NsController_ScriptType	game/script/game/game	
+controller	14	835680	7afa30	no	address read; meaning unknown		void (lookat)	1	1	11	12	NsController_ScriptType	game/script/game/game	
+controller	23	835770	7af1a0	no	address read; meaning unknown		void (float)	1	1	0	1	NsController_ScriptType	game/script/game/game	
+controller	27	8357f0	7b0730	no	address read; meaning unknown		void (anchor)	1	1	0	4	NsController_ScriptType	game/script/game/game	
+controller	31	835880		no	address read; meaning unknown		void (bool, int)	1	1	0	1	NsController_ScriptType	game/script/game/game	
+conversation	2	835b30	7cc6f0	no	address read; meaning unknown		symbol ()	1	1	0	1	NtConversation_ScriptType	game/script/game/game	
+deadbodybase	0	835c90	7b14c0	no	address read; meaning unknown		bool ()	1	1	0	2	NsDeadBodyBase_ScriptType	game/script/game/game	
+deadbodybase	1	835ca0	7b14e0	no	address read; meaning unknown		bool ()	1	1	0	2	NsDeadBodyBase_ScriptType	game/script/game/game	
+defendpoint	1	835d50	7cc960	no	address read; meaning unknown		void ()	1	1	0	22	NtDefendPoint_ScriptType	game/script/game/game	
+dlcsystem	0	836290	7b1550	no	address read; meaning unknown		bool (int)	1	1	0	12	NsDLCSystem_ScriptType	game/script/game/game	
+gamebase	36	836820	78a760	no	address read; meaning unknown		void ()	1	1	0	5	NsGameBase_ScriptType	game/script/game/game	
+gamebase	37	836830	78a770	no	address read; meaning unknown		void ()	1	1	0	5	NsGameBase_ScriptType	game/script/game/game	
+gamebase	49	8369a0	78a820	no	address read; meaning unknown		void ()	1	1	0	3	NsGameBase_ScriptType	game/script/game/game	
+gamebase	57	836ad0		no	address read; meaning unknown		smartscript (float)	1	1	20	20	NsGameBase_ScriptType	game/script/game/game	
+gameglobalsbase	3	837030	78abd0	no	address read; meaning unknown		void ()	1	1	0	1	NsGameGlobalsBase_ScriptType	game/script/game/game	
+health	6	837710	4d8c60	no	address read; meaning unknown		void (int)	1	1	1	6	NtHealth_ScriptType	game/script/game/game	
+hudgroup	0	837bb0		no	address read; meaning unknown		bool (hudgroup)	1	1	1	1	NtHudGroup_ScriptType	game/script/game/game	
+instance	13	837db0	4d5580	no	address read; meaning unknown		void (bool)	1	1	0	8	NsInstance_ScriptType	game/script/game/game	
+instance	16	837e00	5770f0	no	address read; meaning unknown		bool ()	1	1	1	6	NsInstance_ScriptType	game/script/game/game	
+instance	55	837f50	78b430	no	address read; meaning unknown		void (animgraphrtvalue, smartscript)	1	1	1	5	NsInstance_ScriptType	game/script/game/game	
+playercontroller	1	83bf00	7b9340	no	address read; meaning unknown		void (float)	1	1	0	2	NsPlayerController_ScriptType	game/script/game/game	
+playercontroller	3	83bf30	7b9960	no	address read; meaning unknown		void ()	1	1	1	1	NsPlayerController_ScriptType	game/script/game/game	
+playercontroller	7	83bf80	7b98f0	no	address read; meaning unknown		hudgroup ()	1	1	1	1	NsPlayerController_ScriptType	game/script/game/game	
+projectile	6	83c340		no	address read; meaning unknown		bool ()	1	1	0	2	NsProjectile_ScriptType	game/script/game/game	
+scaleformmovie	1	83c9e0	7cffc0	no	address read; meaning unknown		void ()	1	1	1	1	NtScaleformMovie_ScriptType	game/script/game/game	
+smartbase	2	84d790	7c2380	no	address read; meaning unknown		actor object ()	1	1	1	1	NsSmartBase_ScriptType	game/script/game/game	
+smartbase	3	83d3f0	7c23f0	no	address read; meaning unknown		float ()	1	1	6	6	NsSmartBase_ScriptType	game/script/game/game	
+smartfloat_anglefromaimingtocover	0	83ded0	7c33f0	no	address read; meaning unknown		float ()	1	1	1	1	NsSmartFloat_AngleFromAimingToCover_ScriptType	game/script/game/game	
+smartfloat_approachtarget	1	83df50	7c3510	no	address read; meaning unknown		void (smartscript)	1	1	10	12	NsSmartFloat_ApproachTarget_ScriptType	game/script/game/game	
+smartfloat_approachtarget_damping	0	83e180		no	address read; meaning unknown		void (float)	1	1	2	3	NsSmartFloat_ApproachTarget_Damping_ScriptType	game/script/game/game	
+smartfloat_approachtarget_scaleddamping	0	83e2d0		no	address read; meaning unknown		void (float)	1	1	2	3	NsSmartFloat_ApproachTarget_ScaledDamping_ScriptType	game/script/game/game	
+smartfloat_sampledevaluation	3	83ebd0	7c6270	no	address read; meaning unknown		float ()	1	1	2	4	NsSmartFloat_SampledEvaluation_ScriptType	game/script/game/game	
+smartfunction_actor	2	84d7f0	7c2930	no	address read; meaning unknown		actor object ()	1	1	0	2	NsSmartFunction_Actor_ScriptType	game/script/game/game	
+smartscript	8	83f670		no	address read; meaning unknown		bool ()	1	1	1	1	NtSmartScript_ScriptType	game/script/game/game	
+soundgroup	8	840230	4e0400	no	address read; meaning unknown		void (float, float)	1	1	1	1	NtSoundGroup_ScriptType	game/script/game/game	
+triggervolumebase	19	840bc0	78b700	no	address read; meaning unknown		void (int)	1	1	0	1	NsTriggerVolumeBase_ScriptType	game/script/game/game	
+triggervolumebase	20	840be0	78b770	no	address read; meaning unknown		void (int)	1	1	0	1	NsTriggerVolumeBase_ScriptType	game/script/game/game	
+trophy	7	840ed0	7d8610	no	address read; meaning unknown		void ()	1	1	0	2	NtTrophy_ScriptType	game/script/game/game	
+uberobjectbase	9	841120	78b9c0	no	address read; meaning unknown		bool ()	1	1	1	2	NsUberObjectBase_ScriptType	game/script/game/game	
+unitref	6	841920	4e0c40	no	address read; meaning unknown		float ()	1	1	0	1	NtUnitRef_ScriptType	game/script/game/game	
+upgradedescriptor	0	834f40	7c95a0	no	address read; meaning partly known		bool (upgradedescriptor)	1	1	1	1	NtUpgradeDescriptor_ScriptType	game/script/game/game	game/script/game/NtCinematic.cpp:47
+video	0	841b40	7d8a90	no	address read; meaning unknown		void ()	1	1	0	3	NtVideo_ScriptType	game/script/game/game	
+video	2	841b60		no	address read; meaning unknown		bool ()	1	1	0	4	NtVideo_ScriptType	game/script/game/game	

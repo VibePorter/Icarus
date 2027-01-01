@@ -1,0 +1,280 @@
+# One description per function: address, arguments, memory, input ranges and allowed difference. See README.md.
+# A case is a list of 32-bit words, which both sides get. `kinds` says what each is: f float, i number. Results are words too.
+import math,struct
+from retail import Stub,Stop,Hang
+def w(f): # float -> word
+    try: return struct.unpack('<I',struct.pack('<f',f))[0]
+    except OverflowError: return 0x7F800000 if f>0 else 0xFF800000
+def f(x): return struct.unpack('<f',struct.pack('<I',x))[0]
+def words(b): return list(struct.unpack('<%dI'%(len(b)//4),b))
+def raw(x): return struct.pack('<%dI'%len(x),*x)
+EDGES=[w(x) for x in (0.,1.,-1.,.5,-.5,2.,1e-7,-1e-7,1e-5,1e-3,100.,1e6,1e18,-1e18,1e30,3.4028235e38,-3.4028235e38,1.17549435e-38)]+[0x80000000,1,0x7F800000,0xFF800000,0x7FC00000] # the last: -0, smallest, inf, -inf, NaN
+def special(x): return x>>23&255 in(0,255) or abs(f(x))>1e15
+def close(a,b,relative,absolute=0.):
+    a,b=f(a),f(b)
+    return a==b or a!=a and b!=b or abs(a-b)<=max(absolute,relative*max(abs(a),abs(b)))
+def edges(r,case,at,share=.15): # puts edge cases into some of the words
+    if r.random()<share:
+        for i in r.sample(at,min(len(at),r.choice((1,1,1,2,3)))): case[i]=r.choice(EDGES)
+    return case
+
+class Function:
+    @classmethod
+    def same24(s,a,b,c): return s.same(a,b,c) # the same with the x87 in 24-bit mode
+    globals={}; stubs={}; borderline=False; accept=staticmethod(lambda case,retail,ours:None); hangs=staticmethod(lambda case:None); fixed=() # both give a reason why something is no mistake
+
+ROOT=(0xa34590,0xa400a8,0xa345ad,0xa40035,(0xa400be,0x37)) # sqrt of the C runtime
+ROOT_GLOBALS={0x1f03abc:bytes(4)} # __fastflag, which only __set_... functions change. 0 in the file
+
+class LineHitsTriangle(Function):
+    """int __cdecl(float* fraction, Vector* normal, const Vector* from, const Vector* delta, const Vector (*triangle)[3])"""
+    name='lineHitsTriangle'; address=0x48F920; ours=0; source='cdcCollide/Collide.cpp'
+    runs=(0x48f920,0x472450,0x4cf140)+ROOT; globals=ROOT_GLOBALS
+    kinds='f'*21; labels=['fraction']+[a+'.'+b for a in('from','delta','v0','v1','v2') for b in 'xyzw']
+    results=('hit','fraction','normal.x','normal.y','normal.z','normal.w'); result_kinds='ifffff'
+    allowed='normal 1e-4, fraction 1e-5 and 1e-6 |from-v0| |v1-v0| |v2-v0| / d, as the sums lose digits. A hit or none only where a change of the input in its last digits changes retail too'
+    borderline=True # asks retail again with slightly different inputs before it reports a difference
+    @staticmethod
+    def accept(c,a,b): return 'w of the normal is NaN in retail and 0 in ours' if a[0]==b[0]==1 and f(a[5])!=f(a[5]) and LineHitsTriangle.same(a[:5],b[:5],c) else None
+    breaks=('const float u = dot(ac, e), w = -dot(ab, e);','const float u = dot(ac, e), w = dot(ab, e);')
+    @staticmethod
+    def case(r):
+        size=10**r.uniform(-1,4); at=[r.uniform(-1,1)*10**r.uniform(0,4) for _ in range(3)]
+        v=[[a+r.gauss(0,size) for a in at] for _ in range(3)]
+        b=[r.random() for _ in range(3)] if r.random()<.7 else [r.uniform(-.5,1) for _ in range(3)]
+        if r.random()<.1: b[r.randrange(3)]=0. # on an edge
+        s=sum(b) or 1.; p=[sum(b[k]*v[k][i] for k in range(3))/s for i in range(3)]
+        d=[r.gauss(0,1)*size*3 for _ in range(3)]; t=r.uniform(-.2,1.2)
+        start=[p[i]-d[i]*t for i in range(3)]
+        out=[r.choice((1.,1.,r.random()))]
+        for x in (start,d,*v): out+=x+[r.choice((0.,1.,5.))]
+        return edges(r,[w(x) for x in out],range(21))
+    @staticmethod
+    def retail(m,c):
+        vec=lambda i,n=1:{0:raw(c[i:i+4*n])}
+        fraction=m.new('fraction',4,{0:raw(c[:1])}); normal=m.new('normal',16)
+        hit=m.call(LineHitsTriangle.address,[fraction,normal,m.new('from',16,vec(1)),m.new('delta',16,vec(5)),m.new('triangle',48,vec(9,3))])
+        return [hit]+words(m.read(fraction,4))+(words(m.read(normal,16)) if hit else [0]*4)
+    @staticmethod
+    def lost(c): # the part of the fraction that can be lost by rounding
+        x=[f(i) for i in c]; v=lambda i,j=None:[x[i+k]-(x[j+k] if j else 0) for k in range(3)]; ap,ab,ac,d=v(1,9),v(13,9),v(17,9),v(5)
+        n=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]]; d=-sum(p*q for p,q in zip(d,n)); size=1e-6*math.hypot(*ap)*math.hypot(*ab)*math.hypot(*ac)
+        return size/d if d>0 and size<1e30 else 0.
+    @staticmethod
+    def same(a,b,c): return a[0]==b[0] and (not a[0] or (close(a[1],b[1],1e-5,1e-6) or close(a[1],b[1],0,1e-5+LineHitsTriangle.lost(c))) and all(close(x,y,0,1e-4) for x,y in zip(a[2:],b[2:])))
+
+class Logarithm(Function):
+    """Vector* __cdecl(Vector* result, const Quat* q), with q as x y z w. The caller (0x4665A0) passes the rotation with
+    all signs turned around, and so does FaceActor_GetPose. That is not compared here, only a synthetic test covers it"""
+    name='logarithm'; address=0x466480; ours=1; source='cdcAnim/FaceFx.cpp'
+    runs=(0x466480,0x465f20,0xa34330,0xa3f890,0xa3f8ae,0xa34c10,0xa411d0,0xa411ee); globals={0x1f158e4:b'\1\0\0\0'} # acos and sin. The C runtime sets this if there is SSE2
+    kinds='ffff'; labels=('x','y','z','w'); results=('x','y','z','w'); result_kinds='ffff'
+    allowed='of the length of the result 1e-5, and 5e-7 / sine, which is one or two in the last digit of the angle'
+    def error(m,a): # what ___libm_error_support does, apart from errno: acos keeps its result, sin of something infinite has none
+        if a[3] in(0x3a,0x3f0): return 0
+        if a[3]==0x3f2: m.write(a[2],struct.pack('<d',math.nan)); return 0
+        raise Stop('error %#x of the C runtime'%a[3])
+    def slow(m,a): # the sine of the x87, which the one with SSE2 goes to for what is no number. The emulator cannot do others exactly
+        x=struct.unpack('<d',raw(a))[0]
+        if x==x: raise Stop('the sine of %r with the x87'%x)
+        return x
+    stubs={0xa421e7:Stub(4,0,error),0xa34c5f:Stub(2,0,slow,True)}
+    breaks=('const float scale = 2.f * angle / sine;','const float scale = angle / sine;')
+    @staticmethod
+    def case(r):
+        a=r.choice((r.uniform(0,math.pi),10**r.uniform(-6,0),math.pi-10**r.uniform(-6,0),.0075+r.uniform(-1,1)*1e-3))
+        n=[r.gauss(0,1) for _ in range(3)]; l=math.sqrt(sum(x*x for x in n)) or 1.
+        return edges(r,[w(x/l*math.sin(a)) for x in n]+[w(math.cos(a))],range(4),.1)
+    @staticmethod
+    def retail(m,c):
+        out=m.new('result',16)
+        if m.call(Logarithm.address,[out,m.new('q',16,{0:raw(c)})])!=out: raise Stop('does not return its first argument')
+        return words(m.read(out,16))
+    @staticmethod
+    def same(a,b,c):
+        size=max([abs(f(x)) for x in a[:3] if f(x)==f(x)] or [0]); part=1e-5+5e-7/max(.0075,math.sqrt(max(0.,1-f(c[3])**2))) if abs(f(c[3]))<=1 else 1e-5; return all(close(x,y,part,0 if math.isinf(size) else part*size) for x,y in zip(a,b))
+
+class Vary(Function):
+    """float __cdecl(float value, float variation). The generator is the real one of retail, with the state of the case"""
+    name='vary'; address=0x5F00E0; ours=2; source='cdcSound/SoundPlexAssignment.cpp'
+    runs=(0x5f00e0,0x6010d0,0x6011e0)
+    kinds='ffi'; labels=('value','variation','random number'); results=('value',); result_kinds='f';
+    allowed='3e-7 of both inputs together'
+    breaks=('return std::max(0.f, value + variation','return std::max(0.f, value + .9f * variation')
+    random=0x20000000 # where the object is put, as it is made first
+    globals={0x19f2660:struct.pack('<I',random)}
+    @staticmethod
+    def case(r):
+        c=[w(r.choice((r.random(),r.uniform(-2,2),1.,10**r.uniform(-4,4)))),w(r.choice((0.,r.random(),r.uniform(-2,2),10**r.uniform(-4,4)))),r.choice((0,0x7FFFFFFF,r.getrandbits(31),r.getrandbits(31),r.getrandbits(31)))]
+        return edges(r,c,(0,1))
+    @staticmethod
+    def retail(m,c):
+        before=(c[2]-0x3C6EF35F)*pow(0x19660D,-1,1<<32)&0xFFFFFFFF # the state that gives this number
+        generator=0x20000000+0x10+0x30+0x10
+        at=m.new('random numbers',16,{12:struct.pack('<I',0)}); generator=m.new('generator 3',12,{0:struct.pack('<3I',0xaa1dd4,0,before)})
+        m.write(at+12,struct.pack('<I',generator))
+        if at!=Vary.random: raise Stop('the object is elsewhere')
+        out=m.call(Vary.address,c[:2],real=True)
+        if words(m.read(generator+4,8))!=([0,before] if f(c[1])==0 else [1,c[2]]): raise Stop('the generator did not give the number of the case')
+        return [w(out)]
+    @staticmethod
+    def same(a,b,c): return close(a[0],b[0],0,3e-7*(abs(f(c[0]))+abs(f(c[1]))))
+    @staticmethod
+    def accept(c,a,b): return 'NaN in retail but not in ours, from infinite or NaN input' if f(a[0])!=f(a[0]) and any(x>>23&255==255 for x in c[:2]) else None
+
+class FindSwitch(Function):
+    """int __thiscall(float lead, float elapsed, const Point* points, unsigned count), 16 bytes of arguments. The only caller (0x7711F0)
+    passes a lead of 0. this+8 is the channel, this+C the sample, whose +4 is the sound. The time is what it passes to setDelay"""
+    name='SoundPlexStitching::FindSwitch'; address=0x5F8A90; ours=3; source='cdcSound/SoundPlexStitching.cpp'
+    runs=(0x5f8a90,0x5ef380,0x5ef390,0xa34960); RATE=48000; AHEAD=0x40
+    globals={0x1f158f0:b'\1\0\0\0',0x19e7798:struct.pack('<I',RATE),0x19e779c:struct.pack('<I',0x5E5),0x19e77c4:struct.pack('<I',AHEAD)}
+    kinds='iiiiif'+'i'+'ff'*9; labels=['now high','now','start high','start','length','elapsed','points']+[a+str(i) for i in range(9) for a in('time','window')]
+    results=('point','at high','at'); result_kinds='iii'; fixed=(0,2,6)
+    allowed='none, or 2 ticks of 1/48000 s with the x87 in 24-bit mode. Our length is what retail computes from the samples, and ours is limited to times below an hour'
+    breaks=('if (at >= now)','if (at > now + 100)')
+    DSP_BUFFER,BUFFERS=1024,4; CHANNEL,SOUND=0xC4A,0x50D
+    @staticmethod
+    def hangs(c): return 'retail never returns, as all points have the same time' if c[6] and len({int(f(x)*48000+.5) for x in c[7:7+2*c[6]:2]})==1 else None
+    def check(ok,why):
+        if not ok: raise Stop('called with other arguments: '+why)
+    def defaults(m,a): FindSwitch.check(a[0]==0x50D and a[2:]==(0,0,0),str(a)); m.write(a[1],struct.pack('<f',48000.)); return 0
+    def length(m,a): FindSwitch.check(a[0]==0x50D and a[2]==2,str(a)); m.write(a[1],struct.pack('<I',m.case[4])); return 0
+    def delay(m,a): FindSwitch.check(a[:2]==(0xC4A,1),str(a)); m.write(a[2],struct.pack('<I',m.case[2])); m.write(a[3],struct.pack('<I',m.case[3])); return 0
+    def clock(m,a):
+        FindSwitch.check(a[0]==0x5E5,str(a)); t=((m.case[0]<<32|m.case[1])-4*1024-0x40)&(1<<64)-1
+        m.write(a[1],struct.pack('<I',t>>32)); m.write(a[2],struct.pack('<I',t&0xFFFFFFFF)); return 0
+    def buffers(m,a): FindSwitch.check(a[0]==0x5E5,str(a)); m.write(a[1],struct.pack('<I',1024)); m.write(a[2],struct.pack('<I',4)); return 0
+    def end(m,a): FindSwitch.check(a[:2]==(0xC4A,2),str(a)); m.ends.append([a[2],a[3]]); return 0
+    stubs={'?getDefaults@Sound@':Stub(5,20,defaults),'?getLength@Sound@':Stub(3,12,length),'?getDelay@Channel@':Stub(4,16,delay),
+        '?setDelay@Channel@':Stub(4,16,end),'?getDSPClock@System@':Stub(3,12,clock),'?getDSPBufferSize@System@':Stub(3,12,buffers)}
+    @staticmethod
+    def case(r):
+        start=r.choice((0,1000,r.getrandbits(20),r.getrandbits(31),(1<<32)-r.randrange(1,200000),r.getrandbits(34)))
+        length=r.choice((46080,r.randrange(2000,200000))); elapsed=r.choice((0.,r.uniform(0,2),r.uniform(0,60)))
+        now=max(0,start+int(elapsed*48000)+r.choice((0,2048,r.randrange(-3000,8000),r.randrange(0,300000))))
+        if r.random()<.5: s=r.choice((.035,.04,.045,.05,.055,.06)); points=[(s+2*s*i,s) for i in range(9)][:r.choice((9,9,9,r.randint(1,9)))] # as in the game
+        else:
+            n=r.randint(0,9); t=sorted(r.uniform(0,length/48000) for _ in range(n)); points=[(x,r.choice((0.,.06,r.uniform(0,.3)))) for x in t]
+        flat=[w(x) for p in points for x in p]
+        return [now>>32,now&0xFFFFFFFF,start>>32,start&0xFFFFFFFF,length,w(elapsed),len(points)]+flat+[0]*(18-len(flat))
+    @staticmethod
+    def retail(m,c):
+        m.case,m.ends=c,[]; n=c[6]
+        sample=m.new('sample',8,{4:struct.pack('<I',0x50D)})
+        this=m.new('voice',16,{8:struct.pack('<2I',0xC4A,sample)})
+        points=m.new('points',8*n,{0:raw(c[7:7+2*n])} if n else {})
+        r=m.call(FindSwitch.address,[0,c[5],points,n],this=this,pops=16)
+        if len(m.ends)!=1: raise Stop('%d calls of setDelay'%len(m.ends))
+        return [r]+m.ends[0]
+    @staticmethod
+    def same(a,b,c): return a==b
+    @staticmethod
+    def same24(a,b,c): return a[0]==b[0] and abs((a[1]<<32|a[2])-(b[1]<<32|b[2]))<=2
+
+class StepNoiseRadius(Function):
+    """float __cdecl(const uint8_t* curve, int points, float x). The caller (0x781E50) gives speed / (+78) and multiplies the result
+    with (+228). It returns 0 before that if the speed is not above 0. Both are done here in Python, as read in its code"""
+    name='StepNoise::Radius'; address=0x461820; ours=5; source='game/AI/Awareness.cpp'
+    runs=(0x461820,0xa34960); globals={0x1f158f0:b'\1\0\0\0'}
+    kinds='i'*8+'fff'; labels=['curve%d'%i for i in range(0,32,4)]+['speed','full speed','radius']; results=('radius',); result_kinds='f'
+    allowed='1e-5 of the radius'
+    breaks=('std::min(i + 1, points - 1)','std::min(i + 2, points - 1)')
+    @staticmethod
+    def case(r):
+        curve=bytes(r.getrandbits(8) for _ in range(32)) if r.random()<.5 else bytes(sorted(r.getrandbits(8) for _ in range(32)))
+        full=r.choice((1500.,r.uniform(1,5000))); now=r.choice((full,full*r.randint(0,31)/31,r.uniform(0,1.3)*full,r.uniform(-100,100)))
+        return words(curve)+edges(r,[w(now),w(full),w(r.choice((3792.,r.uniform(0,20000))))],(0,))
+    @staticmethod
+    def retail(m,c):
+        now,full,radius=map(f,c[8:])
+        if not now>0: return [0]
+        x=w(now/full); return [w(f(w(m.call(0x461820,[m.new('curve',32,{0:raw(c[:8])}),32,x],real=True)))*radius)]
+    @staticmethod
+    def same(a,b,c): return close(a[0],b[0],0,1e-5*abs(f(c[10])))
+
+class ReactionSeconds(Function):
+    """float __stdcall(const Curve*, float squared distance), with the number of points at +10 and the points at +14. The caller (0x64B590) squares"""
+    name='ReactionCurve::Seconds'; address=0x64A970; ours=6; source='game/AI/Awareness.cpp'
+    runs=(0x64a970,); borderline=True
+    kinds='fi'+'ff'*6; labels=['distance','points']+[a+str(i) for i in range(6) for a in('metres','seconds')]; results=('seconds',); result_kinds='f'; fixed=(1,)
+    allowed='1e-4 of the longest time. More only where a change of the input in its last digits changes retail too'
+    breaks=('constexpr float metre = 316.05f;','constexpr float metre = 316.4f;')
+    @staticmethod
+    def case(r):
+        n=r.randint(0,6); at=sorted(r.choice((float(r.randint(0,60)),r.uniform(0,60))) for _ in range(n))
+        if n>1 and r.random()<.2: at[1]=at[0]
+        d=r.choice((r.uniform(0,70)*316.05,(r.choice(at) if at else 1.)*316.05,10**r.uniform(-3,6)))
+        p=[w(v) for x in at for v in (x,r.choice((0.,r.uniform(0,5))))]
+        return edges(r,[w(d),n]+p+[0]*(12-len(p)),(0,))
+    @staticmethod
+    def retail(m,c):
+        n=c[1]; points=m.new('points',8*n,{0:raw(c[2:2+2*n])} if n else {}); curve=m.new('curve',24,{16:struct.pack('<2I',n,points)})
+        d=f(c[0]); return [w(m.call(0x64a970,[curve,w(d*d)],pops=8,real=True))]
+    @staticmethod
+    def same(a,b,c): return close(a[0],b[0],0,1e-4*max([0]+[f(x) for x in c[3:2+2*c[1]:2]]))
+
+class SightContains(Function):
+    """Two functions: 0x648CC0 builds six planes, void __thiscall(const Matrix*), and 0x648420 tests, bool __thiscall(const Vector*).
+    The caller (0x649140) halves the widths, which is done here in Python"""
+    name='SightShape::Contains'; address=0x648CC0; ours=7; source='game/AI/Awareness.cpp'
+    runs=(0x648cc0,0x6484a0,0x648420,0x4cf140)+ROOT; globals={**ROOT_GLOBALS,0x1c7bfc8:struct.pack('<I',1)}; borderline=True
+    kinds='f'*26; labels=['range','near width','near up','near down','far width','far up','far down']+['m%d%d'%(i,j) for i in range(4) for j in range(4)]+['x','y','z']
+    results=('inside',); result_kinds='i'; fixed=range(23)
+    allowed='none, except where a change of the input in its last digits changes retail too'
+    @staticmethod
+    def accept(c,a,b): # retail makes the planes from corners with 24 bits, so a small side with a long neighbour turns a little
+        x=[f(i) for i in c]; s=x[:7]; m=[x[7+4*i:11+4*i] for i in range(4)]; q=[sum(m[i][j]*(x[23+j]-m[3][j]) for j in range(3)) for i in range(3)]; t=-q[1]/s[0]; mix=lambda p,q:p+(q-p)*t
+        over=max(-t*s[0],(t-1)*s[0],abs(q[0])-mix(s[1],s[4])/2,q[2]-mix(s[2],s[5]),-q[2]-mix(s[3],s[6])) # 0 on a side, in units
+        long=max(s); short=min(s[0],s[1],s[4],s[2]+s[3],s[5]+s[6]); rounding=2**-23*(max(map(abs,m[3][:3]))+2*long)*(1+long/short)
+        return 'nearer to a side than retail can round' if abs(over)<=rounding else None
+    breaks=('along[2] >= -at(nearDown, farDown)','along[2] >= -at(nearUp, farUp)')
+    @staticmethod
+    def case(r):
+        if r.random()<.5: s=r.choice(([6321.113,1580.278,316.056,316.056,12642.226,632.111,6321.113],[7901.391,1580.278,316.056,316.056,25284.451,50568.902,50568.902])) # as in the game
+        else: s=[10**r.uniform(2.5,4.5)]; s+=[s[0]*10**r.uniform(-1.6,.9) for _ in range(6)] # the game has 0.03 to 6.4 times the range
+        q=[r.gauss(0,1) for _ in range(4)] if r.random()<.8 else [0.,0.,r.gauss(0,1),r.gauss(0,1)]; l=math.sqrt(sum(x*x for x in q)) or 1.; x,y,z,o=(v/l for v in q)
+        m=[[1-2*(y*y+z*z),2*(x*y+z*o),2*(x*z-y*o)],[2*(x*y-z*o),1-2*(x*x+z*z),2*(y*z+x*o)],[2*(x*z+y*o),2*(y*z-x*o),1-2*(x*x+y*y)]]; at=[r.uniform(-3e4,3e4) for _ in range(3)]
+        t=r.choice((r.uniform(-.1,1.1),r.uniform(0,1),r.uniform(0,.1))); k=max(0.,t); mix=lambda a,b:a+(b-a)*k
+        side=r.choice((r.uniform(-1.3,1.3),r.choice((-1,1))*r.uniform(.99,1.01)))*mix(s[1],s[4])/2; u=r.choice((r.uniform(-1.3,1.3),r.choice((-1,1))*r.uniform(.99,1.01))); up=u*(mix(s[2],s[5]) if u>0 else mix(s[3],s[6]))
+        p=[at[i]+m[0][i]*side-m[1][i]*t*s[0]+m[2][i]*up for i in range(3)]
+        return [w(v) for v in s+m[0]+[0.]+m[1]+[0.]+m[2]+[0.]+at+[1.]+p]
+    @staticmethod
+    def retail(m,c):
+        half=lambda x:w(f(x)*.5)
+        shape=m.new('shape',0x200,{0x1e0:raw([half(c[1]),c[2],c[3],half(c[4]),c[5],c[6],c[0],0])})
+        m.call(0x648cc0,[m.new('eye',64,{0:raw(c[7:23])})],this=shape,pops=4)
+        return [m.call(0x648420,[m.new('point',16,{0:raw(c[23:26]+[0])})],this=shape,pops=4)&255]
+    @staticmethod
+    def same(a,b,c): return a==b
+
+class SpreadOf(Function):
+    """float __cdecl(const float (*rings)[7], float spread, bool player). Ours is the offset in the picture, before retail multiplies it with
+    the tangent of half the field of view and makes an angle of it. So the two functions for that are replaced. With `player` false it also
+    divides by a number of the difficulty, which is 1 here. The random numbers are those of the case"""
+    name='Weapon::SpreadOf'; address=0x761AA0; ours=8; source='game/Weapon/Weapon.cpp'
+    runs=((0x761aa0,0x1e2),0x6010d0,0x46e4e0,0x6ba7e0,0x4ed3d0,0x46c720); borderline=True
+    globals={x:bytes(4) for x in (0x19f2660,0x1c7a5d4,0x1cadf38,0x1cadf3c)}
+    kinds='f'*10; labels=['ring%d'%i for i in range(7)]+['spread','random ring','random within']; results=('offset',); result_kinds='f'; fixed=(8,9)
+    allowed='1e-6 of the spread. Another ring only where a change of the input in its last digits changes retail too'
+    breaks=('total < pick;','total < pick * .9f;')
+    def number(m,a): x=m.numbers.pop(0); return min(0x7FFFFFFF,max(0,round(f(x)*(1<<31))))
+    def tangent(m,a): return 1.
+    def angle(m,a): return f(a[0])
+    stubs={0x6011e0:Stub(0,0,number),0x47bf30:Stub(1,0,tangent,True),0x47bf50:Stub(1,0,angle,True)}
+    @staticmethod
+    def case(r):
+        rings=r.choice(([r.uniform(0,100) for _ in range(7)],[float(r.choice((0,0,1,5,10,50))) for _ in range(7)],[r.choice((0.,r.random())) for _ in range(7)]))
+        return [w(x) for x in rings+[r.choice((0.,r.uniform(0,.2),r.uniform(0,2)))]]+[w(r.choice((0,(1<<24)-1,r.getrandbits(24),r.getrandbits(24),r.getrandbits(24)))/(1<<24)) for _ in range(2)]
+    @staticmethod
+    def retail(m,c):
+        one=struct.pack('<f',1.); m.numbers=list(c[8:])
+        level=m.new('difficulty',4,{0:struct.pack('<I',2)}); data=m.new('global data',0x45c,{0x438:one}); camera=m.new('camera',0xc94,{0xc90:one})
+        generator=m.new('generator 1',4,{0:struct.pack('<I',0xaa1dd4)}); numbers=m.new('random numbers',16,{4:struct.pack('<I',generator)})
+        for at,x in((0x19f2660,numbers),(0x1c7a5d4,level),(0x1cadf38,data),(0x1cadf3c,camera)): m.write(at,struct.pack('<I',x))
+        out=m.call(0x761aa0,[m.new('rings',28,{0:raw(c[:7])}),c[7],0],real=True)
+        if m.numbers: raise Stop('took %d random numbers'%(2-len(m.numbers)))
+        return [w(out)]
+    @staticmethod
+    def same(a,b,c): return close(a[0],b[0],0,1e-6*abs(f(c[7])))
+
+ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf)

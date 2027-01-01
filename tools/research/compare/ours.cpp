@@ -1,0 +1,144 @@
+// Our side of the comparison. Includes the real source files of Icarus, as some of the functions are not visible outside of them.
+// Compiled once for each PART. What is not linked ends the program when it is called (/FORCE:UNRESOLVED).
+// stdin: function, number of cases, words of a case, words of a result, then the cases. stdout: the results
+#include <cstdint>
+#include <cstring>
+#include <cstdio>
+#include <vector>
+using Run = void(*)(const uint32_t *in, uint32_t *out);
+template<class T, class U> static T as(const U& u) { static_assert(sizeof(T) == sizeof(U)); T t; std::memcpy(&t, &u, sizeof t); return t; }
+
+#if PART == 0
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+void runLineHitsTriangle(const uint32_t*, uint32_t*);
+void runLogarithm(const uint32_t*, uint32_t*);
+void runVary(const uint32_t*, uint32_t*);
+void runFindSwitch(const uint32_t*, uint32_t*);
+void runStepNoise(const uint32_t*, uint32_t*);
+void runReaction(const uint32_t*, uint32_t*);
+void runContains(const uint32_t*, uint32_t*);
+void runSpreadOf(const uint32_t*, uint32_t*);
+#ifdef _M_IX86
+// A few instructions of our own on the real processor, to check the emulator: cdecl, arguments 1 and 2 are a double, 3 the result
+static void runCode(const uint32_t *in, uint32_t *out) { // control word, size, 16 words of code, the double
+	static void *page = VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+	std::memcpy(page, in + 2, 64);
+	FlushInstructionCache(GetCurrentProcess(), page, 64);
+	uint16_t before, now = uint16_t(in[0]);
+	out[0] = out[1] = 0;
+	__asm fnstcw before
+	__asm fldcw now
+	reinterpret_cast<void(__cdecl*)(uint32_t, uint32_t, void*)>(page)(in[18], in[19], out);
+	__asm fldcw before
+}
+#else
+static void runCode(const uint32_t*, uint32_t*) { std::abort(); }
+#endif
+int main() {
+	_setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
+	SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
+	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf};
+	for (uint32_t head[4]; std::fread(head, 4, 4, stdin) == 4;) {
+		std::vector<uint32_t> in(size_t(head[1]) * head[2]), out(size_t(head[1]) * head[3]);
+		if (head[0] >= std::size(all) || std::fread(in.data(), 4, in.size(), stdin) != in.size())
+			return 1;
+		for (uint32_t i = 0; i < head[1]; i++)
+			all[head[0]](&in[size_t(i) * head[2]], &out[size_t(i) * head[3]]);
+		std::fwrite(out.data(), 4, out.size(), stdout);
+		std::fflush(stdout);
+	}
+}
+
+#elif PART == 1
+#include "cdcCollide/Collide.cpp"
+void runLineHitsTriangle(const uint32_t *in, uint32_t *out) { // fraction, from, delta, 3 vertices
+	using namespace cdc;
+	Vector v[5];
+	static_assert(sizeof v == 80);
+	std::memcpy(v, in + 1, sizeof v);
+	const Vector corners[3] {v[2], v[3], v[4]};
+	CollideHit hit;
+	hit.fraction = as<float>(in[0]);
+	hit.normal = {};
+	out[0] = lineHitsTriangle(v[0], v[1], corners, hit);
+	out[1] = as<uint32_t>(hit.fraction);
+	std::memcpy(out + 2, &hit.normal, 16);
+}
+
+#elif PART == 2
+#include "cdcAnim/FaceFx.cpp"
+void runLogarithm(const uint32_t *in, uint32_t *out) { // x y z w, as in retail
+	const cdc::Vector v = cdc::logarithm({as<float>(in[3]), as<float>(in[0]), as<float>(in[1]), as<float>(in[2])});
+	std::memcpy(out, &v, 16);
+}
+
+#elif PART == 3
+// The random numbers of `vary` come from the case, so that both sides get the same. Retail draws from 0 to 2^31 - 1 as well
+#include <algorithm>
+#include <random>
+static uint32_t draw;
+namespace std {
+struct DrawOfTheCase {
+	using result_type = uint32_t;
+	explicit DrawOfTheCase(unsigned) {}
+	static constexpr uint32_t min() { return 0; }
+	static constexpr uint32_t max() { return 0x7FFFFFFF; }
+	uint32_t operator()() { return draw; }
+};
+}
+#define minstd_rand DrawOfTheCase
+#include "cdcSound/SoundPlexAssignment.cpp"
+#undef minstd_rand
+void runVary(const uint32_t *in, uint32_t *out) { // value, variation, the number
+	draw = in[2];
+	out[0] = as<uint32_t>(cdc::vary(as<float>(in[0]), as<float>(in[1])));
+}
+
+#elif PART == 4
+#include "cdcSound/SoundPlexStitching.cpp"
+void runFindSwitch(const uint32_t *in, uint32_t *out) { // now, start, length, elapsed seconds, number of points, points
+	using namespace cdc;
+	std::vector<dtp::SoundPlex::Stitching::Point> points;
+	for (uint32_t i = 0; i < in[6]; i++)
+		points.push_back({as<float>(in[7 + 2 * i]), as<float>(in[8 + 2 * i]), 0});
+	auto wide = [&](int i) { return uint64_t(in[i]) << 32 | in[i + 1]; };
+	const auto to = SoundPlexStitching::FindSwitch(points, wide(2), in[4], elapsedTicks(as<float>(in[5])), wide(0));
+	out[0] = uint32_t(to.point);
+	out[1] = uint32_t(to.at >> 32);
+	out[2] = uint32_t(to.at);
+}
+
+#elif PART == 5
+#include "game/AI/Awareness.cpp"
+void runStepNoise(const uint32_t *in, uint32_t *out) { // 32 bytes, speed, full speed, radius
+	StepNoise steps;
+	std::memcpy(steps.curve, in, 32);
+	steps.speed = as<float>(in[9]);
+	steps.radius = as<float>(in[10]);
+	out[0] = as<uint32_t>(steps.Radius(as<float>(in[8])));
+}
+void runReaction(const uint32_t *in, uint32_t *out) { // distance, number of points, points
+	dtp::ReactionCurve::Point points[6];
+	std::memcpy(points, in + 2, sizeof points);
+	out[0] = as<uint32_t>(dtp::ReactionCurve {in[1], points}.Seconds(as<float>(in[0])));
+}
+void runContains(const uint32_t *in, uint32_t *out) { // shape, matrix, point
+	SightShape shape;
+	cdc::Matrix eye;
+	std::memcpy(&shape, in, sizeof shape);
+	std::memcpy(&eye, in + 7, sizeof eye);
+	cdc::Vector point {};
+	std::memcpy(&point, in + 23, 12);
+	out[0] = shape.Contains(eye, point);
+}
+
+#elif PART == 6
+#include "game/Weapon/Weapon.cpp"
+void runSpreadOf(const uint32_t *in, uint32_t *out) { // rings, spread, which ring, where in it
+	dtp::WeaponSettings settings {};
+	std::memcpy(settings.spreadRings, in, sizeof settings.spreadRings);
+	out[0] = as<uint32_t>(Weapon::SpreadOf(settings, as<float>(in[7]), as<float>(in[8]), as<float>(in[9])));
+}
+#endif

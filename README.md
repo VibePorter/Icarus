@@ -45,6 +45,7 @@ The first commit to integrate information from Tomb Raider is dated 14 July 2022
 | `camera`, `input` | Cameras, keyboard and mouse |
 | `rust` | Optional Rust code and a Vulkan test program |
 | `tests`, `tools` | Tests that need no game files, and programs to inspect movies |
+| `tools/research` | Scripts for Ghidra, for reading the retail exe and archives, and for comparing with them |
 
 # How to build (Linux 32-bit binary on Linux)
 Neither Linux build was tried since Icarus split from the original project. They may need fixes.

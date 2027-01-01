@@ -1,0 +1,50 @@
+# class	offset	type	name	how sure. Lines "this	CLASS	address": a method of the class that no vtable names. Used by ghidra-scripts/ApplyLayouts.java
+AiStateController	4	int	state	read in the code
+AiStateController	8	byte	fixedState	read in the code
+AiStateController	9	byte	wasHostile	read in the code
+AiStateController	a	byte	wasCalmedDown	read in the code
+AiStateController	c	byte	inCombat	read in the code
+AiStateController	10	int	timer	read in the code
+AiStateController	14	void*	controller	read in the code
+SenseManager	4	void*	instance	read in the code
+SenseManager	210	float	nearHalfWidth	read in the code
+SenseManager	214	float	nearUp	read in the code
+SenseManager	218	float	nearDown	read in the code
+SenseManager	21c	float	farHalfWidth	read in the code
+SenseManager	220	float	farUp	read in the code
+SenseManager	224	float	farDown	read in the code
+SenseManager	228	float	sightRange	read in the code
+SenseManager	234	int	sightMode	read in the code
+ThreatManager	4	void*	instance	read in the code
+ThreatManager	10	void*	senses	read in the code
+ThreatManager	24	float	time	read in the code
+ThreatManager	28	float	counterDisturbance	read in the code
+ThreatManager	2c	float	counterThreat	read in the code
+ThreatManager	3c	int	threatId	read in the code
+ThreatManager	44	int	disturbanceId	read in the code
+ThreatManager	a4	int	faction	read in the code
+ThreatManager	a8	int	attitude	read in the code
+NsAiController	84	void*	actor	read in the code
+NsAiController	88	void*	actorType	read in the code
+NsAiController	8c	void*	instance	read in the code
+NsAiController	c0	void*	combatData	read in the code
+NsAiController	2b8	void*	occupation	read in the code
+NsAiController	2bc	void*	planner	read in the code
+NsAiController	2c4	AiStateController*	aiState	read in the code
+NsAiController	370	ThreatManager	threats	read in the code
+NsAiController	440	SenseManager	senses	read in the code
+this	AiStateController	637fd0
+this	AiStateController	637740
+this	AiStateController	6383d0
+this	AiStateController	638360
+this	AiStateController	638080
+this	AiStateController	637a60
+this	AiStateController	637b30
+this	AiStateController	637ba0
+this	AiStateController	637de0
+this	SenseManager	648310
+this	SenseManager	648420
+this	SenseManager	648230
+this	SenseManager	648170
+this	ThreatManager	64e130
+this	ThreatManager	64cbf0

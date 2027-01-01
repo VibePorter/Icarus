@@ -1,0 +1,11 @@
+# Library code in DXHRDC.exe by address: first, end, library, what the limits rest on. Not worth researching. Read by lookup.py, progress.py and classnames.py
+404880	45b200	NavPower (bfx), navigation	class names and strings; whoever calls it from outside is the game
+8594d0	984000	Scaleform GFx, interface movies	strings and GFx class names. Some of the game's own code for it is in between, for example the renderer at 865000-869700
+984000	9bc900	CRI movie and ADX, videos	error texts and CriMv class names
+9c1c00	9c5000	zlib 1.2.3	version and error texts
+9c74d0	9d9000	NVAPI, graphics driver	its loader, then equal small functions. Nothing else was looked at
+9da000	9daa00	FMOD, calls into fmodex.dll	imports
+9dae00	a0ed00	Eidos online suite, with web, TLS and XML	strings, otstd and otcontent names
+a0ed90	a34000	FaceFX (OC3Ent)	class names. a11d60 and a few others are described in docs/ANIMATION.md. Names of MFC and Concurrency classes that Ghidra shows here are wrong matches
+a34000	a5a380	C runtime	names that Ghidra recognized
+a5a380	a80000	exception handlers and static initializers, made by the compiler	unwind names
