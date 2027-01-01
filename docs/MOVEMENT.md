@@ -33,7 +33,7 @@ Checked on the 76 installed levels that have a mesh, with the reader itself: all
 
 ### Missing
 
-* Anyone who decides to walk: no AI, routes or schedules. Actor functions 8 and 11 (a waypoint for an NPC) and action 20 with 3 (a way) are skipped.
+* Anyone who decides to walk, except hostile people who lost sight of the player ([ENEMIES](ENEMIES.md)): no routes or schedules. Actor functions 8 and 11 (a waypoint for an NPC) and action 20 with 3 (a way) are skipped.
 * People don't avoid each other and walk through closed doors. Meshes of different levels are not joined.
 * Running, walking sideways, with a weapon or alert, and turning with the feet.
 * People who sit or do something else refuse to walk, which the console says.

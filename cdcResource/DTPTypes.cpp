@@ -213,9 +213,22 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 }
 
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::NpcSettings*) {
-	return convert<dtp::NpcSettings>(record, address, sizeof(dtp::NpcSettings), [](const auto& block, auto& out, Blocks&) {
-		copyWords(block, 0, sizeof(out), reinterpret_cast<char*>(&out));
-		return true;
+	return convert<dtp::NpcSettings>(record, address, 0x2EC, [&](const auto& block, auto& out, Blocks& storage) {
+		COPY_WORDS(dtp::NpcSettings, unknown0, unknown0, 0, 0x268);
+		COPY_WORDS(dtp::NpcSettings, unknown2B8, nearDistance, 0x2B8, 0x2EC);
+		auto curve = [&](uint32_t offset, dtp::ReactionCurve& curve) {
+			curve.count = block.raw(offset);
+			dtp::ReactionCurve::Point *points = nullptr;
+			const bool valid = array(record, block, offset + 4, curve.count, sizeof(*points), storage, points,
+				[](const SectionBlock& point, dtp::ReactionCurve::Point& dst) {
+					copyWords(point, 0, sizeof(dst), reinterpret_cast<char*>(&dst));
+					return true;
+				});
+			curve.points = points;
+			return valid;
+		};
+		return curve(0x268, out.disturbanceFull) && curve(0x280, out.disturbancePartly) &&
+			curve(0x298, out.threatFull) && curve(0x2B0, out.threatPartly);
 	});
 }
 

@@ -71,11 +71,15 @@ bool findPath(VectorArg from, VectorArg to, std::vector<Vector>& path) {
 	return false;
 }
 
-bool canMove(const Instance *instance) {
+bool isWell(const Instance *instance) {
 	if (!instance || instance->objectFamilyId != 0x53 || !instance->animComponentV2)
 		return false;
 	const HealthSystem *health = HEALTH_Of(instance);
-	if ((health && (health->IsDead() || health->IsUnconscious())) || instance->animComponentV2->HasFallen())
+	return !(health && (health->IsDead() || health->IsUnconscious())) && !instance->animComponentV2->HasFallen();
+}
+
+bool canMove(const Instance *instance) {
+	if (!isWell(instance))
 		return false;
 	if (instance->animComponentV2->ShowsMovement())
 		return true;
@@ -140,6 +144,10 @@ void MOVEMENT_Stop(Instance *instance) {
 		return;
 	if (instance->animComponentV2)
 		instance->animComponentV2->Walk(false);
+}
+
+bool MOVEMENT_IsFree(const Instance *instance) {
+	return isWell(instance) && instance->animComponentV2->ShowsMovement();
 }
 
 bool MOVEMENT_IsBusy(const Instance *instance) {

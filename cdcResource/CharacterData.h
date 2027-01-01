@@ -4,6 +4,7 @@
 #include "game/Actor/Barks.h"
 #include "game/Actor/BodyParts.h"
 #include "game/Actor/HealthSystem.h"
+#include "game/AI/Awareness.h"
 
 namespace cdc {
 
@@ -17,6 +18,7 @@ struct CharacterData {
 	HealthData health; // no maximum if there is none
 	bool otherSex = false; // which of two animations fits. It is set for women
 	BodyParts body; // of a person
+	SightData sight; // of a person
 };
 
 // From the base data of an object, which has a face at +0xB8. True without one, false if it is malformed
@@ -29,5 +31,7 @@ bool readSex(const SectionRecord& record, uintptr_t tuneData);
 bool readHealth(const SectionRecord& record, uintptr_t base, uintptr_t tuneData, HealthData& out);
 // From both. True and empty if they are not of a person
 bool readBodyParts(const SectionRecord& record, uintptr_t base, uintptr_t tuneData, BodyParts& out);
+// From the tune data. True and without eyes if that is not of a person
+bool readSight(const SectionRecord& record, uintptr_t tuneData, SightData& out);
 
 }

@@ -43,7 +43,7 @@ char* FSHelper_ReadFile(const char*) {
 }
 
 constexpr uint32_t DATABASE = 5, PLAYER = 6, LOADING = 7, EFFECTS = 0x5A0, THING = 61, OTHERTHING = 62;
-constexpr uint32_t GOALS = 0x5B0, STRINGS = 0x6A0, BARKS = 0x6B0, DBTEXT = 0x6C0, RULES = 0x6E0, TUNINGS = 0x728, FACTS = 0x778, FACTVALUES = 0x7A8, DBBYTES = 0x7B4;
+constexpr uint32_t GOALS = 0x5B0, STRINGS = 0x6A0, BARKS = 0x6B0, DBTEXT = 0x6C0, RULES = 0x6E0, TUNINGS = 0x728, FACTS = 0x778, FACTVALUES = 0x7A8, FACTIONS = 0x7B4, RELATIONS = 0x7E4, DBBYTES = 0x7F4;
 constexpr uint32_t UPGRADES = 0xE50, VALUES = 0xE60, MODELS = 0xE70, AUGMENTATIONS = 0xE78, PLBYTES = 0xE80;
 constexpr uint32_t SETS = 0x1D0, LOTEXT = 0x280, LOMARKS = 0x290, LOBYTES = 0x298;
 constexpr uint32_t VARS = 0x20, PASSES = 0x50, PREPASSES = 0x190, TEXTURES = 0x2D0, FXTEXT = 0x308, FXBYTES = 0x320;
@@ -60,9 +60,16 @@ static void text(Part& p, uint32_t at, const char* s) { std::memcpy(p.bytes.data
 
 static std::vector<Part> database() {
     Part p = filled(DATABASE, DBBYTES);
-    p.local(0x10, DBTEXT); // unknown, but a pointer
-    p.put(0x14, OTHERTHING);
-    p.fixups[2].push_back(0x14 / 4 | 0 << 25); // a handle
+    p.local(0x18, DBTEXT); // unknown, but a pointer
+    p.put(0x1C, OTHERTHING);
+    p.fixups[2].push_back(0x1C / 4 | 0 << 25); // a handle
+    p.put(0x10, 2);
+    p.local(0x14, FACTIONS);
+    p.local(FACTIONS, DBTEXT + 4);
+    p.put(FACTIONS + 8, 4);
+    p.put(FACTIONS + 0x10, 2);
+    p.local(FACTIONS + 0x14, RELATIONS);
+    p.put(FACTIONS + 0x18, 0), p.put(FACTIONS + 0x28, 0), p.put(FACTIONS + 0x2C, 0); // no name and no relations
     p.put(0x08, 2);
     p.local(0x0C, GOALS);
     p.local(0x8C, STRINGS);
@@ -173,9 +180,11 @@ static void check(GlobalDatabase& d, const char*, const char*, bool converted) {
     const auto source = database()[0].bytes;
     SAME(d, pad0, 0);
     SAME(d, pad4, 4);
-    CHECK(!std::memcmp(d.pad10 + 8, source.data() + 0x18, sizeof d.pad10 - 8));
-    if (converted) CHECK(!drm::word(d.pad10)); // a pointer without a type
-    CHECK(drm::word(d.pad10 + 4) == generic.FindResource(OTHERTHING));
+    if (converted) CHECK(!drm::word(d.pad18)); // a pointer without a type
+    CHECK(drm::word(d.pad18 + 4) == generic.FindResource(OTHERTHING));
+    CHECK(d.numFactions == 2 && same(d.factions[0].name, "goal") && d.factions[0].attitude == Faction::HostileToPlayer && d.factions[0].numRelations == 2);
+    SAME(d, factions[0].relations[1], RELATIONS + 8);
+    CHECK(!d.factions[1].name && !d.factions[1].numRelations && !d.factions[1].relations);
     SAME(d, pad94, 0x94);
     SAME(d, pad1d4, 0x1D4);
     SAME(d, pad1d8, 0x1D8);
@@ -367,7 +376,7 @@ static void checkSize(const Suite<Native, T>& suite, uint32_t size, bool valid) 
 
 static void checkLayouts() {
     Suite<NativeGlobalDatabase, GlobalDatabase> db{database, convertGlobalDatabase, &NativeGlobalDatabase::data};
-    db.common({0x0C, 0x24, 0x70, 0x8C, 0x1E0, 0x278}, {0x1D0, GOALS, STRINGS, BARKS, RULES, FACTS}, {0x08, 0x20, 0x6C, 0x90, 0x1DC, 0x274, FACTS + 0x10}, DBBYTES);
+    db.common({0x0C, 0x14, 0x24, 0x70, 0x8C, 0x1E0, 0x278}, {0x1D0, GOALS, STRINGS, BARKS, RULES, FACTS, FACTIONS}, {0x08, 0x10, 0x20, 0x6C, 0x90, 0x1DC, 0x274, FACTS + 0x10, FACTIONS + 0x10}, DBBYTES);
     checkSize(db, 0x5B0, true);
     db.edit(false, [](Part& p) { unlink(p, STRINGS + 8); }); // every string is needed
     db.edit(true, [](Part& p) {

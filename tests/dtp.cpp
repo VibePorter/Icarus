@@ -1,5 +1,6 @@
 #include "render.h"
 #include "cdcFile/FileHelpers.h"
+#include "cdc/dtp/lookat.h"
 #include "cdcResource/DTPTypes.h"
 #include "game/dtp/camerashake.h"
 #include "game/dtp/hiteffect.h"
@@ -132,6 +133,11 @@ static std::vector<Part> fixture() {
     std::memcpy(&video.bytes[0xA0], "add\0E", 6);
     Part tutorial{7, 20, std::vector<char>(0xC)};
     tutorial.put(0, 96), tutorial.put(4, 19);
+    Part settings{7, 35, std::vector<char>(0x310)};
+    settings.put(0x2E4, 40), settings.put(0x2E8, 0x42C80000); // 100
+    settings.put(0x280, 2), settings.local(0x284, 0x2F0); // curves, two share their points
+    settings.put(0x2B0, 1), settings.local(0x2B4, 0x2F8);
+    settings.put(0x2F4, 0x3F000000), settings.put(0x2F8, 0x41200000), settings.put(0x2FC, 0x40000000); // (0, 0.5), (10, 2)
     Part weapon{7, 30, std::vector<char>(0x700)};
     weapon.put(0x18, 3);
     weapon.put(0x1C, 10);
@@ -172,7 +178,7 @@ static std::vector<Part> fixture() {
     particles.byId(second + 0x21C, 0, 10);
     particles.put(second + 0x228, 0x01040104);
     particles.put(0x20 + 2 * 0x244 + 8, 0x41C80000); // 25
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book, sender, video, tutorial, weapon, shake, effects, effect, particles};
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book, sender, video, tutorial, settings, weapon, shake, effects, effect, particles};
 }
 
 int main() {
@@ -198,6 +204,9 @@ int main() {
         auto *weapon = getDtp<dtp::WeaponSettings>(30);
         CHECK(weapon && weapon->flags == 3 && weapon->magazine == 10 && weapon->spreadMax == 8 && weapon->interval == .5f && weapon->damageType == 1 && weapon->damage == 12);
         CHECK(weapon->numMarks == 2 && weapon->marks[0].surface == 7 && weapon->marks[0].picture == 6 && weapon->marks[1].picture == -1 && weapon->marks[1].size == 20);
+        auto *settings = getDtp<dtp::NpcSettings>(35);
+        CHECK(settings && settings->chanceNear == 40 && settings->nearDistance == 100 && !settings->threatFull.count && settings->disturbancePartly.count == 2);
+        CHECK(settings->disturbancePartly.points[0].seconds == .5f && settings->disturbancePartly.points[1].metres == 10 && settings->threatPartly.points[0].seconds == 2);
         auto *shake = getDtp<dtp::CameraShake>(31);
         CHECK(shake && shake->kind == 1 && shake->forward.amplitude == 10 && shake->seconds == 1 && shake->keepsOld == 1);
         auto *effects = getDtp<dtp::HitEffects>(32);

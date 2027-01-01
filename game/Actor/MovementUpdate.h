@@ -9,6 +9,7 @@ class Instance;
 bool MOVEMENT_WalkTo(Instance *instance, cdc::VectorArg target);
 bool MOVEMENT_TurnTo(Instance *instance, cdc::VectorArg target); // on the spot
 void MOVEMENT_Stop(Instance *instance);
+bool MOVEMENT_IsFree(const Instance *instance); // could walk now: stands or walks, and is well
 bool MOVEMENT_IsBusy(const Instance *instance);
 
 void MOVEMENT_Fall(Instance *instance); // for good

@@ -235,7 +235,11 @@ bool npcData(const SectionRecord& record, uintptr_t address, NativeIntroExtraDat
 	uintptr_t voiceAt;
 	if (!block.find(record, address, 1, 0x64) || !block.pointer(0x3C, voiceAt))
 		return false;
-	COPY_WORDS(dtp::IntroDataNpc, unknown4, unknown4, 0x04, 0x3C);
+	COPY_WORDS(dtp::IntroDataNpc, unknown4, unknown1C, 0x04, 0x38);
+#ifdef ICARUS_NATIVE_RESOURCES
+	const auto *settings = block.slot(0x38);
+	out.settings = settings && settings->kind == 4 ? block.raw(0x38) : 0;
+#endif
 	COPY_WORDS(dtp::IntroDataNpc, unknown40, unknown4C, 0x40, 0x50);
 	COPY_WORDS(dtp::IntroDataNpc, unknown58, health, 0x58, 0x64);
 	if (voiceAt) {

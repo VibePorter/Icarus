@@ -305,7 +305,7 @@ int main() {
     enum { INTRO = 0, LIST = 0x64, HERE = 0x74, ENTRIES = 0x84, END = 0xC4 };
     auto person = [&](bool valid, const std::function<void(Part&)>& change, const std::function<void(const dtp::IntroDataNpc&)>& expect = {}) {
         Part npc{0, 7, std::vector<char>(END)}; // with two occupations
-        npc.put(0, 0x409), npc.put(0x48, 0xFFFF), npc.put(0x54, 1), npc.put(0x58, 9), npc.put(0x60, 0x41F00000);
+        npc.put(0, 0x409), npc.put(0x48, 0xFFFF), npc.put(0x54, 1), npc.put(0x58, 9), npc.put(0x60, 0x41F00000), npc.put(0x18, 4);
         npc.local(0x50, LIST), npc.local(LIST + 4, HERE), npc.local(HERE + 0xC, ENTRIES);
         npc.put(HERE, 100), npc.put(HERE + 8, 2);
         npc.put(ENTRIES, 0x7CD5), npc.put(ENTRIES + 4, 30), npc.put(ENTRIES + 8, 0x41200000), npc.put(ENTRIES + 0x18, 0xFFFFFFFF);
@@ -329,7 +329,7 @@ int main() {
     };
     auto move = [&](Part& p, uint32_t site, uint32_t to) { unlink(p, site), p.local(site, to); };
     person(true, [](Part&) {}, [](const dtp::IntroDataNpc& npc) {
-        CHECK(npc.numBehaviours == 1 && npc.unknown58 == 9 && npc.health == 30 && npc.behaviours[0].kind == dtp::NpcBehaviour::Here);
+        CHECK(npc.numBehaviours == 1 && npc.unknown58 == 9 && npc.health == 30 && npc.faction == 4 && !npc.settings && npc.behaviours[0].kind == dtp::NpcBehaviour::Here);
         const auto& here = *npc.behaviours[0].here;
         CHECK(here.count == 2 && here.unknown0[0] == 100 && here.entries[0].graph == 0x7CD5 && here.entries[0].weight == 30 && here.entries[0].min == 10);
         CHECK(here.entries[0].unknown10[2] == UINT32_MAX && here.entries[1].graph == 0x365 && here.entries[1].weight == 70);

@@ -28,12 +28,29 @@ struct BarkFact {
 	const uint32_t *values; // 14
 };
 
+// A group of people, and what they think of others
+struct Faction {
+	enum Attitude : uint32_t { HostileToPlayer = 4 }; // 3 is friendly (0x64C150), others depend on more
+	struct Relation {
+		uint32_t faction;
+		uint32_t kind; // 3 is a friend, 0x64A260
+	};
+	const char *name; // 0
+	uint32_t flags; // 4
+	uint32_t attitude; // 8
+	uint32_t unknownC;
+	uint32_t numRelations; // 10
+	const Relation *relations; // 14
+};
+
 struct GlobalDatabase {
 	uint32_t pad0;
 	uint32_t pad4;
 	uint32_t numGoals; // 8
 	GoalDesc *goals; // C
-	char pad10[0x10];
+	uint32_t numFactions; // 10
+	const Faction *factions; // 14
+	char pad18[8];
 	uint32_t numFacts; // 20
 	BarkFact *facts; // 24
 	char pad28[0x44];

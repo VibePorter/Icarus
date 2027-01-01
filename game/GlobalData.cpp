@@ -28,7 +28,8 @@ std::unique_ptr<NativeGlobalDatabase> convertGlobalDatabase(const SectionRecord&
 		return malformed<NativeGlobalDatabase>("GlobalDatabase");
 	COPY_WORDS(GlobalDatabase, pad0, pad4, 0x00, 0x08);
 	out.numGoals = block.raw(0x08);
-	COPY_WORDS(GlobalDatabase, pad10, pad10, 0x10, 0x20);
+	out.numFactions = block.raw(0x10);
+	COPY_WORDS(GlobalDatabase, pad18, pad18, 0x18, 0x20);
 	out.numFacts = block.raw(0x20);
 	COPY_WORDS(GlobalDatabase, pad28, pad28, 0x28, 0x6C);
 	out.numLookAtRules = block.raw(0x6C);
@@ -86,6 +87,18 @@ std::unique_ptr<NativeGlobalDatabase> convertGlobalDatabase(const SectionRecord&
 		return block.string(record, 0x00, out.name);
 	}))
 		return malformed<NativeGlobalDatabase>("fact");
+	if (!forEach(record, block, 0x14, out.numFactions, 0x18, [&](const SectionBlock& block, uint32_t) {
+		Faction& out = native->factions.emplace_back();
+		COPY_WORDS(Faction, flags, numRelations, 0x04, 0x14);
+		uintptr_t relations;
+		SectionBlock array;
+		if (!block.pointer(0x14, relations) || (relations && !array.find(record, relations, out.numRelations, sizeof(Faction::Relation))))
+			return false;
+		out.relations = reinterpret_cast<const Faction::Relation*>(relations); // numbers
+		return block.string(record, 0x00, out.name);
+	}))
+		return malformed<NativeGlobalDatabase>("faction");
+	out.factions = native->factions.empty() ? nullptr : native->factions.data();
 	out.facts = native->facts.empty() ? nullptr : native->facts.data();
 	out.lookAtRules = native->lookAtRules.empty() ? nullptr : native->lookAtRules.data();
 	out.goals = native->goals.empty() ? nullptr : native->goals.data();

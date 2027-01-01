@@ -14,6 +14,7 @@ Details by topic, with commands and results:
 * [WEAPONS.md](WEAPONS.md): the pistol and the combat rifle, hits on parts of the body
 * [CHECKPOINTS.md](CHECKPOINTS.md): where the game goes back to when the player dies
 * [MOVEMENT.md](MOVEMENT.md): people who walk, turn and fall over
+* [ENEMIES.md](ENEMIES.md): how hostile people notice the player, and the plan for fights
 * [SCRIPTS.md](SCRIPTS.md): the script interpreter and native functions
 * [ANIMATION.md](ANIMATION.md): animation graphs
 * [AUDIO.md](AUDIO.md): sound banks, the device interface and miniaudio

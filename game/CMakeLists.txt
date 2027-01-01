@@ -8,6 +8,8 @@ target_sources(dxhr PRIVATE
 	Actor/InventoryPlayer.cpp
 	Actor/LookAtPlayer.cpp
 	Actor/LookAtPlayerUpdate.cpp
+	AI/Awareness.cpp
+	AI/EnemyUpdate.cpp
 	Animation/AnimNodes/AnimAdditiveLookAtNode.cpp
 
 	Billboard.cpp

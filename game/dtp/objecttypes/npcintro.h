@@ -4,6 +4,8 @@
 
 namespace dtp {
 
+struct NpcSettings;
+
 // What a level says about a person. Little of it is known. Serialized on
 // x86, else cdcWorld/IntroExtraDataConvert.cpp fills it.
 struct NpcVoice {
@@ -46,7 +48,15 @@ struct IntroDataNpc {
 	static constexpr uint32_t kType = 0x409;
 
 	uint32_t type; // 0
-	uint32_t unknown4[14];
+	uint32_t unknown4[5];
+	uint32_t faction; // 18, a number in the table of the global database
+	uint32_t unknown1C[7];
+	// Replaces the one of the object. Null or 0 without
+#ifdef ICARUS_NATIVE_RESOURCES
+	uint32_t settings; // 38, id of the dtp::NpcSettings
+#else
+	const NpcSettings *settings; // 38
+#endif
 	const NpcVoice *voice; // 3C, replaces the other one if there is one
 	uint32_t unknown40[2];
 	uint16_t ownVoice; // 48, 0xFFFF for none
@@ -60,6 +70,6 @@ struct IntroDataNpc {
 };
 
 static_assert(sizeof(NpcOccupation) == 0x20 && (sizeof(void*) != 4 || (sizeof(NpcOccupations) == 0x10 && sizeof(NpcAtAnchor) == 0x18 && sizeof(NpcBehaviour) == 0x10)));
-static_assert(sizeof(void*) != 4 || (offsetof(IntroDataNpc, voice) == 0x3C && offsetof(IntroDataNpc, behaviours) == 0x50 && offsetof(IntroDataNpc, flags) == 0x5C && sizeof(IntroDataNpc) == 0x64));
+static_assert(sizeof(void*) != 4 || (offsetof(IntroDataNpc, faction) == 0x18 && offsetof(IntroDataNpc, voice) == 0x3C && offsetof(IntroDataNpc, behaviours) == 0x50 && offsetof(IntroDataNpc, flags) == 0x5C && sizeof(IntroDataNpc) == 0x64));
 
 }

@@ -116,6 +116,24 @@ bool readBodyParts(const SectionRecord& record, uintptr_t base, uintptr_t tuneDa
 	return true;
 }
 
+bool readSight(const SectionRecord& record, uintptr_t tuneData, SightData& out) { // 0x63A480
+	out = {};
+	SharedBlock head, block;
+	if (!head.open(record, tuneData, 1, 8) || (head.raw(4) & 0xFFFF) != 0xB00B || head.raw(0) >> 16 != 0x53)
+		return true;
+	constexpr uint32_t at = 0x6F0, shapes = at + 0x1C;
+	SightShape read[3];
+	if (!block.open(record, tuneData, 1, shapes + sizeof(read)))
+		return false;
+	std::memcpy(read, block.start + shapes, sizeof(read));
+	for (const SightShape& shape : read)
+		for (float value : {shape.range, shape.nearWidth, shape.nearUp, shape.nearDown, shape.farWidth, shape.farUp, shape.farDown})
+			if (!std::isfinite(value))
+				return false;
+	out = {int16_t(block.raw(at + 4)), read[0], read[1], read[2]};
+	return true;
+}
+
 namespace {
 
 struct BarkReader {

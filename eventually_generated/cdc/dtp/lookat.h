@@ -29,9 +29,30 @@ struct LookAtTuning {
 	LookAtGains gains[3];
 };
 
-// Of a kind of person, an own DTP section in behaviorarchetype_database
+// How long something has to be seen until a person reacts, by its distance. Sorted
+struct ReactionCurve {
+	struct Point {
+		float metres;
+		float seconds;
+	};
+	uint32_t count;
+	const Point *points;
+
+	float Seconds(float distance) const; // in units. 0 without points, 0x64A970
+};
+
+// Of a kind of person, an own DTP section in behaviorarchetype_database. Full and partly is how well
+// they see it: retail only sees things fully that are no people
 struct NpcSettings {
-	uint8_t unknown0[0x2E4];
+	uint8_t unknown0[0x268];
+	ReactionCurve disturbanceFull; // 268, until they look what it is
+	uint8_t unknown270[0x10];
+	ReactionCurve disturbancePartly; // 280
+	uint8_t unknown288[0x10];
+	ReactionCurve threatFull; // 298, from then on until they attack
+	uint8_t unknown2A0[0x10];
+	ReactionCurve threatPartly; // 2B0
+	uint8_t unknown2B8[0x2C];
 	uint8_t chanceNear; // 2E4, percent, to look at a player who comes near
 	uint8_t chanceNearSpecial; // the same for a state of the player that is not known
 	uint8_t unknown2E6[2];
@@ -39,6 +60,7 @@ struct NpcSettings {
 };
 
 static_assert(sizeof(void*) != 4 || sizeof(LookAtRule) == 0x24);
-static_assert(sizeof(LookAtTuning) == 0x28 && offsetof(NpcSettings, nearDistance) == 0x2E8 && sizeof(NpcSettings) == 0x2EC);
+static_assert(sizeof(LookAtTuning) == 0x28);
+static_assert(sizeof(void*) != 4 || (offsetof(NpcSettings, threatPartly) == 0x2B0 && offsetof(NpcSettings, nearDistance) == 0x2E8 && sizeof(NpcSettings) == 0x2EC));
 
 }

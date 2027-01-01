@@ -43,6 +43,7 @@ struct NativeGlobalDatabase {
 	std::vector<const char*> barkEvents;
 	std::vector<dtp::LookAtRule> lookAtRules;
 	std::vector<BarkFact> facts;
+	std::vector<Faction> factions;
 };
 struct NativeGlobalPlayerInfo {
 	GlobalPlayerInfo data{};
