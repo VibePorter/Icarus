@@ -87,7 +87,6 @@ Gaps:
 * Transition::input tells apart use (8), drawers and cases (10) and breakable walls (14). All of them use the same key.
 * Action 4 is missing. The animations go through the animation graph since then, as in retail, see [ANIMATION](ANIMATION.md).
 * Music changes at once instead of fading. music 1 (load for later) is missing, no shipped script that was scanned calls it.
-* soundgroup is missing, because sounds here have no groups that could change their volume. Its functions stop the script.
 * sound 7 and 9 and the messages at the end of a sound are missing. A modelmarker without an instance does nothing, where retail crashes.
 
 tests/uber.cpp covers use, the conversion of its data, rays and sides, and tests/gamevalues.cpp (new, `game_values`) the value types. Verified on 2026-12-29 with MSVC RelWithDebInfo and Rust off:

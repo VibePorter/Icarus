@@ -1,6 +1,7 @@
 #include "cdcMath/Math.h"
 #include "Microphone.h"
 #include "snd.h"
+#include "SoundGroups.h"
 #include "Voice.h"
 
 namespace cdc {
@@ -54,13 +55,26 @@ Voice::UpdateCode VoiceImpl::Update() { // 498
 		return kNormal;
 	float directOcclusion, reverbOcclusion;
 	float volume3d = m_volume3d = Update3D(directOcclusion, reverbOcclusion);
-	// TODO
-	m_channel->SetVolume(audioMuted?0.f:volume3d*(m_controls?m_controls->volume:1.f)*AudioBusGain(bus));
+	// 0x5F29F0 for these and those of the group, then 0x5F9830
+	dtp::SoundGroup::Controls controls = gSoundGroups.Total(gSoundGroups.Resolve(group, bus));
+	if (m_controls) {
+		controls.volume *= m_controls->volume;
+		controls.pitch += m_controls->pitch;
+		controls.reverb *= m_controls->reverb;
+		controls.flags |= m_controls->flags;
+	}
+	if (!gSoundGroups.IsLoaded()) // otherwise the options are part of the groups
+		controls.volume *= AudioBusGain(bus);
+	m_channel->SetVolume(audioMuted ? 0.f : volume3d * controls.volume);
+	m_channel->SetPitch(PitchRatio(controls.pitch));
 	m_channel->SetOcclusion(directOcclusion, reverbOcclusion);
+	m_channel->SetReverb(controls.reverb >= 0.2f);
+	const bool stands = m_held || controls.flags & 1;
 	bool isVirtual = m_channel->IsVirtual();
 	bool isPaused = m_channel->IsPaused();
-	// TODO
-	if (isPaused && !m_held) {
+	if (stands && !isPaused)
+		m_channel->SetPaused(true); // VoiceCollection::Update starts it again
+	if (isPaused && !stands) {
 		if (isVirtual)
 			return kSyncStalled;
 		else

@@ -50,13 +50,14 @@ constexpr Layout layouts[] = {
 	// The record names the objective, the group of its locators and the one in it
 	{game, "objectivescriptablelocator", 16, {0, 0, 0, 0}, 12, {{4, 0, 3}, {4, 4, 1}, {4, 8, 2}}},
 
+	{game, "soundgroup", 4, {0}, 4, {{4, 0, 0}}}, // the index of the group, 0x7CBF60
+	{game, "reverb", 4, {0}, 0x3C, {}, Layout::KEEPS_RECORD}, // see ReadReverb
+	{game, "reverbpreset", 4, {0}, 4, {{4, 0, 0}}}, // retail keeps the address of the index
+
 	// Scripts can have these, but what uses them is missing. So their initial values are not read.
-	{game, "soundgroup", 4, {0}, 0, {}},
 	{game, "instancestatus", 4, {0}, 0, {}},
 	{game, "animgraphtransition", 8, {0, 0}, 0, {}},
 	{game, "deferredobjanimation", 8, {0, 0}, 0, {}},
-	{game, "reverb", 4, {0}, 0, {}},
-	{game, "reverbpreset", 4, {0}, 0, {}},
 	{game, "globalparams", 8, {0, 0}, 0, {}},
 	{game, "deferredobjgroup", 8, {0, 0}, 0, {}},
 	{game, "light", 12, {0, 0, 0}, 0, {}},

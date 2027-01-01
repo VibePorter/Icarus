@@ -9,6 +9,7 @@
 #include "cdcScript/ScriptExec.h"
 #include "cdcScript/ScriptStorage.h"
 #include "cdcScript/Skipped.h"
+#include "cdcSound/SoundGroups.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/stream.h"
 #include "game/BriefingUpdate.h"
@@ -233,6 +234,43 @@ static void actionEquals(void *value, int32_t, DataValue *args, void *result) {
 	returnBool(result, a && b ? !strcmp(a, b) : !memcmp(value, args[0].nativeValue, sizeof(void*))); // else the same record, or none
 }
 
+// The value of a sound group is its index, 0x5F22E0. To a value, or by one
+template<SoundGroups::Control control, bool by> static void fadeGroup(void *value, int32_t, DataValue *args, void*) {
+	uint32_t group;
+	memcpy(&group, value, 4);
+	if (by)
+		gSoundGroups.Change(group, control, args[0].floatValue, args[1].floatValue);
+	else
+		gSoundGroups.Fade(group, control, args[0].floatValue, args[1].floatValue);
+}
+
+static void pauseGroup(void *value, int32_t, DataValue *args, void*) {
+	uint32_t group;
+	memcpy(&group, value, 4);
+	gSoundGroups.Pause(group, args[0].boolValue != 0);
+}
+
+static void groupVolume(void *value, int32_t, DataValue*, void *result) {
+	uint32_t group;
+	memcpy(&group, value, 4);
+	const float volume = gSoundGroups.Get(group, SoundGroups::kVolume);
+	memcpy(result, &volume, 4);
+}
+
+static void setReverb(void *value, int32_t, DataValue*, void*) {
+	const void *words;
+	memcpy(&words, value, sizeof(words));
+	if (words)
+		SOUND_SetReverb(ReadReverb(words));
+}
+
+static void setReverbPreset(void *value, int32_t, DataValue*, void*) {
+	uint32_t index;
+	memcpy(&index, value, 4);
+	if (const AudioReverb *preset = gSoundGroups.Preset(index))
+		SOUND_SetReverb(*preset);
+}
+
 static void requestCheckpoint(void*, int32_t, DataValue*, void*) { GAME_RequestCheckpoint(); }
 
 std::vector<NativeMethod> GetGameMethods() {
@@ -311,12 +349,18 @@ std::vector<NativeMethod> GetPlayerMethods() {
 		{"globaleffect", 3, fadeSlot}, // 0x4D89E0
 		{"globaleffect", 4, fadeFrames<true>}, // 0x4D8A10
 		{"globaleffect", 5, fadeFrames<false>}, // 0x4D8A30
-		{"soundgroup", 1, skipped<"the volume of a sound group">},
-		{"soundgroup", 3, skipped<"the volume of a sound group">},
-		{"soundgroup", 7, skipped<"function 7 of a sound group">}, // 0x4E03D0
+		{"soundgroup", 1, fadeGroup<SoundGroups::kVolume, false>}, // 0x4E02B0
+		{"soundgroup", 2, fadeGroup<SoundGroups::kPitch, false>},
+		{"soundgroup", 3, fadeGroup<SoundGroups::kFilter, false>},
+		{"soundgroup", 4, fadeGroup<SoundGroups::kVolume, true>},
+		{"soundgroup", 5, fadeGroup<SoundGroups::kPitch, true>},
+		{"soundgroup", 6, fadeGroup<SoundGroups::kFilter, true>},
+		{"soundgroup", 7, pauseGroup}, // 0x4E03D0
+		{"soundgroup", 8, fadeGroup<SoundGroups::kReverb, false>},
+		{"soundgroup", 9, groupVolume}, // 0x4E03F0
 		{"trophy", 0, skipped<"a trophy">},
-		{"reverb", 1, skipped<"a change of the reverb">},
-		{"reverbpreset", 1, skipped<"a change of the reverb">},
+		{"reverb", 1, setReverb}, // 0x4DF530
+		{"reverbpreset", 1, setReverbPreset}, // 0x4DF540
 		{"globalparams", 0, skipped<"a change of the global render parameters">},
 		{"deferredobjgroup", 2, skipped<"an animation of a group of lights">},
 		{"deferredlight", 2, skipped<"a change of a deferred light">},

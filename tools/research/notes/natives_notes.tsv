@@ -13,3 +13,14 @@ controller	30	says a line of its person, a bark (0x7B09A0)
 playercontroller	8	puts a HUD group on top of the stack at +0x494 (0x7B9910, 0x81DE80)
 playercontroller	9	takes the top HUD group off, unless it is the last one and group 1 (0x7B9940, 0x81DF00)
 gamebase	43	whether a level is being loaded (0x78A840 jumps to 0x61E720, which is our STREAM_IsLoading)
+soundgroup	1	fade volume to, over seconds (0x5F8670)
+soundgroup	2	fade pitch to, in semitones
+soundgroup	3	fade filter to, 10 to 22000
+soundgroup	4	fade volume by
+soundgroup	5	fade pitch by
+soundgroup	6	fade filter by
+soundgroup	7	pause or go on
+soundgroup	8	fade reverb to
+soundgroup	9	its own volume
+reverb	1	use this reverb (0x4DF530)
+reverbpreset	1	use this preset of globalsoundinfo (0x4DF540)

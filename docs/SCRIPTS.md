@@ -8,7 +8,7 @@ The first level now lacks 93 instead of 113 (128 calls). Its scripts no longer s
 
 * Work: `action` 0 (the same action), `actor` 8 (a new controller by name, see [controllers](#controllers-2027-01-01)), 112 (stunned, always false as such hits do nothing here) and 117 (type of the last damage), `actorplayer` 48 (ready, which here only means alive) and 60 (puts the weapon away), `gamebase` 43 (still loading), `instance` 5 (empty, as in retail).
 * Gives 0 and is reported: `actor` 116, the direction of the last hit.
-* Skipped and reported: `actornpc` 39 (7 works since 2027-01-01, see [MOVEMENT](MOVEMENT.md)), `actorplayer` 35, `aimanager` 5, 6, 8, 9 and 16, `gamebase` 5, `npcinteraction` 1, `soundgroup` 7.
+* Skipped and reported: `actornpc` 39 (7 works since 2027-01-01, see [MOVEMENT](MOVEMENT.md)), `actorplayer` 35, `aimanager` 5, 6, 8, 9 and 16, `gamebase` 5, `npcinteraction` 1. `soundgroup` works since 2027-01-01, see [AUDIO](AUDIO.md).
 
 The numbers in the next section are from before this.
 
@@ -35,7 +35,7 @@ Counted are the calls in the code of all scripts of `det_sarifhq_rail_tutorial` 
 | `aicontroller` | 10 | 10 | once each |
 | `aimanager`, `gamebase` | 5, 6 | 8 each | 9, 16; 5, 43 |
 | `instance` | 4 | 7 | 5 |
-| 26 others | 38 | 48 | `soundgroup` 7, `cinematicmanager` 0 and 1, `triggervolumebase` 18 |
+| 26 others | 38 | 48 | `soundgroup` 7 (works since), `cinematicmanager` 0 and 1, `triggervolumebase` 18 |
 
 The functions of `controller`, `playercontroller` and `aicontroller` were missing when this was counted. See the next section.
 
@@ -311,7 +311,7 @@ These work, following the 32-bit DXHRDC.exe:
 
 These give the answer that retail gives when the thing is not there: actor 92 and 93 (in no action), briefing 4 and 5 (not playing), scenarioref 1 (no object). Scripts skip calls on a missing object, as in retail.
 
-These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115 (26 draws the weapon since 2027-01-01, see [WEAPONS](WEAPONS.md)), actornpc 21 (8 and 11 give routes since 2027-01-01, see [MOVEMENT](MOVEMENT.md), 30 says a line since 2026-12-31, see [ANIMATION](ANIMATION.md)), briefing 2, soundgroup 1 and 3, trophy 0, reverb 1, reverbpreset 1, globalparams 0, deferredobjgroup 2, deferredlight 2 and light 1. instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
+These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115 (26 draws the weapon since 2027-01-01, see [WEAPONS](WEAPONS.md)), actornpc 21 (8 and 11 give routes since 2027-01-01, see [MOVEMENT](MOVEMENT.md), 30 says a line since 2026-12-31, see [ANIMATION](ANIMATION.md)), briefing 2, trophy 0, globalparams 0, deferredobjgroup 2, deferredlight 2 and light 1. instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
 
 Fixed in PackageBinaryLoader.cpp: scripts were sorted by depth only if more than two were loaded together. With exactly two, a script could be linked before its parent and miss its native type. In the two scenes this removed 167 "instance not registered" messages.
 

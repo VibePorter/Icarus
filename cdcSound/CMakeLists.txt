@@ -13,6 +13,7 @@ target_sources(dxhr PRIVATE
 	SoundBank.cpp
 	SoundComponent.cpp
 	SoundConvert.cpp
+	SoundGroups.cpp
 	SoundOwner.cpp
 	SoundPlex.cpp
 	SoundPlexAssignment.cpp

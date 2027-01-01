@@ -4,6 +4,7 @@
 #include "cdcResource/BlockCopy.h"
 #include "cdcResource/ResolveObject.h"
 #include "cdcResource/ResolveSection.h"
+#include "cdcSound/SoundGroups.h"
 #include "cdcWorld/Object.h"
 #include "postprocessing/ActiveSetConvert.h"
 
@@ -233,6 +234,19 @@ GlobalPlayerInfo *getGlobalPlayerInfo(ObjectTracker *tracker) {
 #else
 	return static_cast<GlobalPlayerInfo*>(data);
 #endif
+}
+
+void loadSoundGroups(ObjectTracker *tracker) {
+	const Object *object = tracker ? tracker->objBlob : nullptr;
+	const uintptr_t data = object && object->dtpData ? reinterpret_cast<uintptr_t>(object->dtpData->TuneDataPtr) : 0;
+#ifdef ICARUS_NATIVE_RESOURCES
+	const SectionRecord *record = tracker && tracker->resolveObject ? tracker->resolveObject->m_pRecord.get() : nullptr;
+	const bool loaded = data && record && gSoundGroups.Load(record, data);
+#else
+	const bool loaded = data && gSoundGroups.Load(nullptr, data);
+#endif
+	if (!loaded)
+		fprintf(stderr, "Global data: globalsoundinfo is missing or malformed\n");
 }
 
 uint32_t getControllerFactory(ObjectTracker *tracker) {

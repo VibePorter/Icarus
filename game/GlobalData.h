@@ -19,6 +19,7 @@ namespace cdc {
 // null if the object is missing or malformed, after a message.
 GlobalDatabase *getGlobalDatabase(cdc::ObjectTracker *tracker);
 GlobalPlayerInfo *getGlobalPlayerInfo(cdc::ObjectTracker *tracker);
+void loadSoundGroups(cdc::ObjectTracker *tracker); // into gSoundGroups. Without it all groups are equal
 
 // Script types from the data of "generalbank", whose other members are not known yet
 struct DefaultScripts {

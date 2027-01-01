@@ -96,6 +96,7 @@ uint32_t SoundPlexStream::Init() {
 	);
 
 	if(!multiplexStream)return false;
+	static_cast<MultiplexStreamImpl*>(multiplexStream)->GetSoundStreamHandler()->group=m_controls3d?m_controls3d->group:0;
 	if(dtpStream->stringIndex12)static_cast<MultiplexStreamImpl*>(multiplexStream)->GetSoundStreamHandler()->bus=AudioBus::Dialog;
 
 	// HACK

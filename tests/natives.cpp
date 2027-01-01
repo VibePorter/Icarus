@@ -21,6 +21,7 @@
 #include "game/ui/MissionsData.h"
 #include "game/script/game/NativeMethods.h"
 #include "game/script/game/NsScenario.h"
+#include "cdcSound/SoundGroups.h"
 #include <algorithm>
 #include <string>
 
@@ -52,6 +53,9 @@ static bool streamLoads;
 bool STREAM_IsLoading() { return streamLoads; }
 bool GAME_IsFading() { return gameCalls.empty(); }
 ScriptObject* GAME_GetGlobals() { return gameGlobals; }
+
+static float roomLevel;
+void cdc::SOUND_SetReverb(const AudioReverb& reverb) { roomLevel = reverb.room; }
 
 static std::string sequencerCalls;
 void SEQUENCER_Start(uint32_t id) { sequencerCalls += "start" + std::to_string(id) + " "; }
@@ -205,6 +209,59 @@ int main() {
         };
         CHECK(same(&inits[0], &inits[0]) && same(&inits[0], &inits[1]) && !same(&inits[0], &inits[2]) && same(nullptr, nullptr) && !same(&inits[0], nullptr));
         CHECK(same(&inits[3], &inits[3]) && !same(&inits[3], &inits[4]));
+    }
+    { // sound groups: 0 with 1 to 8 in it, and one preset
+        std::vector<uint32_t> info(0x40 / 4), groups(9 * 0x9C / 4), defaults{1, 1, 2, 2, 3, 2, 3, 4, 4, 4, 0, 0, 0}, presets(15);
+        const float one = 1, room = -750;
+        for (uint32_t i = 0; i < 9; i++) {
+            std::memcpy(&groups[i * 39 + 5], &one, 4), std::memcpy(&groups[i * 39 + 8], &one, 4);
+            groups[i * 39 + 28] = i ? 0 : UINT32_MAX;
+        }
+        std::memcpy(&presets[1], &room, 4);
+        if (sizeof(void*) == 4) { // elsewhere this needs a record, see sound.cpp
+            info[1] = 9, info[2] = uint32_t(uintptr_t(groups.data())), info[11] = uint32_t(uintptr_t(defaults.data()));
+            info[14] = 1, info[15] = uint32_t(uintptr_t(presets.data()));
+            CHECK(gSoundGroups.Load(nullptr, uintptr_t(info.data())));
+            auto fade = [&](int32_t index, uint32_t group, float to, float seconds) {
+                uint8_t value[slotScale * 4]{};
+                std::memcpy(value, &group, 4);
+                DataValue args[2]{};
+                args[0].floatValue = to, args[1].floatValue = seconds;
+                for (auto& method : methods)
+                    if (!std::strcmp(method.type, "soundgroup") && method.index == index) method.function(value, 2, args, nullptr);
+                gSoundGroups.Update(1);
+            };
+            fade(1, 5, .5f, 2); CHECK(gSoundGroups.Get(5, SoundGroups::kVolume) == .75f);
+            fade(1, 5, .5f, 0), fade(4, 5, -.25f, 0); CHECK(gSoundGroups.Get(5, SoundGroups::kVolume) == .25f);
+            fade(2, 6, 3, 0), fade(5, 6, 1, 0); CHECK(gSoundGroups.Get(6, SoundGroups::kPitch) == 4);
+            fade(3, 6, 500, 0), fade(6, 6, 100, 0); CHECK(gSoundGroups.Get(6, SoundGroups::kFilter) == 600);
+            fade(8, 6, .1f, 0); CHECK(gSoundGroups.Get(6, SoundGroups::kReverb) == .1f);
+            fade(1, 99, 0, 0);
+            DataValue yes[1]{};
+            uint8_t value[slotScale * 4]{7};
+            for (bool pause : {true, false}) {
+                yes[0].intValue = pause;
+                for (auto& method : methods)
+                    if (!std::strcmp(method.type, "soundgroup") && method.index == 7) method.function(value, 1, yes, nullptr);
+                CHECK(gSoundGroups.Total(7).flags == uint32_t(pause));
+            }
+            float volume = 9;
+            value[0] = 5;
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "soundgroup") && method.index == 9) method.function(value, 0, nullptr, &volume);
+            CHECK(volume == .25f);
+            run("reverbpreset", 1, {0}); CHECK(roomLevel == -750);
+            run("reverbpreset", 1, {1}); CHECK(roomLevel == -750); // there is none
+            gSoundGroups.Clear();
+        }
+        const float other[15] {0, -300};
+        for (const float* words : {other, static_cast<const float*>(nullptr)}) {
+            uint8_t value[slotScale * 4]{};
+            std::memcpy(value, &words, sizeof words);
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "reverb") && method.index == 1) method.function(value, 0, nullptr, nullptr);
+            CHECK(roomLevel == -300);
+        }
     }
     CHECK(call("sequencergraph", 4, 0) == 0);
     CHECK(call("briefing", 4, 6) == 0 && call("briefing", 4, 7) == 1 && call("briefing", 5, 0) == 1 && call("briefing", 6, 7) == 0 && call("briefing", 6, 8) == 1);

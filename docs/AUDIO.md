@@ -2,6 +2,20 @@
 
 Sound banks, the device interface, miniaudio and end types. The newest section is first. Test counts are those of the day a section was written.
 
+## Groups, pitch and reverb (2027-01-01)
+
+Every sound belongs to a group. The table is in `globalsoundinfo.drm`, behind the object's tuning data: 93 groups in a tree, 43 reverb presets, and which groups the volumes of the options change. `cdcSound/SoundGroups.cpp` follows the code of retail (0x5F29F0, 0x5F86A0, 0x5F0620):
+
+* Volumes and reverb multiply down the tree, pitches add up, and a paused group pauses all below it. A sound without a group counts as an effect. Main group 0 has a volume of 0.7, so **everything is quieter than before**.
+* Scripts fade volume, pitch, filter and reverb of a group or pause it (`soundgroup` 1 to 9), and steps 0x1F and 0x20 of uber objects fade volume and pitch. A new level puts the groups back, except those of the options.
+* The filter is stored but not heard. Retail's update of voices does not use it either.
+* An Assignment now applies its pitch, its reverb and its group, next to its volume. Pitch is in semitones.
+* `reverb` 1 and `reverbpreset` 1 choose the room. FMOD uses its own reverb. For miniaudio there is `cdcSound/Reverb.h`, fitted to measurements of FMOD: in 16 rooms the level differs by up to 4.2 dB while it is within 25 dB of its start. Early reflections alone end sooner than in FMOD. Sounds whose reverb is below 0.2 get none.
+
+Missing: delays, distances and the limit of how many may play at once of an Assignment, sound through doors (step 0x36), and the group changes of sequencers (0x604FD0).
+
+Checks: `sound_layout` covers the table with malformed cases, `native_methods` the script functions, `audio_compare` pitch and reverb against FMOD. In a 20-second run of the opening level without a sound device, the table loads on both widths, and a line of Megan gets the voice group at 0.7. Nobody has listened to any of it.
+
 ## Stitching and volumes (2027-01-01)
 
 Automatic fire is a Stitching (type 16): a wave that repeats, and a second one for its end. `SoundPlexStitching` was a stub and plays it now. From the code of the installed 32-bit executable (0x771030, 0x7711F0, 0x770FA0 and 0x5F8A90):
@@ -18,7 +32,7 @@ For this, `AudioChannel` has `StopAt` next to `StartAt`, in all three devices. I
 
 All sounds of the installed archives were read with a separate script (15511 archives with resources, 102161 Assignments and 19 Stitchings, counting copies). All of them fit the checks of the converter. About half of the Assignments have a volume of 1.0, 0.8 and 0.6 are the next most common, and 128 are above 1, which the devices limit to 1. All Stitchings have one part with nine points.
 
-Missing from Assignment: delay, pitch, reverb, distances, the time until it ends, and how many of a group may play at once. Envelope and TimeIn are still stubs.
+Missing from Assignment: delay, distances, the time until it ends, and how many of a group may play at once. Envelope and TimeIn are still stubs.
 
 Checks: MSVC 19.44, RelWithDebInfo, Rust off. All configured tests pass, 49 for x64 and 51 for Win32, and 45 and 47 with AddressSanitizer. Linux was not run.
 
@@ -61,7 +75,7 @@ SoundPlexWave::End compared the wrong bits, so end types 0, 2 and 3 never cancel
 * A wave starts in state 2, and Update moves it to 3 unless bit 0 of the control flags pauses it. Without a voice it starts in state 5.
 * End types 0, 2 and 3 only cancel a wave in state 2. One that already plays finishes by itself. Types 1, 4, 5 and 6 stop it in any state.
 
-SoundOwner::controls is now zeroed, because the pause bit was uninitialized. The default pitch is still missing (the volume was added on 2027-01-01, see above). Envelope and TimeIn still have End stubs, and SoundPlexStream::End does nothing.
+SoundOwner::controls is now zeroed, because the pause bit was uninitialized. Envelope and TimeIn still have End stubs, and SoundPlexStream::End does nothing.
 
 AnimFragmentNode::SetAnimData read before the tracker array for an animation that is not loaded. An animation id of zero crashed in the next Update. Both now leave the pose unchanged. The inspector can trigger both.
 

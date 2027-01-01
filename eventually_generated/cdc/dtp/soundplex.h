@@ -31,8 +31,17 @@ struct SoundPlex {
 		float m_delayVariation; // 8
 		float m_volume; // C
 		float m_volumeVariation; // 10, up or down
-		// TODO: pitch 14, its variation 18, reverb 1C, seconds until the end 24, its variation 28, distances 2C to 40,
-		// group 44, how many at once 48 (byte), flags 4A (16 bits). Only up to here it is checked and converted
+		float m_pitch; // 14, semitones
+		float m_pitchVariation; // 18
+		float m_reverb; // 1C, see VoiceImpl::Update
+		uint32_t dword20;
+		float m_time; // 24, seconds until the end, not applied yet
+		float m_timeVariation; // 28
+		float m_distances[6]; // 2C, not applied yet
+		uint32_t m_group; // 44, see SoundGroups
+		uint8_t m_maxInstances; // 48, not applied yet
+		uint8_t byte49; // how many there are, in retail
+		uint16_t m_flags; // 4A. What is at 4C is used by retail at runtime
 	};
 
 	struct ChoiceList {
@@ -105,7 +114,7 @@ struct SoundPlex {
 
 static_assert(sizeof(void*) != 4 || (sizeof(SoundPlex) == 8 &&
 	sizeof(SoundPlex::Selector) == 0x10 && sizeof(SoundPlex::Selector::Choice) == 0xC && sizeof(SoundPlex::ChoiceList) == 0x14 && sizeof(SoundPlex::Stream) == 0x14 &&
-	sizeof(SoundPlex::Assignment) == 0x14 && sizeof(SoundPlex::Stitching) == 0xC && sizeof(SoundPlex::Stitching::Part) == 0x10));
+	sizeof(SoundPlex::Assignment) == 0x4C && sizeof(SoundPlex::Stitching) == 0xC && sizeof(SoundPlex::Stitching::Part) == 0x10));
 static_assert(sizeof(SoundPlex::Stitching::Point) == 0xC);
 
 }

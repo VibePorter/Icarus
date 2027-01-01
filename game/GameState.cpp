@@ -5,6 +5,7 @@
 #include "cdcResource/ScriptSection.h"
 #include "cdcScript/ScriptManager.h"
 #include "cdcSound/AudioMix.h"
+#include "cdcSound/SoundGroups.h"
 
 using namespace cdc;
 
@@ -141,6 +142,8 @@ void GAME_Reset() {
 	levelChange.reset();
 	checkpointRequested = false;
 	SetAudioMuted(false);
+	gSoundGroups.Reset();
+	SOUND_SetReverb({});
 	release(globals); // their scripts go with the level
 	release(scripting);
 }

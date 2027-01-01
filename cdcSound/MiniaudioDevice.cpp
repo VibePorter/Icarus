@@ -5,6 +5,7 @@
 #include <mutex>
 #include <vector>
 #include "AudioDevice.h"
+#include "Reverb.h"
 #include "SoundBank.h"
 
 // miniaudio provides the output device and the MPEG decoder. Mixing is done here, because the engine
@@ -46,7 +47,7 @@ struct MiniaudioSound : AudioSound {
 struct Source {
 	// for the mixer, protected by the mutex of the device
 	std::shared_ptr<const Pcm> pcm;
-	uint64_t position = 0, step; // in frames, 32.32 fixed point
+	uint64_t position = 0, step, normalStep; // in frames, 32.32 fixed point
 	uint64_t start = 0, stop = 0; // of the clock, no stop at 0
 	bool paused = true, finished = false;
 	bool fold = false; // both channels go to both speakers
@@ -54,10 +55,12 @@ struct Source {
 	uint32_t ramp = 0; // frames left of the change
 	float pole = 0; // of the occlusion filter, which is off at 0
 	float filter[2][2] = {};
+	float send = 0; // to the reverb
 
 	// for the engine
 	std::array<float, 8> speakers {1, 1, 1, 0, 1, 1, 1, 1};
-	float volume = 1, x = 0, z = 0, occlusion = 0;
+	float volume = 1, x = 0, z = 0, occlusion = 0, roomOcclusion = 0;
+	bool reverb = true;
 	bool positional = true; // until the engine says otherwise, also if the bank says it is not
 
 	void UpdateMix() {
@@ -81,6 +84,7 @@ struct Source {
 			for (int i = 0; i < 2; i++)
 				change[i] = (target[i] - gain[i]) / kRampFrames;
 		}
+		send = reverb ? volume * (positional ? 1 - roomOcclusion : 1) : 0;
 		pole = 0;
 		if (positional && occlusion > 0) {
 			const float open = 1 - occlusion;
@@ -90,7 +94,7 @@ struct Source {
 		}
 	}
 
-	void Mix(float *out, uint32_t count, uint64_t clock) {
+	void Mix(float *out, float *room, uint32_t count, uint64_t clock) { // `room` is null without a reverb
 		const uint32_t channels = pcm->channels;
 		const int16_t *data = pcm->data.data();
 		const uint64_t end = uint64_t(pcm->loops ? pcm->loopEnd : pcm->frames) << 32;
@@ -108,10 +112,11 @@ struct Source {
 					next = pcm->loopStart;
 				const bool silent = last && !pcm->loops; // it fades to zero within its last frame
 				const float fraction = float(uint32_t(position)) * (1.f / 4294967296.f);
-				float sample[2];
+				float sample[2], dry = 0;
 				for (uint32_t c = 0; c < channels; c++) {
 					const float a = data[size_t(index) * channels + c], b = silent ? 0 : data[size_t(next) * channels + c];
 					float value = (a + (b - a) * fraction) * (1.f / 32768);
+					dry += value;
 					if (pole > 0)
 						for (float& state : filter[c])
 							value = state = value + (state - value) * pole;
@@ -123,6 +128,8 @@ struct Source {
 					sample[0] = sample[1] = sample[0] + sample[1];
 				out[0] += sample[0] * gain[0];
 				out[1] += sample[1] * gain[1];
+				if (room)
+					room[i] += dry * send;
 				position += step;
 				if (position >= end) {
 					if (!pcm->loops) {
@@ -175,9 +182,14 @@ public:
 	}
 	void SetPositional(bool positional) override { Change([&](Source& s) { s.positional = positional; }); }
 	void SetPosition(float x, float, float z) override { Change([&](Source& s) { s.x = x; s.z = z; }); }
-	void SetOcclusion(float direct, float) override { // there is no reverb to occlude
-		Change([&](Source& s) { s.occlusion = std::clamp(direct, 0.f, 1.f); });
+	void SetOcclusion(float direct, float reverb) override {
+		Change([&](Source& s) { s.occlusion = std::clamp(direct, 0.f, 1.f); s.roomOcclusion = std::clamp(reverb, 0.f, 1.f); });
 	}
+	void SetPitch(float ratio) override {
+		if (ratio > 0 && ratio < 1000)
+			Change([&](Source& s) { s.step = ratio == 1 ? s.normalStep : std::max<uint64_t>(1, uint64_t(double(s.normalStep) * ratio)); });
+	}
+	void SetReverb(bool audible) override { Change([&](Source& s) { s.reverb = audible; }); }
 	bool GetTime(uint32_t& position, uint32_t& length) const override;
 };
 
@@ -189,6 +201,8 @@ class MiniaudioDevice : public AudioDevice {
 	std::vector<std::unique_ptr<Source>> m_once; // the same
 	uint64_t m_clock = 0;
 	uint32_t m_largestMix = 480;
+	ReverbMixer m_reverb;
+	std::vector<float> m_room;
 
 	ma_device m_output;
 	bool m_hasOutput = false;
@@ -198,14 +212,21 @@ class MiniaudioDevice : public AudioDevice {
 	void Mix(float *out, uint32_t frames) { // out is silent already
 		std::lock_guard lock(m_mutex);
 		m_largestMix = std::max(m_largestMix, frames);
+		float *room = nullptr;
+		if (m_reverb.IsOn()) {
+			m_room.assign(frames, 0.f);
+			room = m_room.data();
+		}
 		auto mix = [&](Source& source) {
 			if (!source.paused && !source.finished)
-				source.Mix(out, frames, m_clock);
+				source.Mix(out, room, frames, m_clock);
 		};
 		for (auto *channel : m_channels)
 			mix(channel->m_source);
 		for (auto& source : m_once)
 			mix(*source);
+		if (room)
+			m_reverb.Mix(room, out, frames);
 		m_clock += frames;
 	}
 	void Record(const float *samples) {
@@ -226,7 +247,7 @@ class MiniaudioDevice : public AudioDevice {
 		if (!sound)
 			return false;
 		source.pcm = static_cast<MiniaudioSound*>(sound)->pcm;
-		source.step = ((uint64_t(source.pcm->sampleRate) << 32) + kRate - 1) / kRate; // up, to end on time
+		source.step = source.normalStep = ((uint64_t(source.pcm->sampleRate) << 32) + kRate - 1) / kRate; // up, to end on time
 		source.UpdateMix();
 		return true;
 	}
@@ -333,6 +354,10 @@ public:
 		// Leaves time to set up several channels before the output gets there
 		std::lock_guard lock(m_mutex);
 		return m_clock + 2 * m_largestMix;
+	}
+	void SetReverb(const AudioReverb& reverb) override {
+		std::lock_guard lock(m_mutex);
+		m_reverb.Set(reverb);
 	}
 	void Update() override {
 		if (!m_hasOutput) {

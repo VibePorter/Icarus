@@ -24,6 +24,7 @@
 #include "cdcScript/GarbageCollector.h"
 #include "cdcScript/ScriptManager.h"
 #include "cdcSound/Sound.h"
+#include "cdcSound/SoundGroups.h"
 #include "cdcSound/MultiplexStream.h"
 #include "cdcWorld/Object.h"
 #include "cdcWorld/Scenario.h"
@@ -219,6 +220,8 @@ void MAIN_DoMainInit() {
 
 	getDefaultFileSystem()->processAll();
 
+	loadSoundGroups(getByObjectListIndex(globalSoundInfoId));
+
 	// TODO
 
 	if (!pickupDatabaseResolveObject->readRootIds(pickupDatabase)) {
@@ -255,6 +258,7 @@ void MAIN_DoMainUninit() { // ?
 	if (const uint32_t scripting = objectIdByName("globalscripting"))
 		releaseObject(scripting);
 	releaseObject(objectIdByName("globalaniminfo"));
+	gSoundGroups.Clear();
 	releaseObject(objectIdByName("globalsoundinfo"));
 	releaseObject(objectIdByName("generalbank"));
 

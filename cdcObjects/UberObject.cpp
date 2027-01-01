@@ -27,6 +27,7 @@
 #include "game/DX3Player.h"
 #include "game/SequencerUpdate.h"
 #include "cdcLocale/localstr.h"
+#include "cdcSound/SoundGroups.h"
 #include "cdcResource/DTPTypes.h"
 #include "cdcResource/ResolveSection.h"
 #include "ObjectScreen.h"
@@ -545,6 +546,14 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 	case 0x1E:
 		sounds[index].End(uint8_t(action.args[0]), action.args[0] >> 16);
 		return true;
+	case 0x1F: // of a sound group
+	case 0x20: {
+		float to, seconds;
+		std::memcpy(&to, &action.args[1], 4);
+		std::memcpy(&seconds, &action.args[2], 4);
+		cdc::gSoundGroups.Fade(action.args[0], action.kind == 0x1F ? cdc::SoundGroups::kVolume : cdc::SoundGroups::kPitch, to, seconds);
+		return true;
+	}
 	case 0x23: // people have to go around it, for example a locked door
 		if (auto& wanted = obstacles[index]; !wanted.exists) {
 			std::memcpy(wanted.scale, action.args, sizeof(wanted.scale));
