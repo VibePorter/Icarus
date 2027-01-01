@@ -24,7 +24,7 @@
 namespace cdc {
 namespace {
 
-constexpr uint32_t kRate = 48000;
+constexpr uint32_t kRate = AudioDevice::mixClockRate;
 constexpr uint32_t kUpdateFrames = 1024; // mixed per Update without output
 constexpr uint32_t kRampFrames = 64; // that gains take to change
 
@@ -40,13 +40,14 @@ struct Pcm {
 struct MiniaudioSound : AudioSound {
 	std::shared_ptr<const Pcm> pcm; // also held by what is playing
 	bool CanRelease() const override { return true; }
+	uint64_t GetMixLength() const override { return (uint64_t(pcm->length) * kRate + pcm->sampleRate / 2) / pcm->sampleRate; }
 };
 
 struct Source {
 	// for the mixer, protected by the mutex of the device
 	std::shared_ptr<const Pcm> pcm;
 	uint64_t position = 0, step; // in frames, 32.32 fixed point
-	uint64_t start = 0;
+	uint64_t start = 0, stop = 0; // of the clock, no stop at 0
 	bool paused = true, finished = false;
 	bool fold = false; // both channels go to both speakers
 	float gain[2] = {}, target[2] = {}, change[2] = {};
@@ -95,6 +96,10 @@ struct Source {
 		const uint64_t end = uint64_t(pcm->loops ? pcm->loopEnd : pcm->frames) << 32;
 		const uint64_t loop = uint64_t(pcm->loopEnd - pcm->loopStart) << 32;
 		for (uint32_t i = 0; i < count; i++, out += 2) {
+			if (stop && clock + i >= stop) {
+				finished = true;
+				return;
+			}
 			if (clock + i >= start) {
 				const uint32_t index = uint32_t(position >> 32);
 				uint32_t next = index + 1;
@@ -161,6 +166,7 @@ public:
 	bool IsPaused() const override { return !m_ended && m_source.paused; }
 	bool IsVirtual() const override { return !m_ended && m_virtual; }
 	void StartAt(uint64_t mixClock) override { Change([&](Source& s) { s.start = mixClock; }); }
+	void StopAt(uint64_t mixClock) override { Change([&](Source& s) { s.stop = mixClock; }); }
 	void SetVolume(float volume) override { Change([&](Source& s) { s.volume = std::clamp(volume, 0.f, 1.f); }); }
 	void SetSpeakerMix(float frontLeft, float frontRight, float center, float lfe,
 		float backLeft, float backRight, float sideLeft, float sideRight) override

@@ -20,6 +20,7 @@ class AudioSound {
 public:
 	virtual ~AudioSound() = default;
 	virtual bool CanRelease() const = 0; // false while it is still being opened
+	virtual uint64_t GetMixLength() const = 0; // of playing it once, in ticks of the mix clock. 0 if unknown
 };
 
 class AudioChannelEvents {
@@ -39,6 +40,7 @@ public:
 	virtual bool IsPaused() const = 0;
 	virtual bool IsVirtual() const = 0; // not mixed because it is inaudible
 	virtual void StartAt(uint64_t mixClock) = 0; // see AudioDevice::GetNextMixClock
+	virtual void StopAt(uint64_t mixClock) = 0; // ends there, to the sample. 0 for never
 	virtual void SetVolume(float volume) = 0;
 	virtual void SetSpeakerMix(float frontLeft, float frontRight, float center, float lfe,
 		float backLeft, float backRight, float sideLeft, float sideRight) = 0;
@@ -50,6 +52,8 @@ public:
 
 class AudioDevice {
 public:
+	static constexpr uint32_t mixClockRate = 48000; // ticks per second
+
 	virtual ~AudioDevice() = default;
 	virtual std::unique_ptr<AudioSound> CreateSound(const AudioSoundDesc& desc) = 0; // null on failure
 	// Starts paused. Null if there is no sound or no free channel.
@@ -71,7 +75,8 @@ std::unique_ptr<AudioDevice> CreateFmodAudioDevice(bool output = true, const cha
 std::unique_ptr<AudioDevice> CreateMiniaudioDevice(bool output = true, const char *recording = nullptr);
 
 // Plays nothing and does not read the sounds, so their length is unknown. Sounds end at the first
-// Update after they are started. Those with a loopEnd go on until they are stopped.
+// Update after they are started. Those with a loopEnd go on until they are stopped, or until the first
+// Update after StopAt.
 std::unique_ptr<AudioDevice> CreateSilentAudioDevice();
 
 }

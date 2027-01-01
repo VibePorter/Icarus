@@ -17,6 +17,7 @@ namespace {
 // A stream plays on after its plex is gone, until its voices end
 class StreamSpeech : public Speech, SoundTypes {
 	const std::unique_ptr<MultiplexStreamImpl> stream;
+	const Controls controls; // those of the start, as the plex that owns them goes away
 	Controls3d controls3d {{.playbackType=0}};
 
 	template<class Use> void forVoices(Use use) {
@@ -26,7 +27,8 @@ class StreamSpeech : public Speech, SoundTypes {
 				use(*voice);
 	}
 public:
-	explicit StreamSpeech(MultiplexStream *stream) : stream(static_cast<MultiplexStreamImpl*>(stream)) {
+	StreamSpeech(MultiplexStream *stream, const Controls& controls) : stream(static_cast<MultiplexStreamImpl*>(stream)), controls(controls) {
+		this->stream->GetSoundStreamHandler()->controls = &this->controls;
 		face = std::move(this->stream->GetSoundStreamHandler()->face);
 	}
 	~StreamSpeech() override { stream->Stop(); } // the voices use the samples
@@ -61,7 +63,7 @@ public:
 		controls3d.position[1] = position.y;
 		controls3d.position[2] = position.z;
 		controls3d.position[3] = 1.f;
-		forVoices([&](VoiceImpl& voice) { voice.SetControls(nullptr, &controls3d); });
+		forVoices([&](VoiceImpl& voice) { voice.SetControls(&controls, &controls3d); });
 	}
 };
 
@@ -98,7 +100,7 @@ uint32_t SoundPlexStream::Init() {
 
 	// HACK
 	playing.erase(std::remove_if(playing.begin(), playing.end(), [](auto& speech) { return !speech->IsPlaying(); }), playing.end());
-	auto& speech = playing.emplace_back(std::make_shared<StreamSpeech>(multiplexStream));
+	auto& speech = playing.emplace_back(std::make_shared<StreamSpeech>(multiplexStream, *m_controls));
 	speech->Play();
 	// TODO: with 2 in the low byte of dword8 a conversation shows the text in retail (0x5F7400)
 	if (dtpStream->stringIndex12 && dtpStream->byte6)

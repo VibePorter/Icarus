@@ -8,8 +8,16 @@ namespace cdc {
 
 using Plex = dtp::SoundPlex;
 
-static constexpr uint32_t plexBytes = 8, choiceListBytes = 0x14, streamBytes = 0x14, selectorBytes = 0x10, selectorChoiceBytes = 0xC;
+static constexpr uint32_t plexBytes = 8, choiceListBytes = 0x14, streamBytes = 0x14, selectorBytes = 0x10, selectorChoiceBytes = 0xC,
+	assignmentBytes = 0x14, stitchingBytes = 0xC, partBytes = 0x10, pointBytes = 0xC;
 static constexpr uint32_t maxDepth = 256; // SoundPlexCollection::Create recurses as well
+
+static float real(const SectionBlock& block, uint32_t offset) {
+	const uint32_t bits = block.word(offset);
+	float value;
+	std::memcpy(&value, &bits, sizeof(value));
+	return value;
+}
 
 struct NativeSounds::Node {
 	Plex plex {};
@@ -20,10 +28,13 @@ struct NativeSounds::Node {
 		Plex::Assignment assignment;
 		Plex::Stream stream;
 		Plex::ChoiceList choiceList;
+		Plex::Stitching stitching;
 	};
 	std::vector<Plex*> children;
 	std::vector<uint64_t> selector; // and its choices
 	std::vector<uint16_t> conditions;
+	std::vector<Plex::Stitching::Part> parts;
+	std::vector<std::vector<Plex::Stitching::Point>> points; // of each part
 	bool done = false;
 
 	Node() : choiceList {} {}
@@ -89,7 +100,18 @@ bool NativeSounds::fill(const SectionRecord& record, uintptr_t address, Node& no
 		plex.m_data = &node.word;
 		return true;
 
-	case Plex::SoundPlexSelector_Assignment:
+	case Plex::SoundPlexSelector_Assignment: {
+		if (!data.find(record, dataAt, 1, assignmentBytes) || !field(0, node.assignment.m_sound))
+			return false;
+		Plex::Assignment& assignment = node.assignment;
+		assignment.m_delay = real(data, 4);
+		assignment.m_delayVariation = real(data, 8);
+		assignment.m_volume = real(data, 0xC);
+		assignment.m_volumeVariation = real(data, 0x10);
+		plex.m_data = &assignment;
+		return true;
+	}
+
 	case Plex::SoundPlexSelector_Envelope: // only its first pointer is known
 		if (!data.find(record, dataAt, 1, 4) || !field(0, node.assignment.m_sound))
 			return false;
@@ -162,6 +184,31 @@ bool NativeSounds::fill(const SectionRecord& record, uintptr_t address, Node& no
 			list.m_sounds = node.children.data();
 		}
 		plex.m_data = &list;
+		return true;
+	}
+
+	case Plex::SoundPlexSelector_Stitching: {
+		if (!data.find(record, dataAt, 1, stitchingBytes))
+			return false;
+		const uint32_t count = data.raw(4);
+		uintptr_t partsAt;
+		SectionBlock parts;
+		if (!data.pointer(0, partsAt) || (count && !parts.find(record, partsAt, count, partBytes)))
+			return false;
+		node.parts.resize(count);
+		node.points.resize(count);
+		for (uint32_t i = 0; i < count; i++) {
+			const uint32_t at = i * partBytes, numPoints = parts.raw(at + 0xC);
+			uintptr_t pointsAt;
+			SectionBlock points;
+			if (!parts.pointer(at + 8, pointsAt) || (numPoints && !points.find(record, pointsAt, numPoints, pointBytes)))
+				return false;
+			for (uint32_t j = 0; j < numPoints; j++)
+				node.points[i].push_back({real(points, j * pointBytes), real(points, j * pointBytes + 4), points.word(j * pointBytes + 8)});
+			node.parts[i] = {parts.word(at), real(parts, at + 4), node.points[i].data(), numPoints};
+		}
+		node.stitching = {node.parts.data(), count, static_cast<uint8_t>(data.start[8])};
+		plex.m_data = &node.stitching;
 		return true;
 	}
 	}

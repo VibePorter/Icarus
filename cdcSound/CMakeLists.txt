@@ -16,6 +16,7 @@ target_sources(dxhr PRIVATE
 	SoundPlex.cpp
 	SoundPlexAssignment.cpp
 	SoundPlexChoiceList.cpp
+	SoundPlexStitching.cpp
 	SoundPlexStream.cpp
 	SoundPlexWave.cpp
 	SoundStreamHandler.cpp

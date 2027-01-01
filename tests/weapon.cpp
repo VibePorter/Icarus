@@ -74,23 +74,8 @@ static void automatic() {
     w.Update(s, 0, 5);
     CHECK(w.Trigger(s) == Weapon::Fired && !w.CanShoot() && w.Trigger(s) == Weapon::Nothing); // a long frame gives one shot
 
-    FireLoop loop;
-    const WeaponFireLoop& rifle = *WEAPON_FindKind(10569)->fireLoop;
-    auto step = [&](bool fired, bool goesOn, float seconds) { return loop.Update(fired, goesOn, seconds, rifle.firstSwitch, rifle.interval); };
-    CHECK(step(false, true, .1f) == FireLoop::None && !loop.IsRunning()); // held, but nothing was fired
-    CHECK(step(true, true, .01f) == FireLoop::Begin && step(false, false, .05f) == FireLoop::None && loop.IsRunning());
-    CHECK(step(false, false, .02f) == FireLoop::End && !loop.IsRunning()); // one shot: at .06
-    CHECK(step(false, false, 1) == FireLoop::None);
-    CHECK(step(true, true, 0) == FireLoop::Begin);
-    for (int i = 0; i < 100; i++)
-        CHECK(step(i % 12 == 0, true, .01f) == FireLoop::None);
-    CHECK(step(false, false, .01f) == FireLoop::None && step(false, false, .005f) == FireLoop::None); // 1.015
-    CHECK(step(true, false, .01f) == FireLoop::None && loop.IsRunning()); // shoots again before it is over
-    CHECK(step(false, false, .1f) == FireLoop::None && step(false, false, .02f) == FireLoop::End); // at 1.14
-    step(true, true, 0), loop.Stop();
-    CHECK(step(false, false, 1) == FireLoop::None);
-
-    CHECK(WEAPON_FindKind(1531) && !WEAPON_FindKind(1531)->fireLoop && !WEAPON_FindKind(0) && !WEAPON_FindKind(8562));
+    CHECK(WEAPON_FindKind(1531) && !WEAPON_FindKind(1531)->isAutomatic && !WEAPON_FindKind(0) && !WEAPON_FindKind(8562));
+    CHECK(WEAPON_FindKind(10569)->isAutomatic && WEAPON_FindKind(10569)->fireSound);
     for (const WeaponKind& kind : weaponKinds)
         for (const WeaponCue& cue : kind.reloadCues)
             CHECK(cue.sound && cue.at >= 0 && cue.at < kind.reloadSeconds);

@@ -37,6 +37,8 @@ public:
 	bool canReleaseImmediately() const;
 	void Release();
 
+	uint64_t GetMixLength() const { return m_sound ? m_sound->GetMixLength() : 0; }
+
 	void AddRef() { m_referenceCount++; }
 	void RemoveRef() { m_referenceCount--; }
 

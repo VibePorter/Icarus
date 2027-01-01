@@ -4,6 +4,7 @@
 #include <map>
 #include <random>
 #include <string>
+#include <utility>
 #include "BulletMarks.h"
 #include "CameraShakes.h"
 #include "HitParticles.h"
@@ -80,28 +81,26 @@ void play(uint32_t id) {
 		SOUND_StartPaused(sound, 0.f);
 }
 
-// What is heard while the trigger is held
-FireLoop fireLoop;
-const WeaponFireLoop *loadedLoop = nullptr; // or tried to
-dtp::SoundPlex::Wave shotsWave {}, endWave {};
-dtp::SoundPlex shotsSound {dtp::SoundPlex::SoundPlexSelector_Wave, &shotsWave}, endSound {dtp::SoundPlex::SoundPlexSelector_Wave, &endWave};
+// What is heard while the trigger of an automatic weapon is held
+SoundHandle fireSound;
+std::map<const WeaponKind*, bool> requestedSounds;
 
-void loadLoop(const WeaponFireLoop& loop) {
-	if (loadedLoop == &loop)
+void loadFireSound(const WeaponKind& kind) {
+	if (!kind.fireArchive || std::exchange(requestedSounds[&kind], true))
 		return;
-	loadedLoop = &loop;
-	shotsWave.m_id = loop.shots, endWave.m_id = loop.end;
-	const std::string path = std::string(pathPrefix) + loop.archive;
+	const std::string path = std::string(pathPrefix) + kind.fireArchive;
 	if (getDefaultFileSystem()->FileExists(path.c_str())) // stays loaded
 		ResolveObject::create(path.c_str(), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, FileRequest::NORMAL);
 	else
 		fprintf(stderr, "Weapon: %s is missing, so shots are not heard\n", path.c_str());
 }
 
-void stopLoop() {
-	if (fireLoop.IsRunning())
-		SOUND_StopAll(&shotsSound);
-	fireLoop.Stop();
+bool isFireHeard() { return fireSound.isSet() && *fireSound; }
+
+void endFireSound(SoundTypes::EndType type) {
+	if (isFireHeard())
+		fireSound->End(type);
+	fireSound = SoundHandle(); // its end is heard without it, also when the next shots begin
 }
 
 // Draws and holsters are heard where their animations say
@@ -190,19 +189,18 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 	if (!settings || (player->health.IsSetUp() && player->health.IsDead())) {
 		weapon.Holster();
 		motion.Hide();
-		stopLoop();
+		endFireSound(SoundTypes::k6);
 		return;
 	}
 	if (kind != shownKind) {
 		shownKind = kind;
 		motion.Hide();
-		stopLoop();
+		endFireSound(SoundTypes::k6);
 		dryFireLeft = 0.f;
 	}
 	if (uint32_t& object = requestedObjects[kind]; !object && (object = objectIdByName(kind->object)))
 		requestObjectNormal(object);
-	if (kind->fireLoop)
-		loadLoop(*kind->fireLoop);
+	loadFireSound(*kind);
 	if (!requestedHits && (requestedHits = objectIdByName(hitObject)))
 		requestObjectNormal(requestedHits);
 	FLASH_Request();
@@ -232,12 +230,14 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 			weapon.drawn = true;
 	}
 	bool fired = false;
-	if (keys.fire || (kind->fireLoop && keys.fireHeld))
+	if (keys.fire || (kind->isAutomatic && keys.fireHeld))
 		switch (weapon.Trigger(*settings)) {
 		case Weapon::Fired:
 			fired = true;
-			if (!kind->fireLoop)
+			if (!kind->isAutomatic)
 				play(kind->fireSound);
+			else if (auto *sound = static_cast<dtp::SoundPlex*>(DTPDataSection::getPointer(kind->fireSound)); sound && !isFireHeard())
+				fireSound = SOUND_StartPaused(sound, 0.f);
 			shoot(*settings, weapon, view, player->instance);
 			if (const auto *shake = getDtp<dtp::CameraShake>(kind->shake))
 				shakes.Start(*shake);
@@ -254,12 +254,9 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 		}
 	if ((keys.reload || (settings->flags & 1 && !weapon.Loaded())) && weapon.Reload(*settings, reserve(), kind->reloadSeconds))
 		reloadTime = 0.f;
-	if (const WeaponFireLoop *loop = kind->fireLoop)
-		switch (fireLoop.Update(fired, keys.fireHeld && weapon.drawn && weapon.Loaded() && !weapon.IsReloading(), seconds, loop->firstSwitch, loop->interval)) {
-		case FireLoop::Begin: SOUND_StartPaused(&shotsSound, 0.f); break;
-		case FireLoop::End: SOUND_StopAll(&shotsSound); SOUND_StartPaused(&endSound, 0.f); break;
-		default: break;
-		}
+	// Not in the frame of the last shot, whose sound may begin a moment later
+	if (!fired && !(keys.fireHeld && weapon.drawn && weapon.Loaded() && !weapon.IsReloading()))
+		endFireSound(SoundTypes::k4);
 
 	sinceShot = fired ? 0.f : sinceShot + seconds;
 	shots += fired;
@@ -273,7 +270,7 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 	movement.Update(WEAPON_GetMovementLengths(object), view.moves, motion.Now() != WeaponMotion::Idle, seconds);
 }
 
-void WEAPON_Pause() { stopLoop(); }
+void WEAPON_Pause() { endFireSound(SoundTypes::k6); }
 
 void WEAPON_Draw(const Matrix& view, const Vector& eyes, bool withArms) {
 	DX3Player *player = getPlayer();
@@ -299,7 +296,7 @@ void WEAPON_LeaveLevel() {
 	marks.Clear();
 	particles.Clear();
 	motion.Hide();
-	stopLoop();
+	endFireSound(SoundTypes::k6);
 	movement.Reset();
 	sinceShot = 1000.f;
 	WEAPON_ReleaseModel();

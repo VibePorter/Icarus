@@ -164,7 +164,7 @@ retry:
 	case dtp::SoundPlex::SoundPlexSelector_Stitching: // 0x10 = 16
 		if (!snd->m_data)
 			return nullptr;
-		plex = new SoundPlexStitching(snd->m_data, controls, controls3d, owner);
+		plex = new SoundPlexStitching(*(dtp::SoundPlex::Stitching*)snd->m_data, controls, controls3d, owner);
 		break;
 
 	}
@@ -245,11 +245,9 @@ SoundOwner *SoundPlexCollection::Find(dtp::SoundPlex *snd) {
 void SoundPlexCollection::Update(float time) {
 	auto ownerIt = m_plexes.begin();
 	while (ownerIt != m_plexes.end()) {
-		auto replacementPlex = (*ownerIt)->plex->Update(time);
-		if (replacementPlex) {
-			(*ownerIt)->plex = replacementPlex;
+		(*ownerIt)->plex = (*ownerIt)->plex->Update(time); // null at its end
+		if ((*ownerIt)->plex)
 			ownerIt++;
-		}
 		else
 			ownerIt = m_plexes.erase(ownerIt);
 	}

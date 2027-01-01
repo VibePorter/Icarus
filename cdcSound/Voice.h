@@ -48,9 +48,12 @@ class VoiceImpl : public Voice, private AudioChannelEvents {
 
 public:
 	void SetControls(
-		SoundTypes::Controls *controls,
+		const SoundTypes::Controls *controls, // null for full volume
 		SoundTypes::Controls3d *controls3d);
 	void setVolumeLeftRight(float, float);
+	// At exactly this time, without waiting for other voices. See AudioDevice::GetNextMixClock
+	void StartAt(uint64_t mixClock);
+	void StopAt(uint64_t mixClock) { m_channel->StopAt(mixClock); }
 	void Hold(bool held); // stands still. Those that go on in the same frame do so together
 	UpdateCode Update();
 	float Update3D(float& directOcclusion, float& reverbOcclusion);
@@ -60,11 +63,12 @@ public:
 	std::unique_ptr<AudioChannel> m_channel; // 8
 	AudioBus bus=AudioBus::Effects;
 	Sample *m_sample; // C
+	const SoundTypes::Controls *m_controls = nullptr; // 1C
 	SoundTypes::Controls3d *m_controls3d = nullptr; // 20
 	bool m_bPreventVol0Virtual = false; // 25
 	bool m_bStoppedFMOD = false; // 26
 	bool m_held = false;
-	float m_volume3d = 1.f; // of the last update
+	float m_volume3d = 1.f; // of the last update, by the distance only
 
 	friend class VoiceCollection;
 };

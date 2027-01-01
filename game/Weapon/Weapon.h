@@ -39,18 +39,3 @@ private:
 	float late = 0.f; // how long ago it was over, within the last frame
 	float reloadLeft = 0.f;
 };
-
-// Which part of a WeaponFireLoop is heard. The end begins only where the loop has a place for it.
-class FireLoop {
-public:
-	enum Event { None, Begin, End };
-
-	// `fired`: a shot in this frame, `goesOn`: the trigger is held and there are rounds
-	Event Update(bool fired, bool goesOn, float seconds, float firstSwitch, float interval);
-	bool IsRunning() const { return running; }
-	void Stop() { running = false; }
-
-private:
-	bool running = false;
-	float at = 0.f; // since it began
-};

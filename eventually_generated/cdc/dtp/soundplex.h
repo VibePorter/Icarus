@@ -26,8 +26,13 @@ struct SoundPlex {
 	};
 
 	struct Assignment {
-		SoundPlex *m_sound;
-		// TODO
+		SoundPlex *m_sound; // 0
+		float m_delay; // 4, not applied yet
+		float m_delayVariation; // 8
+		float m_volume; // C
+		float m_volumeVariation; // 10, up or down
+		// TODO: pitch 14, its variation 18, reverb 1C, seconds until the end 24, its variation 28, distances 2C to 40,
+		// group 44, how many at once 48 (byte), flags 4A (16 bits). Only up to here it is checked and converted
 	};
 
 	struct ChoiceList {
@@ -60,6 +65,23 @@ struct SoundPlex {
 		}
 	};
 
+	struct Stitching { // goes over from one wave to another without a gap, see SoundPlexStitching.h
+		struct Point {
+			float m_time; // in the first wave, where the second may begin
+			float m_window; // how long after that it still can be chosen
+			uint32_t m_wave; // id of the second one
+		};
+		struct Part {
+			uint32_t m_wave; // id
+			float m_delay; // before it begins
+			const Point *m_points;
+			uint32_t m_numPoints;
+		};
+		const Part *m_parts;
+		uint32_t m_numParts;
+		uint8_t m_priority;
+	};
+
 	struct Stream { // compare with dtp::Multiplex
 		const char *m_streamName;
 		int8_t byte4; // TODO
@@ -82,6 +104,8 @@ struct SoundPlex {
 };
 
 static_assert(sizeof(void*) != 4 || (sizeof(SoundPlex) == 8 &&
-	sizeof(SoundPlex::Selector) == 0x10 && sizeof(SoundPlex::Selector::Choice) == 0xC && sizeof(SoundPlex::ChoiceList) == 0x14 && sizeof(SoundPlex::Stream) == 0x14));
+	sizeof(SoundPlex::Selector) == 0x10 && sizeof(SoundPlex::Selector::Choice) == 0xC && sizeof(SoundPlex::ChoiceList) == 0x14 && sizeof(SoundPlex::Stream) == 0x14 &&
+	sizeof(SoundPlex::Assignment) == 0x14 && sizeof(SoundPlex::Stitching) == 0xC && sizeof(SoundPlex::Stitching::Part) == 0x10));
+static_assert(sizeof(SoundPlex::Stitching::Point) == 0xC);
 
 }

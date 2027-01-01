@@ -2,6 +2,29 @@
 
 Sound banks, the device interface, miniaudio and end types. The newest section is first. Test counts are those of the day a section was written.
 
+## Stitching and volumes (2027-01-01)
+
+Automatic fire is a Stitching (type 16): a wave that repeats, and a second one for its end. `SoundPlexStitching` was a stub and plays it now. From the code of the installed 32-bit executable (0x771030, 0x7711F0, 0x770FA0 and 0x5F8A90):
+
+* The first wave begins after the delay of its part. Only the first part is ever played.
+* End goes over to the second wave. It takes the first point whose time and window are not over yet, in the current round of the first wave. If the mixer is past it, one of the next has to do.
+* The first wave stops and the second begins on the same tick of the mix clock. There is no crossfade. Without a point left, the first one just stops.
+* End types 0, 2 and 3 cancel it before the first update. Type 6 stops it at once, all others let the end play. Unloading a unit therefore uses type 6 for its markers now, as its samples go away.
+
+For this, `AudioChannel` has `StopAt` next to `StartAt`, in all three devices. In FMOD it is FMOD_DELAYTYPE_DSPCLOCK_END.
+
+**An Assignment now applies its volume**, with its random variation (0x5F4140, 0x5F00E0). Volumes multiply down the tree, and `SoundOwner::controls` begins with 1. Until now all sounds were played at full volume, so **most effects and voices are quieter than before**, and their balance changes. Streams keep the volume they had when they started. The stream of the main menu is started past its Assignment, so it stays as loud as it was.
+
+All sounds of the installed archives were read with a separate script (15511 archives with resources, 102161 Assignments and 19 Stitchings, counting copies). All of them fit the checks of the converter. About half of the Assignments have a volume of 1.0, 0.8 and 0.6 are the next most common, and 128 are above 1, which the devices limit to 1. All Stitchings have one part with nine points.
+
+Missing from Assignment: delay, pitch, reverb, distances, the time until it ends, and how many of a group may play at once. Envelope and TimeIn are still stubs.
+
+Checks: MSVC 19.44, RelWithDebInfo, Rust off. All configured tests pass, 49 for x64 and 51 for Win32, and 45 and 47 with AddressSanitizer. Linux was not run.
+
+* `sound_layout` holds the trigger for 1 frame up to 3 seconds at 30, 60 and 144 updates per second. Each time the number of shots heard is the number fired, and the end begins where the first wave stops. It also covers all end types, volumes that multiply, absent waves and points, and 9 new malformed cases (49 in all).
+* `audio_compare` has two new cases in which miniaudio and FMOD stop on the same sample.
+* Nothing was listened to and the game was not run.
+
 ## Main menu background stream
 
 The main menu played no background sound because `EngineMenu` only handled ActionScript `PlaySound` requests. Its idle movie made none in a 180-frame standalone trace. The installed Director's Cut menu descriptor includes sound DTP 87189, named `scaleform/pausemenu/mainmenu.snd` in the local DTP index. In the loaded data it is an assignment, then an envelope, then a stream named `scaleform\pausemenu\pausedambience`. The stream file is present in the installed archive. This is the authored menu background cue; the `menutheme` streams in the map selector and pause menu paths are not in this menu's sound list.
@@ -37,7 +60,7 @@ SoundPlexWave::End compared the wrong bits, so end types 0, 2 and 3 never cancel
 * A wave starts in state 2, and Update moves it to 3 unless bit 0 of the control flags pauses it. Without a voice it starts in state 5.
 * End types 0, 2 and 3 only cancel a wave in state 2. One that already plays finishes by itself. Types 1, 4, 5 and 6 stop it in any state.
 
-SoundOwner::controls is now zeroed, because the pause bit was uninitialized. The default volume and pitch are still missing. Other sound nodes still have End stubs, and SoundPlexStream::End does nothing.
+SoundOwner::controls is now zeroed, because the pause bit was uninitialized. The default pitch is still missing (the volume was added on 2027-01-01, see above). Envelope and TimeIn still have End stubs, and SoundPlexStream::End does nothing.
 
 AnimFragmentNode::SetAnimData read before the tracker array for an animation that is not loaded. An animation id of zero crashed in the next Update. Both now leave the pose unchanged. The inspector can trigger both.
 
@@ -122,7 +145,7 @@ Compiling is not enough. These structures hold pointers, compile for x64 and sti
 Known limits:
 
 * convertSfxMarker is called by the Level conversion above, which was added later.
-* The layouts of node types 7 and 9 to 16 are unknown, so their data still refers to the payload. Of Envelope and Assignment only the first pointer is converted, of Wave only the id. The engine uses no more than that today.
+* The layouts of node types 9 to 15 are unknown, so their data still refers to the payload. Of Envelope only the first pointer is converted, of Assignment that and its delay and volume, of Wave only the id. The engine uses no more than that today.
 * m_soundData and sfxmarker::sounds are null after conversion. No engine code uses them.
 * A sound resource that is referenced by offset instead of by id gets a second copy, with its own choice list position.
 * References by id are looked up while playing. A cycle through them would still hang or overflow the stack, as before.

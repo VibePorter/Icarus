@@ -56,19 +56,3 @@ float Weapon::SpreadOf(const dtp::WeaponSettings& settings, float spread, float 
 		i++;
 	return (float(i) + within) * spread / numRings;
 }
-
-FireLoop::Event FireLoop::Update(bool fired, bool goesOn, float seconds, float firstSwitch, float interval) {
-	if (!running) {
-		if (!fired)
-			return None;
-		running = true;
-		at = 0.f;
-		return Begin;
-	}
-	const float before = at;
-	at += seconds;
-	if (fired || goesOn || (interval > 0.f && std::floor((at - firstSwitch) / interval) == std::floor((before - firstSwitch) / interval)))
-		return None;
-	running = false;
-	return End;
-}

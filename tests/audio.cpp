@@ -30,12 +30,13 @@ struct Recorder : AudioDevice {
     struct Sound : AudioSound {
         bool ready = true;
         bool CanRelease() const override { return ready; }
+        uint64_t GetMixLength() const override { return 0; }
     };
     struct Channel : AudioChannel {
         Recorder& device;
         AudioChannelEvents* events = nullptr;
         bool paused = true, isVirtual = false, positional = false;
-        uint64_t start = 0;
+        uint64_t start = 0, stop = 0;
         std::vector<float> mix, position;
         float volume = -1, direct = -1, reverb = -1;
         int updates = 0;
@@ -46,6 +47,7 @@ struct Recorder : AudioDevice {
         bool IsPaused() const override { return paused; }
         bool IsVirtual() const override { return isVirtual; }
         void StartAt(uint64_t clock) override { start = clock; }
+        void StopAt(uint64_t clock) override { stop = clock; }
         void SetVolume(float v) override { volume = v; ++updates; }
         void SetSpeakerMix(float a, float b, float c, float d, float e, float f, float g, float h) override { mix = {a, b, c, d, e, f, g, h}; }
         void SetPositional(bool p) override { positional = p; }
@@ -84,6 +86,10 @@ static void checkBusGains(){
     voices.Update(0);CHECK(near(device.channels[0]->volume,.25f)&&device.channels[1]->volume==0&&near(device.channels[2]->volume,.75f));
     SetAudioBusGain(AudioBus::Music,.5f);voices.Update(0);CHECK(near(device.channels[1]->volume,.5f)&&near(device.channels[0]->volume,.25f));
     SetAudioBusGain(AudioBus::Music,std::numeric_limits<float>::quiet_NaN());CHECK(AudioBusGain(AudioBus::Music)==.5f);
+    SoundTypes::Controls half{{.volume=.5f}};effects->SetControls(&half,nullptr);voices.Update(0);
+    CHECK(near(device.channels[0]->volume,.125f)&&effects->m_volume3d==1); // comes on top, and is no distance
+    half.volume=0;effects->SetControls(&half,nullptr);effects->StartAt(99);effects->StopAt(123);
+    CHECK(device.channels[0]->volume==0&&device.channels[0]->start==99&&device.channels[0]->stop==123&&!device.channels[0]->paused);
     delete effects;delete music;delete dialog;sample->Release();
     for(auto bus:{AudioBus::Effects,AudioBus::Music,AudioBus::Dialog})SetAudioBusGain(bus,1);
     gAudioDevice=nullptr;
@@ -215,6 +221,10 @@ static void checkDevice(std::unique_ptr<AudioDevice> owner, bool knowsTime) {
         gAudioDevice->Update();
         CHECK(!b->m_bStoppedFMOD && b->m_channel->GetTime(position, length) && position < 100);
     }
+    CHECK(!knowsTime || looping->GetMixLength() == AudioDevice::mixClockRate / 10);
+    b->StopAt(gAudioDevice->GetNextMixClock()); // the only way for it to end by itself
+    for (int i = 0; i < 20; ++i) gAudioDevice->Update();
+    CHECK(b->m_bStoppedFMOD);
     delete a;
     delete b;
     delete paused;
@@ -343,6 +353,8 @@ static std::vector<Case> cases() {
     all.push_back({"pause", b, true, [](AudioDevice&, AudioChannel& c, int i) { if (i == 4 || i == 7) c.SetPaused(i == 4); }, 0.002f});
     all.push_back({"3D to 2D", b, true, [](AudioDevice&, AudioChannel& c, int i) { if (i < 0) c.SetPosition(1, 0, 0); if (i == 4) c.SetPositional(false); }, 0.02f});
     all.push_back({"start clock", b, false, once([](AudioChannel& c) { c.StartAt(1500); })});
+    all.push_back({"stop clock", b, true, once([](AudioChannel& c) { c.StopAt(7001); })});
+    all.push_back({"start and stop clock", b, true, [](AudioDevice&, AudioChannel& c, int i) { if (i < 0) c.StartAt(1500); if (i == 2) c.StopAt(8191); }});
     for (uint32_t rate : {8000u, 22050u, 44100u, 96000u})
         for (bool loop : {false, true})
             all.push_back({std::to_string(rate) + (loop ? " Hz loop" : " Hz"), tone(rate, 1, rate / 10), loop, none, 0.004f});

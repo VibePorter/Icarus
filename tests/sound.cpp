@@ -21,8 +21,11 @@
 #include "cdcSound/sfxmarker.h"
 #include "cdcWorld/StreamUnit.h"
 #include "cdcWorld/stream.h"
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <string>
+#include <utility>
 
 using Plex = dtp::SoundPlex;
 using Marker = dtp::sfxmarker;
@@ -71,14 +74,16 @@ char* FSHelper_ReadFile(const char*) { // locals.bin with four strings, one of t
 
 constexpr uint32_t ROOT = 100, REFERENCED = 101, MARKER = 102, WAVE = 77;
 // Section 0: a choice list with all kinds of nodes
-constexpr uint32_t LIST = 0x08, NODES = 0x20, TABLE = 0x60, SILENCE = 0x80, ASSIGNMENT = 0x84, WAVEDATA = 0x88,
-                   REFERENCE = 0x8C, STREAM = 0x90, ENVELOPE = 0xA4, UNKNOWN = 0xA8, NAME = 0xB0, BYTES = 0xB8;
+constexpr uint32_t LIST = 0x08, NODES = 0x20, TABLE = 0x60, SILENCE = 0x80, WAVEDATA = 0x88,
+                   REFERENCE = 0x8C, STREAM = 0x90, ENVELOPE = 0xA4, UNKNOWN = 0xA8, MIX = 0xB0, STITCHING = 0xC4,
+                   PARTS = 0xD0, POINTS = 0xE0, NAME = 0xF8, BYTES = 0x100;
 enum Node { kSilence, kAssignment, kStream, kWave, kReference, kEnvelope, kStitching };
 constexpr uint32_t nodeAt(uint32_t i) { return NODES + i * 8; }
 // Section 2: a marker with four triggers
 constexpr uint32_t AT = 0x10, SOUNDS = 0x50, TRIGGERS = 0x5C, REFS0 = 0xBC, REFS1 = 0xC4, REFS2 = 0xD0, MARKERBYTES = 0xD4;
 constexpr uint32_t triggerAt(uint32_t i) { return TRIGGERS + i * 0x18; }
 
+static bool near(float a, float b) { return std::fabs(a - b) < 1e-4f; }
 static uint32_t real(float v) { uint32_t w; std::memcpy(&w, &v, 4); return w; }
 static void put(Part& p, uint32_t at, std::vector<uint32_t> words) { for (uint32_t v : words) { p.put(at, v); at += 4; } }
 
@@ -92,7 +97,7 @@ static std::vector<Part> fixture() {
     put(p, LIST, {8, 0, 0, 0xAAAA0907, 0});
     p.local(LIST + 4, TABLE);
     p.local(LIST + 8, NODES);
-    const uint32_t types[] = {0, 5, 4, 3, 1, 6, 16}, data[] = {SILENCE, ASSIGNMENT, STREAM, WAVEDATA, REFERENCE, ENVELOPE, UNKNOWN};
+    const uint32_t types[] = {0, 5, 4, 3, 1, 6, 16}, data[] = {SILENCE, MIX, STREAM, WAVEDATA, REFERENCE, ENVELOPE, STITCHING};
     for (uint32_t i = 0; i < 7; ++i) {
         p.put(nodeAt(i), types[i]);
         p.local(nodeAt(i) + 4, data[i]);
@@ -102,13 +107,19 @@ static std::vector<Part> fixture() {
         if (i != 4) p.local(TABLE + i * 4, nodeAt(order[i]));
     p.byId(TABLE + 4 * 4, 7, 999); // absent
     p.put(SILENCE, real(2.5f));
-    p.local(ASSIGNMENT, nodeAt(kSilence));
     p.put(WAVEDATA, WAVE);
     p.put(REFERENCE, REFERENCED);
     put(p, STREAM, {0, 0x55060504, 0x0B0A0908, 0x0F0E0D0C, 0x13121110});
     p.local(STREAM, NAME);
     p.local(ENVELOPE, nodeAt(kSilence));
     put(p, UNKNOWN, {0x11, 0x22});
+    put(p, MIX, {0, 0, 0, real(.5f), 0});
+    p.local(MIX, nodeAt(kSilence));
+    put(p, STITCHING, {0, 1, 0xAAAAAA07});
+    p.local(STITCHING, PARTS);
+    put(p, PARTS, {WAVE, real(.06f), 0, 2});
+    p.local(PARTS + 8, POINTS);
+    put(p, POINTS, {real(.25f), real(.125f), WAVE, real(.5f), real(.125f), WAVE + 1});
     std::memcpy(&p.bytes[NAME], "a/b.mul", 8);
 
     r.local(4, 8);
@@ -164,7 +175,13 @@ static void checkTree(Plex* root, const char* raw) {
     CHECK(stream.m_streamName == raw + NAME && stream.byte4 == 4 && stream.m_priorityStream == 5 && stream.byte6 == 6);
     CHECK(stream.dword8 == 0x0B0A0908 && stream.dwordC == 0x0F0E0D0C);
     CHECK(stream.byte10 == 0x10 && stream.byte11 == 0x11 && stream.stringIndex12 == 0x1312);
-    CHECK(sounds[6]->m_type == 16 && sounds[6]->m_data == raw + UNKNOWN);
+    const auto& assignment = *static_cast<Plex::Assignment*>(sounds[0]->m_data);
+    CHECK(assignment.m_volume == .5f && !assignment.m_volumeVariation && !assignment.m_delay && !assignment.m_delayVariation);
+    const auto& stitching = *static_cast<Plex::Stitching*>(sounds[6]->m_data);
+    CHECK(sounds[6]->m_type == 16 && stitching.m_numParts == 1 && stitching.m_priority == 7);
+    const auto& part = stitching.m_parts[0];
+    CHECK(part.m_wave == WAVE && part.m_delay == .06f && part.m_numPoints == 2);
+    CHECK(part.m_points[0].m_time == .25f && part.m_points[0].m_window == .125f && part.m_points[1].m_wave == WAVE + 1);
 
     // Every start takes the next sound
     auto start = [&] { return SOUND_StartPaused(root, 0); };
@@ -178,7 +195,7 @@ static void checkTree(Plex* root, const char* raw) {
     CHECK(playing<SoundPlexAssignment>(start()) && list.m_counter == 1 && heard({}));
     list.m_counter = 0;
     SOUND_Update(10); // all of them end, the wave when the device is done with it
-    CHECK(voices.m_nVoices == 1);
+    CHECK(voices.m_nVoices == 2); // of the wave and of the stitching, which begins with the first update
     SOUND_Update(10);
     CHECK(voices.m_nVoices == 0);
     CHECK(!SOUND_StartPaused(nullptr, 0).isSet());
@@ -249,7 +266,7 @@ static void checkMarker(Marker& marker, const char* raw) {
     SFXMARKER_Start(&marker, marker.triggers[0].actionData.Start);
     CHECK(playing<SoundPlexWave>(marker.soundHandles[0]) && voices.m_nVoices == 1);
     SFXMARKER_Destroy(&marker);
-    CHECK(voices.m_nVoices == 0 && !marker.soundHandles && heard({"stream a/b.mul", "end 1"}));
+    CHECK(voices.m_nVoices == 0 && !marker.soundHandles && heard({"stream a/b.mul", "end 6"}));
     SFXMARKER_Destroy(&marker);
     counter = 0;
     SOUND_Update(10);
@@ -497,16 +514,171 @@ static void selector() {
 #endif
 }
 
+// A handle forgets a sound that is over as soon as it is asked, and there is none for one that never began
+static bool isOver(const SoundHandle& handle) { return !handle.isSet() || !*handle; }
+
+// Sounds whose end begins on the sample where the repeated part stops, such as automatic fire
+static void stitching() {
+    struct Clock : AudioDevice {
+        struct Sound : AudioSound {
+            bool CanRelease() const override { return true; }
+            uint64_t GetMixLength() const override { return 46080; } // .96 s
+        };
+        struct Channel : AudioChannel {
+            Clock& device;
+            uint64_t start = 0, stop = 0;
+            float volume = -1;
+            bool paused = true;
+            AudioChannelEvents* events = nullptr;
+            explicit Channel(Clock& d) : device(d) { d.all.push_back(this); }
+            ~Channel() override { *std::find(device.all.begin(), device.all.end(), this) = nullptr; }
+            void SetEvents(AudioChannelEvents* e) override { events = e; }
+            void SetPaused(bool p) override { paused = p; }
+            bool IsPaused() const override { return paused; }
+            bool IsVirtual() const override { return false; }
+            void StartAt(uint64_t at) override { start = at; }
+            void StopAt(uint64_t at) override { stop = at; }
+            void SetVolume(float v) override { volume = v; }
+            void SetSpeakerMix(float, float, float, float, float, float, float, float) override {}
+            void SetPositional(bool) override {}
+            void SetPosition(float, float, float) override {}
+            void SetOcclusion(float, float) override {}
+            bool GetTime(uint32_t&, uint32_t&) const override { return false; }
+        };
+        std::vector<Channel*> all; // null for those that are gone
+        uint64_t now = 100000, step = 800;
+        std::unique_ptr<AudioSound> CreateSound(const AudioSoundDesc&) override { return std::make_unique<Sound>(); }
+        std::unique_ptr<AudioChannel> Play(AudioSound* s) override { return s ? std::make_unique<Channel>(*this) : nullptr; }
+        void PlayOnce(AudioSound*) override {}
+        uint64_t GetNextMixClock() const override { return now + 2048; }
+        void Update() override {
+            now += step;
+            for (size_t i = 0; i < all.size(); i++)
+                if (all[i] && all[i]->stop && all[i]->stop <= now) all[i]->events->OnEnd();
+        }
+    } device;
+    AudioDevice* const before = std::exchange(gAudioDevice, &device);
+
+    std::vector<Plex::Stitching::Point> points;
+    for (int i = 0; i < 9; i++) points.push_back({.06f + .12f * i, .06f, WAVE});
+    using S = SoundPlexStitching;
+    auto is = [](S::Switch to, int point, uint64_t at) { return to.point == point && to.at == at; };
+    CHECK(is(S::FindSwitch(points, 1000, 46080, 0, 900), 0, 1000 + 2880));
+    CHECK(is(S::FindSwitch(points, 1000, 46080, 5759, 900), 0, 1000 + 2880) && is(S::FindSwitch(points, 1000, 46080, 5760, 900), 1, 1000 + 8640));
+    CHECK(is(S::FindSwitch(points, 1000, 46080, 2 * 46080 + 100, 900), 0, 1000 + 2 * 46080 + 2880)); // the third round
+    CHECK(is(S::FindSwitch(points, 1000, 46080, 46000, 900), 7, 1000 + 43200)); // its time is over, but it has not been mixed
+    CHECK(is(S::FindSwitch(points, 1000, 46080, 46000, 47000), 8, 1000 + 48960)); // it has been mixed
+    CHECK(is(S::FindSwitch({{.06f, .06f, 1}, {.18f, .9f, 2}}, 0, 46080, 40000, 40000), 0, 46080 + 2880)); // the next is in another round
+    CHECK(is(S::FindSwitch({{.06f, .06f, 1}}, 1000, 46080, 10000, 900), -1, 11000) && is(S::FindSwitch({}, 1000, 46080, 0, 900), -1, 1000));
+    CHECK(is(S::FindSwitch({{.06f, .06f, 1}}, 0, 0, 0, 3000), -1, 3000)); // does not repeat, and too late
+    S::FindSwitch({{NAN, NAN, 1}, {1e30f, 1, 2}, {-1e30f, 1, 2}}, 1000, 0, 5000, 7000); // returns
+
+    SectionRecord record;
+    CHECK(load(record, fixture()) && hasSample());
+    const Plex::Stitching::Part part{WAVE, .06f, points.data(), uint32_t(points.size())};
+    Plex::Stitching data{&part, 1, 5};
+    Plex sound{Plex::SoundPlexSelector_Stitching, &data};
+    Plex::Assignment quieter{&sound, 0, 0, .6f, 0};
+    Plex top{Plex::SoundPlexSelector_Assignment, &quieter};
+    for (int rate : {30, 60, 144})
+        for (int frames = 1; frames < 3 * rate; frames++) { // the trigger is held for so long
+            const float held = frames / float(rate), left = std::fmod(held, .12f);
+            if (left < .001f || left > .119f) continue;
+            device.all.clear();
+            device.step = 48000 / rate;
+            const auto handle = SOUND_StartPaused(&top, 0);
+            const uint64_t start = device.now + 2048 + 2880;
+            for (int i = 0; i < frames; i++) SOUND_Update(1.f / rate);
+            CHECK(device.all.size() == 1 && device.all[0]->start == start && !device.all[0]->stop && !device.all[0]->paused && near(device.all[0]->volume, .6f));
+            handle->End(SoundTypes::k4);
+            SOUND_Update(1.f / rate);
+            // As many shots are heard as were fired, without a gap before the end
+            const uint64_t shots = uint64_t(held / .12f) + 1;
+            CHECK(device.all.size() == 2 && device.all[1] && device.all[1]->start == start + 2880 + (shots - 1) * 5760);
+            CHECK(!device.all[0] || device.all[0]->stop == device.all[1]->start);
+            CHECK(near(device.all[1]->volume, .6f) && !device.all[1]->paused && !device.all[1]->stop);
+            handle->End(SoundTypes::k4); // changes nothing
+            for (int i = 0; i < rate; i++) SOUND_Update(1.f / rate);
+            CHECK(!device.all[0] && device.all[1] && device.all.size() == 2 && *handle);
+            device.all[1]->events->OnEnd();
+            SOUND_Update(0);
+            CHECK(!voices.m_nVoices && isOver(handle));
+        }
+    for (int type = 0; type <= 6; type++) {
+        // Before it is heard, 0, 2 and 3 cancel it. Otherwise there is at least one shot, except with 6
+        for (bool begun : {false, true}) {
+            device.all.clear();
+            const auto handle = SOUND_StartPaused(&top, 0);
+            if (begun) SOUND_Update(.01f);
+            handle->End(SoundTypes::EndType(type));
+            CHECK(type != 6 || !voices.m_nVoices);
+            SOUND_Update(.01f);
+            const bool silent = type == 6 || (!begun && (type == 0 || type == 2 || type == 3));
+            CHECK(voices.m_nVoices == (silent ? 0u : 2u) && isOver(handle) == silent);
+            if (!silent) handle->End(SoundTypes::k6); // also while it ends
+            CHECK(!voices.m_nVoices);
+            SOUND_Update(0);
+            CHECK(isOver(handle));
+        }
+    }
+    // What the data lacks: points, parts and the wave
+    const Plex::Stitching::Part bare{WAVE, 0, nullptr, 0}, absent{9999, 0, nullptr, 0};
+    data = {&bare, 1, 5};
+    device.all.clear();
+    const auto handle = SOUND_StartPaused(&sound, 0);
+    SOUND_Update(.01f);
+    handle->End(SoundTypes::k4);
+    SOUND_Update(.01f);
+    CHECK(device.all.size() == 1 && device.all[0] && device.all[0]->stop);
+    for (int i = 0; i < 9; i++) SOUND_Update(.01f);
+    CHECK(!voices.m_nVoices && isOver(handle));
+    for (const Plex::Stitching& nothing : {Plex::Stitching{&absent, 1, 5}, Plex::Stitching{nullptr, 0, 5}}) {
+        data = nothing;
+        const auto none = SOUND_StartPaused(&sound, 0);
+        SOUND_Update(0), SOUND_Update(0);
+        CHECK(isOver(none) && !voices.m_nVoices);
+    }
+    // Volumes multiply, and one that varies stays as it began
+    Plex::Assignment outer{&top, 0, 0, .5f, .1f};
+    Plex outermost{Plex::SoundPlexSelector_Assignment, &outer};
+    data = {&part, 1, 5};
+    for (int i = 0; i < 50; i++) {
+        device.all.clear();
+        const auto varied = SOUND_StartPaused(&outermost, 0);
+        SOUND_Update(.01f);
+        const float volume = device.all[0]->volume;
+        CHECK(volume > .6f * .4f - 1e-4f && volume < .6f * .6f + 1e-4f);
+        varied->controls.volume = .5f;
+        SOUND_Update(.01f), SOUND_Update(.01f);
+        CHECK(near(device.all[0]->volume, volume * .5f));
+        varied->End(SoundTypes::k6);
+        SOUND_Update(0);
+    }
+    record.clear();
+    gAudioDevice = before;
+}
+
 int main() {
     SOUND_Init();
     selector();
+    stitching();
     cues();
     checkValid();
 
     auto good = [](auto change) { check(0, true, change); };
     auto bad = [](auto change) { check(0, false, change); };
     good([](Part& p) { unlink(p, nodeAt(kWave) + 4); });                        // the engine skips it
-    good([](Part& p) { p.put(nodeAt(kStitching), 99); });                       // unknown types are kept
+    good([](Part& p) { p.put(nodeAt(kStitching), 99); move(p, nodeAt(kStitching) + 4, UNKNOWN); }); // unknown types are kept
+    good([](Part& p) { p.put(STITCHING + 4, 0); unlink(p, STITCHING); });       // no parts
+    good([](Part& p) { p.put(PARTS + 12, 0); unlink(p, PARTS + 8); });          // no points
+    bad([](Part& p) { move(p, nodeAt(kStitching) + 4, BYTES - 8); });
+    bad([](Part& p) { unlink(p, STITCHING); });
+    bad([](Part& p) { unlink(p, STITCHING); p.put(STITCHING, PARTS); });
+    bad([](Part& p) { p.put(STITCHING + 4, 0x10000000); });                     // parts past the end
+    bad([](Part& p) { unlink(p, PARTS + 8); });
+    bad([](Part& p) { p.put(PARTS + 12, 3); });                                 // points past the end
+    bad([](Part& p) { move(p, PARTS + 8, BYTES - 8); });
+    bad([](Part& p) { move(p, nodeAt(kAssignment) + 4, BYTES - 0x10); });       // all of its fields
     good([](Part& p) { p.put(LIST, 0); unlink(p, LIST + 4); });                 // empty list
     good([](Part& p) { p.put(LIST, 1); p.put(LIST + 0x10, 5); });               // counter is not used
     bad([](Part& p) { p.put(0, UINT32_MAX); });                                 // type
@@ -522,10 +694,10 @@ int main() {
     bad([](Part& p) { move(p, TABLE, nodeAt(kSilence) + 2); });                 // unaligned node
     bad([](Part& p) { move(p, TABLE, BYTES - 4); });
     bad([](Part& p) { move(p, TABLE + 4, 0); });                                // the list contains itself
-    bad([](Part& p) { move(p, ASSIGNMENT, nodeAt(kAssignment)); });
+    bad([](Part& p) { move(p, MIX, nodeAt(kAssignment)); });
     bad([](Part& p) { move(p, ENVELOPE, nodeAt(kEnvelope)); });
-    bad([](Part& p) { unlink(p, ASSIGNMENT); p.put(ASSIGNMENT, nodeAt(kSilence)); });
-    for (auto i : {kSilence, kAssignment, kReference, kStream, kEnvelope})      // required data
+    bad([](Part& p) { unlink(p, MIX); p.put(MIX, nodeAt(kSilence)); });
+    for (auto i : {kSilence, kAssignment, kReference, kStream, kEnvelope, kStitching})      // required data
         bad([i](Part& p) { unlink(p, nodeAt(i) + 4); });
     bad([](Part& p) { move(p, nodeAt(kStream) + 4, BYTES - 0x10); });
     bad([](Part& p) { unlink(p, STREAM); p.put(STREAM, NAME); });

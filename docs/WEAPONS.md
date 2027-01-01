@@ -12,8 +12,9 @@ Correction: an earlier version of this page said that the scripts of the first l
 
 * **Settings** (data 10658): 20 rounds, 0.12 s between shots, 8 damage, a range of 50 m, spread from 1.5 to 16 percent.
 * **Fire goes on while the button is held.** That it is automatic is taken from its sound of eight shots, no member of the settings was followed for it.
-* **Sound of shots**: sound 87988 is of type 16 (Stitching), which cdcSound cannot play. It joins a wave of eight shots (3047, 0.96 s, repeats) and their end (3048). The end may begin at 0.06 s and every 0.12 s after that. `FireLoop` in `game/Weapon/Weapon.h` does the same. The volume of 0.6 and the crossfades of 0.06 s are not applied.
-* **Animations** of `weapon_combatrifle_equip` have the same numbers as those of the pistol, without the one for reloading while rounds are left. Reloading takes 3.16 s and has eight sounds. Three more have conditions that are not known (10579, 10581, 10582) and are left out.
+* **Sound of shots**: sound 87988 is an Assignment with a volume of 0.6 around a Stitching: a wave of eight shots (3047, 0.96 s, repeats) and their end (3048). The end may begin at 0.06 s and every 0.12 s after that, on the sample where the first wave stops. `cdcSound` plays it since the same day ([AUDIO](AUDIO.md)), so as many shots are heard as were fired. Releasing the button, an empty magazine, reloading and putting it away let it go over to its end. Pausing, leaving the level and dying stop it at once, but an end that has begun already plays on for up to 0.8 s. Correction: an earlier version spoke of crossfades of 0.06 s. There are none, the number says how long a place for the end can still be used.
+* **Animations** of `weapon_combatrifle_equip` have the same numbers as those of the pistol, without the one for reloading while rounds are left. Reloading takes 3.16 s and has eleven sounds. Correction: 10579, 10581 and 10582 were left out as having unknown conditions. These bytes say that the sound follows bone 2 or 4 (0x605370), so retail always plays them, at frames 0, 58 and 88. Following a bone is missing: everything is heard from the camera.
+* **Sounds that are not played**: the animations of both weapons also start sounds that are not in the table, such as 7601, 7629 and 7630 while reloading and 7598 to 7603 and 7626 while taking out and putting away.
 * **Flash**: light 10583 and the same three materials as for the pistol, with the sizes and colors of data 10592. Its other five kinds of particles are left out. The end of the barrel was measured on the model.
 * **Push** of the camera: data 10584.
 
@@ -29,7 +30,7 @@ H takes the weapon out before the ride too. Whether retail forbids that is not k
 
 ### Checks
 
-Windows, MSVC 19.44, RelWithDebInfo, Rust off: the game builds for 64 and 32 bits. All configured tests pass: 49 for 64 bits and 51 for 32 bits, and 45 and 47 with AddressSanitizer. `game_values` has the two script functions. `weapon` has the rate of fire at 30, 60 and 144 pictures per second and the changes between the two waves, `native_checks` the spawn points.
+Windows, MSVC 19.44, RelWithDebInfo, Rust off: the game builds for 64 and 32 bits. All configured tests pass: 49 for 64 bits and 51 for 32 bits, and 45 and 47 with AddressSanitizer. `game_values` has the two script functions. The sound of shots was done afterwards, its checks are in [AUDIO](AUDIO.md). `weapon` has the rate of fire at 30, 60 and 144 pictures per second, `native_checks` the spawn points.
 
 The 32-bit run found a fault in the test of malformed body parts, not in the reader: its table began exactly behind the section, and 32-bit builds take such an address for another resource. The table is now cut in the middle.
 

@@ -18,7 +18,8 @@ SoundPlexWave::SoundPlexWave(
 		// TODO
 		m_voice = Voice::s_voiceCollection.Create(wave->sample);
 		// TODO
-		static_cast<VoiceImpl*>(m_voice)->SetControls(controls, controls3d);
+		if (m_voice) // there can be too many
+			static_cast<VoiceImpl*>(m_voice)->SetControls(controls, controls3d);
 	}
 	m_state &= ~0x1D;
 	m_state |=  0x02;

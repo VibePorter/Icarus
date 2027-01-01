@@ -9,6 +9,7 @@ struct SilentSound : AudioSound {
 	bool loops;
 	explicit SilentSound(bool loops) : loops(loops) {}
 	bool CanRelease() const override { return true; }
+	uint64_t GetMixLength() const override { return 0; }
 };
 
 class SilentDevice;
@@ -17,7 +18,7 @@ class SilentChannel : public AudioChannel {
 	friend class SilentDevice;
 	SilentDevice& m_device;
 	AudioChannelEvents *m_events = nullptr;
-	const bool m_loops;
+	bool m_loops;
 	bool m_paused = true, m_ended = false;
 
 	void End() {
@@ -35,6 +36,7 @@ public:
 	bool IsPaused() const override { return m_paused; }
 	bool IsVirtual() const override { return false; } // the engine waits for virtual channels before it starts any
 	void StartAt(uint64_t) override {}
+	void StopAt(uint64_t mixClock) override { m_loops = m_loops && !mixClock; }
 	void SetVolume(float) override {}
 	void SetSpeakerMix(float, float, float, float, float, float, float, float) override {}
 	void SetPositional(bool) override {}

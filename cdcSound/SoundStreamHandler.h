@@ -2,6 +2,7 @@
 #include <vector>
 #include "MediaStream.h"
 #include "AudioMix.h"
+#include "cdcSound.h"
 #include "MultiplexStream.h"
 
 namespace cdc {
@@ -13,6 +14,7 @@ protected:
 	SoundStreamHandler(MediaStream*);
 public:
 	AudioBus bus=AudioBus::Effects;
+	const SoundTypes::Controls *controls = nullptr; // of all voices, must outlive them
 	static SoundStreamHandler *Create(MediaStream*);
 	static void Destroy(SoundStreamHandler*);
 	int ChannelCount() const;

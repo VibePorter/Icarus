@@ -32,6 +32,15 @@ struct FmodSound : AudioSound {
 			state == FMOD_OPENSTATE_ERROR ||
 			state == FMOD_OPENSTATE_READY;
 	}
+	uint64_t GetMixLength() const override {
+		unsigned int length = 0;
+		float rate = 0, volume, pan;
+		int priority;
+		if (!play || play->getLength(&length, FMOD_TIMEUNIT_PCM) != FMOD_OK ||
+			play->getDefaults(&rate, &volume, &pan, &priority) != FMOD_OK || !(rate > 0))
+			return 0;
+		return uint64_t(double(length) * AudioDevice::mixClockRate / rate + 0.5);
+	}
 };
 
 FMOD_RESULT F_STDCALL FmodChannelCallback(FMOD_CHANNEL *channel, FMOD_CHANNEL_CALLBACKTYPE type, void *commanddata1, void *commanddata2) { // line 159
@@ -87,6 +96,9 @@ public:
 	}
 	void StartAt(uint64_t mixClock) override {
 		m_channel->setDelay(FMOD_DELAYTYPE_DSPCLOCK_START, uint32_t(mixClock >> 32), uint32_t(mixClock));
+	}
+	void StopAt(uint64_t mixClock) override {
+		m_channel->setDelay(FMOD_DELAYTYPE_DSPCLOCK_END, uint32_t(mixClock >> 32), uint32_t(mixClock));
 	}
 	void SetVolume(float volume) override { m_channel->setVolume(volume); }
 	void SetSpeakerMix(float frontLeft, float frontRight, float center, float lfe,

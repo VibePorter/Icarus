@@ -16,10 +16,10 @@ void VoiceImpl::OnVirtual(bool nowVirtual) { // line 233
 }
 
 void VoiceImpl::SetControls(
-	SoundTypes::Controls *controls,
+	const SoundTypes::Controls *controls,
 	SoundTypes::Controls3d *controls3d)
 {
-	// TODO
+	m_controls = controls;
 	m_controls3d = controls3d;
 	// TODO
 }
@@ -37,6 +37,12 @@ void VoiceImpl::setVolumeLeftRight(float left, float right) {
 		0.f, 0.f);
 }
 
+void VoiceImpl::StartAt(uint64_t mixClock) {
+	Update(); // the volume is right from the start
+	m_channel->StartAt(mixClock);
+	m_channel->SetPaused(false);
+}
+
 void VoiceImpl::Hold(bool held) {
 	m_held = held;
 	if (held && !m_bStoppedFMOD)
@@ -49,7 +55,7 @@ Voice::UpdateCode VoiceImpl::Update() { // 498
 	float directOcclusion, reverbOcclusion;
 	float volume3d = m_volume3d = Update3D(directOcclusion, reverbOcclusion);
 	// TODO
-	m_channel->SetVolume(audioMuted?0.f:volume3d*AudioBusGain(bus));
+	m_channel->SetVolume(audioMuted?0.f:volume3d*(m_controls?m_controls->volume:1.f)*AudioBusGain(bus));
 	m_channel->SetOcclusion(directOcclusion, reverbOcclusion);
 	bool isVirtual = m_channel->IsVirtual();
 	bool isPaused = m_channel->IsPaused();
