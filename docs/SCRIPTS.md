@@ -4,6 +4,8 @@ What runs of the game's scripts, and what is missing. The newest section is firs
 
 ## Conversations with people (2026-12-31)
 
+Scripts can start them too (2027-01-01): function 1 of the script type `conversation` (0x7CC610). Before, that call stopped the script. The elevator of Sarif HQ uses it at the start of its ride (script `0x7c37`): instance `0x5112` stands for conversation `0x7cc6`, the radio call that begins with "Pritchard, where's Megan?". The record of such a value is a `NativeConversationInit`. Its other kind, a line that a person offers, is reported once and skipped; functions 0, 2 and 3 are missing, and a script that calls one stops. Checked: record and call in `game_values` and `native_methods`, and outside of the game the reader and runner said the five lines of `0x7cc6` in order. CTest 48/48 x64 and 50/50 Win32, AddressSanitizer 44/44 and 46/46 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off). Not heard in the game yet. The same ride still stops scripts at function 1 of `npcinteraction`, function 26 of `actor` and function 2 of `tutorial`.
+
 A first version. Conversations of people are read by the same code as briefings, and `Talks` in `game/Conversation.cpp` runs them side by side. An instance of its own stands for each; its data names the conversation and who takes part (`readTalk`, 0x6B9BB0). Action 0 of sequencer graphs starts, stops, leaves or resumes it. One that was left goes on at the same step when it is resumed. The graph is told when a conversation is over.
 
 * Works: lines of people, from where they stand and with their faces, lines of the player, their texts, and all steps that briefings have. A person who speaks says nothing else meanwhile. A conversation does not start if somebody who takes part is not there.

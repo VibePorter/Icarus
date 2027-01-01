@@ -65,6 +65,13 @@ inline NativeSmartInit ReadSmartInit(const uint8_t *record) {
 }
 #endif
 
+// Which conversation a script means. It has the serialized layout on x86, where it is used in place
+struct NativeConversationInit {
+	enum : uint32_t { LINE = 0, INSTANCE = 1 };
+	uint32_t kind;
+	const uint32_t *target; // the id of an instance, which stands for it. For a LINE of a person also its index
+};
+
 struct NativeMusicInit {
 	const char *name;
 	uint32_t slotIndex;

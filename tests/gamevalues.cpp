@@ -129,10 +129,10 @@ struct InstanceType final : NativeScriptType {
 };
 
 enum : uint32_t { USER = 1, INSTANCE, ANCHOR, MODELMARKER, SOUND, CINEMATIC, MUSIC, UBEROBJECT, ACTORSENSOR, GAMEBASE, ACTOR, VOLUME, PLANE, SMART,
-    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, COREBASE };
+    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, COREBASE, CONVERSATION };
 enum : uint32_t { SOUND1, SOUND2, HOSTED, UNKNOWN, ADDED, MOVED, NOTHING, CINEMATIC1, CINEMATIC2, SONG1, SONG2, SILENCE, SENSOR,
     SHARED1, SHARED2, NUMBER, FIXED, OWN, EXPRESSION, NOSMART,
-    DONE, STEPS, OTHERSTEPS, HEIGHT, TIMER, TICKER, NUM_MEMBERS };
+    DONE, STEPS, OTHERSTEPS, HEIGHT, TIMER, TICKER, TALK, LINE, NOTALK, NUM_MEMBERS };
 
 struct ActorType final : NativeScriptType {
     ActorType() : NativeScriptType("game/script/game/game", "actor") {}
@@ -177,9 +177,9 @@ static uint32_t bits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
 static std::vector<Part> scripts() {
     Builder b(USER, 1);
     for (uint32_t i = 0x1C; i < 0x2C; i += 4) b.part.put(i, 0);
-    const uint32_t sizes[NUM_MEMBERS] = {4, 4, 24, 24, 24, 24, 24, 4, 4, 8, 8, 8, 4, 16, 16, 16, 16, 16, 16, 16, 24, 24, 24, 24, 4, 4},
+    const uint32_t sizes[NUM_MEMBERS] = {4, 4, 24, 24, 24, 24, 24, 4, 4, 8, 8, 8, 4, 16, 16, 16, 16, 16, 16, 16, 24, 24, 24, 24, 4, 4, 8, 8, 8},
         types[] = {SOUND, SOUND, MODELMARKER, MODELMARKER, MODELMARKER, MODELMARKER, MODELMARKER, CINEMATIC, CINEMATIC, MUSIC, MUSIC, MUSIC, ACTORSENSOR,
-            SMART, SMART, SMART, SMART, SMART, SMART, SMART, STICKYBOOL, STICKYINT, STICKYINT, STICKYFLOAT, CLOCK, CLOCK};
+            SMART, SMART, SMART, SMART, SMART, SMART, SMART, STICKYBOOL, STICKYINT, STICKYINT, STICKYFLOAT, CLOCK, CLOCK, CONVERSATION, CONVERSATION, CONVERSATION};
     std::vector<std::vector<uint32_t>> list;
     uint32_t offset = 4;
     for (uint32_t size : sizes) { list.push_back({DataType::NATIVE, offset, 0}); offset += size; }
@@ -215,6 +215,7 @@ static std::vector<Part> scripts() {
         b.part.local(reference, i == TIMER ? b.add({0xAAAAAA00, 0, 0xAAAAAA00}) : b.add({0xAAAAAA01, bits(1), 0xAAAAAA01}));
     }
     record(HOSTED, {0xAAAA0007, 8, 1, 0}, 12, {33});
+    record(TALK, {NativeConversationInit::INSTANCE, 0}, 4, {501}), record(LINE, {NativeConversationInit::LINE, 0}, 4, {502, 3});
     record(UNKNOWN, {0xAAAA0007, 8, 1, 0}, 12, {34});
     record(ADDED, {7, 8, 2, 0}, 12, {0xAAAA0001, 5, bits(1), bits(2), bits(3), bits(180), 0, 0});
     record(MOVED, {7, 8, 2, 0}, 12, {0xAAAAFFFF, 5, bits(4), bits(5), bits(6), 0, 0, 0});
@@ -239,7 +240,7 @@ static std::vector<Part> scripts() {
         b.part.local(members + i * 0x14 + 0x10, reference);
         b.part.local(reference, b.add({i == OTHERSTEPS ? 0xAAAA0008 : 0xBBBB0007}));
     }
-    return {b.part, nativeType(SMART, "smartscript"), nativeType(STICKYBOOL, "stickybool"),
+    return {b.part, nativeType(CONVERSATION, "conversation"), nativeType(SMART, "smartscript"), nativeType(STICKYBOOL, "stickybool"),
         nativeType(STICKYINT, "stickyint"), nativeType(STICKYFLOAT, "stickyfloat"), nativeType(INSTANCE, "instance"), nativeType(ANCHOR, "anchor"), nativeType(MODELMARKER, "modelmarker"), nativeType(SOUND, "sound"),
         nativeType(CINEMATIC, "cinematic"), nativeType(MUSIC, "music"), nativeType(UBEROBJECT, "uberobjectbase"),
         nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor", 120, 3, INSTANCE), nativeType(ACTORNPC, "actornpc", 31, 1, ACTOR),
@@ -339,6 +340,7 @@ int main() {
     GarbageCollector::Create();
     ScriptManager manager;
     ScriptManager::s_instance = &manager;
+    RegisterNativeValues(manager);
     InstanceType instanceType;
     manager.RegisterNativeScriptType(&instanceType);
     RegisterUberObjectBase(manager);
@@ -813,6 +815,14 @@ int main() {
         CHECK(run(2, copy, 0) == "calm@2 0 0;" && run(2, v[SONG1], 0) == "fight@3 0 0;");
         game.native(MUSIC).CopyValue(copy, empty);
         CHECK(game.ask(MUSIC, 0, copy, empty));
+    }
+
+    { // conversations keep the address of their record, see natives.cpp
+        Values v(game);
+        auto init = [&](uint32_t member) { const NativeConversationInit* at; std::memcpy(&at, v[member], sizeof at); return at; };
+        CHECK(init(TALK)->kind == NativeConversationInit::INSTANCE && init(TALK)->target[0] == 501);
+        CHECK(init(LINE)->kind == NativeConversationInit::LINE && init(LINE)->target[0] == 502 && init(LINE)->target[1] == 3);
+        CHECK(!init(NOTALK));
     }
 
     { // modelmarker

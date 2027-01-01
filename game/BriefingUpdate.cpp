@@ -245,6 +245,10 @@ void TALK_Start(const Instance& talk, bool resumes) {
 		}
 	talks.Start(id, conversation, std::make_unique<TalkHost>(data.people), resumes);
 }
+void TALK_Start(uint32_t talk) {
+	if (const Instance *instance = Instance::Find(talk))
+		TALK_Start(*instance, false);
+}
 void TALK_Stop(uint32_t talk) { talks.Stop(talk); }
 void TALK_Leave(uint32_t talk) { talks.Leave(talk); }
 

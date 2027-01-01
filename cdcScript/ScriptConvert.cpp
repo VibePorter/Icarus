@@ -212,7 +212,7 @@ class Converter {
 	bool initializer(const SectionRecord& record, DataMember& member, const char *name) {
 		const std::string_view kind(name);
 		const bool soundInit = kind == "sound", actionInit = kind == "action", musicInit = kind == "music", markerInit = kind == "modelmarker";
-		const bool smartInit = kind == "smartscript";
+		const bool smartInit = kind == "smartscript", conversationInit = kind == "conversation";
 		uint32_t bytes = 0; // plain numbers, which keep their layout
 		if (const auto *layout = FindNativeValue(name)) {
 			bytes = layout->recordBytes;
@@ -284,6 +284,22 @@ class Converter {
 				marker->data = copy;
 			}
 			converted = marker;
+		} else if (conversationInit) {
+			if (!value.fits(0, 1, 8)) return false;
+			auto *conversation = static_cast<NativeConversationInit*>(allocate(sizeof(NativeConversationInit)));
+			conversation->kind = value.raw(0);
+			if (const uintptr_t address = value.pointer(4)) {
+				const uint32_t words = conversation->kind == NativeConversationInit::INSTANCE ? 1 : 2;
+				View target;
+				if (!find(address, target) || !target.fits(0, words, 4)) return false;
+				auto *copy = static_cast<uint32_t*>(allocate(words * 4));
+				for (uint32_t i = 0; i < words; i++)
+					copy[i] = target.raw(i * 4);
+				conversation->target = copy;
+			} else if (value.strayPointer(4)) {
+				return false;
+			}
+			converted = conversation;
 		} else if (smartInit) { // see ReadSmartInit
 			if (!value.fits(0, 1, 0x14)) return false;
 			auto *smart = static_cast<NativeSmartInit*>(allocate(sizeof(NativeSmartInit)));

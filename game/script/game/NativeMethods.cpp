@@ -5,6 +5,7 @@
 #include "NsScenario.h"
 #include "cdcNative/game/NsInstance.h"
 #include "cdcResource/DTPTypes.h"
+#include "cdcScript/NativeInit.h"
 #include "cdcScript/ScriptExec.h"
 #include "cdcScript/ScriptStorage.h"
 #include "cdcScript/Skipped.h"
@@ -149,6 +150,18 @@ static void sequencerEquals(void *value, int32_t, DataValue *args, void *result)
 		returnBool(result, idOf(value) == idOf(args[0].nativeValue));
 }
 
+// Conversations of people. The first word is the address of the record. 0x7CC610
+static void startConversation(void *value, int32_t, DataValue*, void*) {
+	const NativeConversationInit *init;
+	memcpy(&init, value, sizeof(init));
+	if (!init || !init->target) // retail expects one
+		return;
+	if (init->kind == NativeConversationInit::INSTANCE)
+		TALK_Start(*init->target);
+	else
+		skipped<"a conversation that a person offers">(value, 0, nullptr, nullptr);
+}
+
 template<void (*function)(uint32_t)> void onSequencer(void *value, int32_t, DataValue*, void*) { function(idOf(value)); }
 
 template<bool paused> void pauseSequencer(void *value, int32_t, DataValue*, void*) { SEQUENCER_Pause(idOf(value), paused); }
@@ -249,6 +262,8 @@ std::vector<NativeMethod> GetPlayerMethods() {
 		{"briefing", 5, isAnyBriefingPlaying},
 		{"briefing", 6, testBriefing<BRIEFING_WasHeard>}, // 0x7CC490
 		{"briefing", 7, onBriefing<BRIEFING_Stop>}, // 0x7CC4C0
+
+		{"conversation", 1, startConversation},
 
 		{"scenarioref", 1, ScenarioRefGet},
 		{"globalsref", 0, globalsGet},

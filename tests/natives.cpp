@@ -4,6 +4,7 @@
 #include "cdcResource/DTPDataSection.h"
 #include "cdcResource/GenericSection.h"
 #include "cdcScript/GarbageCollector.h"
+#include "cdcScript/NativeInit.h"
 #include "cdcScript/ScriptExec.h"
 #include "cdcScript/ScriptStorage.h"
 #include "cdcWorld/Instance.h"
@@ -53,6 +54,7 @@ void SEQUENCER_Pause(uint32_t id, bool paused) { sequencerCalls += (paused ? "pa
 void SEQUENCER_SendSymbol(uint32_t id, uint16_t symbol) { sequencerCalls += "send" + std::to_string(id) + ":" + std::to_string(symbol) + " "; }
 bool SEQUENCER_IsPlaying(uint32_t id) { return id == 6; }
 static std::string briefingCalls;
+void TALK_Start(uint32_t id) { briefingCalls += "talk" + std::to_string(id) + " "; }
 void BRIEFING_Play(uint32_t id) { briefingCalls += "play" + std::to_string(id) + " "; }
 void BRIEFING_Stop(uint32_t id) { briefingCalls += "stop" + std::to_string(id) + " "; }
 void BRIEFING_OfferNext() { briefingCalls += "offer "; }
@@ -180,6 +182,18 @@ int main() {
     for (int32_t i : {1, 2, 7}) run("briefing", i, {0, 7});
     for (int32_t i : {2, 7}) run("briefing", i, {0, UINT32_MAX}); // none
     CHECK(briefingCalls == "offer play7 stop7 ");
+    briefingCalls.clear();
+    { // the value keeps the address of its record
+        const uint32_t target[] = {501, 3};
+        const NativeConversationInit talk{NativeConversationInit::INSTANCE, target}, line{NativeConversationInit::LINE, target}, empty{NativeConversationInit::INSTANCE, nullptr};
+        for (const NativeConversationInit* init : {&talk, &line, &empty, static_cast<const NativeConversationInit*>(nullptr)}) {
+            uint8_t value[2 * 4 * slotScale]{};
+            std::memcpy(value, &init, sizeof init);
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "conversation") && method.index == 1) method.function(value, 0, nullptr, nullptr);
+        }
+        CHECK(briefingCalls == "talk501 "); // a line is not implemented, and nothing is done without data
+    }
     run("instanceref", 3, {5});
 
     for (int32_t i : {1, 2, 5, 6}) run("sequencergraph", i, {0, 6});
