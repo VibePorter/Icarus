@@ -1940,6 +1940,11 @@ int spinnyCube(HWND window,
 			input.moveHeld = inputSystem.IsKeyDown(cdc::Input_Jump);
 			input.wish = {sinf(turn) * forward - cosf(turn) * sideways, -cosf(turn) * forward - sinf(turn) * sideways, 0.f, 0.f};
 			input.holdToStay = settings.value("HoldToStayInCover") != 0;
+			input.crouched = camera.walker.crouched;
+			if (WeaponHud weapon {}; mouseLook && WEAPON_GetHud(weapon)) {
+				input.firePressed = inputSystem.IsKeyPressed(cdc::Input_WeaponFire);
+				input.aims = inputSystem.IsKeyDown(cdc::Input_WeaponFire) || inputSystem.IsKeyDown(cdc::Input_WeaponIronSight);
+			}
 			const bool usesJump = camera.cover.UsesMoveKey();
 			camera.cover.Update(input, frameSeconds);
 			if (usesJump || camera.cover.UsesMoveKey())
@@ -2161,7 +2166,7 @@ int spinnyCube(HWND window,
                 const bool armed=!typing&&mouseLook&&!usesKeypad&&!CINEMATIC_GetView()&&!GAME_IsPlayerLocked();
                 const auto axis=[&](int i){return cdc::Vector{viewMatrix.m[0][i],viewMatrix.m[1][i],viewMatrix.m[2][i],0.f};};
                 WEAPON_Update(gameTrackerX.seconds,{camera.cameraPosition,direction,axis(0),axis(1),std::tan(renderViewport.fov*.5f)*renderViewport.aspect,camera.getMovement()},
-                    {armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponFire),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponReload),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponHolster),armed&&inputSystem.IsKeyDown(cdc::Input_WeaponFire)});
+                    {armed&&(camera.cover.IsOut()?camera.cover.Fires():inputSystem.IsKeyPressed(cdc::Input_WeaponFire)),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponReload),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponHolster),armed&&camera.cover.MayFire()&&inputSystem.IsKeyDown(cdc::Input_WeaponFire)});
                 if(weaponSmoke&&icarus::video::active())icarus::video::skip();
                 else if(weaponSmoke&&!videoInput){
                     if(!mouseLook){mouseLook=true;mouseKeyboard->setCursorGrab(true);}

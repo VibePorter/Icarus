@@ -67,6 +67,21 @@ void PlayerCover::Look(const PlayerCoverInput& input) {
 		Go(corner, input);
 }
 
+void PlayerCover::Aim(const PlayerCoverInput& input, float seconds) {
+	constexpr float longest = 1.f; // seconds to go back, if something is in the way
+	const bool wasBeside = aim.Out() == CoverAim::Left || aim.Out() == CoverAim::Right;
+	aim.Update(stay.Run(), {input.view.feet, input.view.look, low, input.crouched, input.aims, input.firePressed}, seconds, tuning, isFree);
+	if (aim.Out() == CoverAim::Left || aim.Out() == CoverAim::Right) {
+		place = aim.Place();
+		returns = 0.f;
+		return;
+	}
+	if (wasBeside)
+		returns = longest;
+	const float x = place.x - input.view.feet.x, y = place.y - input.view.feet.y;
+	returns = x * x + y * y < 1.f ? 0.f : std::max(returns - seconds, 0.f);
+}
+
 void PlayerCover::Go(const CoverMove& to, const PlayerCoverInput& input) {
 	travel.Begin(lines, to, input.view.feet, walkSpeed);
 	if (travel.IsOn())
@@ -105,6 +120,8 @@ void PlayerCover::Update(const PlayerCoverInput& input, float seconds) {
 			low = isLow(place, stay.Run().normal);
 		corner = swap = {};
 		if (stay.HasArrived())
+			Aim(input, seconds);
+		if (HasArrived() && !IsOut())
 			Look(input);
 		if (!stay.IsIn()) {
 			holds = -1.f;

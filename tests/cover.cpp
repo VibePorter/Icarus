@@ -271,7 +271,60 @@ static void moves() {
     CHECK(!travel.Update(lines, view.feet, 0.1f, place, at) && !travel.IsOn());
 }
 
+static void aims() {
+    const CoverTuning tuning;
+    const std::vector<CoverLine> lines {line({{0, 0, 0}, {2000, 0, 0}})};
+    auto at = [&](float x) { return COVER_Run(lines, 0, 0, {x, -126.422f, 0}, tuning); };
+    auto find = [&](float x, Vector look, bool low, const CoverIsFree& isFree = {}) {
+        CoverAim::Input input;
+        input.feet = {x, -126.422f, 0}, input.look = look, input.low = low;
+        return CoverAim::Find(at(x), input, tuning, isFree);
+    };
+    CHECK(find(1000, {0, 1, 0}, true) == CoverAim::Over && find(1000, {0, 1, 0}, false) == CoverAim::None);
+    CHECK(find(1874, {0, 1, 0}, false) == CoverAim::Right && find(126, {0, 1, 0}, false) == CoverAim::Left);
+    CHECK(find(1874, {0, -1, 0}, false) == CoverAim::None && find(1000, {0, -1, 0}, true) == CoverAim::None && find(1874, {}, false) == CoverAim::None);
+    CHECK(find(1874, {0, 1, 0}, false, [](const Vector&, const Vector&) { return false; }) == CoverAim::None);
+
+    CoverAim aim;
+    CoverAim::Input input;
+    input.feet = {1874, -126.422f, 30}, input.look = {0, 1, 0};
+    aim.Update(at(1874), input, 0.1f, tuning, {});
+    CHECK(aim.Out() == CoverAim::None && !aim.Fires());
+    input.pressed = true;
+    aim.Update(at(1874), input, 0.1f, tuning, {});
+    CHECK(aim.Out() == CoverAim::Right && !aim.IsReady() && !aim.Fires() && near(aim.Place(), 2126.422f, -126.422f, 30));
+    input.pressed = false; // the shot waits until one is out, and comes once
+    input.feet = aim.Place();
+    aim.Update(at(1874), input, 0.1f, tuning, {});
+    CHECK(aim.IsReady() && aim.Fires());
+    aim.Update(at(1874), input, 0.1f, tuning, {});
+    CHECK(aim.Out() == CoverAim::Right && !aim.Fires());
+    input.pressed = true; // at once while one is out
+    aim.Update(at(1874), input, 0.1f, tuning, {});
+    CHECK(aim.Fires());
+    input.pressed = false, input.aims = true; // stays as long as the key is held
+    for (int i = 0; i < 20; i++) aim.Update(at(1874), input, 0.1f, tuning, {});
+    CHECK(aim.Out() == CoverAim::Right);
+    input.aims = false;
+    for (int i = 0; i < 6; i++) aim.Update(at(1874), input, 0.1f, tuning, {});
+    CHECK(aim.Out() == CoverAim::None && !aim.IsReady());
+
+    // Over something low, after standing up. Where that is impossible the shot comes anyway
+    input.low = input.crouched = input.pressed = true;
+    aim.Update(at(1000), input, 0.1f, tuning, {});
+    CHECK(aim.Out() == CoverAim::Over && !aim.Fires());
+    input.pressed = input.crouched = false;
+    aim.Update(at(1000), input, 0.1f, tuning, {});
+    CHECK(aim.Fires());
+    aim.Stop();
+    input.crouched = input.pressed = true;
+    int shots = 0, frames = 0;
+    for (; !shots && frames < 20; frames++, input.pressed = false) { aim.Update(at(1000), input, 0.1f, tuning, {}); shots += aim.Fires(); }
+    CHECK(shots == 1 && frames > 4 && frames < 9);
+}
+
 void coverChecks() {
+    aims();
     moves();
     runs();
     stays();

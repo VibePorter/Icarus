@@ -103,6 +103,32 @@ private:
 	CoverMove move;
 };
 
+// Somebody in cover who shoots: they stand up behind something low, or step out at an end, and go back after that.
+// Retail has animations for it (Cover_OverAim, Cover_CornerAim), so the limits and times here are our own
+class CoverAim {
+public:
+	enum Way : uint8_t { None, Over, Left, Right };
+	struct Input {
+		cdc::Vector feet, look;
+		bool low = false, crouched = false;
+		bool aims = false; // wants to be out, also while the trigger is held
+		bool pressed = false; // the trigger, in this frame
+	};
+	static Way Find(const CoverRun& run, const Input& input, const CoverTuning& tuning, const CoverIsFree& isFree);
+	void Update(const CoverRun& run, const Input& input, float seconds, const CoverTuning& tuning, const CoverIsFree& isFree);
+	void Stop() { *this = {}; }
+	Way Out() const { return way; }
+	bool IsReady() const { return ready; } // to shoot
+	bool Fires() const { return fires; } // a shot for which the trigger was pressed on the way
+	cdc::Vector Place() const { return place; } // for the feet, on the left and right
+
+private:
+	Way way = None;
+	bool ready = false, waits = false, fires = false;
+	float since = 0.f, idle = 0.f; // seconds since it began, and since nobody wanted it
+	cdc::Vector place {};
+};
+
 class CoverStay {
 public:
 	// False if it is too narrow there

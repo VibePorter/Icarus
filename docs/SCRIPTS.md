@@ -23,7 +23,7 @@ The scripts of the first level now lack 14 native functions. All meanings are re
 
 Still missing, and why:
 
-* `smartbase` 2 and 3, `smartfunction_actor` 2 and four `smartfloat_` types (7): one expression for aiming from cover uses them, and there is no cover.
+* `smartbase` 2 and 3, `smartfunction_actor` 2 and four `smartfloat_` types (7): one expression for aiming from cover uses them, and nothing evaluates it yet, see [COVER](COVER.md).
 * `cinematicmanager` 0 to 2, `video` 0 and 2: only the script of cinematic managers calls them. The level has none.
 * `projectile` 1 and 6: there are no projectiles yet.
 

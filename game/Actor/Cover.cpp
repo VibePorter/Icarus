@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include "Cover.h"
 
 using cdc::Vector;
@@ -511,4 +512,54 @@ bool CoverTravel::Update(const std::vector<CoverLine>& lines, VectorArg feet, fl
 	place = move.places[next];
 	place.z = feet.z;
 	return on = true;
+}
+
+// As far past the end as one stops before it
+static Vector COVER_StepOut(const CoverRun& run, VectorArg feet, bool right, const CoverTuning& tuning) {
+	const Vector end = right ? run.right : run.left;
+	const float side = right ? tuning.end : -tuning.end;
+	return {end.x + run.normal.x * tuning.wall - run.normal.y * side, end.y + run.normal.y * tuning.wall + run.normal.x * side, feet.z, 0.f};
+}
+
+CoverAim::Way CoverAim::Find(const CoverRun& run, const Input& input, const CoverTuning& tuning, const CoverIsFree& isFree) {
+	constexpr float aside = 100.f; // degrees. Who looks away from the wall shoots from where they are
+	const Vector right {-run.normal.y, run.normal.x, 0.f, 0.f};
+	const Vector look = direction(input.look);
+	const float angle = std::atan2(level(look, right), -level(look, run.normal)) / radians;
+	if (!(std::fabs(angle) <= aside) || length(look) == 0.f)
+		return None;
+	if (input.low)
+		return Over;
+	const auto isOpen = [&](bool toRight) {
+		return COVER_IsAtEnd(run, input.feet, toRight, tuning) && (!isFree || isFree(input.feet, COVER_StepOut(run, input.feet, toRight, tuning)));
+	};
+	const bool first = angle >= 0.f;
+	return isOpen(first) ? first ? Right : Left : isOpen(!first) ? first ? Left : Right : None;
+}
+
+void CoverAim::Update(const CoverRun& run, const Input& input, float seconds, const CoverTuning& tuning, const CoverIsFree& isFree) {
+	constexpr float longest = 0.6f, stays = 0.5f; // seconds: then one shoots from where one is, and then one goes back
+	fires = false;
+	if (way == None) {
+		if (!input.aims && !input.pressed)
+			return;
+		way = Find(run, input, tuning, isFree);
+		if (way == None)
+			return;
+		since = idle = 0.f;
+		ready = waits = false;
+		if (way != Over)
+			place = COVER_StepOut(run, input.feet, way == Right, tuning);
+	}
+	since += seconds;
+	waits |= input.pressed;
+	if (!ready)
+		ready = since >= longest || (way == Over ? !input.crouched : length(minus(place, input.feet)) < 5.f);
+	if (ready && std::exchange(waits, false))
+		fires = true;
+	idle = input.aims || input.pressed || !ready ? 0.f : idle + seconds;
+	if (idle >= stays) {
+		way = None;
+		ready = false;
+	}
 }

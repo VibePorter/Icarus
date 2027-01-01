@@ -4,7 +4,7 @@ Issue [#4](https://github.com/VibePorter/Icarus/issues/4). The parts, in order:
 
 1. Lines from the level, and which one somebody would take: done, see below
 2. The player enters cover, moves along it and leaves it: done, see below. Round corners and to other cover: done, see below. Missing: the camera over the shoulder
-3. Aiming from behind cover, and the 7 native functions that wait for it
+3. Aiming from behind cover: done for the first person view, see below. Missing: blind fire, grenades, and the 7 native functions, which need the code that evaluates their expression
 4. Doorways (step 0x32 of uber objects, 0x6F34D0)
 5. People choose and use cover
 
@@ -27,6 +27,16 @@ Simplified or ours:
 * The view stays in first person. Retail shows the player from outside.
 
 Synthetic tests: `tests/cover.cpp` and `sliding()` in `tests/collide.cpp`. The joining code in `CoverUpdate.cpp` and `spinnycube.cpp` has no test, and nobody has seen any of this in the game. Look for: the prompt at walls and boxes, being drawn to the wall, stopping before its end, and crouching behind low ones.
+
+## Aiming from cover (2027-01-02)
+
+Pressing the trigger or holding the key for iron sights brings the player out, if a weapon is shown. Behind low cover they stand up. At an end of high cover they step out, as far past the end as they stop before it, if nothing is in the way. The shot waits until they are out. They go back 0.5 s after the last shot. Who looks more than 100 degrees away from the wall shoots from where they are, and so does somebody behind high cover away from its ends. `CoverAim` in `game/Actor/Cover.h`, `PlayerCover::Aim`.
+
+All of this is ours. Retail has animations for it (Cover_OverAim, Cover_CornerAim and others, 0x7BE3E0) and tests the room with a shape (0x695F80, 0x695090), and the trigger alone fires blindly. The key for iron sights does nothing else yet.
+
+The 7 native functions stay missing. Only script 0x5D9 calls them, an expression with the angle between aiming and the cover (0x7C33F0). In the first level only DTP section 0x6F6C refers to it. What retail does with that section was not found out, and nothing here evaluates it.
+
+Synthetic tests: `aims()` in `tests/cover.cpp`. The joining code has none, and nobody has seen it in the game. Look for: standing up before the first shot, one shot per click, stepping back behind the wall, and no shots into the cover.
 
 ## Round corners and to other cover (2027-01-02)
 
