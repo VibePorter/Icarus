@@ -2,6 +2,7 @@
 // With ICARUS_FMOD also on the bundled FMOD Ex without output, and then what FMOD and miniaudio mix is compared.
 #include "banks.h"
 #include "cdcMath/Math.h"
+#include "cdcSound/SoundRooms.h"
 #include "cdcSound/AudioDevice.h"
 #include "cdcSound/Microphone.h"
 #include "cdcSound/Sample.h"
@@ -145,11 +146,15 @@ static void checkEngineCalls() {
     for (int i = 0; i < 4; ++i) g_microphone.m_viewMatrix.m[i][i] = 1;
     SoundTypes::Controls3d controls{};
     controls.playbackType = 0x101;
-    controls.position[2] = 2000; // halfway to silence
+    controls.position[2] = 2000;
+    controls.distanceOuter = 4000 - gSoundDistances.nearest; // halfway to silence
     a->SetControls(nullptr, &controls);
     voices.Update(0);
     CHECK(ca->positional && ca->position[0] == 0 && near(ca->position[2], 1));
     CHECK(near(ca->volume, 47.5f / 255) && near(ca->direct, 126.5f / 255) && near(ca->reverb, 61.0f / 255));
+    controls.distanceOuter = 0; // heard everywhere
+    voices.Update(0);
+    CHECK(ca->positional && ca->volume == 1 && ca->direct == 0);
     controls.playbackType = 0;
     voices.Update(0);
     CHECK(!ca->positional && ca->volume == 1);
@@ -159,7 +164,7 @@ static void checkEngineCalls() {
     ca->events->OnEnd();
     CHECK(a->m_bStoppedFMOD && !b->m_bStoppedFMOD);
     voices.Update(0);
-    CHECK(ca->updates == updates && cb->updates == 7); // an ended voice is left alone
+    CHECK(ca->updates == updates && cb->updates == 8); // an ended voice is left alone
     delete b;
     CHECK(device.stopped == 1 && voices.m_nVoices == 1);
     device.full = true;

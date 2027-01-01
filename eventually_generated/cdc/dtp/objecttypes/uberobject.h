@@ -6,6 +6,12 @@ namespace dtp {
 
 // An object of sections. Each section is an instance of its own with a model and a state. Offsets
 // are those of the 32-bit data. Indices can be out of range in shipped objects.
+// A number that steps of an object use, for example how well sound passes its closed door
+struct UberObjectSetting {
+	uint32_t id; // only in the list of a level
+	const uint32_t *value; // null for none
+};
+
 struct UberObjectProp {
 	struct Condition {
 		enum Kind : uint32_t { State = 1, SectionMissing = 2, Flag = 3 };
@@ -245,7 +251,10 @@ struct UberObjectProp {
 	uint32_t dword2C; // 2C
 	uint32_t numQueries; // 30
 	Query *queries; // 34, for scripts
-	uint8_t pad38[0x84-0x38]; // of the DX3 object from here, others may be shorter
+	uint8_t pad38[0x74-0x38]; // of the DX3 object from here, others may be shorter
+	uint32_t numSettings; // 74
+	UberObjectSetting *settings; // 78, by id. The level can have others, see IntroDataUberObject
+	uint8_t pad7C[0x84-0x7C];
 	Use use; // 84
 #ifdef ICARUS_NATIVE_RESOURCES
 	Breaking breaking {}; // B4, retail's records are longer than this. See GetBreaking()
@@ -394,9 +403,11 @@ struct IntroDataUberObject {
 	uint32_t type; // 0
 	uint8_t gap4[0x18-0x4];
 	uint32_t *startEvents; // 18, that the object gets once, for example to lock it
-	uint8_t gap1C[0x24-0x1C];
+	UberObjectSetting *settings; // 1C, only in types with links, like their number
+	uint8_t gap20[4];
 	uint8_t numStartEvents; // 24
-	uint8_t gap25[0x2C-0x25];
+	uint8_t numSettings; // 25
+	uint8_t gap26[0x2C-0x26];
 	uint8_t linkedElevator; // 2C, only in types with links
 	uint8_t gap2D[3];
 	// 30, two words. Ids of the lower and the upper door of an elevator, or for a button a byte that is

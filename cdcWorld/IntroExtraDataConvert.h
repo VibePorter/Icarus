@@ -28,6 +28,7 @@ struct NativeIntroExtraData {
 	dtp::IntroDataUberObject uber {};
 	std::vector<uint32_t> startEvents, email, programs, elevatorIds;
 	std::vector<dtp::UberObjectMotionChange> motions;
+	std::vector<dtp::UberObjectSetting> settings; // whose values stay in the payload
 	std::vector<dtp::UberObjectLink> links;
 	std::vector<dtp::Loot> loot;
 	std::vector<std::vector<dtp::LootItem>> items;

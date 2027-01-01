@@ -179,6 +179,7 @@ int main() {
         uber.bytes[0xDC] = 1, uber.local(0x78, 0x154);
         uber.put(0x154, 2), uber.put(0x158, 1), uber.put(0x160, 0x41000000), uber.bytes[0x164] = 1, uber.put(0x170, 0x40000000);
         uber.bytes[0x24] = 2, uber.local(0x18, 0x14C);
+        uber.bytes[0x25] = 1, uber.local(0x1C, 0x138), uber.local(0x13C, 0x14C); // in the first link
         uber.put(0x140, 3), uber.put(0x144, 0xABCD), uber.put(0x148, 4);
         uber.bytes[0x38] = 1;
         uber.put(0x44, 1);
@@ -217,6 +218,7 @@ int main() {
             CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41 && d.byte58 == 1 && d.canBeHacked == 1);
             CHECK(d.ireader == 17);
             CHECK(d.soundRoom == 7 && d.cannotBeDamaged == 1);
+            CHECK(d.numSettings == 1 && *d.settings[0].value == 71);
             CHECK(d.numDefaultPrograms == 1 && d.defaultPrograms[0] == 59);
             CHECK(d.newspaper && d.newspaper->stridx_name == 81 && d.newspaper->mainArticles[0].stridx_text == 83 && d.newspaper->secondaryArticles[0].stridx_headline == 84);
             CHECK(d.HasLinks() && d.numLinks == 2 && d.links[1].output == 3 && d.links[1].target == 0xABCD && d.links[1].event == 4);

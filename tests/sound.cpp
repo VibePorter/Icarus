@@ -6,6 +6,7 @@
 #include "cdcResource/DTPDataSection.h"
 #include "cdcResource/Specialisation.h"
 #include "cdcResource/WaveSection.h"
+#include "cdcSound/SoundRooms.h"
 #include "cdcSound/CinematicCues.h"
 #include "cdcSound/Microphone.h"
 #include "cdcSound/SfxMarkerConvert.h"
@@ -718,6 +719,97 @@ static void stitching() {
 }
 
 // The table of groups: 0 is above all, 1 and 2 are for effects, 3 and 4 for music, 5 and 6 for voices. 7 is in 1, and 8 in 7
+// Two rooms with a small one for the door between them, and one without a way in. They are boxes along the axes
+static void rooms() {
+    constexpr uint32_t ROOMS = 0x10, PLANES = ROOMS + 4 * 0x50, PORTALS = PLANES + 4 * 0x60, POLYGONS = PORTALS + 4 * 0x40, END = POLYGONS + 4 * 0x40, UNIT = 9;
+    struct Box { int32_t id; float from[3], to[3]; uint32_t numPortals, firstPortal; };
+    constexpr Box boxes[] {{1, {0, 0, 0}, {100, 100, 100}, 1, 0}, {7, {100, 40, 0}, {110, 60, 100}, 2, 1}, {-1, {110, 0, 0}, {200, 200, 100}, 1, 3}, {3, {1000, 0, 0}, {1100, 100, 100}, 0, 0}};
+    const auto table = [&] {
+        Part p{7, ROOT, std::vector<char>(END)};
+        p.put(0, 4), p.local(4, ROOMS);
+        for (uint32_t i = 0; i < 4; i++) {
+            const Box& box = boxes[i];
+            const uint32_t at = ROOMS + i * 0x50, planes = PLANES + i * 0x60;
+            put(p, at, {uint32_t(box.id), real(1)});
+            p.local(at + 0x38, planes), p.put(at + 0x3C, box.numPortals);
+            if (box.numPortals) p.local(at + 0x40, PORTALS + box.firstPortal * 0x40);
+            for (uint32_t k = 0; k < 3; k++) {
+                p.put(planes + k * 0x10 + k * 4, real(1)), p.put(planes + k * 0x10 + 0xC, real(-box.to[k]));
+                p.put(planes + (k + 3) * 0x10 + k * 4, real(-1)), p.put(planes + (k + 3) * 0x10 + 0xC, real(box.from[k]));
+            }
+        }
+        const uint32_t to[] {1, 0, 2, 1};
+        const float x[] {100, 100, 110, 110};
+        for (uint32_t i = 0; i < 4; i++) {
+            const uint32_t at = PORTALS + i * 0x40, polygon = POLYGONS + i * 0x40;
+            put(p, at + 0x10, {real(x[i]), real(50), real(50)});
+            p.put(at + 0x20, 4), p.local(at + 0x24, polygon), p.local(at + 0x30, ROOMS + to[i] * 0x50);
+            put(p, polygon, {real(x[i]), real(40), 0, 0, real(x[i]), real(60), 0, 0, real(x[i]), real(60), real(100), 0, real(x[i]), real(40), real(100), 0});
+        }
+        return p;
+    };
+    SoundRooms r;
+    SoundDistances d;
+    d.nearest = 0, d.closing = 100;
+    SectionRecord record;
+    auto loads = [&](const Part& p) { record.clear(); CHECK(load(record, {p})); return r.Load(&record, payload(record, 0), UNIT); };
+    const Vector3 listener {50, 50, 50};
+    auto is = [&](const Vector3& sound, float distance, float x, float y, float radius = 1000) {
+        const auto heard = r.Hear(listener, sound, radius, d);
+        return heard.isHeard && std::fabs(heard.distance - distance) < .01f && std::fabs(heard.direction.x - x) < .001f && std::fabs(heard.direction.y - y) < .001f;
+    };
+    auto silent = [&](const Vector3& sound, float radius = 1000) { const auto heard = r.Hear(listener, sound, radius, d); return !heard.isHeard && !heard.direction.x; };
+    const Vector3 same {50, 90, 50}, ahead {150, 50, 50}, corner {150, 150, 50}, alone {1050, 50, 50};
+    const float first = std::sqrt(60.f * 60 + 10 * 10), around = first + std::sqrt(40.f * 40 + 90 * 90);
+
+    CHECK(is(corner, std::sqrt(20000.f), std::sqrt(.5f), std::sqrt(.5f))); // without rooms
+    CHECK(r.Load(nullptr, 0, UNIT) && r.Openness(UNIT, 7) == -1);
+    CHECK(loads(table()) && r.Openness(UNIT, 7) == 1 && r.Openness(UNIT, -1) == -1 && r.Openness(UNIT, 2) == -1 && r.Openness(8, 7) == -1);
+#ifndef ICARUS_NATIVE_RESOURCES
+    CHECK(r.Load(nullptr, payload(record, 0), UNIT) && r.Openness(UNIT, 7) == 1);
+#endif
+    CHECK(is(same, 40, 0, 1) && is(listener, 0, 0, 0) && is(ahead, 100, 1, 0) && silent(alone, 2000));
+    CHECK(is(corner, around, 60 / first, 10 / first)); // along the door frame
+    CHECK(silent(corner, around - 1) && is(corner, around, 60 / first, 10 / first, around + 1) && silent(ahead, 99));
+    CHECK(is({150, 50, 150}, std::sqrt(20000.f), std::sqrt(.5f), 0)); // above all rooms it belongs to the nearest
+    CHECK(is(corner, std::sqrt(20000.f), std::sqrt(.5f), std::sqrt(.5f), 0)); // heard everywhere
+
+    // Each half of the openness makes the way longer
+    r.SetOpenness(UNIT, 7, .5f); CHECK(is(ahead, 200, 1, 0) && is(same, 40, 0, 1));
+    r.SetOpenness(UNIT, 7, .25f); CHECK(is(ahead, 300, 1, 0));
+    r.SetOpenness(UNIT, 7, -3); CHECK(r.Openness(UNIT, 7) == 0 && silent(ahead) && silent({105, 50, 50}) && is(same, 40, 0, 1));
+    r.SetOpenness(UNIT, 7, 1, 2); CHECK(r.Openness(UNIT, 7) == 0);
+    r.Update(0), r.Update(.5f); CHECK(near(r.Openness(UNIT, 7), .25f));
+    r.Update(.5f); CHECK(near(r.Openness(UNIT, 7), .5f) && is(ahead, 200, 1, 0));
+    const auto saved = r.GetChanges(); // as if the fade was over
+    CHECK(saved.size() == 1 && saved[0].openness == 1);
+    r.SetOpenness(UNIT, 7, 0, 1), r.SetOpenness(UNIT, 7, .5f, 1), r.Update(9); CHECK(r.Openness(UNIT, 7) == .5f); // the last one counts
+    r.SetOpenness(UNIT, 1, .5f); CHECK(is(same, 140, 0, 1) && is(ahead, 300, 1, 0));
+    r.SetOpenness(UNIT, 99, 0), r.SetOpenness(UNIT, 7, NAN), r.SetOpenness(UNIT, 7, 0, NAN), r.SetOpenness(UNIT, -1, 0);
+    CHECK(r.Openness(UNIT, 7) == .5f && r.GetChanges().size() == 2);
+    r.Remove(UNIT); CHECK(r.Openness(UNIT, 7) == -1);
+    CHECK(loads(table()) && r.Openness(UNIT, 7) == .5f); // it stays when a level comes back
+    r.Restore(saved); CHECK(r.Openness(UNIT, 7) == 1 && r.Openness(UNIT, 1) == 1 && r.GetChanges().size() == 1);
+    r.Restore({}); CHECK(r.GetChanges().empty());
+
+    CHECK(r.Hear({NAN, 0, 0}, same, 1000, d).isHeard);
+    CHECK(d.At(d.volume, 0, 100) == 1 && d.At(d.volume, 100, 100) == 0 && d.At(d.volume, 1e9f, 100) == 0 && near(d.At(d.direct, 50, 100), 126.5f / 255));
+    d.nearest = 20; CHECK(d.At(d.volume, 20, 100) == 1 && d.At(d.volume, 5, 100) == 1 && d.At(d.volume, 5, 10) == 0 && near(d.At(d.direct, 60, 100), 126.5f / 255));
+    CHECK(d.RadiusOf(-1) == d.radius && d.RadiusOf(0) == 0 && d.RadiusOf(5) == 5);
+
+    auto bad = [&](auto change) { Part p = table(); change(p); CHECK(!loads(p) && r.Openness(UNIT, 7) == -1); };
+    for (uint32_t count : {5000u, 200u, UINT32_MAX}) bad([=](Part& p) { p.put(0, count); });
+    for (uint32_t site : {4u, ROOMS + 0x38, ROOMS + 0x40, PORTALS + 0x24, PORTALS + 0x30}) {
+        bad([=](Part& p) { unlink(p, site); });
+        bad([=](Part& p) { move(p, site, END - 4); });
+    }
+    bad([&](Part& p) { move(p, PORTALS + 0x30, ROOMS + 4); });
+    bad([&](Part& p) { move(p, PORTALS + 0x30, PLANES); });
+    bad([&](Part& p) { p.put(ROOMS + 0x3C, 0xFFFF); });
+    for (uint32_t points : {0u, 2u, 65u, UINT32_MAX}) bad([=](Part& p) { p.put(PORTALS + 0x20, points); });
+    for (uint32_t site : {ROOMS + 4, PLANES, PORTALS + 0x10, POLYGONS}) bad([=](Part& p) { p.put(site, 0x7FC00000); });
+}
+
 static void groups() {
     constexpr uint32_t GROUPS = 0x40, DEFAULTS = GROUPS + 9 * 0x9C, PRESETS = DEFAULTS + 13 * 4, END = PRESETS + 2 * 0x3C;
     const auto table = [&] {
@@ -798,6 +890,7 @@ static void groups() {
 int main() {
     SOUND_Init();
     groups();
+    rooms();
     selector();
     stitching();
     cues();

@@ -25,6 +25,7 @@ void runPatrolNearest(const uint32_t*, uint32_t*);
 void runPatrolFacing(const uint32_t*, uint32_t*);
 void runEnergyUpdate(const uint32_t*, uint32_t*);
 void runLightColor(const uint32_t*, uint32_t*);
+void runSoundDistance(const uint32_t*, uint32_t*);
 void runLightRotation(const uint32_t*, uint32_t*);
 #ifdef _M_IX86
 // A few instructions of our own on the real processor, to check the emulator: cdecl, arguments 1 and 2 are a double, 3 the result
@@ -45,7 +46,7 @@ static void runCode(const uint32_t*, uint32_t*) { std::abort(); }
 int main() {
 	_setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 	SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
-	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation};
+	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation, runSoundDistance};
 	for (uint32_t head[4]; std::fread(head, 4, 4, stdin) == 4;) {
 		std::vector<uint32_t> in(size_t(head[1]) * head[2]), out(size_t(head[1]) * head[3]);
 		if (head[0] >= std::size(all) || std::fread(in.data(), 4, in.size(), stdin) != in.size())
@@ -194,6 +195,15 @@ void runEnergyUpdate(const uint32_t *in, uint32_t *out) { // energy, time since 
 	system.Update(as<float>(in[2]), {as<float>(in[3]), as<float>(in[4]), in[5], as<float>(in[6]), in[7] != 0});
 	out[0] = as<uint32_t>(system.energy);
 	out[1] = as<uint32_t>(system.sinceUse);
+}
+
+#elif PART == 10
+#include "cdcSound/SoundRooms.cpp"
+void runSoundDistance(const uint32_t *in, uint32_t *out) { // 16 bytes, distance, radius, nearest
+	cdc::SoundDistances distances;
+	std::memcpy(distances.volume, in, 16);
+	distances.nearest = as<float>(in[6]);
+	out[0] = as<uint32_t>(distances.At(distances.volume, as<float>(in[4]), as<float>(in[5])));
 }
 
 #elif PART == 9

@@ -19,6 +19,7 @@
 #include "cdcResource/Resolve.h"
 #include "cdcResource/ResolveObject.h"
 #include "cdcResource/ScriptSection.h"
+#include "cdcSound/SoundRooms.h"
 #include "cdcScript/NativeScriptType.h"
 #include "cdcScript/ScriptManager.h"
 #include "cdcSound/sfxmarker.h"
@@ -255,6 +256,7 @@ void STREAM_FreeResources() { // line 976
 			// StreamDeferredManager::getInstance()->fun1(unit);
 			// StreamDeferredManager::getInstance()->fun2(unit);
 
+			gSoundRooms.Remove(unit.StreamUnitID);
 			Resolve::Release(unit.resolveObject);
 			unit.level = nullptr;
 			unit.used = 0;
@@ -413,6 +415,12 @@ static bool setLevel(StreamUnit *unit, ResolveObject *resolveObj) {
 	if (!unit->level)
 		return false;
 	unit->StreamUnitID = unit->level->streamUnitID;
+#ifdef ICARUS_NATIVE_RESOURCES
+	const SectionRecord *record = resolveObj->m_pRecord.get();
+#else
+	const SectionRecord *record = nullptr;
+#endif
+	gSoundRooms.Load(record, reinterpret_cast<uintptr_t>(unit->level->soundRooms), unit->StreamUnitID);
 	return true;
 }
 

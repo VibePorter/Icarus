@@ -408,4 +408,24 @@ class LightRotation(Function):
     @staticmethod
     def same(a,b,c): return any(all(close(x,y^sign,0,1e-5) for x,y in zip(a,b)) for sign in(0,1<<31))
 
-ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate,LightColor,LightRotation)
+class SoundDistance(Function):
+    """float __cdecl(float distance, float radius, const uint8_t* curve, uint8_t points). The nearest distance is at +8 of what +30 of the sound info points to.
+    Retail divides by radius - nearest. Ours takes the end of the curve if that is not above 0, which is not compared"""
+    name='SoundDistances::At'; address=0x5E6950; ours=15; source='cdcSound/SoundRooms.cpp'
+    runs=(0x5e6950,0x461820,0xa34960); globals={0x1f158f0:b'\1\0\0\0',0x19e77f0:bytes(4)}
+    kinds='i'*4+'fff'; labels=['curve%d'%i for i in range(0,16,4)]+['distance','radius','nearest']; results=('volume',); result_kinds='f'
+    allowed='1e-5'
+    breaks=('std::min(i + 1, 15u)','std::min(i + 2, 15u)')
+    @staticmethod
+    def case(r):
+        nearest=r.choice((158.028,0.,r.uniform(0,500))); radius=nearest+r.choice((3002.528,r.uniform(1,10000)))
+        now=r.choice((nearest+(radius-nearest)*r.randint(0,15)/15,r.uniform(0,1.3)*radius,r.uniform(0,nearest)))
+        return words(bytes(r.getrandbits(8) for _ in range(16)))+edges(r,[w(now),w(radius),w(nearest)],(0,))
+    @staticmethod
+    def retail(m,c):
+        m.write(0x19e77f0,struct.pack('<I',m.new('info',0x34,{0x30:struct.pack('<I',m.new('distances',12,{8:raw(c[6:7])}))})))
+        return [w(m.call(0x5e6950,[c[4],c[5],m.new('curve',16,{0:raw(c[:4])}),16],real=True))]
+    @staticmethod
+    def same(a,b,c): return close(a[0],b[0],0,1e-5)
+
+ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate,LightColor,LightRotation,SoundDistance)

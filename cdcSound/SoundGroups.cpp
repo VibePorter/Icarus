@@ -1,40 +1,22 @@
 #include <cstdio>
 #include <cstring>
 #include "SoundGroups.h"
+#include "SoundRooms.h"
 #include "cdcResource/SectionBlock.h"
 
 namespace cdc {
 
 SoundGroups gSoundGroups;
 
-static constexpr uint32_t infoBytes = 0x40, groupBytes = 0x9C, defaultCount = 13, reverbBytes = 0x3C;
+static constexpr uint32_t infoBytes = 0x40, groupBytes = 0x9C, defaultCount = 13, reverbBytes = 0x3C, distanceBytes = 0x68;
 static constexpr SoundGroups::Controls untouched {1.f, 0.f, SoundGroups::maxFilter, 1.f, 0};
-
-namespace {
-
-struct Reader : SectionBlock {
-	const SectionRecord *record;
-	explicit Reader(const SectionRecord *record) : record(record) {}
-	bool open(uintptr_t address, uint32_t count, uint32_t stride) {
-		start = reinterpret_cast<const char*>(address);
-		return address && (!record || find(*record, address, count, stride));
-	}
-	uintptr_t follow(uint32_t offset) const { return record ? address(offset) : raw(offset); }
-	float real(uint32_t offset) const {
-		float value;
-		std::memcpy(&value, start + offset, 4);
-		return value;
-	}
-};
-
-}
 
 static bool isFinite(const SoundGroups::Controls& c) {
 	return std::isfinite(c.volume) && std::isfinite(c.pitch) && std::isfinite(c.filter) && std::isfinite(c.reverb);
 }
 
 bool SoundGroups::Load(const SectionRecord *record, uintptr_t address) {
-	Reader info(record), groups(record), defaults(record), presets(record);
+	SectionReader info(record), groups(record), defaults(record), presets(record), distances(record);
 	if (!info.open(address, 1, infoBytes))
 		return false;
 	const uint32_t count = info.raw(4), numPresets = info.raw(0x38);
@@ -68,6 +50,19 @@ bool SoundGroups::Load(const SectionRecord *record, uintptr_t address) {
 	for (uint32_t i : {0, 1, 2, 3, 4, 5, 6, 7, 8})
 		if (ids[i] >= count)
 			return false;
+
+	if (const uintptr_t at = info.follow(0x30)) {
+		SoundDistances to;
+		if (!distances.open(at, 1, distanceBytes))
+			return false;
+		to.radius = distances.real(4), to.nearest = distances.real(8), to.closing = distances.real(0x30);
+		if (!(to.radius > 0.f) || !(to.nearest >= 0.f) || !(to.closing >= 0.f) || !std::isfinite(to.radius + to.nearest + to.closing))
+			return false;
+		std::memcpy(to.volume, distances.start + 0x38, 16);
+		std::memcpy(to.direct, distances.start + 0x48, 16);
+		std::memcpy(to.reverb, distances.start + 0x58, 16);
+		gSoundDistances = to;
+	}
 
 	m_groups = std::move(loaded);
 	m_presets.clear();

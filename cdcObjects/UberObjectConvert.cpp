@@ -100,6 +100,8 @@ class Converter {
 		Block value;
 		if (uint32_t stage; out.kind == 0x2C && stageIndex(block.address(at + 4), stage))
 			out.args[0] = stage + 1; // see UberObjectState::StageOf
+		if (out.kind == 0x36 && block.address(at + 8) && value.find(record, block.address(at + 8), 1, 4))
+			out.args[1] = value.word(0);
 		if (out.kind == 9 && block.address(at + 4) && value.find(record, block.address(at + 4), 1, 4))
 			out.args[0] = value.word(0);
 	}
@@ -239,8 +241,13 @@ public:
 	}
 
 	bool objectUse(const Block& block, Prop& out) {
-		COPY_WORDS(Prop, pad38, pad38, 0x38, 0x84);
-		return use(block, 0x84, out.use);
+		COPY_WORDS(Prop, pad38, pad38, 0x38, 0x74);
+		COPY_WORDS(Prop, pad7C, pad7C, 0x7C, 0x84);
+		out.numSettings = block.raw(0x74);
+		return use(block, 0x84, out.use) && array(block, 0x78, out.numSettings, 8, out.settings, [&](const Block& entry, dtp::UberObjectSetting& setting) {
+			setting.id = entry.word(0);
+			return entry.wordAt(record, 4, setting.value);
+		});
 	}
 };
 

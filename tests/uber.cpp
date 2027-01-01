@@ -1003,6 +1003,29 @@ static void leaves() {
 }
 
 // Health, and what happens when it is gone
+// Numbers that steps point to or take from the object
+static void settings() {
+    constexpr uint32_t mark = 0x5EAF00D5;
+    Object o;
+    o.sections = {{{{{}, {{0x36, {0, mark, 7, 0xFFFF}}}, {}}}}};
+    Part part = Writer(o).part;
+    uint32_t site = 0, word;
+    while (std::memcpy(&word, &part.bytes[site], 4), word != mark) site += 4;
+    const auto values = uint32_t(part.bytes.size()), list = values + 8;
+    part.bytes.resize(list + 16);
+    part.put(values, bits(.5f)), part.put(values + 4, bits(.25f));
+    part.local(site, values);
+    part.put(0x74, 2), part.local(0x78, list), part.local(list + 12, values + 4); // the first has none
+    Loaded l(part);
+    CHECK(l.valid && l.prop->numSettings == 2 && !l.prop->settings[0].value && *l.prop->settings[1].value == bits(.25f));
+    const auto& action = l.prop->sectionList[0].states[0].enterActions[0];
+    CHECK(action.kind == 0x36 && action.args[0] == 0 && action.args[2] == 7);
+    if (!native) return;
+    CHECK(action.args[1] == bits(.5f));
+    part.put(0x74, 99);
+    CHECK(!Loaded(part).valid);
+}
+
 static void breaking() {
     using Stage_ = dtp::UberObjectProp::BreakStage;
     using Damage = UberObjectState::Damage;
@@ -1104,6 +1127,6 @@ static void breaking() {
 }
 
 int main() {
-    for (int i = 0; i < 2; ++i) leaves(), hiddenParts(), door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), computers(), newspapers(), motions(), attached(), checkpoints(), startEvents(), breaking();
+    for (int i = 0; i < 2; ++i) leaves(), hiddenParts(), door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), computers(), newspapers(), motions(), attached(), checkpoints(), startEvents(), settings(), breaking();
     std::puts("states, queries, commands, nesting, transitions, signals, uses, rays and malformed data checked");
 }

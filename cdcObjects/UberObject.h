@@ -77,6 +77,7 @@ class UberObjectComposite : public ObjState, private UberObjectHost {
 	std::vector<WantedObstacle> obstacles; // of each section
 	void PlaceObstacles();
 	void MakeNoise(uint32_t section, const dtp::UberObjectProp::Action& action);
+	uint32_t Setting(uint32_t id) const; // the bits of a number, from the level or the object
 	void EndEffects(uint32_t section); // that others notice
 	void TriggerLinked(uint32_t object, uint32_t trigger); // all of its sections
 	bool IsHidden(cdc::VectorArg position, cdc::VectorArg direction, float distance);

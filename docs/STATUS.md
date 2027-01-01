@@ -94,7 +94,7 @@ Details in [AUDIO](AUDIO.md).
 
 | Area | State | Notes |
 |---|---|---|
-| Sound effects, music, streams | Partly | miniaudio matches FMOD in synthetic tests. Volumes, pitch, groups, reverb and automatic fire work in tests, nobody has listened to them. Some sound node types do nothing, music does not fade |
+| Sound effects, music, streams | Partly | miniaudio matches FMOD in synthetic tests. Volumes, pitch, groups, reverb, automatic fire and the way through doors work in tests, nobody has listened to them. Some sound node types do nothing, music does not fade |
 | Menu sounds | Partly | ActionScript cues start; the authored title background stream starts and stops with the menu. Nobody has compared their mix with retail by ear yet |
 | Level change | Partly | Scripts can load another level at a spawn point, hide the HUD, fade to black, and move or hold the player. Not tried in the game; the state of a level left is not kept ([SCRIPTS](SCRIPTS.md)) |
 | Tutorials in levels | Partly | Volumes offer them, Tab plays the video in the game's own movie, Esc skips it. Not tried in the game yet ([UI_PROGRESS](UI_PROGRESS.md)) |

@@ -299,7 +299,7 @@ struct Converter {
 			!block.pointer(0x30, admdAt) || !block.pointer(0x50, cellsAt))
 			return "header";
 		COPY_WORDS(Level, float4, dword1C, 0x04, 0x20);
-		out.dword28 = block.word(0x28);
+		out.soundRooms = block.opaque<const void>(0x28); // checked when it is read
 		// People stay where they are without it. What is in it is checked when it is read
 		Block mesh;
 		const uintptr_t start = block.address(0x20), end = block.address(0x24);

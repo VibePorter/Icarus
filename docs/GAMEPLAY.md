@@ -129,7 +129,7 @@ Gaps. Skipped triggers, commands and actions are reported once per kind on stder
 * Commands 8 and 9 and all other actions are missing. Most of these are effects, sounds and interface.
 * Since 2027-01-01 objects also make noises (0x2D, 0x2E, [ENEMIES](ENEMIES.md)) and stand in the way of people (0x23, 0x24, [MOVEMENT](MOVEMENT.md)). Action 0 does nothing in retail. 0x5A opens and closes portals for drawing, which Icarus does not use, so it does nothing here.
 * 0x09 hides parts of the model, for example the glass of a door that broke (`cdcRender/DrawGroups.h`, 0x60ABD0 and 0x51A1A0, read in retail). Eight steps of objects in the opening level use it. Nobody has seen it in the game yet.
-* 0x36 opens and closes a portal for sound (0x70C4C0), over the time of an animation. Nothing here carries sound through portals, so it is skipped and reported.
+* 0x36 lets sound through the room of a door or shuts it (0x70C4C0), at once or over the time of an animation. Checkpoints keep it. See [AUDIO](AUDIO.md#sound-through-doors).
 * The message table of the object is not used.
 * Outputs to objects that are not loaded are lost and reported. Retail delivers them later.
 * Limit that retail does not have: 100 nested changes with a transition. For states that lead to each other at once retail has a limit of 10, which is kept.

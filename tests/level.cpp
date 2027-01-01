@@ -105,6 +105,7 @@ static std::vector<Part> fixture() {
     p.local(LEVEL + 0x08, TEXT); // unknown, but a pointer
     p.put(LEVEL + 0x18, 33);
     p.local(LEVEL + 0x20, ADMDAT), p.local(LEVEL + 0x24, UNIT); // only where the navigation mesh is
+    zero(p, LEVEL + 0x28, LEVEL + 0x2C); // no sound rooms
     p.local(LEVEL + 0x2C, UNIT);
     p.local(LEVEL + 0x30, ADMDAT);
     p.local(LEVEL + 0x50, GROUP);
@@ -227,7 +228,7 @@ static void check(Level& level, const char* bytes, const char* thing, bool conve
     SAME(level, version, 0x10);
     CHECK(level.streamUnitID == 33);
     CHECK(!level.navMesh || (is(level.navMesh, bytes + ADMDAT) && is(level.navMeshEnd, bytes + UNIT)));
-    SAME(level, dword28, 0x28);
+    CHECK(!level.soundRooms);
     SAME(level, dword34, 0x34);
     SAME(level, origin, 0x40);
 

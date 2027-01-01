@@ -144,7 +144,7 @@ if(ICARUS_TESTS)
     endif()
     add_test(NAME material_layout COMMAND material_checks)
     # Objectives and missions of the engine, used by the script methods
-    add_executable(native_checks natives.cpp $<TARGET_OBJECTS:libdeflate> ../cdcSound/SoundGroups.cpp ../game/script/game/NativeMethods.cpp
+    add_executable(native_checks natives.cpp $<TARGET_OBJECTS:libdeflate> ../cdcSound/SoundGroups.cpp ../cdcSound/SoundRooms.cpp ../game/script/game/NativeMethods.cpp
         ../game/ObjectiveManager.cpp ../game/DX3Player.cpp ../game/Actor/EnergySystem.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp
         ../cdcResource/GenericSection.cpp ../cdcSound/SoundConvert.cpp ../cdcScript/GarbageCollector.cpp
         ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
@@ -165,7 +165,7 @@ if(ICARUS_TESTS)
     # Anchors, markers and sounds of scripts, with sounds on the silent audio device
     add_executable(value_checks gamevalues.cpp ../game/Weapon/Weapon.cpp $<TARGET_OBJECTS:libdeflate> ../game/script/game/NsUberObjectBase.cpp ../cdcObjects/UberObjectState.cpp ../game/script/game/Anchor.cpp ../game/script/game/GameValues.cpp
         ../game/script/game/NtSound.cpp ../game/script/game/NtCinematic.cpp ../game/Cinematic.cpp ../game/script/game/NtMusic.cpp ../cdcWorld/InstanceMarkers.cpp
-        ../game/script/game/NtSmartScript.cpp ../cdcWorld/GameTracker.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/script/game/NsController.cpp ../game/GameState.cpp ../cdcSound/SoundGroups.cpp ../game/DX3Player.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../game/PlayerState.cpp ../game/Actor/EnergySystem.cpp ../game/Actor/AugmentationSystem.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
+        ../game/script/game/NtSmartScript.cpp ../cdcWorld/GameTracker.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/script/game/NsController.cpp ../game/GameState.cpp ../cdcSound/SoundGroups.cpp ../cdcSound/SoundRooms.cpp ../game/DX3Player.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../game/PlayerState.cpp ../game/Actor/EnergySystem.cpp ../game/Actor/AugmentationSystem.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
         ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp ../cdcCollide/Collide.cpp ../game/script/game/NtActorSensor.cpp ../game/script/game/NtTutorial.cpp ../game/script/game/NtClock.cpp ../game/script/game/NsDeadBody.cpp ../game/script/game/NsTriggerVolume.cpp
         ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexStitching.cpp ../cdcSound/SoundPlexWave.cpp
         ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp
@@ -236,7 +236,7 @@ if(ICARUS_TESTS)
     add_executable(sound_checks sound.cpp $<TARGET_OBJECTS:libdeflate> ../cdcSound/CinematicCues.cpp ../cdcSound/SoundConvert.cpp ../cdcSound/StreamSegments.cpp
         ../cdcSound/SfxMarkerConvert.cpp ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp
         ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexStitching.cpp ../cdcSound/SoundPlexWave.cpp ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp ../cdcSound/SoundComponent.cpp
-        ../cdcSound/Sample.cpp ../cdcSound/SoundGroups.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp ../cdcSound/SilentAudioDevice.cpp ../cdcSound/sfxmarker.cpp
+        ../cdcSound/Sample.cpp ../cdcSound/SoundGroups.cpp ../cdcSound/SoundRooms.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp ../cdcSound/SilentAudioDevice.cpp ../cdcSound/sfxmarker.cpp
         ../cdcSound/Microphone.cpp ../cdcSound/RingBuffer.cpp ../cdcLocale/localstr.cpp
         ../cdcResource/WaveSection.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/GenericSection.cpp
         ../cdcMath/Math.cpp ../cdcSys/RCObject.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp
@@ -245,7 +245,7 @@ if(ICARUS_TESTS)
     add_executable(level_checks level.cpp $<TARGET_OBJECTS:libdeflate> ../cdcWorld/LevelConvert.cpp ../cdcWorld/WaypointConvert.cpp ../cdcWorld/IntroExtraDataConvert.cpp ../cdcWorld/stream.cpp
         ../cdcWorld/Scenario.cpp ../game/script/game/NsScenario.cpp ../cdcResource/DTPTypes.cpp
         ../postprocessing/ActiveSetConvert.cpp ../cdcScene/SceneConvert.cpp ../cdcSound/SfxMarkerConvert.cpp
-        ../cdcSound/SoundConvert.cpp ../cdcObjects/ObjectManager.cpp ../cdcObjects/ObjectTracker.cpp
+        ../cdcSound/SoundConvert.cpp ../cdcSound/SoundRooms.cpp ../cdcObjects/ObjectManager.cpp ../cdcObjects/ObjectTracker.cpp
         ../cdcResource/ResolveObject.cpp ../cdcResource/ResolveReceiver.cpp ../cdcResource/DRMIndex.cpp
         ../cdcResource/GenericSection.cpp ../cdcResource/DTPDataSection.cpp
         ../cdcFile/ArchiveFileSystem.cpp ../cdcFile/FileSystemLayer.cpp
@@ -254,7 +254,7 @@ if(ICARUS_TESTS)
         ../cdcScript/ScriptManager.cpp ../cdcScript/DataType.cpp ../cdcScript/PackageBinaryLoader.cpp ../cdcSys/RCObject.cpp
         ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ${script_runtime})
     # The objects loaded at startup, read by the engine's own users of them
-    add_executable(global_checks globals.cpp $<TARGET_OBJECTS:libdeflate> ../cdcSound/SoundGroups.cpp ../game/GlobalData.cpp ../game/GlobalParamManager.cpp
+    add_executable(global_checks globals.cpp $<TARGET_OBJECTS:libdeflate> ../cdcSound/SoundGroups.cpp ../cdcSound/SoundRooms.cpp ../game/GlobalData.cpp ../game/GlobalParamManager.cpp
         ../game/PackedVector.cpp ../game/Actor/AugmentationSystem.cpp ../game/ui/Scaleform/ScaleformManager.cpp
         ../postprocessing/ActiveSetConvert.cpp ../postprocessing/VarPassTexConvert.cpp
         ../cdcObjects/ObjectManager.cpp ../cdcObjects/ObjectTracker.cpp ../cdcObjects/UberObjectConvert.cpp ../cdcSound/SoundConvert.cpp
@@ -262,7 +262,7 @@ if(ICARUS_TESTS)
         ../cdcResource/DRMIndex.cpp ../cdcResource/GenericSection.cpp ../cdcResource/DTPDataSection.cpp
         ../cdcFile/ArchiveFileSystem.cpp ../cdcFile/FileSystemLayer.cpp
         ../cdcFile/FileUserBufferReceiver.cpp ../cdcFile/HackFileSystem.cpp ../cdcMath/Math.cpp ../cdcSys/Assert.cpp)
-    set(audio_sources audio.cpp $<TARGET_OBJECTS:libdeflate> ../cdcSound/SoundGroups.cpp ../cdcResource/GenericSection.cpp ../cdcSys/Assert.cpp ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp
+    set(audio_sources audio.cpp $<TARGET_OBJECTS:libdeflate> ../cdcSound/SoundGroups.cpp ../cdcSound/SoundRooms.cpp ../cdcResource/GenericSection.cpp ../cdcSys/Assert.cpp ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp
         ../cdcSound/SilentAudioDevice.cpp ../cdcSound/MiniaudioDevice.cpp ../cdcSound/SoundBank.cpp
         ../cdcSound/Microphone.cpp ../cdcMath/Math.cpp)
     find_package(Threads REQUIRED)

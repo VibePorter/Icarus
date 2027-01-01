@@ -12,9 +12,24 @@ Every sound belongs to a group. The table is in `globalsoundinfo.drm`, behind th
 * An Assignment now applies its pitch, its reverb and its group, next to its volume. Pitch is in semitones.
 * `reverb` 1 and `reverbpreset` 1 choose the room. FMOD uses its own reverb. For miniaudio there is `cdcSound/Reverb.h`, fitted to measurements of FMOD: in 16 rooms the level differs by up to 4.2 dB while it is within 25 dB of its start. Early reflections alone end sooner than in FMOD. Sounds whose reverb is below 0.2 get none.
 
-Missing: delays, distances and the limit of how many may play at once of an Assignment, sound through doors (step 0x36), and the group changes of sequencers (0x604FD0).
+Missing: delays, distances and the limit of how many may play at once of an Assignment, and the group changes of sequencers (0x604FD0).
 
 Checks: `sound_layout` covers the table with malformed cases, `native_methods` the script functions, `audio_compare` pitch and reverb against FMOD. In a 20-second run of the opening level without a sound device, the table loads on both widths, and a line of Megan gets the voice group at 0.7. Nobody has listened to any of it.
+
+## Sound through doors
+
+Read in retail and tested with made-up rooms. Nobody has heard it.
+
+A level can have rooms for sound (`Level` +28): boxes joined by portals. A door usually is a small room of its own, with an openness from 0 to 1 that step 0x36 of its object changes (0x70C4C0). `cdcSound/SoundRooms.cpp` finds the way from the listener to each sound (0x5E2AC0, 0x5E5B90):
+
+* The way bends around the edges of the portals. Its length replaces the straight distance, and the sound comes from where the way begins.
+* Each time the openness of a room halves, the way gets 4740.834 units longer. That is more than the usual radius, so a half closed door already silences most sounds. At 0.0001 or less nothing passes.
+* Up to three ways count for the direction, the shortest one for the distance. Without a way there is silence.
+* Sounds with flag 0x200, and levels without rooms, use the straight line.
+
+The usual radius (3160.556), the distance of full volume (158.028) and the three curves now come from `globalsoundinfo.drm` (+30). Before, 4000 was assumed for all sounds. Sounds that bring their own radius use it, and a radius of 0 means heard everywhere (0x5E69C0).
+
+Different from retail: it also joins the rooms of two levels. Here sound between two levels takes the straight line.
 
 ## Stitching and volumes (2027-01-01)
 

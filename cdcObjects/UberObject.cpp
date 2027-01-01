@@ -29,6 +29,7 @@
 #include "game/SequencerUpdate.h"
 #include "cdcLocale/localstr.h"
 #include "cdcSound/SoundGroups.h"
+#include "cdcSound/SoundRooms.h"
 #include "cdcResource/DTPTypes.h"
 #include "cdcResource/ResolveSection.h"
 #include "ObjectScreen.h"
@@ -519,6 +520,15 @@ void UberObjectComposite::Broadcast(uint32_t signal) { // 0x4F4070
 		composites[i]->state->Signal(signal);
 }
 
+uint32_t UberObjectComposite::Setting(uint32_t id) const { // 0x4EF330
+	if (const auto *extra = static_cast<const dtp::IntroDataUberObject*>(instance->introData); extra && extra->HasLinks())
+		for (uint32_t i = 0; i < extra->numSettings; i++)
+			if (extra->settings[i].id == id)
+				return extra->settings[i].value ? *extra->settings[i].value : 0;
+	const auto& prop = state->GetProp();
+	return id < prop.numSettings && prop.settings[id].value ? *prop.settings[id].value : 0;
+}
+
 bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action& action) { // 0x4F51D0
 	Instance *section = GetSection(index);
 	if (!section)
@@ -593,6 +603,28 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 		return true;
 	case 0x5A: // opens or closes portals, through which retail draws the next room. Here all rooms are drawn
 		return true;
+	case 0x36: { // lets sound through a door, over the time of an animation. 0x70C4C0
+		const auto *extra = static_cast<const dtp::IntroDataUberObject*>(instance->introData);
+		if (!extra || !extra->HasLinks() || extra->soundRoom == -1)
+			return true;
+#ifdef ICARUS_NATIVE_RESOURCES
+		uint32_t value = action.args[1]; // the converter put it here
+#else
+		uint32_t value = action.args[1] ? *reinterpret_cast<const uint32_t*>(action.args[1]) : 0;
+#endif
+		if (action.args[0] == 1)
+			value = Setting(value);
+		float openness = 0.f, seconds;
+		if (action.args[0] <= 1)
+			std::memcpy(&openness, &value, 4);
+		const int16_t animation = int16_t(action.args[3]);
+		if (animation == -1)
+			std::memcpy(&seconds, &action.args[2], 4);
+		else
+			seconds = AnimationLength(index, uint16_t(animation));
+		cdc::gSoundRooms.SetOpenness(instance->m_streamComponent__m_birthStreamUnitID, extra->soundRoom, openness, seconds);
+		return true;
+	}
 	case 0x3A:
 		return StartMotion(index, action.args[0], action.args[1]);
 	case 0x4D: // 0x704FB0

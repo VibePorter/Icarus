@@ -14,6 +14,7 @@
 #include "ObjectiveManager.h"
 #include "SequencerUpdate.h"
 #include "cdcObjects/UberObject.h"
+#include "cdcSound/SoundRooms.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceDrawable.h"
 #include "cdcWorld/InstanceManager.h"
@@ -52,6 +53,7 @@ struct SavedLevel {
 	std::map<uint32_t, SavedInstance> instances; // those that the level places, by id
 	std::map<uint32_t, TriggerVolumeFlags> volumes;
 	std::map<uint32_t, PatrolState> patrols;
+	std::vector<SoundRooms::Change> soundRooms;
 	int hudHides;
 	std::vector<uint32_t> hudGroups;
 	PlayerControls controls;
@@ -138,6 +140,7 @@ SavedLevel saveLevel(const DX3Player& player, const CheckpointPlace& place) {
 	}
 	to.volumes = SaveTriggerVolumes();
 	to.patrols = PATROL_Save();
+	to.soundRooms = gSoundRooms.GetChanges();
 	to.hudHides = GAME_GetHudHides();
 	to.hudGroups = GAME_GetHudGroups();
 	to.controls = GAME_GetControls();
@@ -244,6 +247,7 @@ bool CHECKPOINT_RestoreLevel(CheckpointPlace& place) {
 	SCENARIO_Update();
 	restoreInstances(from, *player);
 	PATROL_Restore(from.patrols);
+	gSoundRooms.Restore(from.soundRooms);
 	RestoreTriggerVolumes(from.volumes);
 	while (GAME_GetHudHides())
 		GAME_ShowHud();
