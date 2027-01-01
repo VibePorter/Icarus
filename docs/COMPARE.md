@@ -22,7 +22,11 @@ Run all functions again after changing one of them.
 
 ## Waiting for a comparison
 
-`PATROL_StopAt` (0x798020): what a person does at a node of a route. `SoundRooms::Nearest` (0x495AE0): where a way for sound passes a portal. New calculations that were only read in retail go here, with their addresses.
+`PATROL_StopAt` (0x798020): what a person does at a node of a route. `SoundRooms::Nearest` (0x495AE0): where a way for sound passes a portal. `COVER_Find` (0x679650): the best line. New calculations that were only read in retail go here, with their addresses.
+
+## Which cover is taken (2027-01-02)
+
+`COVER_Rate` (0x6785F0 with 0x675590 and 0x678090): 100000 inputs each for x64 and Win32, three seeds, and 25000 each with the x87 in 24-bit mode. Random lines of 2 to 6 points, and somebody near one of their segments; more than half of them find cover. A mistake put in on purpose was noticed. All are the same, except for a few at the limit of rounding. Replaced in retail: the yaw of a direction (0x4D0E60), which asks the x87 for the arctangent. Its other callers and the choice between lines (0x679650) were only read.
 
 ## Strength of highlights (2027-01-02)
 

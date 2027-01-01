@@ -17,7 +17,7 @@ using PostProcessing = UnitData::PostProcessing;
 using Block = SectionBlock;
 
 constexpr uint32_t levelBytes = 0x54, terrainBytes = 0x24, portalBytes = 0x100, admdBytes = 0xB0, introBytes = 0x70,
-	meshBytes = 0x44, instanceStride = 0x80, instanceBytes = 0x7A, imfRefBytes = 0x90, overrideBytes = 8, unitDataBytes = 0x154, postprocessingBytes = 0x15C;
+	meshBytes = 0x44, instanceStride = 0x80, instanceBytes = 0x7A, imfRefBytes = 0x90, overrideBytes = 8, unitDataBytes = 0x154, postprocessingBytes = 0x15C, markupBytes = 0x54;
 constexpr uint32_t playerObject = 0x12, playerIntroType = 0x40B; // see STREAM_LevelLoadAndInit
 
 struct Converter {
@@ -253,6 +253,25 @@ struct Converter {
 		});
 	}
 
+	bool markups(const Block& admd) {
+		const uint32_t count = admd.raw(0x24);
+		Block list;
+		uintptr_t address;
+		if (!admd.pointer(0x28, address) || (count && !list.find(record, address, count, 4)))
+			return false;
+		native.markupStorage.resize(count); // does not move from here on
+		return forEach(record, admd, 0x28, count, 4, [&](const Block& item, uint32_t i) {
+			uintptr_t source;
+			Block block;
+			if (!item.pointer(0, source) || !source || !block.find(record, source, 1, markupBytes))
+				return false;
+			dtp::Markup& out = native.markupStorage[i];
+			COPY_WORDS(dtp::Markup, matrix, numPoints, 0x00, 0x50);
+			native.markups.push_back(&out);
+			return plain(block, 0x50, out.numPoints, sizeof(dtp::Markup::Point), 0, out.points);
+		});
+	}
+
 	const char *admd(uintptr_t address) { // returns the malformed part
 		ADMD& out = native.admd;
 		Block block;
@@ -260,13 +279,20 @@ struct Converter {
 			return "ADMD";
 		COPY_WORDS(ADMD, numLightTable4, lightTable10, 0x00, 0x14);
 		out.numObjects = block.raw(0x14);
-		COPY_WORDS(ADMD, smallerObjects, num_signals, 0x1C, 0x4C);
+		COPY_WORDS(ADMD, smallerObjects, numMarkups, 0x1C, 0x28);
+		COPY_WORDS(ADMD, dword2C, num_signals, 0x2C, 0x4C);
 		out.signals = block.opaque<UnitBlobSignal>(0x4C);
 		COPY_WORDS(ADMD, dword50, dword54, 0x50, 0x58);
 		out.m_SfxMarkerCount = block.raw(0x58);
 		// SfxMarkers has no users. Its elements are not contiguous here.
 		COPY_WORDS(ADMD, dword64, dword68, 0x64, 0x6C);
 		COPY_WORDS(ADMD, dword74, dwordA0, 0x74, 0xA4);
+		if (!markups(block)) { // nobody finds cover without them
+			fprintf(stderr, "Level: malformed markups\n");
+			native.markups.clear();
+		}
+		out.numMarkups = uint32_t(native.markups.size());
+		out.markups = native.markups.empty() ? nullptr : native.markups.data();
 		uintptr_t waypoints; // people stay where they are without them
 		if (!block.pointer(0x70, waypoints) || !convertWaypoints(record, waypoints, block.word(0x6C), native.waypoints))
 			fprintf(stderr, "Level: malformed waypoints\n");

@@ -27,6 +27,7 @@ void runEnergyUpdate(const uint32_t*, uint32_t*);
 void runLightColor(const uint32_t*, uint32_t*);
 void runSoundDistance(const uint32_t*, uint32_t*);
 void runHighlight(const uint32_t*, uint32_t*);
+void runCoverRate(const uint32_t*, uint32_t*);
 void runLightRotation(const uint32_t*, uint32_t*);
 #ifdef _M_IX86
 // A few instructions of our own on the real processor, to check the emulator: cdecl, arguments 1 and 2 are a double, 3 the result
@@ -47,7 +48,7 @@ static void runCode(const uint32_t*, uint32_t*) { std::abort(); }
 int main() {
 	_setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 	SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
-	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation, runSoundDistance, runHighlight};
+	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation, runSoundDistance, runHighlight, runCoverRate};
 	for (uint32_t head[4]; std::fread(head, 4, 4, stdin) == 4;) {
 		std::vector<uint32_t> in(size_t(head[1]) * head[2]), out(size_t(head[1]) * head[3]);
 		if (head[0] >= std::size(all) || std::fread(in.data(), 4, in.size(), stdin) != in.size())
@@ -204,6 +205,20 @@ void runHighlight(const uint32_t *in, uint32_t *out) { // camera, direction, obj
 	const auto vector = [&](int i) { return cdc::Vector {as<float>(in[i]), as<float>(in[i + 1]), as<float>(in[i + 2]), 0.f}; };
 	const dtp::HighlightSettings settings {as<float>(in[9]), as<float>(in[10]), as<float>(in[11]), as<float>(in[12]), 0.f};
 	out[0] = as<uint32_t>(HIGHLIGHT_Strength(settings, vector(0), vector(3), vector(6), in[13] != 0));
+}
+
+#elif PART == 12
+#include "game/Actor/Cover.cpp"
+void runCoverRate(const uint32_t *in, uint32_t *out) { // number of points, feet, eyes, look, segment of the last one, its age, the points
+	const auto vector = [&](int i) { return cdc::Vector {as<float>(in[i]), as<float>(in[i + 1]), as<float>(in[i + 2]), 0.f}; };
+	CoverLine line;
+	for (uint32_t i = 0; i < in[0]; i++)
+		line.points.push_back(vector(12 + 3 * int(i)));
+	const CoverTuning tuning;
+	const CoverSpot spot = COVER_Rate(line, {vector(1), vector(4), vector(7)}, as<float>(in[11]) <= tuning.memory ? int32_t(in[10]) : -1, tuning);
+	out[0] = uint32_t(spot.segment);
+	out[1] = spot ? as<uint32_t>(spot.score) : 0;
+	out[2] = spot ? as<uint32_t>(spot.distance) : 0;
 }
 
 #elif PART == 10

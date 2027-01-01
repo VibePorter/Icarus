@@ -7,6 +7,7 @@ class UnitBlobSignal;
 namespace dtp {
 
 struct IMFRef;
+struct Markup;
 struct WaypointSet;
 struct sfxmarker;
 
@@ -21,8 +22,8 @@ struct ADMD {
 	Intro *objects; // 18
 	uint32_t smallerObjects;
 	uint32_t numSmallerObjects;
-	uint32_t dword24;
-	uint32_t dword28;
+	uint32_t numMarkups; // 24
+	const Markup *const *markups; // 28, see game/dtp/markup.h
 	uint32_t dword2C;
 	uint32_t dword30;
 	uint32_t dword34;

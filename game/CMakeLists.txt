@@ -42,6 +42,7 @@ target_sources(dxhr PRIVATE
 	Actor/HealthUpdate.cpp
 	Actor/MovementUpdate.cpp
 	Actor/PathFollower.cpp
+	Actor/Cover.cpp
 	Actor/Patrol.cpp
 	Actor/PatrolUpdate.cpp
 	Sequencer.cpp

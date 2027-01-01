@@ -456,4 +456,46 @@ class HighlightStrength(Function):
     @staticmethod
     def accept(c,a,b): return 'NaN in retail where rounding takes the cosine above 1, ours takes an angle of 0 or 180 degrees' if f(a[0])!=f(a[0]) and f(b[0])==f(b[0]) else None
 
-ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate,LightColor,LightRotation,SoundDistance,HighlightStrength)
+class CoverRate(Function):
+    """bool __thiscall(const Markup*, const Vector* feet, const Vector* eyes, const Vector* ahead, float, float reach, float* score, float* distance,
+    int* segment, float*, const Matrix*) of the object that searches, which knows the spot found last at +120 and its age at +130. Also runs
+    0x675590, 0x675D40 and 0x678090. The values of GlobalPlayerInfo are those of the game"""
+    name='COVER_Rate'; address=0x6785F0; ours=17; source='game/Actor/Cover.cpp'; borderline=True
+    runs=(0x6785f0,0x675d40,0x675590,0x626050,0x678090,0x7044f0,0x6740b0,0x4cf0d0,0x4b4710,0x4d14e0,0x4d1300,0x4d1020,0x4cde00,0x4b5ac0,0x46c7d0,0x4945e0,0x4ce7d0,0x4cf1b0,0x45d5f0,0x4cda50,0xa38388,0xa3836c,0xa344a0,0xa404e0,0xa404fe,0xa34c10,0xa411d0,0xa411ee,0x479240,0x4cfbc0,0x4c7d70,0xa35310,0xa427c0,0xa427de)+ROOT
+    globals={**ROOT_GLOBALS,0x1f158e4:b'\1\0\0\0',0x1c7c9c0:bytes(0x50),0x1cadf3c:bytes(4)}
+    def turn(m,a): # the yaw of a direction and its pitch, which ask the x87 for the arctangent
+        x,y=(p-q for p,q in zip(*(struct.unpack('<2f',m.u.mem_read(i,8)) for i in a[:2]))); return f(w((math.atan2(y,x)-math.pi/2)%(2*math.pi)))
+    def level(m,a):
+        if f(m.u32(a[0]+8))!=f(m.u32(a[1]+8)): raise Stop('a direction that is not level')
+        return 0.
+    stubs={0x4d0e60:Stub(2,0,turn,True),0x4d0ee0:Stub(2,0,level,True)}
+    TUNING={0x688:94.817,0x68c:107.465,0x6b0:50.,0x6b4:474.084,0x6b8:145.,0x6bc:.3,0x6c0:158.028,0x6c8:126.422,0x85c:126.422,0x860:126.422,0x864:3.16056}
+    kinds='i'+'f'*9+'if'+'f'*18; labels=['points','feet x','feet y','feet z','eyes x','eyes y','eyes z','look x','look y','look z','last','age']+[a+str(i) for i in range(6) for a in 'xyz']
+    results=('segment','score','distance'); result_kinds='iff'; fixed=(0,)
+    allowed='score 1e-4, distance 0.01. Otherwise only where a change of the input in its last digits changes retail too'
+    breaks=('score *= away / far;','score *= far / away;')
+    @staticmethod
+    def case(r):
+        n=r.randint(2,6); p=[[r.uniform(-900,900),r.uniform(-900,900),r.choice((0.,0.,r.uniform(-150,150)))]]; a=r.uniform(-math.pi,math.pi)
+        for _ in range(5):
+            l=r.choice((r.uniform(50,300),r.uniform(300,1500))); p.append([p[-1][0]+l*math.cos(a),p[-1][1]+l*math.sin(a),p[-1][2]+r.choice((0.,0.,r.uniform(-60,60)))]); a+=r.choice((0.,math.pi/2,-math.pi/2,r.uniform(-2,2)))
+        k=r.randrange(n-1); t=r.uniform(-.1,1.1); q=[p[k][i]+(p[k+1][i]-p[k][i])*t for i in range(3)]; d=[p[k+1][i]-p[k][i] for i in range(2)]; l=math.hypot(*d); off=r.uniform(-100,600)
+        normal=(d[1]/l,-d[0]/l); feet=[q[0]+normal[0]*off,q[1]+normal[1]*off,q[2]+r.choice((0.,r.uniform(-130,130)))]
+        yaw=math.atan2(-normal[1],-normal[0])+r.choice((r.gauss(0,.6),r.uniform(-math.pi,math.pi)))
+        eyes=[feet[0]+r.uniform(-20,20),feet[1]+r.uniform(-20,20),feet[2]+591.]
+        return [n]+[w(x) for x in feet+eyes+[math.cos(yaw),math.sin(yaw),r.uniform(-1,1)]]+[r.choice((0xFFFFFFFF,r.randrange(n-1))),w(r.uniform(0,.6))]+[w(x) for v in p for x in v]
+    @staticmethod
+    def retail(m,c):
+        x=[f(i) for i in c]; vec=lambda label,v:m.new(label,16,{0:struct.pack('<4f',*v,0.)})
+        points=m.new('points',16*7,{0:struct.pack('<I',c[0]),**{16+16*i:raw(c[12+3*i:15+3*i]+[0]) for i in range(c[0])}})
+        data=m.new('data',0x34,{0x30:struct.pack('<I',points)}); line=m.new('line',0x20,{0x10:struct.pack('<I',data)})
+        m.write(0x1cadf3c,struct.pack('<I',m.new('player info',0x870,{k:struct.pack('<f',v) for k,v in CoverRate.TUNING.items()})))
+        search=m.new('search',0x134,{0x120:struct.pack('<Ii',0 if c[10]>>31 else line,-1 if c[10]>>31 else c[10]),0x130:raw(c[11:12])})
+        out=[m.new(a,4) for a in('score','distance','segment','found')]
+        ahead=[x[4]+x[7]*1e4,x[5]+x[8]*1e4,x[6]+x[9]*1e4]
+        found=m.call(0x6785f0,[line,vec('feet',x[1:4]),vec('eyes',x[4:7]),vec('ahead',ahead),w(-1.),w(474.084),*out,0],this=search,pops=0x2c)&255
+        return [m.u32(out[2]),m.u32(out[0]),m.u32(out[1])] if found else [0xFFFFFFFF,0,0]
+    @staticmethod
+    def same(a,b,c): return a[0]==b[0] and (a[0]>>31==1 or close(a[1],b[1],0,1e-4) and close(a[2],b[2],1e-5,1e-2))
+
+ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate,LightColor,LightRotation,SoundDistance,HighlightStrength,CoverRate)

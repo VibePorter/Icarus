@@ -188,7 +188,7 @@ if(ICARUS_TESTS)
     # Colors and rotations of lights over time
     add_executable(light_checks lights.cpp ../game/LightAnimation.cpp ../game/PackedVector.cpp ../cdcMath/Math.cpp)
     add_test(NAME light_animations COMMAND light_checks)
-    add_executable(movement_checks movement.cpp ../cdcCollide/NavMesh.cpp ../game/Actor/Patrol.cpp ../game/Actor/PathFollower.cpp ../game/Actor/OccupationPlace.cpp ../cdcAnim/BodyFall.cpp ../cdcMath/Math.cpp)
+    add_executable(movement_checks movement.cpp cover.cpp ../game/Actor/Cover.cpp ../cdcCollide/NavMesh.cpp ../game/Actor/Patrol.cpp ../game/Actor/PathFollower.cpp ../game/Actor/OccupationPlace.cpp ../cdcAnim/BodyFall.cpp ../cdcMath/Math.cpp)
     add_test(NAME movement COMMAND movement_checks)
     # The same with people, corpses, convex hulls and moving instances
     add_executable(collision_world_checks collisionworld.cpp $<TARGET_OBJECTS:libdeflate> ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp

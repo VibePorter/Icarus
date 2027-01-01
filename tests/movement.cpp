@@ -472,6 +472,8 @@ static void patrols() {
     CHECK(stop().what == Stop::Nothing);
 }
 
+void coverChecks(); // cover.cpp
+
 int main() {
     places();
     patrols();
@@ -480,5 +482,6 @@ int main() {
     paths();
     following();
     falling();
+    coverChecks();
     std::puts("movement passed");
 }

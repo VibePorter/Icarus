@@ -117,6 +117,7 @@ static std::vector<Part> fixture() {
     p.put(ADMDAT + 0x58, 3);
     p.local(ADMDAT + 0x5C, MARKERS);
     p.local(ADMDAT + 0x60, MARKERAT);
+    zero(p, ADMDAT + 0x24, ADMDAT + 0x2C); // no markups, see markups()
     zero(p, ADMDAT + 0x6C, ADMDAT + 0x74); // no routes, see waypoints()
     p.put(ADMDAT + 0xA4, 2);
     p.local(ADMDAT + 0xA8, IMFS);
@@ -533,7 +534,43 @@ static void lightGroups() {
         for (uint32_t count : {500u, 0x20000001u, UINT32_MAX}) change([=](Part& p) { p.put(site, count); }, false);
 }
 
+// Lines for cover
+static void markups() {
+    constexpr uint32_t LIST = BYTES, LINES = LIST + 8, POINTS = LINES + 2 * 0x54, ALL = POINTS + 3 * 0x18;
+    auto real = [](float f) { uint32_t word; std::memcpy(&word, &f, 4); return word; };
+    auto fill = [&](Part& p) {
+        p.bytes.resize(ALL);
+        p.put(ADMDAT + 0x24, 2), p.local(ADMDAT + 0x28, LIST);
+        p.local(LIST, LINES + 0x54), p.local(LIST + 4, LINES); // not in the order of the list
+        p.put(LINES + 0x44, 0x00070009), p.put(LINES + 0x48, 9);
+        p.put(LINES + 0x54 + 0x30, real(50)), p.put(LINES + 0x54 + 0x48, dtp::Markup::Cover);
+        p.put(LINES + 0x54 + 0x4C, 3), p.local(LINES + 0x54 + 0x50, POINTS);
+        p.put(POINTS + 0x18 + 4, real(70)), p.put(POINTS + 0x18 + 0x14, real(1));
+    };
+    auto change = [&](const std::function<void(Part&)>& more, bool good) {
+        edit(true, [&](Part& p) { fill(p), more(p); }, [&](Level& level, const char* bytes, const char*) {
+            const ADMD& admd = *level.admdData;
+            CHECK(admd.numMarkups == (good ? 2 : 0) && !admd.markups == !good && level.terrain);
+            CHECK(admd.numObjects == 3);
+            if (!good) return;
+            const dtp::Markup& line = *admd.markups[0];
+            CHECK(line.kind == dtp::Markup::Cover && line.numPoints == 3 && line.matrix[3][0] == 50 && is(line.points, bytes + POINTS));
+            CHECK(line.points[1].position[1] == 70 && line.points[1].direction[2] == 1);
+            CHECK(admd.markups[1]->id == 9 && admd.markups[1]->unknown46 == 7 && admd.markups[1]->kind == 9 && !admd.markups[1]->points);
+        });
+    };
+    change([](Part&) {}, true);
+    for (uint32_t site : {ADMDAT + 0x28, LIST, LIST + 4, LINES + 0x54 + 0x50}) {
+        change([=](Part& p) { unlink(p, site); }, false);
+        change([=](Part& p) { move(p, site, ALL - 4); }, false);
+        change([=](Part& p) { stray(p, site, TEXT); }, false);
+    }
+    for (uint32_t site : {ADMDAT + 0x24, LINES + 0x54 + 0x4C})
+        for (uint32_t count : {500u, 0x20000001u, UINT32_MAX}) change([=](Part& p) { p.put(site, count); }, false);
+}
+
 static void checkLayout() {
+    markups();
     lightGroups();
     waypoints();
     checkCollisionSection();

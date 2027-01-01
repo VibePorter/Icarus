@@ -7,6 +7,7 @@
 #include "StreamUnit.h"
 #include "stream.h"
 #include "WaypointConvert.h"
+#include "game/dtp/markup.h"
 #include "cdc/dtp/objectproperties/imfref.h"
 #include "cdc/dtp/postprocessing.h"
 #include "cdcCollide/CollisionMesh.h"
@@ -44,6 +45,8 @@ struct NativeLevel {
 	std::vector<dtp::sfxmarker*> markers;
 	std::unique_ptr<NativeCellGroup> cells;
 	NativeWaypoints waypoints;
+	std::vector<dtp::Markup> markupStorage;
+	std::vector<const dtp::Markup*> markups;
 	std::map<std::pair<uintptr_t, uint32_t>, std::unique_ptr<NativeIntroExtraData>> introExtraData; // by address and family
 
 	NativeLevel() = default;
