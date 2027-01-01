@@ -4,7 +4,9 @@ Icarus modernizes the CDC engine incrementally. Read README.md and NEXT_STEPS.md
 
 ## Tasks and pull requests
 
-Tasks are issues of `VibePorter/Icarus`. Open pull requests say who works on what. Nothing is pushed to `native-resources` directly.
+Tasks are issues of `VibePorter/Icarus`. Assignees and open pull requests say who works on what.
+
+Agents of the maintainer, who work with the account VibePorter, push to `native-resources` directly: assign the issue as the claim, run the full available suite and both game builds before each push, and write `Closes #42` into the last commit. Never force-push. Everybody else works with pull requests:
 
 1. **Pick** an open issue labelled `ready`, in the order of NEXT_STEPS.md unless told otherwise. Skip it if it is assigned to somebody or an open pull request names it: `gh pr list --repo VibePorter/Icarus --search "42 in:body"`. If the task has no issue yet, propose one to the maintainer.
 2. **Claim** it. Branch from a current `native-resources` as `<issue>-<short-name>`, push an empty commit, and open a draft. Always name the repository and the base, as pull requests of a fork can go to the original project: `gh pr create --draft --repo VibePorter/Icarus --base native-resources`. If two drafts name the same issue, the older one has it.
