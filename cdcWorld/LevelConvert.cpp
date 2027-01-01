@@ -146,7 +146,16 @@ struct Converter {
 			!block.pointer(0x158, sequencers))
 			return false;
 		COPY_WORDS(PostProcessing, gap0, gap110, 0x00, 0x11C);
-		COPY_WORDS(PostProcessing, dword120, unknown130, 0x120, 0x154);
+		COPY_WORDS(PostProcessing, dword120, dword130, 0x120, 0x134);
+		COPY_WORDS(PostProcessing, unknown144, unknown144, 0x144, 0x154);
+		if (!lights(block, out)) {
+			fprintf(stderr, "Level: malformed groups of lights\n");
+			native.lightGroups.clear();
+			out.numLightAnimations = 0;
+			out.lightAnimations = nullptr;
+		}
+		out.numLightGroups = uint32_t(native.lightGroups.size());
+		out.lightGroups = native.lightGroups.empty() ? nullptr : native.lightGroups.data();
 		out.numSequencers = block.raw(0x154);
 		if (out.numSequencers) {
 			Block list;
@@ -167,6 +176,18 @@ struct Converter {
 		}
 		native.unitData.postprocessing = &out;
 		return true;
+	}
+
+	bool lights(const Block& postprocessing, PostProcessing& out) {
+		out.numLightAnimations = postprocessing.raw(0x13C);
+		return plain(postprocessing, 0x140, out.numLightAnimations, sizeof(dtp::LightAnimations), 0, out.lightAnimations) &&
+			forEach(record, postprocessing, 0x138, postprocessing.raw(0x134), 0x10, [&](const Block& item, uint32_t) {
+				auto& group = native.lightGroups.emplace_back();
+				group.numLights = item.raw(0);
+				group.numParts = item.raw(8);
+				return plain(item, 4, group.numLights, 4, 0, group.lights) &&
+					plain(item, 0xC, group.numParts, 8, 0, reinterpret_cast<const uint64_t*&>(group.parts));
+			});
 	}
 
 	bool intro(const Block& block, Intro& out) {

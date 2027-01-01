@@ -58,6 +58,11 @@ constexpr Layout layouts[] = {
 	{game, "reverb", 4, {0}, 0x3C, {}, Layout::KEEPS_RECORD}, // see ReadReverb
 	{game, "reverbpreset", 4, {0}, 4, {{4, 0, 0}}}, // retail keeps the address of the index
 
+	// Both are a unit and an index in its post-processing data. Retail keeps the addresses of what is there
+	{game, "deferredobjanimation", 8, {0, none}, 8, {{2, 0, 0}, {4, 4, 1}}},
+	{game, "deferredobjgroup", 8, {0, none}, 8, {{2, 0, 0}, {4, 4, 1}}},
+	{game, "deferredlight", 24, {0, 0, 0, 0, 0, 0}, 0x34, {}, Layout::KEEPS_RECORD}, // the id of an instance and its LightAnimations
+
 	// Scripts can have these, but what uses them is missing. So their initial values are not read.
 	{game, "instancestatus", 4, {0}, 0, {}},
 	{game, "scaleformmovie", 8, {0, 0}, 0, {}}, // the movie and, once it is loaded, its instance. 0x7CFFA0
@@ -65,11 +70,8 @@ constexpr Layout layouts[] = {
 	{game, "marker", 4, {0}, 0, {}},
 	{game, "defendpoint", 8, {0, 0}, 0, {}},
 	{game, "animgraphtransition", 8, {0, 0}, 0, {}},
-	{game, "deferredobjanimation", 8, {0, 0}, 0, {}},
 	{game, "globalparams", 8, {0, 0}, 0, {}},
-	{game, "deferredobjgroup", 8, {0, 0}, 0, {}},
 	{game, "light", 12, {0, 0, 0}, 0, {}},
-	{game, "deferredlight", 24, {0, 0, 0, 0, 0, 0}, 0, {}},
 	{game, "globalsref", 1, {0}, 0, {}}, // empty in retail
 	{game, "globaleffect", 1, {0}, 0, {}},
 	{game, "aimanager", 1, {0}, 0, {}},

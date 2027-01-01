@@ -30,6 +30,7 @@ struct NativeLevel {
 	std::vector<const char*> cinematics;
 	dtp::UnitData::PostProcessing postprocessing {};
 	std::vector<dtp::UnitData::Sequencer> sequencers;
+	std::vector<dtp::UnitData::LightGroup> lightGroups;
 	dtp::PPActiveSet activeSet {};
 	Terrain terrain {};
 	std::vector<CollisionMesh> meshes; // of the terrain

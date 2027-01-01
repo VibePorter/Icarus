@@ -2,6 +2,12 @@
 
 What runs of the game's scripts, and what is missing. The newest section is first. Test counts are those of the day a section was written.
 
+## Lights (2027-01-01)
+
+`deferredlight` and `deferredobjgroup` 0 to 5 start, stop and replace the animations of a light or of a group: the first three that of color and size, the others that of the direction. What they do is in [RENDERER](RENDERER.md). A group belongs to the unit (134 and 138 of its PostProcessing) and names its lights by their instances. It can also have parts of other objects (0x4ECBC0), which are skipped with a message: none of the 59 groups in the 726 units of the game has any.
+
+Tests: `native_methods` and `level_layout`.
+
 ## Most of the last 59 functions of the first level (2027-01-01)
 
 The scripts of the first level now lack 14 native functions. All meanings are read in the code of retail. A 20 s run of the level ended normally on both widths without a malformed value, but it does not show which of these were called.
@@ -338,7 +344,7 @@ These work, following the 32-bit DXHRDC.exe:
 
 These give the answer that retail gives when the thing is not there: actor 92 and 93 (in no action), briefing 4 and 5 (not playing), scenarioref 1 (no object). Scripts skip calls on a missing object, as in retail.
 
-These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115 (26 draws the weapon since 2027-01-01, see [WEAPONS](WEAPONS.md)), actornpc 21 (8 and 11 give routes since 2027-01-01, see [MOVEMENT](MOVEMENT.md), 30 says a line since 2026-12-31, see [ANIMATION](ANIMATION.md)), briefing 2, trophy 0, globalparams 0, deferredobjgroup 2, deferredlight 2 and light 1. instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
+These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115 (26 draws the weapon since 2027-01-01, see [WEAPONS](WEAPONS.md)), actornpc 21 (8 and 11 give routes since 2027-01-01, see [MOVEMENT](MOVEMENT.md), 30 says a line since 2026-12-31, see [ANIMATION](ANIMATION.md)), briefing 2, trophy 0, globalparams 0 and light 1 (of lights that we do not draw). instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
 
 Fixed in PackageBinaryLoader.cpp: scripts were sorted by depth only if more than two were loaded together. With exactly two, a script could be linked before its parent and miss its native type. In the two scenes this removed 167 "instance not registered" messages.
 

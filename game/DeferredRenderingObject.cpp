@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cmath>
 #include "CoronasManager.h"
 #include "DeferredRenderingObject.h"
 #include "cdcRender/CommonMaterial.h"
@@ -7,7 +9,9 @@
 #include "cdcRender/PCDX11RenderModelInstance.h"
 #include "cdcSys/Assert.h"
 #include "cdcMath/MatrixInlines.h"
+#include "cdcWorld/GameTracker.h"
 #include "cdcWorld/Instance.h"
+#include "cdcResource/DTPTypes.h"
 
 using namespace cdc;
 
@@ -243,12 +247,18 @@ Vector DeferredRenderingObject::getScale(DeferredRenderingExtraData const& extra
 	return scale;
 }
 
-void hackCalcInstanceParams(DeferredRenderingExtraData *extra, Matrix *m, Vector4 *instanceParams) {
+void hackCalcInstanceParams(DeferredRenderingExtraData *extra, Matrix *m, Vector4 *instanceParams, const LightColor *animated) {
 	Vector unpacked0 = extra->packedVectors[0].unpack();
 	Vector unpacked1 = extra->packedVectors[1].unpack();
 	Vector unpacked2 = extra->packedVectors[2].unpack();
 	Vector unpacked3 = extra->packedVectors[3].unpack();
 	Vector scale = DeferredRenderingObject::getScale(*extra);
+	if (animated) { // 0x6EE170, 0x6EDC30
+		const Vector color {animated->color[0], animated->color[1], animated->color[2], animated->color[3]};
+		for (Vector *v : {&unpacked0, &unpacked1, &unpacked2, &unpacked3})
+			*v = {v->x * color.x, v->y * color.y, v->z * color.z, v->w * color.w};
+		scale = {scale.x * animated->scale, scale.y * animated->scale, scale.z * animated->scale, 0.f};
+	}
 
 	Matrix objToWorld = *m;
 	Matrix worldToObj;
@@ -345,7 +355,31 @@ void hackCalcInstanceParams(DeferredRenderingExtraData *extra, Matrix *m, Vector
 DeferredRenderingObject::Drawable::Drawable(Instance *instance) :
 	cdc::InstanceDrawable(instance)
 {
-	// TODO
+}
+
+void DeferredRenderingObject::Drawable::SetState(const LightState& to) {
+	state = to;
+	AddToDirtyList(); // the volume below can be another one
+}
+
+void LIGHT_Do(uint32_t id, LightCommand command, const dtp::LightAnimations *animations) {
+	Instance *instance = Instance::Find(id);
+	auto *light = instance ? dynamic_cast<DeferredRenderingObject::Drawable*>(instance->instanceDrawable) : nullptr;
+	if (!light)
+		return;
+	LightState state = light->GetState();
+	state.Do(command, animations, gameTrackerX.Milliseconds());
+	light->SetState(state);
+}
+
+// What a script gave it, or its own. Null if it has none or if it is not loaded
+template<class T> static const T *findAnimation(const LightState::Part& part, uint32_t own) {
+	const T *animation = part.animation ? getDtp<T>(part.animation) : nullptr;
+	return animation || !own ? animation : getDtp<T>(own);
+}
+
+const dtp::LightColors *DeferredRenderingObject::Drawable::GetColors(const DeferredRenderingExtraData& extra) const {
+	return findAnimation<dtp::LightColors>(state.color, extra.animations.colors);
 }
 
 void DeferredRenderingObject::Drawable::GetBoundingVolume(cdc::BasicCullingVolume *volume) {
@@ -356,6 +390,11 @@ void DeferredRenderingObject::Drawable::GetBoundingVolume(cdc::BasicCullingVolum
 		return;
 	}
 	Vector scale = getScale(*extra); // as it is drawn, or lights disappear while they are in view
+	float largest = 1.f;
+	if (const auto *colors = GetColors(*extra))
+		for (uint32_t i = 0; i < colors->numKeys; i++)
+			largest = std::max(largest, colors->keys[i].scale);
+	scale = {scale.x * largest, scale.y * largest, scale.z * largest, 0.f};
 	Matrix scaleMatrix {
 		scale.x, 0, 0, 0,
 		0, scale.y, 0, 0,
@@ -364,7 +403,16 @@ void DeferredRenderingObject::Drawable::GetBoundingVolume(cdc::BasicCullingVolum
 	};
 
 	InstanceDrawable::GetBoundingVolume(volume);
-	volume->m_data.box.Transform(scaleMatrix); // assume it's a box
+	CullingBox& box = volume->m_data.box;
+	box.Transform(scaleMatrix); // assume it's a box
+
+	// Retail turns the box with the light in every frame (0x6EDE30). This one holds it in every position
+	if (extra->animations.rotations || state.rotation.animation) {
+		float radius = 0.f;
+		for (const Vector4 *v : {&box.m_exX, &box.m_exY, &box.m_exZ, &box.m_center})
+			radius += std::sqrt(v->x * v->x + v->y * v->y + v->z * v->z);
+		box.SetFromCenterAndExtents({Vector{0.f, 0.f, 0.f}}, {Vector{radius, radius, radius}});
+	}
 }
 
 void DeferredRenderingObject::Drawable::draw(cdc::Matrix *matrix, float arg) {
@@ -373,6 +421,19 @@ void DeferredRenderingObject::Drawable::draw(cdc::Matrix *matrix, float arg) {
 	auto *deferredExtraData = (DeferredRenderingExtraData*)m_instance->introData;
 	if (!deferredExtraData)
 		return;
+	// 0x6ED9E0, 0x6EE170
+	const auto& own = deferredExtraData->animations;
+	const float now = gameTrackerX.Milliseconds();
+	LightColor animated;
+	if (state.color.enabled)
+		if (const auto *colors = GetColors(*deferredExtraData))
+			animated = LIGHT_Color(*colors, state.color.playback.value_or(own.color), now - state.color.start);
+	if (animated.IsDark())
+		return;
+	if (state.rotation.enabled)
+		if (const auto *rotations = findAnimation<dtp::LightRotations>(state.rotation, own.rotations))
+			matrixCopy = matrixCopy * LIGHT_Matrix(LIGHT_Rotation(*rotations, state.rotation.playback.value_or(own.rotation), now - state.rotation.start));
+
 	auto modelIndex = m_instance->GetMeshComponent().GetCurrentRenderModelIndex();
 	auto *rmi = static_cast<cdc::PCDX11RenderModelInstance*>(m_renderModelInstances[modelIndex]);
 
@@ -381,7 +442,7 @@ void DeferredRenderingObject::Drawable::draw(cdc::Matrix *matrix, float arg) {
 	else
 		rmi->baseMask = coronasPass;
 	rmi->SetMaterial(~0u, static_cast<cdc::CommonMaterial*>(deferredExtraData->material));
-	hackCalcInstanceParams(deferredExtraData, &matrixCopy, rmi->accessInstanceData()->instanceParams);
+	hackCalcInstanceParams(deferredExtraData, &matrixCopy, rmi->accessInstanceData()->instanceParams, &animated);
 
 	// patch textures
 	if (deferredExtraData->texture[0]) rmi->SetInstanceTexture(0, 0, deferredExtraData->texture[0]);

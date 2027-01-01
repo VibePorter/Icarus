@@ -185,6 +185,9 @@ if(ICARUS_TESTS)
     add_executable(collide_checks collide.cpp ../cdcCollide/Collide.cpp ../cdcCollide/Walk.cpp)
     add_test(NAME collision COMMAND collide_checks)
     # Finding a way, following it, and falling over
+    # Colors and rotations of lights over time
+    add_executable(light_checks lights.cpp ../game/LightAnimation.cpp ../game/PackedVector.cpp ../cdcMath/Math.cpp)
+    add_test(NAME light_animations COMMAND light_checks)
     add_executable(movement_checks movement.cpp ../cdcCollide/NavMesh.cpp ../game/Actor/Patrol.cpp ../game/Actor/PathFollower.cpp ../game/Actor/OccupationPlace.cpp ../cdcAnim/BodyFall.cpp ../cdcMath/Math.cpp)
     add_test(NAME movement COMMAND movement_checks)
     # The same with people, corpses, convex hulls and moving instances
@@ -277,7 +280,7 @@ if(ICARUS_TESTS)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${fmod}/fmodex.dll" "$<TARGET_FILE_DIR:audio_fmod>")
         list(APPEND audio_targets audio_fmod)
     endif()
-    foreach(target process_checks collide_checks movement_checks collision_world_checks native_checks value_checks face_checks health_checks weapon_checks enemy_checks sequencer_checks conversation_checks cinematic_checks screen_checks subtitle_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
+    foreach(target process_checks light_checks collide_checks movement_checks collision_world_checks native_checks value_checks face_checks health_checks weapon_checks enemy_checks sequencer_checks conversation_checks cinematic_checks screen_checks subtitle_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
         target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/backend_config" .. ../3rdParty ../eventually_generated)
         target_compile_features(${target} PRIVATE cxx_std_17)
         if(CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -428,6 +431,7 @@ if(ICARUS_DX11_PROBE)
     add_executable(dx11_draw dx11_draw.cpp $<TARGET_OBJECTS:libdeflate> ../cdcResource/MaterialSection.cpp
         ../cdcResource/ShaderLibSection.cpp ../cdcResource/RenderResourceSection.cpp ../cdcResource/GenericSection.cpp
         ../cdcWorld/InstanceDrawable.cpp ../cdcWorld/CalcSkeleton.cpp ../game/DeferredRenderingObject.cpp
+        ../game/LightAnimation.cpp ../cdcWorld/GameTracker.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp ../cdcSound/SoundConvert.cpp
         ../game/DistanceFade.cpp ../game/PackedVector.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp)
     foreach(target dx11_backend dx11_resources dx11_draw)
         target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/backend_config" .. ../3rdParty ../eventually_generated)

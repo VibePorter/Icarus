@@ -65,7 +65,8 @@ static void check(const DeferredRenderingExtraData& d, const char* bytes, const 
     SAME(d, byteD8, DEFERRED + 0xD8);
     SAME(d, lightRatherThanCorona, DEFERRED + 0xE0);
     SAME(d, scaleModeE1, DEFERRED + 0xE1);
-    SAME(d, gapE3, DEFERRED + 0xE3);
+    SAME(d, byteE3, DEFERRED + 0xE3);
+    SAME(d, animations, DEFERRED + 0xE4);
     CHECK(d.numBillboards == 1);
     check(d.billboards[0], bytes, DEFERREDBOARDS, thing);
 }

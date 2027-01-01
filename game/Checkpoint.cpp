@@ -7,6 +7,7 @@
 #include "BriefingUpdate.h"
 #include "Checkpoint.h"
 #include "Cinematic.h"
+#include "DeferredRenderingObject.h"
 #include "DX3Player.h"
 #include "GameState.h"
 #include "cdcObjects/ObjectScreen.h"
@@ -42,6 +43,7 @@ struct SavedInstance {
 	std::optional<HealthSystem> health;
 	std::optional<UberObjectState::Saved> uber;
 	std::vector<std::vector<SectionMotion>> motions; // of its sections
+	std::optional<LightState> light;
 };
 
 struct SavedLevel {
@@ -93,6 +95,8 @@ std::map<uint32_t, Placed> placedInstances() {
 
 InstanceDrawable *drawableOf(Instance& instance) { return dynamic_cast<InstanceDrawable*>(instance.instanceDrawable); }
 
+DeferredRenderingObject::Drawable *lightOf(Instance& instance) { return dynamic_cast<DeferredRenderingObject::Drawable*>(instance.instanceDrawable); }
+
 std::unique_ptr<Checkpoint> save(DX3Player& player) {
 	auto to = std::make_unique<Checkpoint>();
 	to->pickups = player.pickups;
@@ -121,7 +125,9 @@ SavedLevel saveLevel(const DX3Player& player, const CheckpointPlace& place) {
 		if (instance == player.instance || !placed.count(instance->introUniqueID))
 			continue;
 		const auto *drawable = drawableOf(*instance);
-		SavedInstance saved {instance->position, instance->rotation, drawable && drawable->QueryNoDraw(), {}, {}, {}};
+		SavedInstance saved {instance->position, instance->rotation, drawable && drawable->QueryNoDraw(), {}, {}, {}, {}};
+		if (const auto *light = lightOf(*instance))
+			saved.light = light->GetState();
 		if (const HealthSystem *health = HEALTH_Of(instance))
 			saved.health = *health;
 		if (auto *composite = UberObjectComposite::Get(instance)) {
@@ -155,6 +161,9 @@ void restore(Instance& instance, const SavedInstance& from) {
 		G2Instance_Place(&instance, from.position, from.rotation);
 	if (auto *drawable = drawableOf(instance); drawable && drawable->QueryNoDraw() != from.hidden)
 		SetInstanceVisible(&instance, !from.hidden);
+	// Retail only keeps what is switched off and whether the light is dark (0x6ED590), and forgets other animations
+	if (auto *light = lightOf(instance); light && from.light)
+		light->SetState(*from.light);
 	if (HealthSystem *health = HEALTH_Of(&instance); health && from.health) {
 		*health = *from.health;
 		if (health->IsDead() || health->IsUnconscious())

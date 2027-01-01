@@ -24,6 +24,8 @@ void runPatrolNext(const uint32_t*, uint32_t*);
 void runPatrolNearest(const uint32_t*, uint32_t*);
 void runPatrolFacing(const uint32_t*, uint32_t*);
 void runEnergyUpdate(const uint32_t*, uint32_t*);
+void runLightColor(const uint32_t*, uint32_t*);
+void runLightRotation(const uint32_t*, uint32_t*);
 #ifdef _M_IX86
 // A few instructions of our own on the real processor, to check the emulator: cdecl, arguments 1 and 2 are a double, 3 the result
 static void runCode(const uint32_t *in, uint32_t *out) { // control word, size, 16 words of code, the double
@@ -43,7 +45,7 @@ static void runCode(const uint32_t*, uint32_t*) { std::abort(); }
 int main() {
 	_setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 	SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
-	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate};
+	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation};
 	for (uint32_t head[4]; std::fread(head, 4, 4, stdin) == 4;) {
 		std::vector<uint32_t> in(size_t(head[1]) * head[2]), out(size_t(head[1]) * head[3]);
 		if (head[0] >= std::size(all) || std::fread(in.data(), 4, in.size(), stdin) != in.size())
@@ -192,5 +194,30 @@ void runEnergyUpdate(const uint32_t *in, uint32_t *out) { // energy, time since 
 	system.Update(as<float>(in[2]), {as<float>(in[3]), as<float>(in[4]), in[5], as<float>(in[6]), in[7] != 0});
 	out[0] = as<uint32_t>(system.energy);
 	out[1] = as<uint32_t>(system.sinceUse);
+}
+
+#elif PART == 9
+#include "game/LightAnimation.cpp"
+#include "game/PackedVector.cpp"
+// time, loops, blend, speed, seconds, number of keys, the keys
+template<class T> static T animationOf(const uint32_t *in, dtp::LightPlayback& playback) {
+	playback = {};
+	playback.loops = uint8_t(in[1]);
+	playback.blend = in[2];
+	playback.speed = as<float>(in[3]);
+	return {as<float>(in[4]), in[5], reinterpret_cast<const typename T::Key*>(in + 6)};
+}
+void runLightColor(const uint32_t *in, uint32_t *out) {
+	dtp::LightPlayback playback;
+	const auto animation = animationOf<dtp::LightColors>(in, playback);
+	const LightColor color = LIGHT_Color(animation, playback, as<float>(in[0]));
+	std::memcpy(out, color.color, 16);
+	out[4] = as<uint32_t>(color.scale);
+}
+void runLightRotation(const uint32_t *in, uint32_t *out) {
+	dtp::LightPlayback playback;
+	const auto animation = animationOf<dtp::LightRotations>(in, playback);
+	const cdc::Quat q = LIGHT_Rotation(animation, playback, as<float>(in[0]));
+	std::memcpy(out, &q, 16);
 }
 #endif

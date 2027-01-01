@@ -6,6 +6,7 @@
 #include "cdc/dtp/objecttypes/uberobject.h"
 #include "cdcScript/NativeInit.h"
 #include "cdcWorld/Scenario.h"
+#include "game/LightAnimation.h"
 #include "game/LogicInput.h"
 #include "game/dtp/augmentation.h"
 #include "game/dtp/camerashake.h"
@@ -255,6 +256,28 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 		copyWords(block, 0, sizeof(out), reinterpret_cast<char*>(&out));
 		return true;
 	});
+}
+
+template<class T>
+static std::shared_ptr<void> lightAnimation(const SectionRecord& record, uintptr_t address) {
+	return convert<T>(record, address, 0xC, [&](const auto& block, auto& out, Blocks& storage) {
+		copyWords(block, 0, 8, reinterpret_cast<char*>(&out));
+		typename T::Key *keys = nullptr;
+		const bool good = array(record, block, 8, out.numKeys, sizeof(typename T::Key), storage, keys, [](const auto& item, auto& key) {
+			copyWords(item, 0, sizeof(key), reinterpret_cast<char*>(&key));
+			return true;
+		});
+		out.keys = keys;
+		return good;
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::LightColors*) {
+	return lightAnimation<dtp::LightColors>(record, address);
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::LightRotations*) {
+	return lightAnimation<dtp::LightRotations>(record, address);
 }
 
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::HitEffects*) {

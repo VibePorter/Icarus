@@ -11,6 +11,7 @@
 #include "cdcWorld/InstanceManager.h"
 #include "cdcWorld/Intro.h"
 #include "cdcWorld/stream.h"
+#include "cdcWorld/StreamUnit.h"
 #include "game/DX3Player.h"
 #include "game/Weapon/WeaponKinds.h"
 #include "game/GameState.h"
@@ -20,6 +21,8 @@
 #include "game/ui/ObjectivesView.h"
 #include "game/ui/MissionsData.h"
 #include "game/script/game/NativeMethods.h"
+#include "game/LightAnimation.h"
+#include "cdc/dtp/unitdata.h"
 #include "game/script/game/NsScenario.h"
 #include "cdcSound/SoundGroups.h"
 #include <algorithm>
@@ -34,7 +37,8 @@ const char* localstr_get(uint32_t) { return nullptr; }
 Instance* Instance::Find(uint32_t) { return nullptr; }
 std::vector<Instance*> InstanceManager::s_instances;
 dtp::Intro* IntroManager::FindIntroUniqueID(int32_t, int32_t*) { return nullptr; }
-StreamUnit* STREAM_GetStreamUnitWithID(int32_t) { return nullptr; }
+static StreamUnit* lightUnit;
+StreamUnit* STREAM_GetStreamUnitWithID(int32_t id) { return id == 114 ? lightUnit : nullptr; }
 void ScenarioRefGet(void*, int32_t, DataValue*, void*) { std::abort(); } // see level.cpp
 UserDataComponent* UserDataComponent::CreateIfNeeded(Instance*) { std::abort(); }
 
@@ -53,6 +57,11 @@ static bool streamLoads;
 bool STREAM_IsLoading() { return streamLoads; }
 bool GAME_IsFading() { return gameCalls.empty(); }
 ScriptObject* GAME_GetGlobals() { return gameGlobals; }
+
+static std::string lightCalls;
+void LIGHT_Do(uint32_t instance, LightCommand command, const dtp::LightAnimations* animations) {
+    lightCalls += std::to_string(instance) + ":" + std::to_string(int(command)) + (animations ? ":" + std::to_string(animations->colors) : "") + " ";
+}
 
 static float roomLevel;
 void cdc::SOUND_SetReverb(const AudioReverb& reverb) { roomLevel = reverb.room; }
@@ -316,6 +325,51 @@ int main() {
                 if (!std::strcmp(method.type, "unitref") && method.index == index) method.function(&unit, 0, nullptr, &number);
             CHECK(number == (index == 7 ? 0.5f : 0.f));
         }
+    }
+    { // lights, alone and in groups
+        uint32_t record[13] {77};
+        record[11] = 0x358;
+        const uint32_t* records[] {record, nullptr};
+        for (const uint32_t* address : records)
+            for (auto& method : methods) {
+                uint8_t value[slotScale * 24]{};
+                std::memcpy(value, &address, sizeof address);
+                if (!std::strcmp(method.type, "deferredlight")) method.function(value, 0, nullptr, nullptr);
+            }
+        CHECK(lightCalls == "77:0:856 77:1:856 77:2:856 77:3:856 77:4:856 77:5:856 ");
+        lightCalls.clear();
+
+        const uint32_t ids[] {501, 502}, parts[] {9, 9};
+        const dtp::UnitData::LightGroup groups[] {{0, nullptr, 1, parts}, {2, ids, 0, nullptr}};
+        dtp::LightAnimations animations[2] {};
+        animations[1].colors = 5;
+        dtp::UnitData::PostProcessing post {};
+        post.numLightGroups = post.numLightAnimations = 2, post.lightGroups = groups, post.lightAnimations = animations;
+        dtp::UnitData data {};
+        data.postprocessing = &post;
+        Level level {};
+        level.unitData = &data;
+        auto unit = std::make_unique<StreamUnit>();
+        unit->used = StreamUnit::Loaded, unit->level = &level;
+        lightUnit = unit.get();
+        auto group = [&](int32_t method, uint32_t id, uint32_t index, std::vector<uint32_t> animation) {
+            uint8_t value[2 * 4 * slotScale]{}, given[2 * 4 * slotScale]{};
+            std::memcpy(value, &id, 4), std::memcpy(value + 4 * slotScale, &index, 4);
+            DataValue args[1]{};
+            if (!animation.empty()) std::memcpy(given, &animation[0], 4), std::memcpy(given + 4 * slotScale, &animation[1], 4), args[0].nativeValue = given;
+            for (auto& entry : methods)
+                if (!std::strcmp(entry.type, "deferredobjgroup") && entry.index == method) entry.function(value, 1, args, nullptr);
+            return std::exchange(lightCalls, {});
+        };
+        for (int32_t i : {0, 1, 3, 4}) CHECK(group(i, 114, 1, {}) == "501:" + std::to_string(i) + " 502:" + std::to_string(i) + " ");
+        CHECK(group(2, 114, 1, {114, 1}) == "501:2:5 502:2:5 " && group(5, 114, 1, {114, 0}) == "501:5:0 502:5:0 ");
+        for (int32_t i : {2, 5}) CHECK(group(i, 114, 1, {}).empty() && group(i, 114, 1, {114, 2}).empty() && group(i, 114, 1, {7, 0}).empty());
+        CHECK(group(0, 114, 0, {}).empty() && group(0, 114, 2, {}).empty() && group(0, 114, UINT32_MAX, {}).empty() && group(0, 7, 1, {}).empty());
+        post.numLightGroups = 0; CHECK(group(0, 114, 1, {}).empty());
+        data.postprocessing = nullptr; CHECK(group(0, 114, 1, {}).empty());
+        level.unitData = nullptr; CHECK(group(0, 114, 1, {}).empty());
+        unit->level = nullptr; CHECK(group(0, 114, 1, {}).empty());
+        lightUnit = nullptr;
     }
     run("instanceref", 3, {5});
 

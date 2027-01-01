@@ -100,7 +100,7 @@ class Vary(Function):
     runs=(0x5f00e0,0x6010d0,0x6011e0)
     kinds='ffi'; labels=('value','variation','random number'); results=('value',); result_kinds='f';
     allowed='3e-7 of both inputs together'
-    breaks=('return std::max(0.f, value + variation','return std::max(0.f, value + .9f * variation')
+    breaks=('std::max(0.f, value + spread(','std::max(0.f, value + .9f * spread(')
     random=0x20000000 # where the object is put, as it is made first
     globals={0x19f2660:struct.pack('<I',random)}
     @staticmethod
@@ -365,4 +365,47 @@ class EnergyUpdate(Function):
     @staticmethod
     def same(a,b,c): return close(a[0],b[0],1e-5,1e-5) and close(a[1],b[1],1e-6)
 
-ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate)
+def light_case(r,key): # time, loops, blend, speed, seconds and up to 6 keys in the order of their times
+    n=r.randint(1,6); seconds=r.choice((1.,2.,5.,r.uniform(.05,20))); speed=r.choice((1.,1.,2.,r.uniform(.1,4)))
+    at=sorted(r.choice((r.random(),r.randint(0,4)/4)) for _ in range(n)); at[0]=r.choice((0.,0.,at[0]))
+    time=r.choice((r.uniform(0,1.2),r.uniform(0,30),r.choice(at)))*seconds/speed*1000
+    keys=[x for t in at for x in [w(t)]+key(r)]
+    return [w(time),r.randint(0,1),r.choice((0,0,1,2,3)),w(speed),w(seconds),n]+keys+[0]*(6*(1+len(key(r)))-len(keys))
+def light_run(m,c,address,words_of_key,animation,playback,size): # the object holds the results, then the animation and the playback
+    n=c[5]; keys=m.new('keys',4*words_of_key*n,{0:raw(c[6:6+words_of_key*n])})
+    data=m.new('animation',12,{0:raw([c[4],n,keys])}); how=m.new('playback',0x14,{8:raw([c[3]])})
+    out=m.new('values',0x20,{animation:raw([data,how])}); m.call(address,[c[0],out,c[2],c[1]],this=m.new('cursor',8,{0:bytes(8)}),pops=16)
+    return words(m.read(out,size))
+FMOD=((0xa39370,0x33),); FMOD_GLOBALS={0xa3937a:b'\xEB\x08',0x1f03ac0:bytes(4)} # straight to fprem, past what looks for numbers that are none
+
+class LightColor(Function):
+    """void __thiscall(float time, Values*, int blend, bool loops), with the cursor as this. Values has the color, the size at +10, the animation at +14 and the playback at +18"""
+    name='LIGHT_Color'; address=0x6ECDD0; ours=13; source='game/LightAnimation.cpp'
+    runs=(0x6ecdd0,0x718210,0x71fa10,0x6eb980,0x9a2b10)+FMOD; globals=FMOD_GLOBALS; borderline=True
+    kinds='fiiffi'+'ffif'*6; labels=['time','loops','blend','speed','seconds','keys']+[a+str(i) for i in range(6) for a in('at','scale','color','brightness')]
+    results=('r','g','b','a','scale'); result_kinds='fffff'; fixed=(5,)
+    allowed='1e-5 of the largest value. Otherwise only where a change of the input in its last digits changes retail too'
+    breaks=('return one(key - 1);','return one(key);')
+    @staticmethod
+    def case(r): return light_case(r,lambda r:[w(r.choice((1.,1.,0.,r.uniform(0,3)))),r.getrandbits(32),w(r.choice((1.,r.uniform(0,4))))])
+    @staticmethod
+    def retail(m,c): return light_run(m,c,0x6ecdd0,4,0x14,0x18,20)
+    @staticmethod
+    def same(a,b,c): return all(close(x,y,1e-5,1e-5*max(f(c[i]) for k in range(c[5]) for i in(7+4*k,9+4*k))) for x,y in zip(a,b))
+
+class LightRotation(Function):
+    """void __thiscall(float time, Values*, int blend, bool loops), like the one for colors. Values has the quaternion, the animation at +10 and the playback at +14"""
+    name='LIGHT_Rotation'; address=0x6ED7B0; ours=14; source='game/LightAnimation.cpp'
+    runs=(0x6ed7b0,(0x71d660,0x129),0x479240,(0xa3836c,0x50),0x4cf1b0,(0x4cfe20,0x81),0x4ce860,0x6ecfd0,0x4cf750,0x4cf000,0x4cf140,0xa344a0,0xa404e0,0xa404fe,0x9a2b10)+FMOD+ROOT+Logarithm.runs[1:]; globals={**FMOD_GLOBALS,**ROOT_GLOBALS,**Logarithm.globals}; stubs=Logarithm.stubs; borderline=True
+    kinds='fiiffi'+'fffff'*6; labels=['time','loops','blend','speed','seconds','keys']+[a+str(i) for i in range(6) for a in('at','degrees','x','y','z')]
+    results=('x','y','z','w'); result_kinds='ffff'; fixed=(5,)
+    allowed='1e-5, and all four signs turned around, which is the same rotation. Otherwise only where a change of the input in its last digits changes retail too'
+    breaks=('* 3.14f)','* 3.1416f)')
+    @staticmethod
+    def case(r): return light_case(r,lambda r:[w(r.choice((0.,90.,180.,r.uniform(-360,360)))),*map(w,r.choice(((1.,0.,0.),(0.,0.,1.),(0.,0.,0.),*[tuple(r.gauss(0,1) for _ in range(3))]*3)))])
+    @staticmethod
+    def retail(m,c): return light_run(m,c,0x6ed7b0,5,0x10,0x14,16)
+    @staticmethod
+    def same(a,b,c): return any(all(close(x,y^sign,0,1e-5) for x,y in zip(a,b)) for sign in(0,1<<31))
+
+ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate,LightColor,LightRotation)

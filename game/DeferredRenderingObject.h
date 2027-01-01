@@ -5,6 +5,7 @@
 #include "cdcWorld/InstanceDrawable.h"
 #include "Billboard.h"
 #include "DistanceFade.h"
+#include "LightAnimation.h"
 #include "PackedVector.h"
 
 namespace cdc { class CommonMaterial; class TextureMap; }
@@ -38,7 +39,8 @@ struct DeferredRenderingExtraData {
 	uint8_t lightRatherThanCorona; // E0
 	uint8_t scaleModeE1;
 	uint8_t byteE2;
-	uint8_t gapE3[49];
+	uint8_t byteE3;
+	dtp::LightAnimations animations; // E4
 	uint32_t numBillboards; // 114
 	Billboard *billboards; // 118
 };
@@ -47,6 +49,7 @@ static_assert(sizeof(void*) != 4 || sizeof(DeferredRenderingExtraData) == 0x11C)
 static_assert(sizeof(void*) != 4 || offsetof(DeferredRenderingExtraData, texture) == 0x64);
 static_assert(sizeof(void*) != 4 || offsetof(DeferredRenderingExtraData, material) == 0xDC);
 static_assert(sizeof(void*) != 4 || offsetof(DeferredRenderingExtraData, billboards) == 0x118);
+static_assert(sizeof(void*) != 4 || offsetof(DeferredRenderingExtraData, animations) == 0xE4);
 
 struct DeferredRenderingObject {
 	static cdc::Vector getScale(DeferredRenderingExtraData const&); // of the model that is drawn
@@ -55,6 +58,8 @@ struct DeferredRenderingObject {
 		Drawable(Instance*);
 		void GetBoundingVolume(cdc::BasicCullingVolume*) override;
 		void draw(cdc::Matrix *, float) override;
+		const LightState& GetState() const { return state; }
+		void SetState(const LightState&);
 
 		static cdc::Vector calcInstanceParamRow(
 			DeferredRenderingInstanceParam param,
@@ -69,7 +74,11 @@ struct DeferredRenderingObject {
 			cdc::Vector *vec8,
 			float value9
 		);
+	private:
+		LightState state;
+		const dtp::LightColors *GetColors(const DeferredRenderingExtraData&) const;
 	};
 };
 
-void hackCalcInstanceParams(DeferredRenderingExtraData *extra, cdc::Matrix *matrix, cdc::Vector4 *instanceParams);
+// The matrix gets the rotation and size of the light. `animated` is what its animation gives now
+void hackCalcInstanceParams(DeferredRenderingExtraData *extra, cdc::Matrix *matrix, cdc::Vector4 *instanceParams, const LightColor *animated = nullptr);

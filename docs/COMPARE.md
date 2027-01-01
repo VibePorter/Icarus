@@ -24,6 +24,10 @@ Run all functions again after changing one of them.
 
 `PATROL_StopAt` (0x798020): what a person does at a node of a route. New calculations that were only read in retail go here, with their addresses.
 
+## Lights (2027-01-01)
+
+`LIGHT_Color` (0x6ECDD0) and `LIGHT_Rotation` (0x6ED7B0): 100000 inputs each for x64 and Win32, three seeds, a quarter of them also with the x87 in 24-bit mode. A mistake put into each on purpose was noticed. **One difference fixed:** retail rounds the time of a key to single precision before it uses it. Ours did not, which showed when two keys were almost at the same time. Now all are the same, apart from about 1 of 250 at the limit of rounding in the 24-bit mode. The start and offset of an animation, which the callers add, were only read.
+
 ## Energy (2027-01-01)
 
 `EnergySystem::Update` (0x65EC50, with 0x65EAF0, 0x65EBB0 and 0x65E9B0): 50000 inputs each for x64 and Win32, one seed, a quarter of them also with the x87 in 24-bit mode. **One mistake fixed:** ours ignored an amount of 0 or less, while retail still cuts the energy down to the maximum. A mistake put in on purpose was noticed. The values of the augmentations are inputs.

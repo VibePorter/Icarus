@@ -2033,7 +2033,7 @@ int spinnyCube(HWND window,
 		if (startupUnit && startupUnit->IsLoaded() && startupUnit->level->unitData) // some look far over a city
 			renderViewport.farz = std::max(f, startupUnit->level->unitData->depthData.farPlane);
 
-		gameTrackerX.seconds = gamePaused ? 0.f : bootVideoSmoke ? 1/30.f : smoke ? 1/180.f : frameSeconds; // the smoke run has to draw the same frames each time
+		gameTrackerX.Advance(gamePaused ? 0.f : bootVideoSmoke ? 1/30.f : smoke ? 1/180.f : frameSeconds); // the smoke run has to draw the same frames each time
 		CINEMATIC_SetPaused(gamePaused);
 		if (!gamePaused) { cdc::ScriptManager::s_instance->Process(gameTrackerX.seconds);
 		SCENARIO_Update();

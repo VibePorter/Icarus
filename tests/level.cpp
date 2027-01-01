@@ -157,6 +157,7 @@ static std::vector<Part> fixture() {
     p.local(NAMES, TEXT);
     p.local(NAMES + 4, TEXT + 6);
     p.local(POST + 0x11C, ACTIVE);
+    zero(p, POST + 0x134, POST + 0x144); // no lights, see lightGroups()
     p.put(POST + 0x154, 2);
     p.local(POST + 0x158, SEQUENCERS);
     p.put(SEQUENCERS + 8, 0xFFFFFF01), p.put(SEQUENCERS + 20, 0xFFFFFF00);
@@ -313,7 +314,9 @@ static void check(Level& level, const char* bytes, const char* thing, bool conve
     SAME(post, gap110, POST + 0x110);
     SAME(post, dword120, POST + 0x120);
     SAME(post, dword12C, POST + 0x12C);
-    SAME(post, unknown130, POST + 0x130);
+    SAME(post, dword130, POST + 0x130);
+    SAME(post, unknown144, POST + 0x144);
+    CHECK(!post.numLightGroups && !post.numLightAnimations);
     CHECK(post.numSequencers == 2);
     for (uint32_t i = 0; i < 2; ++i) {
         SAME(post.sequencers[i], graph, SEQUENCERS + i * 12);
@@ -498,7 +501,39 @@ static void waypoints() {
     }
 }
 
+// Groups of lights that scripts change together
+static void lightGroups() {
+    constexpr uint32_t GROUPS = BYTES, LIGHTS = GROUPS + 0x20, PARTS = LIGHTS + 0xC, ANIMATIONS = PARTS + 8, ALL = ANIMATIONS + 0x60;
+    auto fill = [&](Part& p) {
+        p.bytes.resize(ALL);
+        p.put(POST + 0x134, 2), p.local(POST + 0x138, GROUPS);
+        p.put(POST + 0x13C, 2), p.local(POST + 0x140, ANIMATIONS);
+        p.put(GROUPS + 0x10, 3), p.local(GROUPS + 0x14, LIGHTS);
+        p.put(GROUPS + 0x18, 1), p.local(GROUPS + 0x1C, PARTS);
+        for (uint32_t i = 0; i < 3; i++) p.put(LIGHTS + i * 4, 500 + i);
+        p.put(PARTS, 600), p.put(ANIMATIONS + 0x30 + 0x28, 0x4917);
+    };
+    auto change = [&](const std::function<void(Part&)>& more, bool good) {
+        edit(true, [&](Part& p) { fill(p), more(p); }, [&](Level& level, const char* bytes, const char*) {
+            const PostProcessing& post = *level.unitData->postprocessing;
+            CHECK(post.numSequencers == 2 && post.numLightGroups == (good ? 2 : 0) && post.numLightAnimations == (good ? 2 : 0));
+            if (!good) return;
+            CHECK(!post.lightGroups[0].numLights && !post.lightGroups[0].lights);
+            CHECK(post.lightGroups[1].numLights == 3 && post.lightGroups[1].lights[2] == 502 && post.lightGroups[1].numParts == 1);
+            CHECK(is(post.lightGroups[1].parts, bytes + PARTS) && post.lightAnimations[1].colors == 0x4917);
+        });
+    };
+    change([](Part&) {}, true);
+    for (uint32_t site : {POST + 0x138, POST + 0x140, GROUPS + 0x14, GROUPS + 0x1C}) {
+        change([=](Part& p) { unlink(p, site); }, false);
+        change([=](Part& p) { move(p, site, ALL - 4); }, false);
+    }
+    for (uint32_t site : {POST + 0x134, POST + 0x13C, GROUPS + 0x10, GROUPS + 0x18})
+        for (uint32_t count : {500u, 0x20000001u, UINT32_MAX}) change([=](Part& p) { p.put(site, count); }, false);
+}
+
 static void checkLayout() {
+    lightGroups();
     waypoints();
     checkCollisionSection();
     for (int i = 0; i < 2; ++i) { // unload and reload

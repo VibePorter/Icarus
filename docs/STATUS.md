@@ -36,7 +36,7 @@ In short: this is an engine you can start, choose New Game in and walk through a
 | Area | State | Notes |
 |---|---|---|
 | Level geometry, models, materials | Partly | Drawn with DX11. The city and sky behind windows are written but were not seen in the game yet ([RENDERER](RENDERER.md)). Two billboard modes are missing. Not compared with retail |
-| Lights | Partly | Deferred lights are drawn. The functions for shadow maps are empty |
+| Lights | Partly | Deferred lights are drawn, and their color, size and direction change by their data and by scripts ([RENDERER](RENDERER.md)). The functions for shadow maps are empty |
 | Post-processing, FXAA, MLAA | Partly | From the original project, not checked again here |
 | Occlusion culling | Missing | Only frustum culling |
 | Vulkan | Partly | A separate test program draws triangles. The engine cannot use it, see [RENDERER](RENDERER.md) |

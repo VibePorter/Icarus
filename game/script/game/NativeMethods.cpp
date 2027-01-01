@@ -19,6 +19,7 @@
 #include "game/BriefingUpdate.h"
 #include "game/DX3Player.h"
 #include "game/GameState.h"
+#include "game/LightAnimation.h"
 #include "game/ObjectiveManager.h"
 #include "game/SequencerUpdate.h"
 #include "game/dtp/objective.h"
@@ -320,6 +321,46 @@ static void setReverbPreset(void *value, int32_t, DataValue*, void*) {
 		SOUND_SetReverb(*preset);
 }
 
+template<LightCommand command> static void onLight(void *value, int32_t, DataValue*, void*) {
+	const uint32_t *record;
+	memcpy(&record, value, sizeof(record));
+	if (!record)
+		return;
+	dtp::LightAnimations animations;
+	memcpy(&animations, record + 1, sizeof(animations));
+	LIGHT_Do(record[0], command, &animations);
+}
+
+// From the value of a group or of an animation. Null if the unit is not loaded
+static const dtp::UnitData::PostProcessing *lightsOf(const void *value, uint32_t& index) {
+	if (!value)
+		return nullptr;
+	uint32_t id;
+	memcpy(&id, value, 4);
+	memcpy(&index, static_cast<const char*>(value) + 4 * slotScale, 4);
+	const StreamUnit *unit = STREAM_GetStreamUnitWithID(int32_t(id));
+	return unit && unit->IsLoaded() && unit->level->unitData ? unit->level->unitData->postprocessing : nullptr;
+}
+
+template<LightCommand command> static void onLightGroup(void *value, int32_t numArgs, DataValue *args, void*) {
+	uint32_t index = 0;
+	const auto *lights = lightsOf(value, index);
+	if (!lights || index >= lights->numLightGroups)
+		return;
+	const auto& group = lights->lightGroups[index];
+	const dtp::LightAnimations *animations = nullptr;
+	if constexpr (command == LightCommand::ReplaceColor || command == LightCommand::ReplaceRotation) {
+		lights = numArgs > 0 ? lightsOf(args[0].nativeValue, index) : nullptr;
+		if (!lights || index >= lights->numLightAnimations)
+			return;
+		animations = lights->lightAnimations + index;
+	}
+	for (uint32_t i = 0; i < group.numLights; i++)
+		LIGHT_Do(group.lights[i], command, animations);
+	if (group.numParts)
+		reportSkipped<"lights of a group that belong to other objects">();
+}
+
 static void requestCheckpoint(void*, int32_t, DataValue*, void*) { GAME_RequestCheckpoint(); }
 
 std::vector<NativeMethod> GetGameMethods() {
@@ -427,9 +468,19 @@ std::vector<NativeMethod> GetPlayerMethods() {
 		{"reverb", 1, setReverb}, // 0x4DF530
 		{"reverbpreset", 1, setReverbPreset}, // 0x4DF540
 		{"globalparams", 0, skipped<"a change of the global render parameters">},
-		{"deferredobjgroup", 2, skipped<"an animation of a group of lights">},
-		{"deferredlight", 2, skipped<"a change of a deferred light">},
-		{"light", 1, skipped<"switching a light">},
+		{"deferredlight", 0, onLight<LightCommand::StartColor>}, // 0x7CCA10
+		{"deferredlight", 1, onLight<LightCommand::StopColor>}, // 0x7CCA40
+		{"deferredlight", 2, onLight<LightCommand::ReplaceColor>}, // 0x7CCA60
+		{"deferredlight", 3, onLight<LightCommand::StartRotation>}, // 0x7CCAA0
+		{"deferredlight", 4, onLight<LightCommand::StopRotation>}, // 0x7CCAD0
+		{"deferredlight", 5, onLight<LightCommand::ReplaceRotation>}, // 0x7CCAF0
+		{"deferredobjgroup", 0, onLightGroup<LightCommand::StartColor>}, // 0x7CCC00
+		{"deferredobjgroup", 1, onLightGroup<LightCommand::StopColor>}, // 0x7CCCA0
+		{"deferredobjgroup", 2, onLightGroup<LightCommand::ReplaceColor>}, // 0x7CCD40
+		{"deferredobjgroup", 3, onLightGroup<LightCommand::StartRotation>}, // 0x7CCE10
+		{"deferredobjgroup", 4, onLightGroup<LightCommand::StopRotation>}, // 0x7CCEB0
+		{"deferredobjgroup", 5, onLightGroup<LightCommand::ReplaceRotation>}, // 0x7CCF50
+		{"light", 1, skipped<"switching a light">}, // 0x4D9BB0, of the tables in the ADMD, which we do not draw
 		{"sequencergraph", 0, sequencerEquals},
 		{"sequencergraph", 1, onSequencer<SEQUENCER_Start>},
 		{"sequencergraph", 2, onSequencer<SEQUENCER_Stop>},

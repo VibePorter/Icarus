@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstring>
 #include "CinematicStream.h"
+#include "cdcMath/QuatInlines.h"
 
 using cdc::Matrix;
 
@@ -72,26 +73,6 @@ void Quaternion(const float *euler, float *q) { // 0x4CE6A0, about x first, then
 	q[1] = cx*sy*cz + sx*cy*sz;
 	q[2] = cx*cy*sz - sx*sy*cz;
 	q[3] = cx*cy*cz + sx*sy*sz;
-}
-
-void Slerp(const float *a, const float *b, float t, float *q) { // 0x4CF750
-	float dot = a[0]*b[0] + a[1]*b[1] + a[2]*b[2] + a[3]*b[3];
-	const float sign = dot < 0 ? -1.f : 1.f; // the short way
-	dot *= sign;
-	float from = 1 - t, to = t;
-	if (dot < 0.9999f) {
-		const float angle = std::acos(dot), sine = std::sin(angle);
-		from = std::sin(from * angle) / sine;
-		to = std::sin(to * angle) / sine;
-	}
-	float length = 0;
-	for (int i = 0; i < 4; i++) {
-		q[i] = a[i] * from + b[i] * sign * to;
-		length += q[i] * q[i];
-	}
-	length = std::sqrt(length);
-	for (int i = 0; i < 4; i++)
-		q[i] /= length;
 }
 
 // Channels from the first one of an anchor or a camera
@@ -309,7 +290,7 @@ Matrix CinematicStream::Local(uint32_t first, float fraction, float *scale) cons
 	}
 	Quaternion(euler[0], ends[0]);
 	Quaternion(euler[1], ends[1]);
-	Slerp(ends[0], ends[1], fraction, q);
+	cdc::Slerp(ends[0], ends[1], fraction, q);
 	return Transform(q, scale, position);
 }
 

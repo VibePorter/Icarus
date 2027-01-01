@@ -30,6 +30,8 @@ struct CameraShake;
 struct HitEffects;
 struct HitEffect;
 struct ParticleKinds;
+struct LightColors;
+struct LightRotations;
 }
 
 namespace cdc {
@@ -67,6 +69,8 @@ std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::CameraSha
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::HitEffects*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::HitEffect*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::ParticleKinds*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::LightColors*);
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::LightRotations*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, NativeSmartInit*); // of a game variable
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, DeferredRenderingExtraData*); // of an effect, in IntroExtraDataConvert.cpp
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, NativeAction*);

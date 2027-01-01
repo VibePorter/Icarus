@@ -23,6 +23,7 @@ target_sources(dxhr PRIVATE
 	GlobalParamManager.cpp
 	Impulse.cpp
 	LensFlareAndCoronaID.cpp
+	LightAnimation.cpp
 	LogicInput.cpp
 	PlayerControls.cpp
 	PlayerState.cpp

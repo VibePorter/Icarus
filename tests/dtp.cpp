@@ -10,6 +10,7 @@
 #include "cdcWorld/Scenario.h"
 #include "cdc/dtp/objectproperties/intermediatemesh.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
+#include "game/LightAnimation.h"
 #include "game/LogicInput.h"
 #include "game/PlayerControls.h"
 #include "game/dtp/playercontrols.h"
@@ -188,7 +189,13 @@ static std::vector<Part> fixture() {
     particles.byId(second + 0x21C, 0, 10);
     particles.put(second + 0x228, 0x01040104);
     particles.put(0x20 + 2 * 0x244 + 8, 0x41C80000); // 25
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book, sender, video, tutorial, settings, weapon, shake, effects, effect, particles};
+    Part colors{7, 36, std::vector<char>(0xC + 2 * 0x10)};
+    colors.put(0, 0x40000000), colors.put(4, 2), colors.local(8, 0xC);
+    colors.put(0x1C, 0x3F800000), colors.put(0x20, 0x40400000), colors.put(0x24, 0xFF);
+    Part rotations{7, 37, std::vector<char>(0xC + 2 * 0x14)};
+    rotations.put(0, 0x40A00000), rotations.put(4, 2), rotations.local(8, 0xC);
+    rotations.put(0x20 + 4, 0x43340000), rotations.put(0x20 + 0x10, 0x3F800000);
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book, sender, video, tutorial, settings, weapon, shake, effects, effect, particles, colors, rotations};
 }
 
 // Input maps and the movies of HUD groups
@@ -247,6 +254,10 @@ int main() {
         CHECK(settings && settings->chanceNear == 40 && settings->nearDistance == 100 && !settings->threatFull.count && settings->disturbancePartly.count == 2);
         CHECK(settings->numIgnoredNoises == 2 && settings->ignoredNoises[0] == 11 && settings->ignoredNoises[1] == 18);
         CHECK(settings->disturbancePartly.points[0].seconds == .5f && settings->disturbancePartly.points[1].metres == 10 && settings->threatPartly.points[0].seconds == 2);
+        auto *colors = getDtp<dtp::LightColors>(36);
+        CHECK(colors && colors->seconds == 2 && colors->numKeys == 2 && colors->keys[1].time == 1 && colors->keys[1].scale == 3 && colors->keys[1].color.bytes == 0xFF);
+        auto *rotations = getDtp<dtp::LightRotations>(37);
+        CHECK(rotations && rotations->seconds == 5 && rotations->numKeys == 2 && rotations->keys[1].degrees == 180 && rotations->keys[1].axis[2] == 1);
         auto *shake = getDtp<dtp::CameraShake>(31);
         CHECK(shake && shake->kind == 1 && shake->forward.amplitude == 10 && shake->seconds == 1 && shake->keepsOld == 1);
         auto *effects = getDtp<dtp::HitEffects>(32);

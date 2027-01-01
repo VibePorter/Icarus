@@ -58,7 +58,7 @@ bool deferred(const SectionRecord& record, uintptr_t address, NativeIntroExtraDa
 		return false;
 	COPY_WORDS(DeferredRenderingExtraData, gap0, plainVectors, 0x00, 0x64);
 	COPY_WORDS(DeferredRenderingExtraData, gap74, byteD8, 0x74, 0xD9);
-	COPY_WORDS(DeferredRenderingExtraData, lightRatherThanCorona, gapE3, 0xE0, 0x114);
+	COPY_WORDS(DeferredRenderingExtraData, lightRatherThanCorona, animations, 0xE0, 0x114);
 	out.numBillboards = block.raw(0x114);
 	if (!billboards(record, block, 0x118, out.numBillboards, native.billboards) ||
 		!textures(block, 0x64, out.texture) || !runtimeObject(block, 0xDC, out.material))
