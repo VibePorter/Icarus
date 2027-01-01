@@ -39,6 +39,27 @@ struct SoundPlex {
 		uint32_t m_counter; // 10
 	};
 
+	struct Selector { // one of several sounds, by what the condition asks for. It is followed by the choices
+		struct Choice {
+			uint32_t m_sound; // id
+			const uint16_t *m_condition; // a surface, for materials
+			uint32_t dword8;
+		};
+
+		uint32_t dword0;
+		uint32_t dword4;
+		uint32_t m_default; // 8, id
+		uint32_t m_numChoices; // C
+
+		const Choice *Choices() const { return reinterpret_cast<const Choice*>(this + 1); }
+		uint32_t Find(uint16_t value) const {
+			for (uint32_t i = 0; i < m_numChoices; i++)
+				if (*Choices()[i].m_condition == value)
+					return Choices()[i].m_sound;
+			return m_default;
+		}
+	};
+
 	struct Stream { // compare with dtp::Multiplex
 		const char *m_streamName;
 		int8_t byte4; // TODO
@@ -61,6 +82,6 @@ struct SoundPlex {
 };
 
 static_assert(sizeof(void*) != 4 || (sizeof(SoundPlex) == 8 &&
-	sizeof(SoundPlex::ChoiceList) == 0x14 && sizeof(SoundPlex::Stream) == 0x14));
+	sizeof(SoundPlex::Selector) == 0x10 && sizeof(SoundPlex::Selector::Choice) == 0xC && sizeof(SoundPlex::ChoiceList) == 0x14 && sizeof(SoundPlex::Stream) == 0x14));
 
 }

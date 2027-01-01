@@ -81,6 +81,13 @@ void loadDatabases() {
 		tutorialPath, nullptr, nullptr, nullptr,
 		&tutorialDatabase, nullptr, nullptr, 0, cdc::FileRequest::NORMAL);
 
+	// The settings of weapons. The objects in the hands refer to them, so they come first
+	char weaponPath[256];
+	GameShell::LOAD_ObjectFileName(weaponPath, "primaryweaponsettings_database");
+	ResolveObject::create(
+		weaponPath, nullptr, nullptr, nullptr,
+		nullptr, nullptr, nullptr, 0, cdc::FileRequest::NORMAL);
+
 	// Settings that the data of people refers to, so it has to be there before them (0x81E9F2)
 	char behaviorPath[256];
 	GameShell::LOAD_ObjectFileName(behaviorPath, "behaviorarchetype_database");
@@ -132,8 +139,10 @@ void unloadDatabases() {
 	releaseObject(objectIdByName("GlobalDatabase"));
 	releaseObject(objectIdByName("GlobalSmartScripts"));
 
-	// auto *primaryweaponsettings_database_ro = ResolveObject::find("primaryweaponsettings_database");
-	// Resolve::Release(primaryweaponsettings_database_ro);
+	char weaponPath[256];
+	GameShell::LOAD_ObjectFileName(weaponPath, "primaryweaponsettings_database");
+	auto *primaryweaponsettings_database_ro = ResolveObject::find(weaponPath);
+	Resolve::Release(primaryweaponsettings_database_ro);
 
 	char logicActionResourcePath[256];
 	char tutorialPath[256];

@@ -1,0 +1,193 @@
+# Weapons
+
+## Together with keypads and newspapers (2026-12-31)
+
+This work was written on the branch of the macOS build and then moved to `native-resources`. While the camera is at a keypad the arms are not drawn, and the pistol does not shoot while a keypad or a newspaper is used. Neither was tried in the game. The automatic run now gives the control back to the player, as the opening of Sarif HQ takes it.
+
+Outside of Windows the game gets no mouse buttons yet, so nobody can shoot there. The change for that belongs to the macOS build.
+
+Checked on macOS, merged with the macOS build and that change: 43 of 45 tests pass, the other two were not built. `ICARUS_WEAPON_SMOKE=1` passed in `det_sarifhq_rail_tutorial` and `det_city_sarif`, and so did the six menu modes. The first level looks the same with and without the weapons, by checksum. For this, a missing file (`base_computer.drm`) must not stop the game, as it does outside of Windows.
+
+Not run: Windows, Linux and 32-bit builds. The sections below tell what was checked before the move.
+
+## Bullets make sounds, smoke and sparks where they hit (2026-12-31)
+
+A hit makes a sound, smoke, sparks, splinters or blood, by the surface. `game/Weapon/HitParticles.cpp` moves the particles and knows only numbers. `HitParticlesDraw.cpp` draws them with the materials of the game, there are no new shaders. The layouts are in `game/dtp/hiteffect.h`.
+
+From the installed files, all in `fx_bullet_hit_master.drm`:
+
+* **Sound**: `spg_material.snd` (data 88042) chooses one of eight sounds by the surface. Such sounds are now converted for 64-bit builds. The eight are not in this file, they come with a level, and not all levels have all of them. A missing one is reported and not replaced.
+* **Effect**: a `.datfxi` (88064) goes from the surface to one of 15 effects, and each lists some of the 53 kinds of particles in a `.datdfx` (88046).
+
+From the code of retail (0x597520 reads a kind, 0x5933F0 makes the particles):
+
+* Lengths and times are for frames of 1/30 s. The code runs 60 times a second and halves speeds, quarters accelerations and doubles lives.
+* Number, life, place, speed, random parts, gravity, spin, and the times of the keys for sizes and colors. Gravity is down in the world, all else is along the wall.
+* A kind makes all its particles at once, or some per frame for a while (electrical devices).
+
+Assumed:
+
+* The flags for how a particle faces: to the camera, flat on the wall, or along its path. The files and pictures fit: jets point up, away from the middle of the picture.
+* The size is that of a whole side, and stretching is only along the path. Between keys all changes are even.
+* The list at +0x208 slows particles down over their life. Smoke that shoots out and stands still fits it.
+* People give the sound and the effect of surface 17, flesh, whatever they wear.
+* The effect belongs to the pistol. Retail finds it through the weapon.
+
+Missing:
+
+* Surface 0 has a sound but no effect in the file. What retail shows there is not known, here it is nothing.
+* Circling around an axis, which two kinds of dust do. Lights and decals of effects, if there are any.
+* Particles do not hit anything, and stay where the object was if it moves.
+* The muzzle flash still has its numbers as constants, though its file has the same layout.
+* The sounds were only seen to start, without a loudspeaker. Nothing was compared with retail side by side.
+
+### Checks
+
+Tests: `weapon` has the particles, `dtp` their files, `sound` the choice between sounds. On macOS, in a copy as below, 41 of 43 tests pass, the other two were not built.
+
+In the game, on macOS: `ICARUS_WEAPON_SMOKE=1` also fails if a material of a particle is missing. It passed in `det_sarifhq_rail_tutorial` and `det_city_sarif`. Its first stage now takes only walls that are wider than the spread, a shot had missed a thin tree. In temporary runs shots at the level were shown as each of 14 surfaces, and pictures of these and of hits on two people were looked at. The six menu modes passed, and the run of the first level, with the same checksum as before.
+
+Not run: Windows, Linux and 32-bit builds.
+
+## Shots push the camera and leave marks (2026-12-31)
+
+`game/Weapon/CameraShakes.cpp` moves the picture after a shot, `game/Weapon/BulletMarks.cpp` keeps up to 128 marks in the level. Both know only numbers. `BulletMarksDraw.cpp` draws the marks with the materials of the game, there are no new shaders.
+
+From the installed files and the code of retail:
+
+* **Push**: `wfx_smallarm_light.camshake` (data 7643). It holds seven curves of 128 samples over 1 s. For the pistol only one is not flat: forward, 10 cm at most. The curves are read as at 0x7719F0 and 0x771A60, in centimeters, along the axes of the camera. Shots that overlap add up. Where the player aims does not change.
+* **Kind of mark**: a table in the settings of the weapon (+0x6A0) goes from the surface to a picture and a size. The surface is a byte of the collision face (0x761DDE). Surfaces that are not in the table get the entry of surface 0 (0x772960), and some get no mark.
+* **Pictures**: a list of materials in GlobalLoading (+0x8).
+* **Size and turn** are random, the size from half to the whole.
+* **Copy of the picture**: these materials take the color of the wall from what is drawn so far. The pass for them ("Predator") now makes that copy as 0x5453F0 does. Before, they were black. All other materials of that pass get it too.
+
+Assumed:
+
+* The push lasts as long as its file says. The script of the effect could give another time.
+* The arms stay where they are while the camera moves, so the pistol comes closer to the eyes.
+
+Missing:
+
+* A mark is a flat square where the bullet hit the collision geometry. Retail cuts it out of the faces that are drawn. So a mark can stick out over an edge, and hangs in the air where the collision is larger than what is seen. This was seen at a tree and in front of a street in `det_city_sarif`.
+* Marks on objects and people. They have a table of their own (+0x6A8).
+* Of the shakes: turning, waves, random strength, fading in and with the distance, repeating. A shake that needs one of these is not started.
+* Nothing was compared with retail side by side.
+
+### Checks
+
+Tests: `weapon` has the pushes and the marks, `dtp` and `globals` their data. On macOS, in a copy as below, 41 of 43 tests pass, the other two were not built.
+
+In the game, on macOS: `ICARUS_WEAPON_SMOKE=1` also fails if the picture of a mark is missing. It passed in `det_sarifhq_rail_tutorial` and `det_city_sarif`. In a temporary run three shots were fired at each of ten surfaces in `det_city_sarif`, and pictures of the marks and of the push were looked at. The six menu modes passed, and the run of the first level, with the same checksum as before.
+
+Not run: Windows, Linux and 32-bit builds.
+
+## The arms move while walking, and shots flash (2026-12-31)
+
+`game/Weapon/ArmsMovement.cpp` mixes the poses for standing, walking, running, sprinting, being in the air and landing. It knows only speeds and times. `game/Weapon/MuzzleFlash.cpp` draws the flash. Both use what the game has, there are no new shaders.
+
+From the installed files:
+
+* **Poses** are complete animations of `weapon_pistol_equip`: walking 60 (1.33 s), running 58 (0.67 s), sprinting 61 (0.53 s), in the air 63, landing 62 (0.4 s). The movement of shooting, reloading and so on is added to them. The eyes bob in them, and stay at the camera here, so the arms bob instead.
+* **Light** of the flash: `fx_pistol_muzzle_a_light_a` (data 7631), with its color and radius, for the 0.1 s that `muzzle_firstperson` gives. It is read like a light of a level.
+* **Particles**: materials 7351, 7659 and 7658 of `fx_pistol_muzzle_a` (data 7663). It has a block of 0x244 bytes for each kind.
+
+Assumed:
+
+* Walking belongs to the speed of a crouched player and running to the normal one, and in between they are mixed. Poses change with a time constant of 0.15 s. Less than 0.2 s in the air counts as a step.
+* The arms do not sprint while the hands shoot, reload, draw or holster.
+* The meaning of the numbers of the particles: size, first color, 2 x 2 pictures, and a life of 3 frames of 1/30 s. They fit each other and the light, but the code of retail was not read. The numbers are constants here.
+* Each particle is one square that faces the camera, turned differently for each shot, and fades to black.
+* The flash is at the end of the barrel as measured on the model, as the pistol has no marker.
+
+Missing:
+
+* Smoke, the displaced flame and one particle without a material. There is no particle system.
+* The poses for crouching, which hold the right hand at the same place, and for jumping off.
+* The first picture of the very first flash is not drawn, probably because its textures are created then.
+* Neither the flash nor the movement was compared with retail side by side.
+
+### Checks
+
+Tests: `weapon` has the mixing of the poses, `intro_layout` the light of an effect. On macOS, in a copy as below, 41 of 43 tests pass, the other two were not built.
+
+In the game, on macOS: `ICARUS_WEAPON_SMOKE=1` also fails if a part of the flash is missing. It passed in `det_sarifhq_rail_tutorial` and `det_city_sarif`. Pictures of all poses and of three shots in `det_city_sarif` were looked at. In a temporary run the player walked, sprinted and jumped by the code of the game, and the poses followed. The six menu modes and the run of the first level passed.
+
+Not run: Windows, Linux and 32-bit builds.
+
+## The arms and the pistol are seen (2026-12-31)
+
+The arms of the player hold the pistol in front of the camera. It is taken out, shoots, reloads and is put away with the animations of the game. `game/Weapon/WeaponMotion.cpp` decides which movement is shown and knows only times. `game/Weapon/WeaponModel.cpp` makes the poses and draws. `cdcAnim/PoseMatrices.cpp` turns a pose into matrices without an instance. The instance of the player stays hidden.
+
+From the installed files:
+
+* **Arms** are in the model of the player. Its parts have a number (PrimGroup +0x20): 1 is the arms as the player sees them, 2 the body as others do.
+* **Pistol**: `weapon_pistol_equip`. Part 0 is the plain pistol. The others are upgrades, silencer, laser and cartridge, and are left out.
+* **Animations** are those of this object, 297 of them, made for the bones of the player. Number 86 is the only complete pose for standing. Drawing (89), shooting (91), putting away (93), resting (94) and reloading (95) only hold movement, which is added to it. The pistol has its own for each: 1 to 4, 260 for a slide that stays back, and 296 for reloading while there are rounds left.
+* **Hand**: the pose places the pistol where bone 149 of the player is, to a thousandth of a unit.
+* **Eyes** are bone 92, at a height of 521.5. The poses for looking straight up and down (874 and 877) turn the pistol around that point.
+* **Adding** movement as the sum of the stored rotations, as AnimAdditiveNode does, fits these two poses best: the hands are at most 26 units from a plain turn around the eyes, with the two other orders 61 to 103.
+
+Assumed:
+
+* The arms are fixed to the camera. Retail has poses for looking up and down, and probably blends them.
+* The arms are drawn with the field of view of the level.
+* It cannot shoot until the animation of drawing has ended, 1.0 s.
+
+Missing:
+
+* Cartridges, magazine on the floor, iron sights and cover.
+* Close to a wall the pistol may go into it.
+* The ends of two rods of the slide stay behind the pistol while it is back. The animation moves them that far, but this was not compared with retail.
+
+### Checks
+
+Tests: `weapon` has the movements and the matrices now. On macOS, in a copy without the stop for other systems and with stand-ins for functions of Windows, 41 of 43 tests pass. `archive` and `archive_loader` need more of Windows and were not built.
+
+In the game, on macOS: `ICARUS_WEAPON_SMOKE=1` also fails if the arms are not drawn. It passed in `det_sarifhq_rail_tutorial` and `det_city_sarif`. Pictures of drawing, shooting, reloading and putting away in `det_city_sarif` were looked at. The menu modes `newgame`, `back`, `exit`, `pause`, `pause-mouse` and `objectives` and the run of the first level passed.
+
+Not run: Windows, Linux and 32-bit builds, and other models of the player than that of these levels.
+
+## The player can shoot a pistol (2026-12-31)
+
+The left button of the mouse fires, R reloads, H draws and holsters. `game/Weapon/Weapon.cpp` has the rules and knows only numbers. `game/Weapon/WeaponUpdate.cpp` connects them to the level, the items and the sounds. `game/Actor/BodyParts.cpp` says where it hurts more. Addresses are of the retail executable.
+
+From retail:
+
+* **Settings** are in `primaryweaponsettings_database.drm`, which is now loaded with the other databases, and read as `dtp::WeaponSettings` (`game/dtp/weaponsettings.h`). The pistol (data 7811) has 10 rounds, 0.4 s between shots, 12 damage of type 1 and a range of 40 m. Damage does not fall off.
+* **Rounds** come from pickup 1532, the pistol is pickup 1531. A new weapon is full (0x74D150) unless the level says how many rounds are in it. When it is empty it reloads by itself (settings 0x18).
+* **Reloading** takes 1.8 s, the length of `wpn_reload`. Its effects give the sounds and their frames.
+* **Spread** (0x74D450, 0x74F0C0, 0x7522C0, 0x761AA0) grows from 1 to 8 percent of the picture with each shot and comes back. A bullet falls into one of seven rings, mostly the inner ones.
+* **Parts of the body** (0x6661A0): the object of a person lists the segments of each part (base data 0xA0). The global data (0x49C) has a factor for each part, 2.5 for the head and 1 for the others. The person's own (tune data 0x4DC) are added: 5 more for the head of civilians, 100 for that of guards. Headgear can replace the factor of the head.
+* Resistances and difficulty apply as for all damage ([HEALTH](HEALTH.md)).
+
+Assumed:
+
+* The new rounds are in the weapon when the animation ends. Retail may add them earlier.
+* Spread is measured from the middle to the upper edge of the picture.
+* Part 3 is the head for headgear. Retail looks it up in a table that was not followed.
+* A shot stops at the first thing that also stops a look, so glass and thin walls may differ.
+* The sound of the empty trigger is that of the revolver, which the files of the pistol name.
+* The ids of the data are constants. Retail finds them through the item.
+
+Not from retail:
+
+* The number of rounds in the lower right corner and four lines around the reticle, which show the spread.
+* A level that is loaded directly with `--scene` gives the player a pistol and 40 rounds if its spawn point has none. New Game does not: the first level begins without a pistol.
+* The console says what each shot hits.
+
+Missing:
+
+* Recoil of the view, bullet holes, blood, pushing bodies.
+* All other weapons, upgrades, the silencer, iron sights, and spread from walking and crouching.
+* Nobody hears or notices a shot, and nobody shoots back. People keep standing until they fall.
+* Sounds have no place in the world, and a sound that is not loaded yet is left out.
+
+### Checks
+
+Tests: `weapon` (rounds, reloading, spread, parts of the body, reading and malformed objects), and more in `dtp_layout` and `global_layout`. On macOS, in a copy without the stop for other systems than Windows: 37 of 43 tests pass and the other six need `windows.h`. `global_layout`, `object_construct` and `level_layout` pass too with stand-ins for four functions of Windows. The archive and queue tests were not run.
+
+In the game, on macOS: `ICARUS_WEAPON_SMOKE=1 ./dxhr --scene det_sarifhq_rail_tutorial` looks for people and presses the button of the mouse through SDL events. A wall stopped the shot at somebody behind it. One person died of a shot at the body (factor 1), another of one at the head (factor 7.5). Then the pistol was emptied into the floor with four reloads. With `ICARUS_SCENE_CAPTURE` it also saves pictures. The level is black there, because its opening story fades out; `det_city_sarif` shows the people, the reticle and the rounds.
+
+It was also tried by hand in `det_city_sarif` on macOS and found to work.
+
+Not run: Windows, Linux and 32-bit builds.

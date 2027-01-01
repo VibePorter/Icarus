@@ -76,6 +76,46 @@ bool readHealth(const SectionRecord& record, uintptr_t base, uintptr_t tuneData,
 	return true;
 }
 
+bool readBodyParts(const SectionRecord& record, uintptr_t base, uintptr_t tuneData, BodyParts& out) { // 0x6661A0
+	out = {};
+	SharedBlock head, tune, object, parts, ranges, factors;
+	if (!head.open(record, tuneData, 1, 8) || (head.raw(4) & 0xFFFF) != 0xB00B || head.raw(0) >> 16 != 0x53)
+		return true;
+	constexpr uint32_t limit = 256; // people have 16 parts
+	uintptr_t partsAt, factorsAt;
+	if (!tune.open(record, tuneData, 1, 0x4F4) || !object.open(record, base, 1, 0xA8) ||
+		!object.follow(0xA4, partsAt) || !tune.follow(0x4E0, factorsAt))
+		return false;
+	BodyParts data;
+	const uint32_t numParts = object.raw(0xA0), numFactors = tune.raw(0x4DC);
+	if (numParts > limit || numFactors > limit || (numParts && !parts.open(record, partsAt, numParts, 0xC)) ||
+		(numFactors && !factors.open(record, factorsAt, numFactors, sizeof(BodyPartFactor))))
+		return false;
+	for (uint32_t i = 0; i < numParts; i++) {
+		const uint32_t numRanges = parts.raw(i * 0xC + 4);
+		uintptr_t rangesAt;
+		if (numRanges > limit || !parts.follow(i * 0xC + 8, rangesAt) || (numRanges && !ranges.open(record, rangesAt, numRanges, 8)))
+			return false;
+		for (uint32_t j = 0; j < numRanges; j++) {
+			const uint32_t segments = ranges.raw(j * 8 + 4);
+			data.ranges.push_back({uint16_t(parts.raw(i * 0xC)), int16_t(segments), int16_t(segments >> 16)});
+		}
+	}
+	auto real = [](const SharedBlock& block, uint32_t offset) {
+		float value;
+		std::memcpy(&value, block.start + offset, 4);
+		return value;
+	};
+	for (uint32_t i = 0; i < numFactors; i++)
+		data.factors.push_back({uint16_t(factors.raw(i * 8)), 0, real(factors, i * 8 + 4)});
+	// TODO: a person who wears the look of another object (family 5D) has the headgear of that. 0x656630
+	data.headgear = uint8_t(tune.raw(0x5C));
+	data.headgear4 = {tune.raw(0x4E4) != 0, real(tune, 0x4E8)};
+	data.headgear2 = {tune.raw(0x4EC) != 0, real(tune, 0x4F0)};
+	out = std::move(data);
+	return true;
+}
+
 namespace {
 
 struct BarkReader {

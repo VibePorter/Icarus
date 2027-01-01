@@ -1,6 +1,9 @@
 #include "render.h"
 #include "cdcFile/FileHelpers.h"
 #include "cdcResource/DTPTypes.h"
+#include "game/dtp/camerashake.h"
+#include "game/dtp/hiteffect.h"
+#include "game/dtp/weaponsettings.h"
 #include "cdcScript/NativeInit.h"
 #include "cdcResource/GenericSection.h"
 #include "cdcWorld/Scenario.h"
@@ -129,7 +132,47 @@ static std::vector<Part> fixture() {
     std::memcpy(&video.bytes[0xA0], "add\0E", 6);
     Part tutorial{7, 20, std::vector<char>(0xC)};
     tutorial.put(0, 96), tutorial.put(4, 19);
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book, sender, video, tutorial};
+    Part weapon{7, 30, std::vector<char>(0x700)};
+    weapon.put(0x18, 3);
+    weapon.put(0x1C, 10);
+    weapon.put(0x11C, 0x41000000); // 8
+    weapon.local(0x3D0, 0x6F0); // not used
+    weapon.put(0x504, 0x3F000000); // 0.5
+    weapon.put(0x568, 1);
+    weapon.put(0x580, 0x41400000); // 12
+    weapon.put(0x6A0, 2);
+    weapon.local(0x6A4, 0x6C0);
+    weapon.put(0x6C0, 7);
+    weapon.put(0x6C4, 6);
+    weapon.put(0x6D4, uint32_t(-1));
+    weapon.put(0x6DC, 0x41A00000); // 20
+    Part shake{7, 31, std::vector<char>(0x488)};
+    shake.put(0, 1);
+    shake.put(0x134 + 0x80, 0x41200000); // 10
+    shake.put(0x42C, 0x3F800000); // 1
+    shake.put(0x484, 1);
+    Part effects{7, 32, std::vector<char>(0x24)};
+    effects.put(0x10, 0x2071);
+    effects.put(0x1C, 33);
+    effects.put(0x20, 0xFFFF);
+    Part effect{7, 33, std::vector<char>(0x24)};
+    effect.put(0, 34);
+    effect.local(4, 0x10);
+    effect.put(0x10, 0x2001);
+    effect.put(0x18, 1 << 16 | 3);
+    effect.put(0x20, 0xFFFF);
+    Part particles{7, 34, std::vector<char>(0x20 + 2 * 0x244 + 0x10)};
+    particles.local(8, 0x20);
+    particles.put(0xC, 2);
+    const uint32_t second = 0x20 + 0x244;
+    particles.put(second + 0x162, 100 << 16 | 25);
+    particles.put(second + 0xB8, 12);
+    particles.local(second + 0x208, 0x20 + 2 * 0x244);
+    particles.put(second + 0x20C, 2);
+    particles.byId(second + 0x21C, 0, 10);
+    particles.put(second + 0x228, 0x01040104);
+    particles.put(0x20 + 2 * 0x244 + 8, 0x41C80000); // 25
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book, sender, video, tutorial, weapon, shake, effects, effect, particles};
 }
 
 int main() {
@@ -152,6 +195,20 @@ int main() {
         load(later, parts);
         auto *logic = getDtp<LogicInputBlob>(1);
         CHECK(logic && !std::strcmp(logic->name, "fixture"));
+        auto *weapon = getDtp<dtp::WeaponSettings>(30);
+        CHECK(weapon && weapon->flags == 3 && weapon->magazine == 10 && weapon->spreadMax == 8 && weapon->interval == .5f && weapon->damageType == 1 && weapon->damage == 12);
+        CHECK(weapon->numMarks == 2 && weapon->marks[0].surface == 7 && weapon->marks[0].picture == 6 && weapon->marks[1].picture == -1 && weapon->marks[1].size == 20);
+        auto *shake = getDtp<dtp::CameraShake>(31);
+        CHECK(shake && shake->kind == 1 && shake->forward.amplitude == 10 && shake->seconds == 1 && shake->keepsOld == 1);
+        auto *effects = getDtp<dtp::HitEffects>(32);
+        CHECK(effects && effects->choices[0].Surface() == 7 && effects->choices[0].effect == 33 && effects->choices[1].bits == dtp::HitEffects::end);
+        auto *effect = getDtp<dtp::HitEffect>(33);
+        CHECK(effect && effect->parts[0].type == dtp::HitEffect::Particles && effect->parts[0].index == 1 && effect->parts[1].bits == dtp::HitEffects::end);
+        auto *particles = getDtp<dtp::ParticleKinds>(34);
+        CHECK(particles && particles->numKinds == 2 && !particles->kinds[0].material && !(particles->kinds[0].numSpeeds & 15));
+        const auto& kind = particles->kinds[1];
+        CHECK(kind.material == first.get(9)->wrapped() && kind.life == 12 && kind.colorTimes[0] == 25 && kind.colorTimes[1] == 100);
+        CHECK(kind.numSpeeds == 2 && kind.speeds[1].percent == 25 && kind.columns == 4 && kind.rows == 1 && kind.tiles == 4 && kind.firstTile == 1);
         CHECK(logic->mainNode.asGateNode()->nodes[0].asIndirectNode()->dtpIndex == 710);
         auto *pickup = getDtp<dtp::Pickup>(2);
         CHECK(pickup && !std::strcmp(pickup->scaleformPath4, logic->name) && !pickup->scaleformPathC);

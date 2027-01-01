@@ -14,6 +14,7 @@ target_sources(dxhr PRIVATE
 	AnimPipelineNode.cpp
 	FaceFx.cpp
 	AnimPose.cpp
+	PoseMatrices.cpp
 	AnimPoseNode.cpp
 	AnimNodes/AnimAdditiveNode.cpp
 	AnimNodes/AnimFaceFxNode.cpp

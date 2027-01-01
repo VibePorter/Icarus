@@ -39,12 +39,17 @@ std::unique_ptr<NativeGlobalDatabase> convertGlobalDatabase(const SectionRecord&
 	out.numBarksEvents = block.raw(0x1DC);
 	COPY_WORDS(GlobalDatabase, pad1e4, lookAtGains, 0x1E4, 0x274);
 	out.numLookAtTunings = block.raw(0x274);
-	COPY_WORDS(GlobalDatabase, lookAtPlayerNear, globalParamInit, 0x27C, 0x5B0);
-	uintptr_t tunings;
+	COPY_WORDS(GlobalDatabase, lookAtPlayerNear, pad478, 0x27C, 0x49C);
+	out.numBodyPartFactors = block.raw(0x49C);
+	COPY_WORDS(GlobalDatabase, headgear4Factor, globalParamInit, 0x4A4, 0x5B0);
+	uintptr_t tunings, factors;
 	SectionBlock array;
 	if (!block.pointer(0x278, tunings) || (out.numLookAtTunings && !array.find(record, tunings, out.numLookAtTunings, sizeof(dtp::LookAtTuning))))
 		return malformed<NativeGlobalDatabase>("table of looks");
 	out.lookAtTunings = reinterpret_cast<dtp::LookAtTuning*>(tunings);
+	if (!block.pointer(0x4A0, factors) || (out.numBodyPartFactors && !array.find(record, factors, out.numBodyPartFactors, sizeof(BodyPartFactor))))
+		return malformed<NativeGlobalDatabase>("table of body parts");
+	out.bodyPartFactors = reinterpret_cast<BodyPartFactor*>(factors);
 
 	if (!forEach(record, block, 0x0C, out.numGoals, goalBytes, [&](const SectionBlock& block, uint32_t) {
 		GoalDesc& out = native->goals.emplace_back();
@@ -128,7 +133,15 @@ std::unique_ptr<NativeGlobalLoading> convertGlobalLoading(const SectionRecord& r
 	SectionBlock block;
 	if (!block.find(record, address, 1, loadingBytes))
 		return malformed<NativeGlobalLoading>("GlobalLoading");
-	COPY_WORDS(GlobalLoading, unknown, unknown, 0x00, 0x144);
+	COPY_WORDS(GlobalLoading, unknown, unknown, 0x00, 0x08);
+	out.numMarks = block.raw(0x08);
+	COPY_WORDS(GlobalLoading, unknown10, unknown10, 0x10, 0x144);
+	if (!forEach(record, block, 0x0C, out.numMarks, 4, [&](const SectionBlock& block, uint32_t) {
+		native->marks.push_back(block.opaque<IMaterial>(0));
+		return true;
+	}))
+		return malformed<NativeGlobalLoading>("list of marks");
+	out.marks = native->marks.empty() ? nullptr : native->marks.data();
 	out.pp_defaultInputs = block.opaque<dtp::PPDefaultInputs>(0x144); // unknown layout, not used
 	COPY_WORDS(GlobalLoading, dword14C, dword150, 0x14C, 0x154);
 	COPY_WORDS(GlobalLoading, inputIndex158, dword16C, 0x158, 0x170);

@@ -1,6 +1,7 @@
 target_sources(dxhr PRIVATE
 	Actor/AugmentationSystem.cpp
 	Actor/Barks.cpp
+	Actor/BodyParts.cpp
 	Actor/BarksUpdate.cpp
 	Actor/OccupationPlace.cpp
 	Actor/Occupations.cpp
@@ -37,6 +38,18 @@ target_sources(dxhr PRIVATE
 	Sequencer.cpp
 	SequencerUpdate.cpp
 	Subtitles.cpp
+	Weapon/Weapon.cpp
+	Weapon/ArmsMovement.cpp
+	Weapon/BulletMarks.cpp
+	Weapon/BulletMarksDraw.cpp
+	Weapon/CameraShakes.cpp
+	Weapon/HitParticles.cpp
+	Weapon/HitParticlesDraw.cpp
+	Weapon/MuzzleFlash.cpp
+	Weapon/WeaponModel.cpp
+	Weapon/WeaponMotion.cpp
+	Weapon/WeaponSmoke.cpp
+	Weapon/WeaponUpdate.cpp
 	video/Usm.cpp
 	video/AdxDecoder.cpp
 	video/VideoAudio.cpp

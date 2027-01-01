@@ -264,4 +264,10 @@ std::unique_ptr<NativeIntroExtraData> convertIntroExtraData(const SectionRecord&
 	return native;
 }
 
+// It begins like the extra data of a light in a level
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, DeferredRenderingExtraData*) {
+	std::shared_ptr<NativeIntroExtraData> native = convertIntroExtraData(record, address, NativeIntroExtraData::Deferred);
+	return native ? std::shared_ptr<void>(native, &native->deferred) : nullptr;
+}
+
 }

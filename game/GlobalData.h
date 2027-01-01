@@ -51,6 +51,7 @@ struct NativeGlobalPlayerInfo {
 };
 struct NativeGlobalLoading {
 	GlobalLoading data{};
+	std::vector<cdc::IMaterial*> marks;
 	std::unordered_map<uintptr_t, dtp::PPActiveSet> activeSets; // by serialized address, shared ones stay shared
 	std::unique_ptr<cdc::NativeVarPassTex> effects; // set by getGlobalLoading
 };

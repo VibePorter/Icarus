@@ -495,6 +495,7 @@ void PCDX11RenderDevice::setupPassCallbacks() {
 	setPassCallback(/*12*/ kPassIndexNormal,          &normalPassCallbacks);
 	setPassCallback(/*13*/ kPassIndexDeferredShading, &deferredShadingPassCallbacks);
 
+	renderPasses.bufferNames[9] = "scene color copy";
 	renderPasses.bufferNames[10] = "depth buffer";
 	renderPasses.bufferNames[11] = "normal buffer";
 	renderPasses.bufferNames[12] = "light buffer";

@@ -32,19 +32,27 @@ bool DX3Player::uninit_b() {
 	return true;
 }
 
-// What a new player has. 0x789EB0, the items 0x66F8F0. TODO: the weapon in the hands, and flags and other
-// members of the data
+// What a new player has. 0x789EB0, the items 0x66F8F0. TODO: other weapons than the pistol in the hands, and
+// flags and other members of the data
 void DX3Player::GiveEquipment(const dtp::IntroDataPlayer *intro) {
 	hasEquipment = true;
 	augmentations.Start(intro);
-	for (uint32_t i = 0; intro && i < intro->numItems; i++)
-		pickups.Add(intro->items[i].pickup, int32_t(intro->items[i].count));
+	for (uint32_t i = 0; intro && i < intro->numItems; i++) {
+		const dtp::InitialItem& item = intro->items[i];
+		pickups.Add(item.pickup, int32_t(item.count));
+		if (item.pickup == 1531) { // see Weapon/WeaponUpdate.cpp
+			if (item.isCustom)
+				pistol.Load(item.loaded);
+			pistol.drawn = i == intro->primaryWeapon;
+		}
+	}
 }
 
 void DX3Player::TakeEquipment() {
 	pickups = {};
 	augmentations = {};
 	health = {};
+	pistol = {};
 	hasEquipment = false;
 }
 

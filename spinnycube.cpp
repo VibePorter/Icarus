@@ -40,6 +40,8 @@
 #include "game/Actor/AugmentationSystem.h"
 #include "game/Actor/InventoryPlayer.h"
 #include "game/dtp/objecttypes/globaldatabase.h"
+#include "game/Weapon/WeaponSmoke.h"
+#include "game/Weapon/WeaponUpdate.h"
 #include "game/dtp/objecttypes/globalloading.h"
 #include "game/dtp/pickup.h"
 #include "game/CoronasManager.h"
@@ -606,6 +608,7 @@ struct HackCamera : private cdc::ICamera {
 	bool walks = false; // otherwise it flies through everything
 	bool crouches = false;
 	cdc::Walker walker;
+	bool sprints = false;
 	CollisionWalkSpace walkSpace;
 	FallHeight fallHeight;
 	float fell = 0.f; // the height, in the frame of the landing
@@ -652,6 +655,12 @@ struct HackCamera : private cdc::ICamera {
 		return {cameraPosition.x, cameraPosition.y, cameraPosition.z - cdc::walkStanding.eyes};
 	}
 
+	ArmsMovement::Player getMovement() const {
+		if (!walks) // flies
+			return {};
+		return {std::hypot(walker.velocity.x, walker.velocity.y), sprints, walker.grounded};
+	}
+
 	// Values from -1 to 1, relative to where the camera looks
 	void walk(float forward, float sideways, bool sprint, bool jump, float seconds) {
 		// Something else has moved the camera
@@ -664,7 +673,7 @@ struct HackCamera : private cdc::ICamera {
 		cdc::WalkInput input;
 		const float c = cosf(cameraRotation.z), s = sinf(cameraRotation.z); // as in getMatrix, without looking up or down
 		input.direction = {s * forward - c * sideways, -c * forward - s * sideways, 0.f, 0.f};
-		input.sprint = sprint;
+		input.sprint = sprints = sprint;
 		input.crouch = crouches;
 		input.jump = jump;
 		walker.update(walkSpace, input, seconds);
@@ -1222,6 +1231,7 @@ int spinnyCube(HWND window,
 	const auto [globalLoading, ppEffects] = getGlobalLoading(globalLoadingResolveObject);
 	if (!globalLoading)
 		exit(1); // the game can't run without it
+	WEAPON_Initialize(*globalLoading);
 
 	///////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1450,6 +1460,7 @@ int spinnyCube(HWND window,
             if (!automatic || std::getenv("ICARUS_VIDEO_SMOKE"))
                 icarus::video::initialize(renderDevice->getD3DDeviceContext());
             renderTerrainInstances.clear();
+            WEAPON_LeaveLevel();
             SEQUENCER_Destroy();
 			SCENARIO_Destroy();
             Subtitles::Get().Clear();
@@ -1565,6 +1576,7 @@ int spinnyCube(HWND window,
 			camera.walks = !smoke && COLLISION_Floor(camera.cameraPosition, 100.f * cdc::walkMetre, floor);
 			if (!smoke && !camera.walks)
 				std::fprintf(stderr, "No floor below the start of %s, flying instead (N to walk)\n", sceneName);
+			if (!automatic && sceneName == startScene) WEAPON_GivePistol(); // not in a new game
 			if (showScenery) startupUnit->imfShowRange[1] = static_cast<int>(admd->numIMFRefs);
 			STREAM_LoadBackgrounds(startupUnit);
 			if (smoke)
@@ -2043,6 +2055,28 @@ int spinnyCube(HWND window,
             if(!typing&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_Jump))CINEMATIC_Skip(); // Space, as for videos
             const bool commentaryKey=!typing&&mouseLook&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_TriggerCommentary);
             if(commentaryKey)BRIEFING_Trigger();
+            if(!smoke&&!gamePaused&&!mainMenuActive&&startupUnit){
+                static const bool weaponSmoke=std::getenv("ICARUS_WEAPON_SMOKE");
+                const bool armed=!typing&&mouseLook&&!usesKeypad&&!CINEMATIC_GetView()&&!GAME_IsPlayerLocked();
+                const auto axis=[&](int i){return cdc::Vector{viewMatrix.m[0][i],viewMatrix.m[1][i],viewMatrix.m[2][i],0.f};};
+                WEAPON_Update(gameTrackerX.seconds,{camera.cameraPosition,direction,axis(0),axis(1),std::tan(renderViewport.fov*.5f),camera.getMovement()},
+                    {armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponFire),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponReload),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponHolster)});
+                if(weaponSmoke&&icarus::video::active())icarus::video::skip();
+                else if(weaponSmoke&&!videoInput){
+                    if(!mouseLook){mouseLook=true;mouseKeyboard->setCursorGrab(true);}
+                    const auto result=WEAPON_SmokeUpdate({camera.cameraPosition,direction,axis(0),axis(1),0.f},{
+                        [&](const cdc::Vector& eyes,float yaw,float pitch){camera.walks=false;uiact.camTeleport(eyes,yaw);camera.cameraRotation.x=pitch;},
+                        [&](bool down){
+#ifdef _WIN32
+                            mouseKeyboard->vkeys[VK_LBUTTON]=down;
+#else
+                            SDL_Event event{};event.type=down?SDL_EVENT_MOUSE_BUTTON_DOWN:SDL_EVENT_MOUSE_BUTTON_UP;event.button.windowID=SDL_GetWindowID(reinterpret_cast<SDL_Window*>(window));
+                            event.button.button=SDL_BUTTON_LEFT;event.button.down=down;event.button.clicks=1;SDL_PushEvent(&event);
+#endif
+                        }});
+                    if(result!=WeaponSmoke::Running){exitCode=result!=WeaponSmoke::Passed;std::fprintf(stderr,"Weapon smoke: %s\n",exitCode?"failed":"passed");goto end;}
+                }
+            }
             if(auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr)player->triggersCommentary=commentaryKey;
             if(menuSmoke&&!std::strcmp(menuSmoke,"prompt")&&menuWorldFrames==40){promptLost=!found;if(!promptLost){std::fprintf(stderr,"Prompt smoke: stale target after leaving range\n");exitCode=1;goto end;}std::fprintf(stderr,"Prompt smoke: hidden after leaving range\n");}
 
@@ -2083,6 +2117,8 @@ int spinnyCube(HWND window,
 		if (mainMenuActive)
 			deviceScreen.ResetCamera();
 #endif
+		const cdc::Matrix aimMatrix = viewMatrix;
+		bool fromPlayer = !mainMenuActive && !CINEMATIC_GetView(); // and not in front of a keypad
 		if (const CinematicView *cinematic = mainMenuActive ? nullptr : CINEMATIC_GetView()) {
 			viewMatrix = cinematic->matrix;
 			eyes = cinematic->position;
@@ -2095,10 +2131,13 @@ int spinnyCube(HWND window,
 				const CinematicView shown = deviceScreen.Camera().View({viewMatrix, eyes, SCREEN_HorizontalFov(renderViewport.fov, renderViewport.aspect)});
 				viewMatrix = shown.matrix;
 				eyes = shown.position;
+				fromPlayer = false;
 				renderViewport.fov = shown.VerticalFov(renderViewport.aspect);
 			}
 #endif
 		}
+		if (fromPlayer && !editorMode)
+			WEAPON_ShakeCamera(viewMatrix, eyes);
 
 		renderDevice->resetRenderLists(1.f/60);
 		renderDevice->beginRenderList(nullptr);
@@ -2389,6 +2428,8 @@ int spinnyCube(HWND window,
 
 		if (!editorMode)
 			g_scene->RenderWithoutCellTracing(renderViewport);
+		if (!smoke && !editorMode && startupUnit && !mainMenuActive && !CINEMATIC_GetView())
+			WEAPON_Draw(fromPlayer ? aimMatrix : viewMatrix, fromPlayer ? camera.cameraPosition : eyes, fromPlayer);
 
 		{
 			// draw red/green/blue X/Y/Z lines
@@ -2863,6 +2904,17 @@ int spinnyCube(HWND window,
                 }
             }
             if(!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&!usesKeypad&&hudReticle&&settings.value("ShowReticle"))hudReticle->draw(frameSeconds);
+            if(WeaponHud weapon;!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&!usesKeypad&&!CINEMATIC_GetView()&&WEAPON_GetHud(weapon)){
+                // Not the authored HUD: rounds in the lower right corner, and four lines as far apart as shots go
+                const auto* view=ImGui::GetMainViewport();auto* list=ImGui::GetBackgroundDrawList();
+                char text[48];std::snprintf(text,sizeof(text),weapon.reloading?"Reloading  %u / %u":"%u / %u",weapon.loaded,weapon.reserve);
+                list->AddText({view->WorkPos.x+view->WorkSize.x-30-ImGui::CalcTextSize(text).x,view->WorkPos.y+view->WorkSize.y-50},weapon.loaded?IM_COL32(255,200,90,255):IM_COL32(255,90,60,255),text);
+                if(settings.value("ShowReticle")){
+                    const ImVec2 middle=view->GetCenter();const float gap=3+weapon.spread*view->Size.y*.5f;
+                    for(const ImVec2 way:{ImVec2{1,0},ImVec2{-1,0},ImVec2{0,1},ImVec2{0,-1}})
+                        list->AddLine({middle.x+way.x*gap,middle.y+way.y*gap},{middle.x+way.x*(gap+8),middle.y+way.y*(gap+8)},IM_COL32(255,200,90,220),2);
+                }
+            }
         }
         // The keypad or reader that the player uses. The world goes on behind it
         const ObjectScreen* screen=mainMenuActive?nullptr:SCREEN_Get();
@@ -3807,6 +3859,13 @@ int spinnyCube(HWND window,
             if (menuFrames >= (fullVideoSmoke?1200u:firstLevelTrace?900u:pauseSmoke?900u:360u)) { std::fprintf(stderr, "Menu smoke: action timed out\n"); exitCode = 1; goto end; }
 		}
 
+		static const bool weaponCapture = std::getenv("ICARUS_WEAPON_SMOKE") && std::getenv("ICARUS_SCENE_CAPTURE");
+		if (weaponCapture && startupUnit && !icarus::video::active()) {
+			static uint32_t frames = 0;
+			if (++frames % 150 == 0 && frames <= 1500)
+				reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), frames);
+		}
+
 		if (smoke && ++smokeFrames == smokeFrameLimit) {
 			if (!reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), smokeLoads + 1))
 				exitCode = 1;
@@ -3856,6 +3915,7 @@ int spinnyCube(HWND window,
 
 	}
 end:
+	WEAPON_LeaveLevel();
 	icarus::video::shutdown();
 #if ENABLE_IMGUI
 	deviceScreen.Close();

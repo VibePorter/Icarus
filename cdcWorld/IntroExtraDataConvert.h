@@ -55,4 +55,7 @@ struct NativeIntroExtraData {
 // and textures are runtime objects and stay as they are.
 std::unique_ptr<NativeIntroExtraData> convertIntroExtraData(const SectionRecord& record, uintptr_t address, uint32_t family);
 
+// The light of an effect (dlfxdata), for getDtp
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, DeferredRenderingExtraData*);
+
 }

@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include "cdc/dtp/lookat.h"
+#include "game/Actor/BodyParts.h"
 #include "game/Actor/HealthSystem.h"
 #include "game/GlobalParamManager.h"
 
@@ -57,9 +58,14 @@ struct GlobalDatabase {
 	uint32_t lookAtPlayerNearSpecial; // 280
 	char pad284[0x194];
 	HealthDifficulty difficulties[3]; // 418, from easy to hard
-	char pad478[0x4C]; // 49C and 4A0 are the bones that are hit harder
+	char pad478[0x24];
+	uint32_t numBodyPartFactors; // 49C, the first that fits counts
+	BodyPartFactor *bodyPartFactors; // 4A0
+	float headgear4Factor; // 4A4, see BodyParts
+	float headgear2Factor; // 4A8
+	char pad4AC[0x18];
 	GlobalParamInit globalParamInit; // 4C4
 };
 
 static_assert(sizeof(void*) != 4 || (sizeof(GoalDesc) == 0x78 && sizeof(BarkFact) == 0x18));
-static_assert(sizeof(void*) != 4 || (sizeof(GlobalDatabase) == 0x5B0 && offsetof(GlobalDatabase, scaleformStrings) == 0x8C && offsetof(GlobalDatabase, difficulties) == 0x418 && offsetof(GlobalDatabase, globalParamInit) == 0x4C4));
+static_assert(sizeof(void*) != 4 || (sizeof(GlobalDatabase) == 0x5B0 && offsetof(GlobalDatabase, scaleformStrings) == 0x8C && offsetof(GlobalDatabase, difficulties) == 0x418 && offsetof(GlobalDatabase, bodyPartFactors) == 0x4A0 && offsetof(GlobalDatabase, globalParamInit) == 0x4C4));
