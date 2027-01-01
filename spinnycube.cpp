@@ -1513,6 +1513,9 @@ int spinnyCube(HWND window,
         }
 		if (menuAction == Gameloop::MainMenuAction::StartNewGame) {
 			if (menuSmoke) std::fprintf(stderr, "Menu smoke: StartNewGame received at frame %u\n", menuFrames);
+#if ENABLE_IMGUI
+			movieMenu->stopBackgroundSound();
+#endif
 			mainMenuActive = false;
 			ResetStickyValues();
 			RestoreGameVariables({});

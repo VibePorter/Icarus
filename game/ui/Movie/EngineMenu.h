@@ -10,12 +10,14 @@
 namespace icarus::movie {
 class Dx11MovieRenderer;
 }
+namespace cdc { class MultiplexStream; }
 class ObjectiveManager;
 struct ObjectScreen;
 namespace icarus::movie {
 class EngineMenu {
     MoviePlayer player;
     std::unique_ptr<PauseSession> pauseSession;
+    std::unique_ptr<cdc::MultiplexStream> backgroundStream;
     ID3D11DeviceContext* context=nullptr;
     ID3D11Texture2D* texture=nullptr;
     ID3D11ShaderResourceView* view=nullptr;
@@ -60,6 +62,7 @@ public:
     static std::string nameOfKey(unsigned key); // a virtual key
     MoviePlayer& movie(){return player;}
     void setVideo(ID3D11ShaderResourceView*); // for the videos of the movie, before each draw
+    void stopBackgroundSound();
 private:
     bool startKeypad();
     std::vector<std::string> newsPictures,newsAds;

@@ -2,6 +2,34 @@
 
 Sound banks, the device interface, miniaudio and end types. The newest section is first. Test counts are those of the day a section was written.
 
+## Main menu background stream
+
+The main menu played no background sound because `EngineMenu` only handled ActionScript `PlaySound` requests. Its idle movie made none in a 180-frame standalone trace. The installed Director's Cut menu descriptor includes sound DTP 87189, named `scaleform/pausemenu/mainmenu.snd` in the local DTP index. In the loaded data it is an assignment, then an envelope, then a stream named `scaleform\pausemenu\pausedambience`. The stream file is present in the installed archive. This is the authored menu background cue; the `menutheme` streams in the map selector and pause menu paths are not in this menu's sound list.
+
+`EngineMenu` now starts that stream once on title activation, routes it to the Music volume, stops it when New Game starts or the menu is destroyed, and starts it again on return to title. It follows the two wrappers in the loaded native data and checks that a voice was made. It reports an absent or unsupported cue instead of inventing one. The general `SoundPlexEnvelope` is still a stub, so this direct stream path does not reproduce any envelope shaping it might have applied. The retail executable's timing and audible mix have not been compared by ear.
+
+Verification on 2027-01-01: MSVC 19.44, RelWithDebInfo, Rust off. `cmake --build <icarus-ui-engine64> --config RelWithDebInfo --target dxhr --parallel 8` and the matching Win32 build passed, both with `ENABLE_FMOD=OFF`. With `BIGFILE` pointing to the locally installed archive, `ICARUS_AUDIO=silent` and `ICARUS_MENU_SMOKE=idle`, both widths started the stream and passed. On x64, `newgame` started the stream, entered the level and completed 90 world frames. On both widths, `pause-title` started it on initial title and each of two returns, with zero live units at each return and exit code 0. Full standalone suites passed 44/44 x64 and 46/46 Win32, including the Win32 FMOD comparison. The first incremental Win32 suite build failed to link `script_exec` from stale objects; a fresh build through the source junction passed. No audible check was made; these runs verify loading and voice creation on the silent backend.
+
+An additional x64 `idle` run with `ICARUS_AUDIO=miniaudio` selected the real miniaudio device, started the same stream and exited 0. It was not monitored by ear.
+
+An x64 AddressSanitizer engine build with `/fsanitize=address` for C and C++ also linked. Its `pause-title` run with the locally owned archive and silent audio completed both title returns with exit code 0 and no sanitizer report. This exercises stream ownership in the DX11 menu loop; no hardware audio output or retail executable was compared. Win32 ASan and Linux were not run.
+
+Commands (the source junction points at this checkout; its path avoids the apostrophe in the installation path for MSBuild):
+
+```powershell
+cmake --build "$env:TEMP\icarus-ui-engine64" --config RelWithDebInfo --target dxhr --parallel 8
+cmake --build "$env:TEMP\icarus-ui-engine86" --config RelWithDebInfo --target dxhr --parallel 8
+cmake --build "$env:TEMP\icarus-ui-tests64" --config RelWithDebInfo --parallel 8
+ctest --test-dir "$env:TEMP\icarus-ui-tests64" -C RelWithDebInfo --output-on-failure
+cmake -S "$env:TEMP\icarus-source\tests" -B "$env:TEMP\icarus-menu-tests86" -G "Visual Studio 17 2022" -A Win32
+cmake --build "$env:TEMP\icarus-menu-tests86" --config RelWithDebInfo --parallel 8
+ctest --test-dir "$env:TEMP\icarus-menu-tests86" -C RelWithDebInfo --output-on-failure
+cmake -S "$env:TEMP\icarus-source" -B "$env:TEMP\icarus-menu-asan64" -G "Visual Studio 17 2022" -A x64 -DENABLE_FMOD=OFF -DCMAKE_CXX_FLAGS=/fsanitize=address -DCMAKE_C_FLAGS=/fsanitize=address
+cmake --build "$env:TEMP\icarus-menu-asan64" --config RelWithDebInfo --target dxhr --parallel 8
+# Run the built engine from its build directory with BIGFILE set to an owned archive:
+$env:ICARUS_AUDIO='silent'; $env:ICARUS_MENU_SMOKE='pause-title'; .\RelWithDebInfo\dxhr.exe
+```
+
 ## Sound end types and missing animations
 
 SoundPlexWave::End compared the wrong bits, so end types 0, 2 and 3 never cancelled a wave. The low four bits of the state are a number. The End, Update and constructor code of the installed 32-bit executable shows the intended behavior:

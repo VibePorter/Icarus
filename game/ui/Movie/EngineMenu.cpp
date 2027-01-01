@@ -13,8 +13,12 @@
 #include "cdcResource/RenderResourceSection.h"
 #include "cdcLocale/localstr.h"
 #include "cdcSound/SoundPlex.h"
+#include "cdcSound/MultiplexStream.h"
+#include "cdcSound/SoundStreamHandler.h"
+#include "cdc/dtp/soundplex.h"
 #include "game/Gameloop.h"
 #include "game/ObjectiveManager.h"
+#include "game/script/game/NtSmartScript.h"
 #include "game/ui/FrameImages.h"
 #include "game/ui/MissionsData.h"
 #include "imgui/imgui.h"
@@ -46,7 +50,8 @@ std::string EngineMenu::nameOfKey(unsigned key){
     return button?button:keyName({MovieValue(double(key))});
 }
 EngineMenu::EngineMenu()=default;
-EngineMenu::~EngineMenu(){if(view)view->Release();if(texture)texture->Release();if(context)context->Release();}
+EngineMenu::~EngineMenu(){stopBackgroundSound();if(view)view->Release();if(texture)texture->Release();if(context)context->Release();}
+void EngineMenu::stopBackgroundSound(){if(backgroundStream){backgroundStream->Stop();backgroundStream.reset();}}
 bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32_t overlayMovie,MenuSettings* settings,const ObjectiveManager* objectives,const ObjectScreen* screen){
     keypad=screen&&screen->kind==ObjectScreen::Keypad;newspaper=screen&&screen->kind==ObjectScreen::Newspaper;ebook=screen&&screen->kind==ObjectScreen::EBook;
     computer=screen&&screen->IsComputer();login=screen&&screen->kind==ObjectScreen::Login;mailbox=screen&&screen->kind==ObjectScreen::Mailbox;if(screen)overlayMovie=screen->movie;
@@ -94,6 +99,38 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
         return service(name,args,result);
     };
     if(!player.start(error)){std::fprintf(stderr,"Movie menu startup: %s\n",error.c_str());return false;}
+    if(!pause&&!overlay){
+        // The movie makes no PlaySound request for its background cue at idle.
+        // Start the sound named by the authored main menu descriptor here.
+        constexpr uint32_t backgroundId=87189; // scaleform/pausemenu/mainmenu.snd
+        if(std::find(player.sounds.begin(),player.sounds.end(),backgroundId)!=player.sounds.end()){
+            auto* sound=static_cast<dtp::SoundPlex*>(DTPDataSection::getPointer(backgroundId));
+            // mainmenu.snd wraps its stream in assignment/envelope nodes. Both
+            // have their child in the first field of the converted payload.
+            for(unsigned depth=0;sound&&sound->m_data&&depth<8;++depth){
+                if(sound->m_type!=dtp::SoundPlex::SoundPlexSelector_Assignment&&
+                   sound->m_type!=dtp::SoundPlex::SoundPlexSelector_Envelope)break;
+                auto* child=static_cast<dtp::SoundPlex::Assignment*>(sound->m_data)->m_sound;
+                if(child==sound){sound=nullptr;break;}
+                sound=child;
+            }
+            if(sound&&sound->m_type==dtp::SoundPlex::SoundPlexSelector_Stream&&sound->m_data){
+                const auto* stream=static_cast<const dtp::SoundPlex::Stream*>(sound->m_data);
+                if(stream->m_streamName&&*stream->m_streamName){
+                    backgroundStream.reset(cdc::MultiplexStream::CreateSoundStream(stream->m_streamName,stream->m_priorityStream));
+                    if(backgroundStream){
+                        auto* handler=static_cast<cdc::MultiplexStreamImpl*>(backgroundStream.get())->GetSoundStreamHandler();
+                        handler->bus=cdc::AudioBus::Music;
+                        backgroundStream->Play();
+                        if(handler->ChannelCount()>0&&handler->GetVoice(0))
+                            std::fprintf(stderr,"Movie menu: started background stream %s\n",stream->m_streamName);
+                        else stopBackgroundSound();
+                    }
+                }
+            }
+            if(!backgroundStream)std::fprintf(stderr,"Movie menu: authored background sound %u could not be played (type %d)\n",backgroundId,sound?sound->m_type:-1);
+        }else std::fprintf(stderr,"Movie menu: authored background sound %u is absent from the descriptor\n",backgroundId);
+    }
     if(keypad&&!startKeypad()){std::fprintf(stderr,"Keypad startup: %s\n",error.c_str());return false;}
     if(newspaper&&!startNewspaper(*screen)){std::fprintf(stderr,"Newspaper startup: %s\n",error.c_str());return false;}
     if(ebook&&!startEBook(*screen)){std::fprintf(stderr,"E-book startup: %s\n",error.c_str());return false;}
