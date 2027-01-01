@@ -56,6 +56,10 @@ public:
     void showInWorld(Pointer pointer){worldPointer=std::move(pointer);}
     ID3D11ShaderResourceView* image()const; // null before the first draw
     void draw(double seconds);
+    std::function<bool(const std::string&,const std::vector<MovieValue>&,MovieValue&)> service; // set before initialize, for movies of others
+    static std::string nameOfKey(unsigned key); // a virtual key
+    MoviePlayer& movie(){return player;}
+    void setVideo(ID3D11ShaderResourceView*); // for the videos of the movie, before each draw
 private:
     bool startKeypad();
     std::vector<std::string> newsPictures,newsAds;

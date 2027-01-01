@@ -8,6 +8,7 @@
 #include "cdc/dtp/objecttypes/uberobject.h"
 #include "game/LogicInput.h"
 #include "game/dtp/augmentation.h"
+#include "game/dtp/gfxvideo.h"
 #include "game/dtp/objective.h"
 #include "game/dtp/pickup.h"
 
@@ -114,7 +115,20 @@ static std::vector<Part> fixture() {
     Part book{7, 17, std::vector<char>(0x20)};
     book.put(0, 93u << 16);
     book.put(8, 94);
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book, sender};
+    Part video{7, 19, std::vector<char>(0xB0)};
+    for (uint32_t at : {0u, 4u, 8u}) video.local(at, 0xA0);
+    video.local(0xC, 0x1C), video.put(0x10, 1); // tracks
+    video.local(0x14, 0x50), video.put(0x18, 2); // cues
+    video.bytes[0x1C + 0x10] = 1, video.put(0x1C + 0x14, 3), video.put(0x1C + 0x18, 0x3F000000);
+    video.local(0x1C + 0x20, 0x90), video.put(0x1C + 0x24, 1);
+    video.put(0x54, 1500), video.local(0x58, 0x70), video.put(0x5C, 2);
+    video.put(0x64, 2500);
+    video.local(0x70, 0xA0), video.local(0x74, 0xA4), video.local(0x88, 0xA4);
+    video.put(0x90, 100), video.put(0x94, 200), video.put(0x98, 95);
+    std::memcpy(&video.bytes[0xA0], "add\0E", 6);
+    Part tutorial{7, 20, std::vector<char>(0xC)};
+    tutorial.put(0, 96), tutorial.put(4, 19);
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book, sender, video, tutorial};
 }
 
 int main() {
@@ -175,6 +189,15 @@ int main() {
         CHECK(paper->ads[0].texture == 90 && !std::strcmp(paper->ads[0].name, "news"));
         auto *book = getDtp<dtp::IReader>(17);
         CHECK(book && book->stridx_title == 93 && book->stridx_text == 94);
+        auto *video = getDtp<dtp::GfxVideo>(getDtp<dtp::Tutorial>(20)->video);
+        CHECK(getDtp<dtp::Tutorial>(20)->stridx_title == 96 && video && !std::strcmp(video->path, "add") && video->numTracks == 1 && video->numCues == 2);
+        const auto& track = video->tracks[0];
+        CHECK(track.isSpeech && track.language == 3 && track.volume == 0.5f && track.numSubtitles == 1);
+        CHECK(track.subtitles[0].start == 100 && track.subtitles[0].end == 200 && track.subtitles[0].stridx_text == 95);
+        const auto& cue = video->cues[0];
+        CHECK(cue.time == 1500 && cue.numActions == 2 && !std::strcmp(cue.actions[0].action, "add") && !std::strcmp(cue.actions[0].console, "E"));
+        CHECK(!cue.actions[0].pc && !cue.actions[1].action && !std::strcmp(cue.actions[1].pc, "E"));
+        CHECK(video->cues[1].time == 2500 && !video->cues[1].numActions);
         first.clear();
         CHECK(getDtp<LogicInputBlob>(1) == logic);
         CHECK(getDtp<dtp::IReader>(17) == book);

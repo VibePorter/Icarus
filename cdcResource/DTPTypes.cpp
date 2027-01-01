@@ -8,6 +8,7 @@
 #include "cdcWorld/Scenario.h"
 #include "game/LogicInput.h"
 #include "game/dtp/augmentation.h"
+#include "game/dtp/gfxvideo.h"
 #include "game/dtp/objective.h"
 #include "game/dtp/pickup.h"
 #include "input/Input.h"
@@ -331,6 +332,44 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 	return convert<dtp::IReader>(record, address, 0x20, [](const auto& block, auto& out, Blocks&) {
 		out.stridx_title = uint16_t(block.word(0) >> 16);
 		out.stridx_text = uint16_t(block.word(8));
+		return true;
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::GfxVideo*) {
+	return convert<dtp::GfxVideo>(record, address, 0x1C, [&](const auto& block, auto& out, Blocks& storage) {
+		out.numTracks = block.raw(0x10);
+		out.numCues = block.raw(0x18);
+		auto action = [&](const SectionBlock& entry, dtp::GfxVideoAction& dst) {
+			dst.dwordC = entry.word(0xC);
+			return storage.string(record, entry, 0, dst.action) && storage.string(record, entry, 4, dst.console) &&
+				storage.string(record, entry, 8, dst.pc);
+		};
+		auto subtitle = [](const SectionBlock& entry, dtp::GfxVideoSubtitle& dst) {
+			copyWords(entry, 0, sizeof(dst), reinterpret_cast<char*>(&dst));
+			return true;
+		};
+		return storage.string(record, block, 0, out.directory) && storage.string(record, block, 4, out.path) &&
+			storage.string(record, block, 8, out.fullPath) &&
+			array(record, block, 0xC, out.numTracks, 0x28, storage, out.tracks,
+				[&](const SectionBlock& entry, dtp::GfxVideoTrack& dst) {
+					copyWords(entry, 0, 0xC, reinterpret_cast<char*>(&dst));
+					copyWords(entry, 0x10, 0x20, reinterpret_cast<char*>(&dst.isSpeech));
+					dst.numSubtitles = entry.raw(0x24);
+					return array(record, entry, 0x20, dst.numSubtitles, 0xC, storage, dst.subtitles, subtitle);
+				}) &&
+			array(record, block, 0x14, out.numCues, 0x10, storage, out.cues,
+				[&](const SectionBlock& entry, dtp::GfxVideoCue& dst) {
+					copyWords(entry, 0, 8, reinterpret_cast<char*>(&dst));
+					dst.numActions = entry.raw(0xC);
+					return array(record, entry, 8, dst.numActions, 0x10, storage, dst.actions, action);
+				});
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::Tutorial*) {
+	return convert<dtp::Tutorial>(record, address, 0xC, [](const auto& block, auto& out, Blocks&) {
+		copyWords(block, 0, sizeof(out), reinterpret_cast<char*>(&out));
 		return true;
 	});
 }

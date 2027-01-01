@@ -25,8 +25,10 @@ the extension with `.usm` resolves the installed video under
 eight `@SFA` audio channels and subtitle chunks. This implementation decodes
 audio channel 0 as unencrypted mono or stereo ADX, here 44,100 Hz stereo. Its header declares
 9,273,204 samples per channel, and the full local stream decodes to that count.
-Channel 0 is treated as the default soundtrack; its language has not been
-verified by listening. The last ADX frame is an end marker. The silent audio
+Channel 0 has music and effects, and channel `1 + language` the speech of a
+language, which the tracks of the record confirm (0x812AB0). `AudioMixer.h` adds
+the English speech to channel 0 with the volumes of the record (2027-01-01). So
+the opening video should have its voices now; nobody has listened to it. The last ADX frame is an end marker. The silent audio
 backend and `ICARUS_VIDEO_SMOKE` decode audio but intentionally use no output
 device. Ordinary playback uses a dedicated XAudio2 voice, its played-sample
 clock for picture timing, and the Dialog volume setting for the mixed track.
@@ -130,8 +132,8 @@ and the level runs. Synthetic tests cover the clock, cue points and mono sound.
 
 ## Gaps
 
-Embedded subtitles are detected but not displayed. Other audio channels and
-encrypted ADX are unsupported and explicitly excluded. Manual viewing and
+Embedded subtitles are detected but not displayed. Speech is always English.
+Encrypted ADX is unsupported. Manual viewing and
 listening, real-time whole-video playback, and retail synchronization comparison
 remain to be done. The DX11 readback checks
 the uploaded texture, not the presented backbuffer. Vulkan has only a

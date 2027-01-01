@@ -71,6 +71,8 @@
 #include "game/ui/Scaleform/ScaleformMovieInstance.h"
 #if ENABLE_IMGUI
 #include "game/ui/DeviceScreen.h"
+#include "game/ui/TutorialHud.h"
+#include "game/script/game/NtTutorial.h"
 #include "game/ui/DisplayAdjustment.h"
 #include "game/ui/FrameImages.h"
 #include "game/ui/Movie/EngineMenu.h"
@@ -1339,6 +1341,7 @@ int spinnyCube(HWND window,
 	std::unique_ptr<icarus::movie::EngineMenu> hudReticle;
 	std::unique_ptr<icarus::movie::EngineMenu> hudHealth;
 	std::unique_ptr<icarus::movie::EngineMenu> hudSubtitles;
+	std::unique_ptr<TutorialHud> tutorial; // that a script offers. The game is paused while the player watches it
 	std::unique_ptr<icarus::movie::EngineMenu> keypadMovie; // open while the player uses a keypad or reads
 	std::pair<uint32_t, uint32_t> keypadOwner; // object and section
 	uint32_t keypadShows = 0; // the movie, a computer has several in turn
@@ -1494,7 +1497,7 @@ int spinnyCube(HWND window,
         if (menuAction == Gameloop::MainMenuAction::ReturnToTitle) {
             leaveLevel();
             STREAM_SetSpawnPoint(0);
-            sceneName=nullptr;mainMenuActive=true;gamePaused=false;camera.walks=false;
+            tutorial.reset();sceneName=nullptr;mainMenuActive=true;gamePaused=false;camera.walks=false;
             titleFrames=0;menuWorldFrames=0;pauseTestFrames=0;++titleReturns;
             CHECKPOINT_Clear();fromCheckpoint=false;
             objectiveManager.uninit();ResetStickyValues();RestoreGameVariables({});SCREEN_ForgetMails();
@@ -1630,7 +1633,7 @@ int spinnyCube(HWND window,
 		// Videos take all input, and the key that skipped one does nothing else until it is released
 		bool usesKeypad = false;
 #if ENABLE_IMGUI
-		usesKeypad = keypadMovie != nullptr;
+		usesKeypad = keypadMovie != nullptr || (tutorial && tutorial->IsWatched());
 #endif
 		if (icarus::video::active() || usesKeypad) videoInput = true;
 		else if (videoInput) videoInput = std::any_of(std::begin(mouseKeyboard->state.keys), std::end(mouseKeyboard->state.keys), [](char key) { return key != 0; });
@@ -1724,7 +1727,20 @@ int spinnyCube(HWND window,
             }else if(objectivesOpen){objectivesOpen=false;objectivesMovie.reset();objectivesFallback=false;gamePaused=false;mouseLook=objectivesPreviousMouseLook;if(journalSmoke){++journalRounds;std::fprintf(stderr,"Missions smoke: closed round %u\n",journalRounds);}}
             mouseKeyboard->setCursorGrab(mouseLook);
         }
-		if (!io.WantCaptureKeyboard&&!objectivesHandled&&!objectivesOpen) {
+		bool tutorialHandled = false;
+		if (tutorial && !mainMenuActive && !io.WantTextInput) {
+			if (tutorial->IsWatched()) {
+				tutorialHandled = true;
+				if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+					tutorial->Skip();
+			} else if (!gamePaused && !usesKeypad && mouseLook && ImGui::IsKeyPressed(ImGuiKey_Tab, false) &&
+				!ImGui::IsKeyDown(ImGuiKey_ModCtrl) && !ImGui::IsKeyDown(ImGuiKey_ModAlt)) {
+				tutorialHandled = true;
+				tutorial->Watch();
+				gamePaused = tutorial->IsWatched();
+			}
+		}
+		if (!io.WantCaptureKeyboard&&!objectivesHandled&&!objectivesOpen&&!tutorialHandled) {
 			if (ImGui::IsKeyPressed(ImGuiKey_Escape,false) && !mainMenuActive) {
 				if (!gamePaused) {
 					pauseMovie=std::make_unique<icarus::movie::EngineMenu>();
@@ -2876,6 +2892,23 @@ int spinnyCube(HWND window,
                 UBEROBJECT_LeaveScreen(owner.first,owner.second,trigger);
             }
         }
+#ifdef _WIN32
+        // A watched one stays until it is over, others as long as they are offered
+        if(const bool watched=tutorial&&tutorial->IsWatched();!watched){
+            const uint32_t offered=mainMenuActive?0:TUTORIAL_Get();
+            if(tutorial&&tutorial->Id()!=offered)tutorial.reset();
+            if(!tutorial&&offered&&!gamePaused){
+                tutorial=TutorialHud::Open(renderDevice->getD3DDeviceContext(),&settings,mouseKeyboard->keybinds,offered);
+                if(!tutorial)TUTORIAL_Done();
+            }
+        }
+        if(tutorial){
+            const bool watched=tutorial->IsWatched();
+            if(watched)icarus::video::update(frameSeconds); // the sequencer does that while the game goes on
+            if(watched||(!gamePaused&&!usesKeypad&&!CINEMATIC_GetView()&&!GAME_IsHudHidden()&&!GAME_GetFade()))tutorial->Draw(frameSeconds);
+            if(tutorial->IsClosed()){tutorial.reset();TUTORIAL_Done();if(watched)gamePaused=false;}
+        }
+#endif
         // Also in cinematics and over a black picture
         if(!mainMenuActive&&!gamePaused){
             const std::string subtitle=settings.value("Subtitle")?Subtitles::Get().Text():std::string();

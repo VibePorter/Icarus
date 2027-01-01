@@ -10,13 +10,10 @@ uint32_t be32(const uint8_t* p) {
 }
 }
 
-bool archivePath(const void* record, size_t size, std::string& path, std::string& error) {
+bool archivePath(const char* source, std::string& path, std::string& error) {
     path.clear(); error.clear();
-    if (!record || size < 0xd0) { error = "gfxvideo record is missing or short"; return false; }
-    const auto* begin = static_cast<const char*>(record) + 0x60;
-    const auto* end = static_cast<const char*>(std::memchr(begin, 0, 0x70));
-    if (!end || end == begin) { error = "gfxvideo path is unterminated or empty"; return false; }
-    std::string relative(begin, end);
+    std::string relative(source ? source : "");
+    if (relative.empty() || relative.size() > 255) { error = "gfxvideo path is missing or too long"; return false; }
     for (char& c : relative) {
         if (c == '/') c = '\\';
         if (static_cast<unsigned char>(c) < 32 || static_cast<unsigned char>(c) > 126) {

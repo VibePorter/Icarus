@@ -102,5 +102,15 @@ int main(){
     // Frame-one attachment clones instances; later removal invalidates descendants.
     MovieFile sprites;sprites.version=8;add(sprites,39,{2,0,1,0});add(sprites,26,place.bytes,1);add(sprites,1,{},1);Dictionary clips;CHECK(buildDictionary(sprites,clips,error)&&scene.initialize(sprites,clips,error));
     size_t attached=0;CHECK(scene.attach(sprites,clips,1,2,"attached",16385,attached,error));size_t descendant=scene.child(attached,"label");CHECK(descendant&&scene.get(descendant)->parent==attached);CHECK(scene.remove(attached,error)&&!scene.get(descendant));
+    // A centered field grows to both sides, and _x is where its left edge is. Hints name keys.
+    code.clear();code.push_back(0);auto fitted=movie;fitted.tags.pop_back();add(fitted,12,code);MovieRuntime centered;CHECK(centered.load(fitted,error)&&centered.setFonts({{9,&font}},error));
+    centered.setHost([](const std::string& name,const std::vector<MovieValue>& args,MovieValue& result,std::string&){if(name!="textWithKeys"||args.size()!=1||args[0].text!="#A:Jump")return false;result=MovieValue(std::string("AAAA"));return true;});
+    CHECK(centered.start(report)&&centered.setVariable("_root.label.autoSize",MovieValue(std::string("center")),error));
+    const auto edge=[&]{const auto* node=centered.scene()->get(centered.scene()->child(1,"label"));return (node->placement.matrix.x+node->box[0])/20;};
+    for(const char* value:{"A","#A:Jump"}){
+        CHECK(centered.setVariable("_root.label.text",MovieValue(std::string(value)),error)&&centered.setVariable("_root.label._x",MovieValue(10.),error));
+        CHECK(std::abs(edge()-10)<1e-9);
+    }
+    CHECK(centered.scene()->get(centered.scene()->child(1,"label"))->text=="AAAA");
     std::cout<<"movie runtime/text checks passed\n";
 }

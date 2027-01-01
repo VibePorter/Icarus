@@ -79,7 +79,7 @@ Details in [UI_PROGRESS](UI_PROGRESS.md).
 |---|---|---|
 | Main menu | Works | The retail menu in our own Flash player, without Scaleform. New Game and Exit work by keyboard and mouse |
 | Options | Partly | FOV, mouse sensitivity/inversion, volumes, subtitles, prompt/reticle visibility and DX11 brightness/contrast apply and persist per user. Brightness/contrast use an Icarus approximation, not a retail match. Other values are stored but lack consumers; most video options have no values |
-| Load, Tutorials, Credits, Making Of, key bindings | Missing | Nothing opens |
+| Load, Tutorials of the menu, Credits, Making Of, key bindings | Missing | Nothing opens |
 | HUD and pause menu | Partly | Pause/resume, exit confirmations and return to title run on both widths. Use prompts follow the current target. The authored health movie receives live base and extra health; its unbound sample energy bar is hidden. Subtitles use the game's own movie, untested in the game. Reticle values, target names, radar and shared popup services remain unfinished |
 | Computers | Partly | Start-up screen, login and mailbox run. That they show on the device with the camera in front of it is not seen in the game yet. Hacking, conditional e-mails, reactions to e-mails, the security hub and the shop are missing ([UI_PROGRESS](UI_PROGRESS.md)) |
 | Dialogs | Missing | Not integrated into the movie player |
@@ -94,7 +94,8 @@ Details in [AUDIO](AUDIO.md).
 | Sound effects, music, streams | Partly | miniaudio matches FMOD in synthetic tests. Several sound node types do nothing, music does not fade |
 | Menu sounds | Partly | They start. Nobody has listened to them yet |
 | Level change | Partly | Scripts can load another level at a spawn point, hide the HUD, fade to black, and move or hold the player. Not tried in the game; the state of a level left is not kept ([SCRIPTS](SCRIPTS.md)) |
-| Cinematics | Partly | Those played in a level run their time, camera, people, objects and sound, and tell graphs and scripts about it. Voices, their subtitles and faces are written but untested in the game. Space skips them where the graphs allow it, also untested. The player is not moved ([SCRIPTS](SCRIPTS.md)). Videos: boot AMD logo and opening sequencer USM play on DX11; ADX soundtrack channel 0 decodes and plays through XAudio2. Subtitles and other audio tracks are not implemented. See [VIDEO](VIDEO.md) |
+| Tutorials in levels | Partly | Volumes offer them, Tab plays the video in the game's own movie, Esc skips it. Not tried in the game yet ([UI_PROGRESS](UI_PROGRESS.md)) |
+| Cinematics | Partly | Those played in a level run their time, camera, people, objects and sound, and tell graphs and scripts about it. Voices, their subtitles and faces are written but untested in the game. Space skips them where the graphs allow it, also untested. The player is not moved ([SCRIPTS](SCRIPTS.md)). Videos: boot AMD logo and opening sequencer USM play on DX11; music, effects and English speech decode and play through XAudio2. Subtitles are only shown in tutorials. See [VIDEO](VIDEO.md) |
 
 ## Rust
 

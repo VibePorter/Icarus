@@ -8,9 +8,9 @@
 
 namespace icarus::video {
 
-// The gfxvideo record contains the source AVI path at offset 0x60. The PC
-// archive stores the corresponding USM below design_database/videos.
-bool archivePath(const void* record, size_t size, std::string& path, std::string& error);
+// A gfxvideo record names the source, an AVI file. The PC archive stores the
+// corresponding USM below design_database/videos.
+bool archivePath(const char* source, std::string& path, std::string& error);
 
 struct Packet {
     enum Kind { Video, Audio, Subtitle, Other } kind = Other;

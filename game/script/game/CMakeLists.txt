@@ -90,6 +90,7 @@ target_sources(dxhr PRIVATE
 	NtActorSensor.cpp
 	NtCinematic.cpp
 	NtClock.cpp
+	NtTutorial.cpp
 	NtMusic.cpp
 	NtSmartScript.cpp
 	NtSticky.cpp

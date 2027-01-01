@@ -74,6 +74,9 @@ public:
     std::map<size_t,TextField> textStyles()const;
     std::map<size_t,std::vector<TextRun>> textRuns()const;
     MovieScene* scene();
+    // An event of the NetStream that plays, for example onStatus. The host plays it: it gets NetStream_play with
+    // the name of the file, and NetStream_close, _pause and _seek. Nothing happens if none plays or nobody listens.
+    bool streamEvent(const std::string& name,const std::vector<MovieValue>& args,StartupReport& report);
     bool snapshot(StaticFrame&,std::string& error) const;
 };
 }

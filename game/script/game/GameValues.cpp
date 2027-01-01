@@ -13,6 +13,7 @@
 #include "cdcWorld/InstanceProcess.h"
 #include "NtActorSensor.h"
 #include "NtClock.h"
+#include "NtTutorial.h"
 #include "NtCinematic.h"
 #include "NtMusic.h"
 #include "NtSmartScript.h"
@@ -218,6 +219,7 @@ void RegisterGameValues(ScriptManager& manager) {
 	RegisterScriptMusic(manager);
 	RegisterActorSensors(manager);
 	RegisterScriptClocks(manager);
+	RegisterTutorials(manager);
 	RegisterSmartScripts(manager);
 	RegisterStickyValues(manager);
 }

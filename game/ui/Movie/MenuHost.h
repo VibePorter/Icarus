@@ -16,6 +16,23 @@ class MenuHost {
 public:
     LocalizedStrings menuStrings,globalStrings;
     std::function<bool(const std::string&,const std::vector<MovieValue>&,MovieValue&,std::string&)> service;
+    std::function<std::string(const std::string& code,bool isAction)> keyName; // empty if it has none
+    // #V:9 $TO_VIEW gets the name of the key and the text. TODO: retail may show them in another way
+    std::string textWithKeys(const std::string& text){
+        std::string result;
+        for(size_t at=0;at<text.size();){
+            const bool action=text.compare(at,3,"#A:")==0,key=action||text.compare(at,3,"#V:")==0;
+            if(!key&&text[at]!='$'){result+=text[at++];continue;}
+            size_t end=at+=key?3:1;
+            while(end<text.size()&&((text[end]>='0'&&text[end]<='9')||(text[end]>='A'&&text[end]<='Z')||(text[end]>='a'&&text[end]<='z')||text[end]=='_'))++end;
+            const std::string name=text.substr(at,end-at);at=end;
+            if(key){const std::string known=keyName?keyName(name,action):std::string();result+="["+(known.empty()?name:known)+"]";continue;}
+            auto found=globalStrings.find(name);
+            if(found==globalStrings.end()){found=menuStrings.find(name);if(found==menuStrings.end()){result+="$"+name;continue;}}
+            result+=found->second;
+        }
+        return result;
+    }
     std::vector<std::string> calls;
     size_t totalCalls=0;
     // Services nobody provides. The script gets undefined, as from a player
@@ -46,6 +63,7 @@ public:
         if(name=="getGloballyLocalizedString"){
             if(args.size()!=1){error="localized string argument count";return false;}if(args[0].type!=MovieValue::String){++invalidLocalizationRequests;return true;}auto key=args[0].text;if(!key.empty()&&key[0]=='$')key.erase(0,1);auto found=globalStrings.find(key);if(found!=globalStrings.end())result=MovieValue(found->second);else{auto local=menuStrings.find(key);result=MovieValue(local==menuStrings.end()?args[0].text:local->second);}return true;
         }
+        if(name=="textWithKeys"){if(args.size()!=1||args[0].type!=MovieValue::String){error="text with keys";return false;}result=MovieValue(textWithKeys(args[0].text));return true;}
         const std::string suffix="_onASAPIReady";
         if(name.size()>=suffix.size()&&name.compare(name.size()-suffix.size(),suffix.size(),suffix)==0){ready.insert(name.substr(0,name.size()-suffix.size()));if(name=="MainMenu_onASAPIReady"||name=="PauseMenu_onASAPIReady")pending.push_back({name.substr(0,name.size()-suffix.size())+"_IScaleformInterface_onControllerStatusChanged",{}});return true;}
         if(name=="MainMenu_GetMenuInfo"){pending.push_back({"MainMenu_setMenuInfo",{MovieValue(false),MovieValue(false)}});return true;}

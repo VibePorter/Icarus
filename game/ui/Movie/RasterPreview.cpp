@@ -106,6 +106,7 @@ struct Renderer {
             unsigned logicalWidth=0,logicalHeight=0;
             if(target<0&&fill.type>=0x40&&fill.type<=0x43){
                 if(assets){auto at=assets->images.find(fill.bitmap);if(at!=assets->images.end())texture=&at->second;}
+                if(!texture&&dictionary.videos.count(fill.bitmap))continue; // nothing plays
                 if(!texture){pending.insert("unbound bitmap "+std::to_string(fill.bitmap));continue;}
                 need(texture->width&&texture->height&&size_t(texture->width)<=limits.maxPixels/texture->height&&texture->rgba.size()==size_t(texture->width)*texture->height*4,"invalid bitmap pixels");
                 logicalWidth=texture->width;logicalHeight=texture->height;

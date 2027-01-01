@@ -46,6 +46,11 @@ int main(){
     for(size_t n=0;n<square().size();++n){
         MovieFile truncated;auto bytes=square();bytes.resize(n);add(truncated,2,bytes);CHECK(!buildDictionary(truncated,d,error));
     }
+    // A video is a box for a picture of its id
+    MovieFile video;video.version=8;add(video,60,{6,0,1,0,40,0,30,0,0,0});add(video,26,place(6,1,20));add(video,1,{});
+    CHECK(buildDictionary(video,d,error)&&firstFrame(video,d,f,error)&&f.commands.size()==1&&f.commands[0].kind==DrawCommand::ShapeDraw);
+    CHECK((d.videos.at(6)==std::array<unsigned,2>{40,30})&&d.shapes.at(6).edges.size()==4);
+    for(size_t n=0;n<8;++n){MovieFile truncated;add(truncated,60,std::vector<uint8_t>(video.bytes.begin(),video.bytes.begin()+n));CHECK(!buildDictionary(truncated,d,error));}
     // Updates preserve character identity, RemoveObject2 erases only its depth.
     m.tags.resize(3);m.bytes.resize(m.tags.back().offset+m.tags.back().size);
     Writer move;move.byte(5);move.word(4);move.matrix(75);add(m,26,move.bytes);add(m,28,{2,0});add(m,1,{});

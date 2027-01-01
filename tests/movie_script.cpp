@@ -6,6 +6,7 @@
 #include "game/ui/Movie/PauseSession.h"
 #include "game/ui/Movie/ScalingGrid.h"
 #include "game/ui/Movie/ComputerScreens.h"
+#include "game/ui/Movie/Tutorial.h"
 #include "movie_actions.h"
 #include <algorithm>
 #include <cmath>
@@ -545,6 +546,92 @@ static void persistence(){
     std::filesystem::remove_all(directory);
 }
 
+static void keyNames() {
+	MenuHost host;
+	host.globalStrings = {{"JUMP", "to jump"}};
+	host.menuStrings = {{"SKIP_IT", "Skip"}, {"JUMP", "not this"}};
+	CHECK(host.textWithKeys("#V:9 $SKIP_IT") == "[9] Skip");
+	host.keyName = [](const std::string &code, bool isAction) { return isAction ? code == "Jump" ? "Space" : std::string() : "Tab"; };
+	CHECK(host.textWithKeys("#V:9 $SKIP_IT, $JUMP") == "[Tab] Skip, to jump");
+	CHECK(host.textWithKeys("#A:Jump#A:Fly") == "[Space][Fly]");
+	CHECK(host.textWithKeys("$NOWHERE #1 $") == "$NOWHERE #1 $" && host.textWithKeys("").empty());
+}
+
+// A stand-in for the movie of tutorials
+static void tutorials() {
+	const auto request = [](Script &code, const std::string &name) {
+		code.str(name); code.number(1); code.variable("flash"); code.member("external"); code.member("ExternalInterface"); code.str("call"); code.op(0x52); code.pop();
+	};
+	Script code, add, ready, start, status, subtitle, cue, close;
+	add.variable("title"); add.variable("file"); add.op(0x47); add.trace();
+	request(ready, "Tutorials_OnPromptReady");
+	status.variable("info"); status.member("code"); status.trace();
+	start.instance("NetStream", 1);
+	start.str("video"); start.reg(1); start.op(0x1d);
+	start.reg(1); start.str("onStatus"); start.function("", {"info"}, status); start.op(0x4f);
+	start.str("file"); start.method("video", "play", 1); start.pop();
+	subtitle.variable("text"); subtitle.trace();
+	for (const char *name : {"action", "other", "console", "pc"}) cue.variable(name);
+	for (int i = 0; i < 3; ++i) cue.op(0x47);
+	cue.trace();
+	close.method("video", "close", 0); close.pop();
+	request(close, "Tutorials_Close");
+	code.instance("Object", 1);
+	const auto method = [&](const char *name, std::initializer_list<std::string> params, const Script &body) {
+		code.reg(1); code.str(name); code.function("", params, body); code.op(0x4f);
+	};
+	method("AddTutorial", {"file", "title"}, add);
+	method("IScaleformInterface_onControllerReady", {}, ready);
+	method("StartTutorial", {}, start);
+	method("setSubtitleText", {"text"}, subtitle);
+	method("onCuePoint", {"action", "other", "console", "pc"}, cue);
+	method("Close", {}, close);
+	code.str("Main"); code.reg(1); code.op(0x1d);
+
+	enum Way { ToTheEnd, Skipped, Missing };
+	for (Way way : {ToTheEnd, Skipped, Missing}) {
+		MovieRuntime runtime;
+		StartupReport report;
+		std::string error, calls;
+		size_t seen = 0;
+		Tutorial tutorial(runtime, {"title", "file", {{1, "add", "#A:Jump", "#V:9"}, {1, "add", "#A:Jump", ""}, {2, "tap", "1", ""}}, {{0.5, 1, "one"}, {1, 3, "two"}}},
+			{[&] { calls += "play "; return way != Missing; }, [&] { calls += "stop "; }});
+		const auto traces = [&] {
+			CHECK(runtime.advance(1. / 30, report));
+			return take(report, seen);
+		};
+		CHECK(runtime.load(movieOf(code), error));
+		runtime.setHost([&](const std::string &name, const std::vector<MovieValue> &args, MovieValue &result, std::string &) { return tutorial.service(name, args, result); });
+		CHECK(runtime.start(report));
+		CHECK(tutorial.watch(error) && tutorial.state() == Tutorial::Prompt); // not there yet
+		CHECK(tutorial.open(error) && tutorial.skip(error) && tutorial.update(false, false, 0, error));
+		CHECK(traces() == Lines{"titlefile"} && calls.empty());
+		CHECK(tutorial.watch(error) && tutorial.state() == Tutorial::Watching && calls == "play ");
+		if (way == Skipped) CHECK(tutorial.skip(error));
+		CHECK(tutorial.update(false, false, 0, error)); // no picture yet
+		if (way == Missing) {
+			CHECK(traces() == Lines{"NetStream.Play.StreamNotFound"} && tutorial.state() == Tutorial::Closed && calls == "play ");
+			continue;
+		}
+		CHECK(traces().empty() && tutorial.state() == Tutorial::Watching);
+		CHECK(tutorial.update(true, false, 0, error) && traces() == Lines{"NetStream.Play.Start"});
+		if (way == Skipped) {
+			CHECK(tutorial.state() == Tutorial::Closed && calls == "play stop ");
+			continue;
+		}
+		CHECK(tutorial.update(true, false, 0.6, error) && traces() == Lines{"one"});
+		CHECK(tutorial.update(true, false, 0.7, error) && traces().empty());
+		CHECK(tutorial.update(true, false, 1.2, error) && traces() == Lines({"", "two", "add#A:Jump#V:9"}));
+		CHECK(tutorial.update(true, false, 2.5, error) && traces() == Lines{"tap1"});
+		CHECK(tutorial.update(false, true, 3.5, error) && traces() == Lines({"", "NetStream.Play.Stop"}));
+		CHECK(tutorial.update(false, true, 3.6, error) && traces().empty() && calls == "play ");
+		MovieValue ignored;
+		CHECK(runtime.invokeMethod("_root.Main.Close", {}, ignored, report) && tutorial.state() == Tutorial::Closed && calls == "play stop ");
+		// What belongs to a closed stream is for nobody
+		CHECK(runtime.streamEvent("onStatus", {ignored}, report) && traces().empty());
+	}
+}
+
 int main() {
     persistence();
 	pauseConfirmation();
@@ -562,5 +649,7 @@ int main() {
 	settings();
 	host();
 	sounds();
+	keyNames();
+	tutorials();
 	std::cout << "movie script checks passed\n";
 }

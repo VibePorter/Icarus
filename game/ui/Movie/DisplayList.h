@@ -70,9 +70,11 @@ struct Dictionary {
     std::map<uint16_t,uint16_t> other; // character ID -> tag kind (text, image, font, etc.).
     std::map<uint16_t,TextField> texts;
     std::map<uint16_t,std::array<int32_t,4>> grids; // clip to the middle part of its scaling grid
+    std::map<uint16_t,std::array<unsigned,2>> videos; // the size of their boxes in pixels. Also shapes, filled with a picture of the same id
     Timeline root;
     uint8_t version=0;
 };
+Shape pictureShape(uint16_t id,unsigned width,unsigned height); // a box filled with the picture of that id
 struct DisplayLimits {
     size_t maxEdges=1000000, maxStyles=100000, maxCommands=100000;
     unsigned maxDepth=64;

@@ -40,6 +40,11 @@ static std::string keyName(const std::vector<MovieValue>& args){
 #endif
     return result;
 }
+std::string EngineMenu::nameOfKey(unsigned key){
+    const uint32_t text=key==1?13755:key==2?13756:key==4?13757:0; // mouse buttons
+    const char* button=text?localstr_get(text):nullptr;
+    return button?button:keyName({MovieValue(double(key))});
+}
 EngineMenu::EngineMenu()=default;
 EngineMenu::~EngineMenu(){if(view)view->Release();if(texture)texture->Release();if(context)context->Release();}
 bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32_t overlayMovie,MenuSettings* settings,const ObjectiveManager* objectives,const ObjectScreen* screen){
@@ -84,6 +89,10 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
         return false;
     };
     if(computer)prepareComputer(*screen);
+    if(service)player.host.service=[this](const std::string& name,const std::vector<MovieValue>& args,MovieValue& result,std::string&){
+        if(name=="GetVirtualKeyName"){result=MovieValue(keyName(args));return true;}
+        return service(name,args,result);
+    };
     if(!player.start(error)){std::fprintf(stderr,"Movie menu startup: %s\n",error.c_str());return false;}
     if(keypad&&!startKeypad()){std::fprintf(stderr,"Keypad startup: %s\n",error.c_str());return false;}
     if(newspaper&&!startNewspaper(*screen)){std::fprintf(stderr,"Newspaper startup: %s\n",error.c_str());return false;}
@@ -230,6 +239,13 @@ bool EngineMenu::pumpPause(){
     return true;
 }
 ID3D11ShaderResourceView* EngineMenu::image()const{return shown;}
+void EngineMenu::setVideo(ID3D11ShaderResourceView* video){
+#if defined(_WIN32) && ENABLE_D3DCOMPILER
+    if(gpu)gpu->setVideo(video);
+#else
+    (void)video; // TODO: the other renderer leaves videos out
+#endif
+}
 void EngineMenu::draw(double seconds){
     if(!ready)return;
     if(subtitleHud&&subtitle.empty()&&(subtitleQuiet+=seconds)>.5)return; // faded out

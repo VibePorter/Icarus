@@ -1,5 +1,6 @@
 #include "game/video/Usm.h"
 #include "game/video/AdxDecoder.h"
+#include "game/video/AudioMixer.h"
 #include "game/video/VideoClock.h"
 #include <algorithm>
 #include <array>
@@ -25,19 +26,57 @@ static void chunk(std::vector<uint8_t>& stream, const char* name, uint32_t type,
     be32(stream, at + 16, timestamp); be32(stream, at + 20, 3000);
 }
 
+static void mixing() {
+    using Pcm = std::vector<int16_t>;
+    AudioMixer alone(10); // mono, half as loud
+    alone.open(AudioMixer::Main, 1, 0.5f);
+    alone.add(AudioMixer::Main, {100, -200});
+    alone.add(AudioMixer::Speech, {7}); // not open
+    CHECK(alone.take() == Pcm({50, 50, -100, -100}) && alone.take().empty());
+
+    AudioMixer both(10);
+    both.open(AudioMixer::Main, 2, 1);
+    both.expectSpeech(true);
+    both.add(AudioMixer::Main, {1, 2, 3, 4, 30000, 6});
+    CHECK(both.take().empty()); // the speech may still come
+    both.open(AudioMixer::Speech, 1, 1);
+    both.add(AudioMixer::Speech, {10, 20});
+    CHECK(both.take() == Pcm({11, 12, 23, 24}));
+    both.add(AudioMixer::Speech, {30000, 5});
+    CHECK(both.take() == Pcm({32767, 30006})); // at most as loud as possible
+    both.end(AudioMixer::Main);
+    both.add(AudioMixer::Main, {9, 9});
+    CHECK(both.take() == Pcm({5, 5}));
+    both.add(AudioMixer::Speech, {6});
+    both.end(AudioMixer::Speech);
+    CHECK(both.take() == Pcm({6, 6}) && both.take().empty());
+
+    AudioMixer silent(10); // there is no speech, which shows after two seconds
+    silent.open(AudioMixer::Main, 1, 1);
+    silent.expectSpeech(true);
+    silent.add(AudioMixer::Main, Pcm(19, 1));
+    CHECK(silent.take().empty());
+    silent.add(AudioMixer::Main, {1});
+    CHECK(silent.take().size() == 40);
+
+    AudioMixer stopped(10); // or it stops
+    stopped.open(AudioMixer::Main, 1, 1);
+    stopped.open(AudioMixer::Speech, 1, 1);
+    stopped.add(AudioMixer::Main, Pcm(20, 1));
+    CHECK(stopped.take().empty());
+    stopped.add(AudioMixer::Main, {1});
+    CHECK(stopped.take().size() == 42);
+}
+
 int main() {
-    std::array<char, 0xd0> record{};
-    std::strcpy(record.data() + 0x60,
-        "cinematics\\final_cinematics\\cut_01_shq0_1a_planspreparation\\source.avi");
+    mixing();
     std::string path, error;
-    CHECK(archivePath(record.data(), record.size(), path, error));
+    CHECK(archivePath("cinematics\\final_cinematics\\cut_01_shq0_1a_planspreparation\\source.avi", path, error));
     CHECK(path == "pc-w\\design_database\\videos\\cinematics\\final_cinematics\\cut_01_shq0_1a_planspreparation\\source.usm");
-    CHECK(!archivePath(nullptr, record.size(), path, error));
-    CHECK(!archivePath(record.data(), 0xcf, path, error));
-    std::memset(record.data() + 0x60, 'x', 0x70);
-    CHECK(!archivePath(record.data(), record.size(), path, error));
-    std::strcpy(record.data() + 0x60, "..\\bad.avi");
-    CHECK(!archivePath(record.data(), record.size(), path, error));
+    CHECK(archivePath("tutorials/moving.AVI", path, error) && path == "pc-w\\design_database\\videos\\tutorials\\moving.usm");
+    CHECK(!archivePath(nullptr, path, error) && !archivePath("", path, error));
+    CHECK(!archivePath(std::string(256, 'x').c_str(), path, error) && !archivePath("line\nbreak.avi", path, error));
+    CHECK(!archivePath("..\\bad.avi", path, error) && !archivePath("c:\\bad.avi", path, error) && !archivePath("sound.wav", path, error));
 
     std::vector<uint8_t> data;
     chunk(data, "CRID", 1, 0, 0, 8, 0);

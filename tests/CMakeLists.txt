@@ -44,7 +44,7 @@ if(ICARUS_TESTS)
     target_include_directories(movie_startup_checks PRIVATE ..)
     target_compile_features(movie_startup_checks PRIVATE cxx_std_17)
     add_test(NAME movie_startup COMMAND movie_startup_checks)
-    add_executable(movie_script movie_script.cpp ../game/ui/Movie/SettingsStore.cpp ../game/ui/Movie/Startup.cpp ../game/ui/Movie/Scene.cpp ../game/ui/Movie/DisplayList.cpp ../game/ui/Movie/ScalingGrid.cpp ../game/ui/Movie/Text.cpp ../game/ui/Movie/Tessellation.cpp ../game/ui/Movie/Assets.cpp ../game/ui/Movie/Requirements.cpp)
+    add_executable(movie_script movie_script.cpp ../game/ui/Movie/Tutorial.cpp ../game/ui/Movie/SettingsStore.cpp ../game/ui/Movie/Startup.cpp ../game/ui/Movie/Scene.cpp ../game/ui/Movie/DisplayList.cpp ../game/ui/Movie/ScalingGrid.cpp ../game/ui/Movie/Text.cpp ../game/ui/Movie/Tessellation.cpp ../game/ui/Movie/Assets.cpp ../game/ui/Movie/Requirements.cpp)
     target_include_directories(movie_script PRIVATE .. ../3rdParty)
     target_compile_features(movie_script PRIVATE cxx_std_17)
     add_test(NAME movie_script COMMAND movie_script)
@@ -163,7 +163,7 @@ if(ICARUS_TESTS)
     add_executable(value_checks gamevalues.cpp ../3rdParty/miniz/miniz.c ../game/script/game/NsUberObjectBase.cpp ../cdcObjects/UberObjectState.cpp ../game/script/game/Anchor.cpp ../game/script/game/GameValues.cpp
         ../game/script/game/NtSound.cpp ../game/script/game/NtCinematic.cpp ../game/Cinematic.cpp ../game/script/game/NtMusic.cpp ../cdcWorld/InstanceMarkers.cpp
         ../game/script/game/NtSmartScript.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/GameState.cpp ../game/DX3Player.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
-        ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp ../cdcCollide/Collide.cpp ../game/script/game/NtActorSensor.cpp ../game/script/game/NtClock.cpp ../game/script/game/NsTriggerVolume.cpp
+        ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp ../cdcCollide/Collide.cpp ../game/script/game/NtActorSensor.cpp ../game/script/game/NtTutorial.cpp ../game/script/game/NtClock.cpp ../game/script/game/NsTriggerVolume.cpp
         ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexWave.cpp
         ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp
         ../cdcSound/SilentAudioDevice.cpp ../cdcSound/Microphone.cpp ../cdcSound/RingBuffer.cpp ../cdcResource/WaveSection.cpp ../cdcMath/Math.cpp

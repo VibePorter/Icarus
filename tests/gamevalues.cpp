@@ -44,6 +44,7 @@
 #include "game/script/game/NsUberObjectBase.h"
 #include "game/script/game/NtActorSensor.h"
 #include "game/script/game/NtSticky.h"
+#include "game/script/game/NtTutorial.h"
 #include "game/script/game/TriggerVolumeData.h"
 #include <cmath>
 #include <functional>
@@ -129,7 +130,7 @@ struct InstanceType final : NativeScriptType {
 };
 
 enum : uint32_t { USER = 1, INSTANCE, ANCHOR, MODELMARKER, SOUND, CINEMATIC, MUSIC, UBEROBJECT, ACTORSENSOR, GAMEBASE, ACTOR, VOLUME, PLANE, SMART,
-    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, COREBASE, CONVERSATION };
+    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, TUTORIAL, COREBASE, CONVERSATION };
 enum : uint32_t { SOUND1, SOUND2, HOSTED, UNKNOWN, ADDED, MOVED, NOTHING, CINEMATIC1, CINEMATIC2, SONG1, SONG2, SILENCE, SENSOR,
     SHARED1, SHARED2, NUMBER, FIXED, OWN, EXPRESSION, NOSMART,
     DONE, STEPS, OTHERSTEPS, HEIGHT, TIMER, TICKER, TALK, LINE, NOTALK, NUM_MEMBERS };
@@ -240,7 +241,7 @@ static std::vector<Part> scripts() {
         b.part.local(members + i * 0x14 + 0x10, reference);
         b.part.local(reference, b.add({i == OTHERSTEPS ? 0xAAAA0008 : 0xBBBB0007}));
     }
-    return {b.part, nativeType(CONVERSATION, "conversation"), nativeType(SMART, "smartscript"), nativeType(STICKYBOOL, "stickybool"),
+    return {b.part, nativeType(TUTORIAL, "tutorial"), nativeType(CONVERSATION, "conversation"), nativeType(SMART, "smartscript"), nativeType(STICKYBOOL, "stickybool"),
         nativeType(STICKYINT, "stickyint"), nativeType(STICKYFLOAT, "stickyfloat"), nativeType(INSTANCE, "instance"), nativeType(ANCHOR, "anchor"), nativeType(MODELMARKER, "modelmarker"), nativeType(SOUND, "sound"),
         nativeType(CINEMATIC, "cinematic"), nativeType(MUSIC, "music"), nativeType(UBEROBJECT, "uberobjectbase"),
         nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor", 120, 3, INSTANCE), nativeType(ACTORNPC, "actornpc", 31, 1, ACTOR),
@@ -925,6 +926,37 @@ int main() {
         }
         limit(copy, 1);
         CHECK(go(100) == "" && game.ask(CLOCK, 4, copy)); // nobody to tell anymore
+    }
+
+    { // tutorials, which two volumes offer here
+        auto offer = [&](void* tutorial, uint32_t gamepad, uint32_t keyboard) {
+            uint32_t ids[2 * slotScale]{gamepad};
+            ids[slotScale] = keyboard;
+            DataValue data{};
+            data.nativeValue = ids;
+            game.call(TUTORIAL, 2, tutorial, nullptr, data);
+            game.call(TUTORIAL, 0, tutorial);
+        };
+        {
+            Value first(game.native(TUTORIAL)), second(game.native(TUTORIAL));
+            game.call(TUTORIAL, 0, first); // without data
+            game.call(TUTORIAL, 2, first);
+            CHECK(!TUTORIAL_Get());
+            offer(first, 300, 0);
+            CHECK(TUTORIAL_Get() == 300);
+            offer(second, 300, 301);
+            CHECK(TUTORIAL_Get() == 301);
+            game.call(TUTORIAL, 1, first); // left the first volume inside the second one
+            CHECK(TUTORIAL_Get() == 301);
+            game.call(TUTORIAL, 1, second);
+            CHECK(!TUTORIAL_Get());
+            game.call(TUTORIAL, 0, first);
+            CHECK(TUTORIAL_Get() == 300);
+            TUTORIAL_Done();
+            CHECK(!TUTORIAL_Get());
+            game.call(TUTORIAL, 0, second);
+        }
+        CHECK(!TUTORIAL_Get()); // its script is gone
     }
 
     { // actor sensors, which call a function of the script

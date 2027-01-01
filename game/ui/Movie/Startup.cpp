@@ -74,7 +74,7 @@ struct Property {
     uint64_t order=0; // when it was added to its object; for..in depends on it
 };
 struct Object{
-    enum Native{None,ObjectConstructor,ArrayConstructor,RegisterClass,MovieClipConstructor,CreateEmpty,AttachMovie,RemoveClip,Play,Stop,GetDepth,NextDepth,GotoPlay,GotoStop,AddProperty,SetPropFlags,AddListener,RemoveListener,Broadcast,InitBroadcaster,SetFocus,GetFocus,SuperConstructor,ExternalCallback,ExternalCall,HostService,ObjectValueOf,ObjectToString,ArrayJoin,FunctionCall,FunctionApply,FunctionToString,ClipToString,MathFunction,PrimitiveFunction,GetTimer,ArrayMethod,LocalToGlobal,GlobalToLocal,StringMethod,PrimitiveToString,ColorTransformConstructor,TransformConstructor,MatrixConstructor,KeyCode,KeyAscii,KeyIsDown,MouseShow,MouseHide,HitTest,GetTextFormat,ClipLoaderConstructor,LoadClip,UnloadClip,SwapDepths,SetTimer,ClearTimer} native=None;
+    enum Native{None,ObjectConstructor,ArrayConstructor,RegisterClass,MovieClipConstructor,CreateEmpty,AttachMovie,RemoveClip,Play,Stop,GetDepth,NextDepth,GotoPlay,GotoStop,AddProperty,SetPropFlags,AddListener,RemoveListener,Broadcast,InitBroadcaster,SetFocus,GetFocus,SuperConstructor,ExternalCallback,ExternalCall,HostService,ObjectValueOf,ObjectToString,ArrayJoin,FunctionCall,FunctionApply,FunctionToString,ClipToString,MathFunction,PrimitiveFunction,GetTimer,ArrayMethod,LocalToGlobal,GlobalToLocal,StringMethod,PrimitiveToString,ColorTransformConstructor,TransformConstructor,MatrixConstructor,KeyCode,KeyAscii,KeyIsDown,MouseShow,MouseHide,HitTest,GetTextFormat,ClipLoaderConstructor,LoadClip,UnloadClip,SwapDepths,SetTimer,ClearTimer,MediaConstructor,MediaMethod} native=None;
     std::map<std::string,Property> props;size_t prototype=0;
     bool array=false;
     std::vector<size_t> interfaces;
@@ -95,7 +95,7 @@ struct Machine {
     size_t sliceInstructions=0,traceBytes=0;
     void beginSlice(){
         need(!activeCalls&&!activeExecutions,"reentrant movie event");propertyWork=0;sliceInstructions=0;std::vector<bool> live(arena.size()+1);std::vector<size_t> work{root,global};
-        auto retain=[&](Value v){if(v.type==Value::Object&&v.object)work.push_back(v.object);};for(const auto& item:classConstructors)retain(item.second);for(auto item:callbacks){retain(item.second.first);retain(item.second.second);}retain(focus);for(const auto& load:failedLoads){retain(load.first);retain(load.second);}for(const auto& load:pictureLoads){retain(load.loader);retain(load.target);}for(const auto& timer:timers){retain(timer.second.self);retain(timer.second.function);for(const auto& arg:timer.second.args)retain(arg);}
+        auto retain=[&](Value v){if(v.type==Value::Object&&v.object)work.push_back(v.object);};for(const auto& item:classConstructors)retain(item.second);for(auto item:callbacks){retain(item.second.first);retain(item.second.second);}retain(focus);retain(stream);for(const auto& load:failedLoads){retain(load.first);retain(load.second);}for(const auto& load:pictureLoads){retain(load.loader);retain(load.target);}for(const auto& timer:timers){retain(timer.second.self);retain(timer.second.function);for(const auto& arg:timer.second.args)retain(arg);}
         for(auto i=clipObjects.begin();i!=clipObjects.end();){if(scene&&scene->get(i->first)){work.push_back(i->second);++i;}else i=clipObjects.erase(i);}
         for(auto i=textFields.begin();i!=textFields.end();)if(!scene||!scene->get(i->first)){htmlSources.erase(i->first);textRuns.erase(i->first);autoSizes.erase(i->first);i=textFields.erase(i);}else ++i;
         for(auto i=initializedClips.begin();i!=initializedClips.end();)if(!scene||!scene->get(*i))i=initializedClips.erase(i);else ++i;
@@ -131,6 +131,11 @@ struct Machine {
         if(!node->text.empty())box[3]=box[2]+int32_t(std::ceil(layout.height))+80;
         valid=scene->setBox(id,box,error);need(valid,error);
     }
+    // _x is where the left edge is, which a fitted field moves here without its matrix. In pixels
+    double fittedEdge(size_t id){
+        const auto mode=autoSizes.find(id);if(mode==autoSizes.end()||!mode->second)return 0;const auto* node=scene->get(id);
+        return double(textFields.at(id).bounds[0]-dictionary->texts.at(node->placement.character).bounds[0])*node->placement.matrix.a/20;
+    }
     std::map<size_t,std::string> htmlSources;
     std::map<std::string,std::pair<Value,Value>> callbacks;
     std::map<std::string,MovieValue> initialVariables;
@@ -150,7 +155,7 @@ struct Machine {
         while(true){size_t end=path.find('.',start);std::string name=path.substr(start,end==std::string::npos?end:end-start);need(!name.empty(),"empty variable path member");if(end==std::string::npos){set(receiver,name,value);return;}Value next=get(receiver,name);if(next.type==Value::Undefined){next=Value::obj(create());set(receiver,name,next);}need(next.type==Value::Object,"variable path crosses non-object");receiver=next;start=end+1;}
     }
     MovieScene* scene=nullptr;Dictionary* dictionary=nullptr;
-    size_t clipPrototype=0,functionPrototype=0,stringPrototype=0;std::map<size_t,size_t> clipObjects;std::map<std::string,uint16_t> symbols;
+    size_t clipPrototype=0,videoPrototype=0,functionPrototype=0,stringPrototype=0;std::map<size_t,size_t> clipObjects;std::map<std::string,uint16_t> symbols;
     unsigned activeCalls=0,activeExecutions=0;
     std::set<size_t> initializedClips;
     std::deque<size_t> loadQueue;
@@ -166,6 +171,7 @@ struct Machine {
             if(timer.self.type==Value::Object&&object(timer.self).clip&&!scene->get(object(timer.self).clip)){timers.erase(id);continue;}
             Value function=timer.method.empty()?timer.function:get(timer.self,timer.method);if(callable(function))call(function,timer.self.type==Value::Object?timer.self:Value::obj(root),timer.args);}
     }
+    Value stream; // the NetStream that plays
     std::deque<std::pair<Value,Value>> failedLoads; // MovieClipLoader and target
     struct PictureLoad{Value loader,target;uint16_t character;};
     std::deque<PictureLoad> pictureLoads;std::map<std::string,uint16_t> pictures;
@@ -247,7 +253,11 @@ struct Machine {
     Value clipValue(size_t id){
         need(scene&&scene->get(id),"dead MovieClip handle");auto found=clipObjects.find(id);if(found!=clipObjects.end())return Value::obj(found->second);
         const auto* node=scene->get(id);if(node->textField){TextField field=dictionary->texts.at(node->placement.character);std::string plain=node->text,error;if(field.flags&2){HtmlText html;bool valid=parseHtml(field,node->text,html,error);need(valid,error);field=html.field;plain=std::move(html.plain);textRuns[id]=std::move(html.runs);htmlSources[id]=node->text;}if(host&&!plain.empty()&&plain[0]=='$'){MovieValue result;bool valid=host("getGloballyLocalizedString",{MovieValue(plain)},result,error);need(valid,error);if(result.type==MovieValue::String){plain=result.text;textRuns.erase(id);}}bool valid=scene->setText(id,plain,error);need(valid,error);if(field.flags&0x40)autoSizes[id]=field.align;textFields[id]=std::move(field);fitText(id);}
-        size_t objectId=create();auto& value=object(Value::obj(objectId));value.clip=id;if(scene->get(id)->sprite)value.prototype=clipPrototype;clipObjects.emplace(id,objectId);return Value::obj(objectId);
+        size_t objectId=create();auto& value=object(Value::obj(objectId));value.clip=id;if(scene->get(id)->sprite)value.prototype=clipPrototype;else if(dictionary->videos.count(scene->get(id)->placement.character))value.prototype=videoPrototype;clipObjects.emplace(id,objectId);return Value::obj(objectId);
+    }
+    std::string textWithKeys(std::string value){ // #V:9 stands for a key and #A:Jump for that of an action
+        if(!host||(value.rfind("#V:",0)!=0&&value.rfind("#A:",0)!=0))return value;
+        MovieValue result;std::string error;const bool valid=host("textWithKeys",{MovieValue(value)},result,error);need(valid,error);return result.type==MovieValue::String?result.text:value;
     }
     void setParameters(size_t id,const Value& receiver){const auto* node=scene->get(id);if(!node||!node->placement.construct[1])return;const auto code=node->placement.construct;need(code[0]<=movie.bytes.size()&&code[1]<=movie.bytes.size()-code[0],"clip action bounds");Frame frame;frame.locals=receiver.object;frame.thisObject=receiver.object;execute({code[0],code[0]+code[1]},frame);}
     void initializeClip(size_t id){
@@ -346,7 +356,7 @@ struct Machine {
         if(current->clip){const auto* node=scene->get(current->clip);need(node,"dead MovieClip handle");
             if(name=="_parent")return node->parent?clipValue(node->parent):Value{};
             if(name=="_root")return Value::obj(root);if(name=="_name")return string(node->placement.name);
-            if(name=="_x")return Value::num(node->placement.matrix.x/20);if(name=="_y")return Value::num(node->placement.matrix.y/20);
+            if(name=="_x")return Value::num(node->placement.matrix.x/20+fittedEdge(current->clip));if(name=="_y")return Value::num(node->placement.matrix.y/20);
             if(name=="_visible")return Value::boolean(node->placement.visible);if(name=="_alpha")return Value::num(node->placement.color.multiply[3]*100);
             if(name=="_currentframe")return Value::num(node->currentFrame);if(name=="_totalframes")return Value::num(node->totalFrames);
             if(name=="_xmouse"||name=="_ymouse"){Matrix m=inverse(worldMatrix(node->id));return Value::num((name=="_xmouse"?m.a*mouseX*20+m.c*mouseY*20+m.x:m.b*mouseX*20+m.d*mouseY*20+m.y)/20);}
@@ -369,10 +379,10 @@ struct Machine {
             need(scene&&scene->get(obj.clip),"dead display instance");
             // Flash keeps the old value if the new one is not a number.
             if((name=="_x"||name=="_y"||name=="_alpha"||name=="_xscale"||name=="_yscale"||name=="_rotation"||name=="_width"||name=="_height")&&!std::isfinite(number(value)))return;
-            if(name=="_x"||name=="_y"||name=="_alpha"||name=="_visible"){handled=true;valid=scene->setNumber(obj.clip,name,name=="_visible"?double(truth(value)):number(value),error);}
+            if(name=="_x"||name=="_y"||name=="_alpha"||name=="_visible"){handled=true;valid=scene->setNumber(obj.clip,name,name=="_visible"?double(truth(value)):number(value)-(name=="_x"?fittedEdge(obj.clip):0),error);}
             else if(name=="_name"){handled=true;valid=scene->setName(obj.clip,text(value),error);}
-            else if(scene->get(obj.clip)->textField&&name=="text"){handled=true;valid=scene->setText(obj.clip,text(value),error);htmlSources.erase(obj.clip);textRuns.erase(obj.clip);textFields.at(obj.clip).flags&=~2;if(valid)fitText(obj.clip);}
-            else if(scene->get(obj.clip)->textField&&name=="htmlText"){std::string html=text(value);HtmlText decoded;valid=parseHtml(textFields.at(obj.clip),html,decoded,error);if(valid)valid=scene->setText(obj.clip,decoded.plain,error);if(valid){htmlSources[obj.clip]=std::move(html);textFields[obj.clip]=std::move(decoded.field);textRuns[obj.clip]=std::move(decoded.runs);fitText(obj.clip);}handled=true;}
+            else if(scene->get(obj.clip)->textField&&name=="text"){handled=true;valid=scene->setText(obj.clip,textWithKeys(text(value)),error);htmlSources.erase(obj.clip);textRuns.erase(obj.clip);textFields.at(obj.clip).flags&=~2;if(valid)fitText(obj.clip);}
+            else if(scene->get(obj.clip)->textField&&name=="htmlText"){std::string html=textWithKeys(text(value));HtmlText decoded;valid=parseHtml(textFields.at(obj.clip),html,decoded,error);if(valid)valid=scene->setText(obj.clip,decoded.plain,error);if(valid){htmlSources[obj.clip]=std::move(html);textFields[obj.clip]=std::move(decoded.field);textRuns[obj.clip]=std::move(decoded.runs);fitText(obj.clip);}handled=true;}
             else if(scene->get(obj.clip)->textField&&(name=="_width"||name=="_height")){
                 // TextField dimensions resize its layout box; sprite dimensions scale the matrix.
                 handled=true;
@@ -593,6 +603,18 @@ struct Machine {
         if(fn.native==Object::ObjectConstructor){if(!args.empty()&&args[0].type==Value::Object)return args[0];Value value=Value::obj(create());if(args.empty()||args[0].type==Value::Undefined||args[0].type==Value::Null)return value;auto& obj=object(value);obj.boxed=std::make_unique<Value>(args[0]);if(args[0].type==Value::String){charge(args[0].text);obj.prototype=stringPrototype;defineValue(value,"length",get(args[0],"length"),Property::DontEnum|Property::ReadOnly);}return value;}
         if(fn.native==Object::ArrayConstructor){Value array=Value::obj(create());object(array).prototype=arrayPrototype;object(array).array=true;size_t length=args.size();if(args.size()==1&&args[0].type==Value::Number)length=count(args[0],limits.properties);else for(size_t i=0;i<args.size();++i)defineValue(array,std::to_string(i),args[i]);defineValue(array,"length",Value::num(double(length)),Property::DontEnum);return array;}
         if(fn.native==Object::RegisterClass){need(args.size()==2&&args[0].type==Value::String,"registerClass arguments");if(!exports.count(args[0].text))return Value::boolean(false);if(args[1].type==Value::Null){classes.erase(args[0].text);classConstructors.erase(args[0].text);return Value::boolean(true);}need(callable(args[1]),"registerClass constructor must be callable");classes.insert(args[0].text);classConstructors[args[0].text]=args[1];return Value::boolean(true);}
+        // NetConnection, NetStream, Sound and what shows them. The host has the files, the picture and the volumes
+        if(fn.native==Object::MediaConstructor)return {};
+        if(fn.native==Object::MediaMethod){
+            if(fn.nativeName=="connect")return Value::boolean(true);
+            if(fn.nativeName.rfind("NetStream_",0)!=0)return {}; // attachVideo, attachAudio, setVolume
+            if(fn.nativeName=="NetStream_play")stream=self;
+            else if(stream.type!=Value::Object||self.type!=Value::Object||stream.object!=self.object)return {};
+            if(fn.nativeName=="NetStream_close")stream={};
+            if(!host)return {};
+            std::vector<MovieValue> values;for(const auto& arg:args)values.push_back(exportValue(arg));
+            MovieValue ignored;std::string error;const std::string name=fn.nativeName;const bool valid=host(name,values,ignored,error);need(valid,error.empty()?"unsupported video request: "+name:error);return {};
+        }
         if(fn.native==Object::ClipLoaderConstructor){broadcaster(self);return {};}
         if(fn.native==Object::LoadClip){
             need(args.size()==2,"loadClip arguments");auto url=text(args[0]);
@@ -736,13 +758,21 @@ struct Machine {
         defineValue(Value::obj(global),"NaN",Value::num(std::nan("")),Property::DontEnum|Property::ReadOnly);defineValue(Value::obj(global),"Infinity",Value::num(std::numeric_limits<double>::infinity()),Property::DontEnum|Property::ReadOnly);
         Value selection=Value::obj(create());broadcaster(selection);defineValue(selection,"setFocus",native(Object::SetFocus));defineValue(selection,"getFocus",native(Object::GetFocus));defineValue(Value::obj(global),"Selection",selection);
         Value loader=native(Object::ClipLoaderConstructor),loaderPrototype=Value::obj(create());defineValue(loaderPrototype,"loadClip",native(Object::LoadClip));defineValue(loaderPrototype,"unloadClip",native(Object::UnloadClip));defineValue(loader,"prototype",loaderPrototype);defineValue(Value::obj(global),"MovieClipLoader",loader);
+        auto media=[&](const char* name,std::initializer_list<std::pair<const char*,const char*>> methods){
+            Value constructor=native(Object::MediaConstructor),prototype=Value::obj(create());
+            for(const auto& entry:methods){Value method=native(Object::MediaMethod);object(method).nativeName=entry.second;defineValue(prototype,entry.first,method);}
+            defineValue(constructor,"prototype",prototype);defineValue(Value::obj(global),name,constructor);return prototype.object;
+        };
+        media("NetConnection",{{"connect","connect"}});media("Sound",{{"setVolume","setVolume"}});
+        media("NetStream",{{"play","NetStream_play"},{"close","NetStream_close"},{"pause","NetStream_pause"},{"seek","NetStream_seek"}});
+        videoPrototype=media("Video",{{"attachVideo","attachVideo"}});
         Value asBroadcaster=Value::obj(create());defineValue(asBroadcaster,"initialize",native(Object::InitBroadcaster));defineValue(Value::obj(global),"ASBroadcaster",asBroadcaster);
         Value flash=Value::obj(create()),external=Value::obj(create()),api=Value::obj(create());defineValue(Value::obj(global),"flash",flash);defineValue(flash,"external",external);defineValue(external,"ExternalInterface",api);defineValue(api,"available",Value::boolean(bool(host)));defineValue(api,"addCallback",native(Object::ExternalCallback));defineValue(api,"call",native(Object::ExternalCall));Value geom=Value::obj(create());defineValue(flash,"geom",geom);defineValue(geom,"Transform",native(Object::TransformConstructor));defineValue(geom,"ColorTransform",native(Object::ColorTransformConstructor));defineValue(geom,"Matrix",native(Object::MatrixConstructor));
         for(const auto* name:{"Key","Mouse","Stage"}){Value value=Value::obj(create());broadcaster(value);defineValue(Value::obj(global),name,value);if(std::string(name)=="Stage"){defineValue(value,"width",Value::num((double(movie.bounds[1])-movie.bounds[0])/20));defineValue(value,"height",Value::num((double(movie.bounds[3])-movie.bounds[2])/20));}}
         Value key=get(Value::obj(global),"Key"),mouse=get(Value::obj(global),"Mouse");defineValue(key,"getCode",native(Object::KeyCode));defineValue(key,"getAscii",native(Object::KeyAscii));defineValue(key,"isDown",native(Object::KeyIsDown));for(auto entry:{std::pair<const char*,unsigned>{"ENTER",13},{"ESCAPE",27},{"LEFT",37},{"UP",38},{"RIGHT",39},{"DOWN",40},{"TAB",9},{"SPACE",32},{"SHIFT",16},{"CONTROL",17}})defineValue(key,entry.first,Value::num(entry.second),Property::DontEnum|Property::ReadOnly);defineValue(mouse,"show",native(Object::MouseShow));defineValue(mouse,"hide",native(Object::MouseHide));
         if(scene){Value constructor=Value::obj(create());object(constructor).native=Object::MovieClipConstructor;clipPrototype=create();set(constructor,"prototype",Value::obj(clipPrototype));defineValue(Value::obj(clipPrototype),"constructor",constructor,Property::DontEnum);set(Value::obj(global),"MovieClip",constructor);object(Value::obj(root)).clip=scene->root();object(Value::obj(root)).prototype=clipPrototype;clipObjects[scene->root()]=root;
             for(auto entry:{std::pair<const char*,Object::Native>{"createEmptyMovieClip",Object::CreateEmpty},{"attachMovie",Object::AttachMovie},{"removeMovieClip",Object::RemoveClip},{"play",Object::Play},{"stop",Object::Stop},{"getDepth",Object::GetDepth},{"getNextHighestDepth",Object::NextDepth},{"gotoAndPlay",Object::GotoPlay},{"gotoAndStop",Object::GotoStop},{"toString",Object::ClipToString},{"localToGlobal",Object::LocalToGlobal},{"globalToLocal",Object::GlobalToLocal},{"swapDepths",Object::SwapDepths}}){Value method=native(entry.second);set(Value::obj(clipPrototype),entry.first,method);}}
-        if(scene)defineValue(Value::obj(clipPrototype),"hitTest",native(Object::HitTest));for(auto& obj:arena)if(obj->native!=Object::None||obj->function)obj->prototype=functionPrototype;
+        if(scene){defineValue(Value::obj(clipPrototype),"hitTest",native(Object::HitTest));Value sound=native(Object::MediaMethod);object(sound).nativeName="attachAudio";defineValue(Value::obj(clipPrototype),"attachAudio",sound);}for(auto& obj:arena)if(obj->native!=Object::None||obj->function)obj->prototype=functionPrototype;
         for(auto& obj:arena)for(auto& item:obj->props)item.second.flags|=Property::DontEnum;
     }
 };
@@ -804,6 +834,12 @@ bool MovieRuntime::input(const MovieInput& input,StartupReport& report){
 }
 bool MovieRuntime::invokeMethod(const std::string& path,const std::vector<MovieValue>& args,MovieValue& result,StartupReport& report){
     if(!impl||!impl->attempted){report={};report.status="runtime has not started";return false;}auto& m=*impl->machine;bool nested=m.activeCalls||m.activeExecutions;try{if(!nested)m.beginSlice();size_t dot=path.find_last_of('.');need(dot!=std::string::npos,"method path requires receiver");Machine::Frame frame;frame.locals=m.root;frame.thisObject=m.root;Value receiver=m.variable(frame,path.substr(0,dot)),method=m.get(receiver,path.substr(dot+1));need(m.callable(method),"movie method missing: "+path);std::vector<Value> values;for(const auto& arg:args)values.push_back(m.importValue(arg));Value returned=m.call(method,receiver,values);if(!nested)m.drainLoads();result=m.exportValue(returned);report=m.report;return true;}catch(const Halt& halt){m.report.complete=false;m.report.status=halt.what();report=m.report;return false;}
+}
+bool MovieRuntime::streamEvent(const std::string& name,const std::vector<MovieValue>& args,StartupReport& report){
+    if(!impl||!impl->attempted){report={};report.status="runtime has not started";return false;}auto& m=*impl->machine;const bool nested=m.activeCalls||m.activeExecutions;try{if(!nested)m.beginSlice();
+        if(m.stream.type==Value::Object){const Value receiver=m.stream,method=m.get(receiver,name);if(m.callable(method)){std::vector<Value> values;for(const auto& arg:args)values.push_back(m.importValue(arg));m.call(method,receiver,values);if(!nested)m.drainLoads();}}
+        report=m.report;return true;
+    }catch(const Halt& halt){m.report.complete=false;m.report.status=halt.what();report=m.report;return false;}
 }
 bool MovieRuntime::snapshot(StaticFrame& output,std::string& error)const{
     if(!impl){error="runtime not loaded";return false;}return impl->scene.snapshot(impl->dictionary,output,error);

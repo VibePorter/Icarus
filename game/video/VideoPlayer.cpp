@@ -4,14 +4,16 @@
 #define NOMINMAX
 #include "Mpeg2Decoder.h"
 #include "AdxDecoder.h"
+#include "AudioMixer.h"
 #include "VideoAudio.h"
 #include "VideoClock.h"
 #include "Usm.h"
 #include "cdcFile/ArchiveFileSystem.h"
 #include "cdcFile/FileHelpers.h"
 #include "cdcFile/FileUserBufferReceiver.h"
-#include "cdcResource/DTPDataSection.h"
+#include "cdcResource/DTPTypes.h"
 #include "cdcSound/AudioMix.h"
+#include "game/dtp/gfxvideo.h"
 #include "game/ui/FrameImages.h"
 #include "imgui/imgui.h"
 #include <d3d11.h>
@@ -37,7 +39,11 @@ struct State {
     std::unique_ptr<cdc::File> source;
     std::unique_ptr<UsmReader> packets;
     std::unique_ptr<Mpeg2Decoder> decoder;
-    std::unique_ptr<AdxDecoder> adx;
+    std::unique_ptr<AdxDecoder> adx, speech;
+    AudioMixer mixer;
+    unsigned speechChannel = 0; // of the file, 0 for none
+    float mainGain = 1, speechGain = 1;
+    bool inMovie = false;
     std::unique_ptr<VideoAudio> audio;
     std::deque<Event> events;
     std::string path, error;
@@ -61,15 +67,32 @@ struct State {
         return ok;
     }
     void releaseVideo() {
-        audio.reset(); adx.reset(); source.reset(); packets.reset(); decoder.reset(); texture.Reset(); view.Reset();
+        audio.reset(); adx.reset(); speech.reset(); source.reset(); packets.reset(); decoder.reset(); texture.Reset(); view.Reset();
         id = width = height = 0; clock = {}; lastFrame = 0;
-        ended = started = soundFailed = subtitleReported = firstShown = readbackDone = false;
+        ended = started = soundFailed = subtitleReported = firstShown = readbackDone = inMovie = false;
+        speechChannel = 0; mainGain = speechGain = 1; mixer = AudioMixer();
     }
+    bool tellsGraphs() const { return id && id != bootVideo && !inMovie; }
+    // Retail plays channel 0 and the one after the number of the language, see 0x812A90
+    void chooseSound(const dtp::GfxVideo& video) {
+        constexpr uint32_t english = 0; // TODO: other languages
+        for (uint32_t i = 0; i < video.numTracks; ++i) {
+            const auto& track = video.tracks[i];
+            if (!track.isSpeech) mainGain = track.volume;
+            else if (track.language == english) { speechChannel = english + 1; speechGain = track.volume; }
+        }
+        for (float* gain : {&mainGain, &speechGain}) if (!(*gain >= 0 && *gain <= 4)) *gain = 1;
+    }
+    void loseSpeech(const std::string& reason) {
+        std::fprintf(stderr, "Video %x: no speech: %s\n", id, reason.c_str());
+        error.clear(); mixer.end(AudioMixer::Speech); speech.reset(); speechChannel = 0;
+    }
+    bool submitSound() { return !audio || audio->submit(mixer.take(), error); }
     void fail(const std::string& reason) {
         error = reason;
         std::fprintf(stderr, "Video %x: %s\n", id, error.c_str());
         // Graphs wait for these. A video that cannot be shown counts as over.
-        if (id && id != bootVideo) {
+        if (tellsGraphs()) {
             if (!started) events.push_back({id, 0}); // VideoStarted
             events.push_back({id, 1}); // VideoEnded
         }
@@ -79,7 +102,7 @@ struct State {
     // goes away (0x813D46). Most graphs only wait for the second.
     void stop() {
         std::fprintf(stderr, "Video %x: skipped at %.3f s\n", id, clock.seconds());
-        if (id != bootVideo) {
+        if (tellsGraphs()) {
             events.push_back({id, 2});
             events.push_back({id, 1});
         }
@@ -163,7 +186,12 @@ void shutdown() {
     state.reset();
 }
 const std::string& failureReason() { static const std::string unavailable = "video player is unavailable"; return state ? state->error : unavailable; }
-bool active() { return state && state->id; }
+bool active() { return state && state->id && !state->inMovie; }
+MovieVideo movieVideo() {
+    if (!state || !state->id || !state->inMovie) return {};
+    return {state->view.Get(), true, state->clock.seconds()};
+}
+void stopMovieVideo() { if (state && state->id && state->inMovie) state->stop(); }
 bool popEvent(Event& event) {
     if (!state || state->events.empty()) return false;
     event = state->events.front(); state->events.pop_front(); return true;
@@ -188,22 +216,27 @@ static bool startPath(uint32_t id, const std::string& path) {
     std::fprintf(stderr, "Video %x: playing %s\n", id, state->path.c_str());
     return true;
 }
-bool play(uint32_t id) {
+static bool playRecord(uint32_t id, bool inMovie) {
     if (!state || !id) return false;
     std::string path, error;
-    const void* record = DTPDataSection::getPointer(id);
-    if (!archivePath(record, DTPDataSection::getSize(id), path, error)) {
+    const auto* record = DTPDataSection::getPointer(id) ? cdc::getDtp<dtp::GfxVideo>(id) : nullptr;
+    if (!archivePath(record ? record->path : nullptr, path, error)) {
         state->error = error;
         std::fprintf(stderr, "Video %x: %s\n", id, error.c_str()); return false;
     }
-    return startPath(id, path);
+    if (!startPath(id, path)) return false;
+    state->inMovie = inMovie;
+    state->chooseSound(*record);
+    return true;
 }
+bool play(uint32_t id) { return playRecord(id, false); }
+bool playInMovie(uint32_t id) { return playRecord(id, true); }
 bool playBootLogo() {
     return startPath(bootVideo,
         "pc-w\\design_database\\videos\\cinematics\\game_intro\\amdgamingevolved.usm");
 }
 void skip() {
-    if (state && state->id) state->stop();
+    if (active()) state->stop();
 }
 void update(float delta) {
     if (!state || !state->id) return;
@@ -219,8 +252,27 @@ void update(float delta) {
         if (!s.packets->next(packet)) {
             if (!s.packets->error().empty()) { s.fail(s.packets->error()); return; }
             s.ended = true;
+            s.mixer.end(AudioMixer::Main); s.mixer.end(AudioMixer::Speech); // what is left of them
+            if (!s.submitSound()) s.loseSound();
             if (s.decoder && !s.decoder->finish(s.error)) { s.fail(s.error); return; }
             break;
+        }
+        if (packet.kind == Packet::Audio && s.speechChannel && packet.channel == s.speechChannel && packet.type == 0 && !s.soundFailed) {
+            if (!packet.size || packet.size > 1024 * 1024) { s.fail("invalid ADX packet size"); return; }
+            std::vector<uint8_t> bytes(packet.size);
+            if (!s.read(packet.offset, bytes.data(), bytes.size())) { s.fail("ADX packet read failed"); return; }
+            if (!s.speech) {
+                s.speech = std::make_unique<AdxDecoder>();
+                if (!s.speech->open(bytes.data(), bytes.size(), s.error)) s.loseSpeech(s.error);
+                else if (s.adx && s.adx->rate() != s.speech->rate()) s.loseSpeech("its sample rate differs");
+                else s.mixer.open(AudioMixer::Speech, s.speech->channels(), s.speechGain);
+            } else {
+                std::vector<int16_t> pcm;
+                if (!s.speech->feed(bytes.data(), bytes.size(), pcm, s.error)) { s.loseSpeech(s.error); continue; }
+                s.mixer.add(AudioMixer::Speech, pcm);
+                if (s.speech->samples() == s.speech->totalSamples()) s.mixer.end(AudioMixer::Speech);
+                if (s.adx && !s.submitSound()) { s.loseSound(); continue; }
+            }
         }
         if (packet.kind == Packet::Audio && packet.channel == 0 && packet.type == 0 && !s.soundFailed) {
             if (!packet.size || packet.size > 1024 * 1024) { s.fail("invalid ADX packet size"); return; }
@@ -229,8 +281,11 @@ void update(float delta) {
             if (!s.adx) {
                 s.adx = std::make_unique<AdxDecoder>();
                 if (!s.adx->open(bytes.data(), bytes.size(), s.error)) { s.loseSound(); continue; }
+                if (s.speech && s.speech->rate() != s.adx->rate()) s.loseSpeech("its sample rate differs");
+                s.mixer.open(AudioMixer::Main, s.adx->channels(), s.mainGain);
+                s.mixer.expectSpeech(s.speechChannel && !s.speech);
                 s.audio = std::make_unique<VideoAudio>();
-                if (!s.audio->open(s.adx->rate(), s.adx->channels(), s.error)) {
+                if (!s.audio->open(s.adx->rate(), 2, s.error)) {
                     s.loseSound();
                 } else {
                     std::fprintf(stderr, "Video %x: ADX audio %u Hz, %u channels, %u samples%s\n",
@@ -240,7 +295,9 @@ void update(float delta) {
             } else {
                 std::vector<int16_t> pcm;
                 if (!s.adx->feed(bytes.data(), bytes.size(), pcm, s.error)) { s.loseSound(); continue; }
-                if (s.audio && !s.audio->submit(std::move(pcm), s.error)) { s.loseSound(); continue; }
+                s.mixer.add(AudioMixer::Main, pcm);
+                if (s.adx->samples() == s.adx->totalSamples()) s.mixer.end(AudioMixer::Main);
+                if (!s.submitSound()) { s.loseSound(); continue; }
             }
         }
         if (packet.kind == Packet::Subtitle && packet.type == 0 && !s.subtitleReported) {
@@ -256,7 +313,7 @@ void update(float delta) {
             s.height = uint32_t(data[5] & 15) << 8 | data[6];
             s.decoder = std::make_unique<Mpeg2Decoder>();
             if (!s.decoder->open(s.width, s.height, s.error)) { s.fail(s.error); return; }
-            if (s.id != bootVideo) s.events.push_back({s.id, 0}); // VideoStarted
+            if (s.tellsGraphs()) s.events.push_back({s.id, 0}); // VideoStarted
             s.started = true;
         }
         if (!s.decoder->feed(data.data(), data.size(), int64_t(packet.time) * 10000000 / packet.rate, s.error)) {
@@ -283,12 +340,12 @@ void update(float delta) {
     }
     if (s.ended && frames.empty() && seconds > s.lastFrame + 1.0 / 30.0) {
         std::fprintf(stderr, "Video %x: completed at %.3f s\n", s.id, seconds);
-        if (s.id != bootVideo) s.events.push_back({s.id, 1}); // VideoEnded
+        if (s.tellsGraphs()) s.events.push_back({s.id, 1}); // VideoEnded
         s.releaseVideo();
     }
 }
 void draw() {
-    if (!state || !state->id || !state->view) return;
+    if (!active() || !state->view) return;
     auto* viewport = ImGui::GetMainViewport();
     auto* list = ImGui::GetForegroundDrawList();
     const ImVec2 min = viewport->Pos, max{min.x + viewport->Size.x, min.y + viewport->Size.y};
@@ -304,6 +361,9 @@ namespace icarus::video {
 bool initialize(ID3D11DeviceContext*) { return false; }
 void shutdown() {}
 bool play(uint32_t) { return false; }
+bool playInMovie(uint32_t) { return false; }
+MovieVideo movieVideo() { return {}; }
+void stopMovieVideo() {}
 bool playBootLogo() { return false; }
 void update(float) {}
 void draw() {}

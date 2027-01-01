@@ -997,3 +997,37 @@ The first x64 full build with `-j 8` hit MSVC PDB error C1090; `-j 2`
 completed it. The first Win32 full build with the Visual Studio generator hit
 an MSBuild condition parser error involving the checkout path; Ninja built and
 ran the full suite. Graphics and in-game checks were left out as requested.
+
+## Tutorials (2027-01-01)
+
+Three volumes of the opening level (script `0x6f6b`) offer a tutorial while the
+player is inside: Navigation, Combat and Moving Objects. The script type
+`tutorial` has all three functions (`NtTutorial.cpp`): show (0x7D88B0), hide
+(0x7D87F0) and which one (0x6A21D0). Before, such a call stopped the script.
+
+`Movie/Tutorial.cpp` runs the game's own movie (`28524`). A prompt appears at the
+side. Tab opens a box with a video, its subtitles and the keys for it, and the
+game waits. Esc skips it. After the video or Esc the offer ends; it returns when
+a volume is entered again. The record of the video (`gfxvideo.h`) has the times of
+subtitles and key prompts; each is sent to the movie once (0x8126E0).
+
+The movie player got for this: video objects (tag 60), which show a picture of the
+host, `NetStream`, `NetConnection`, `Video` and `Sound` as far as the movie uses
+them, and the right `_x` for centered or right-aligned fields that grow with
+their text. Before, such a text was drawn too far to the left.
+
+Hints such as `#A:Jump` and `#V:9 $TO_VIEW` become `[Space]` and `[Tab] ...`, with
+the keys that the player has. How retail shows them was not found.
+
+Gaps:
+
+* Retail may keep a list of seen tutorials and open them from the menu. Not here.
+* The setting for subtitles applies. Speech and subtitles are always English.
+* The movie also asks `setVolume` and `seek` on something undefined. Ignored.
+
+Checked: the real movie with the cues of all three tutorials, without the engine
+and with a test picture instead of the video, both to the end and skipped.
+Synthetic tests: `movie_script`, `movie_runtime`, `movie_display`, `dtp_layout`,
+`game_values`, `video_container`. CTest: 48/48 x64 and 50/50 Win32 (MSVC 19.44,
+RelWithDebInfo, Ninja, Rust off), AddressSanitizer 44/44 and 46/46. Not run: the
+game.

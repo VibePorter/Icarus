@@ -278,13 +278,24 @@ bool buildDictionary(const MovieFile& movie,Dictionary& output,std::string& erro
             } else if(tag.code==1009) {
                 uint32_t id=r.word();id|=uint32_t(r.word())<<16;
                 need(id && id<=65535 && ids.insert(uint16_t(id)).second,"invalid external image ID");d.other[uint16_t(id)]=tag.code;
-            } else if(tag.code==37 || tag.code==11 || tag.code==33 || tag.code==7 || tag.code==34 || tag.code==46 || tag.code==84 || tag.code==48 || tag.code==75 || tag.code==60) {
+            } else if(tag.code==60) {
+                uint16_t id=r.word();r.word();const unsigned width=r.word(),height=r.word();need(id && ids.insert(id).second,"duplicate character ID");
+                d.videos[id]={width,height};d.shapes.emplace(id,pictureShape(id,width,height));
+            } else if(tag.code==37 || tag.code==11 || tag.code==33 || tag.code==7 || tag.code==34 || tag.code==46 || tag.code==84 || tag.code==48 || tag.code==75) {
                 uint16_t id=r.word();need(id && ids.insert(id).second,"duplicate character ID");d.other[id]=tag.code;
             }
         }
         for(auto& text:d.texts){auto name=imported.find(text.second.font);if(name!=imported.end())text.second.fontName=name->second;}
         output=std::move(d);return true;
     }catch(const Invalid& e){error=e.what();return false;}
+}
+Shape pictureShape(uint16_t id,unsigned pixelsWide,unsigned pixelsHigh){
+    const int32_t width=int32_t(pixelsWide*20),height=int32_t(pixelsHigh*20);
+    Shape shape;shape.id=id;shape.bounds=shape.edgeBounds={0,width,0,height};
+    Fill fill;fill.type=0x41;fill.bitmap=id;fill.matrix.a=fill.matrix.d=20;shape.fills.push_back(fill);
+    const Point corners[]={{0,0},{width,0},{width,height},{0,height}};
+    for(unsigned i=0;i<4;++i){Edge edge;edge.start=corners[i];edge.end=corners[(i+1)%4];edge.fillRight=1;shape.edges.push_back(edge);}
+    return shape;
 }
 bool firstFrame(const MovieFile& movie,const Dictionary& dictionary,StaticFrame& output,std::string& error,DisplayLimits limits) {
     error.clear();try {
