@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <random>
 #include <unordered_map>
+#include <utility>
 #include "Awareness.h"
 #include "BurstFire.h"
 #include "EnemyUpdate.h"
@@ -53,6 +54,7 @@ struct Enemy {
 	uint32_t met = 0;
 };
 std::unordered_map<int32_t, Enemy> enemies; // by id
+float shotNoise = 0.f; // since the last update
 
 float random01() {
 	static std::minstd_rand generator{std::random_device{}()};
@@ -98,6 +100,12 @@ bool sees(const Instance& person, const Instance& player, const Matrix& eye, con
 			return true;
 	}
 	return false;
+}
+
+// 0x7AF570: the way there counts, not the walls. Closed doors do not matter here
+bool hears(const Instance& person, VectorArg at, float radius) {
+	const Vector to = at + -person.position;
+	return radius > 0.f && to.x * to.x + to.y * to.y + to.z * to.z <= radius * radius && MOVEMENT_Distance(person.position, at) <= radius;
 }
 
 // A small part of what the goals of retail do (FaceThreat and SeekLostTarget)
@@ -212,11 +220,17 @@ void ENEMY_Pause() {
 		silence(enemy, SoundTypes::k6);
 }
 
-void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float seconds) {
+void ENEMY_HearShot(float radius) {
+	shotNoise = std::max(shotNoise, radius);
+}
+
+void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed, float seconds) {
 	static uint32_t frame = 0;
 	if (seconds <= 0.f)
 		return;
 	frame++;
+	const float shot = std::exchange(shotNoise, 0.f);
+	const float steps = player && player->object && player->object->character ? player->object->character->steps.Radius(speed) : 0.f;
 	const HealthSystem *playerHealth = player ? HEALTH_Of(player) : nullptr;
 	const bool target = player && !(playerHealth && playerHealth->IsDead());
 	for (Instance *person : InstanceManager::s_instances) {
@@ -247,6 +261,13 @@ void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float second
 			}
 			enemy.health = now;
 		}
+		auto hear = [&](float radius, const char *what) {
+			if (!target || enemy.mind.state == AiState::Hostile || !hears(*person, feet, radius) || !enemy.mind.Heard(feet))
+				return;
+			fprintf(stderr, "Enemy %x: heard %s, suspicious\n", person->introUniqueID, what);
+			act(*person, enemy.mind, true);
+		};
+		hear(shot, "a shot");
 		if (!enemy.mind.Wait(seconds)) {
 			attack(*person, player, target, enemy, from, feet, eyes, seconds);
 			continue;
@@ -258,6 +279,8 @@ void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float second
 		if (changed)
 			fprintf(stderr, "Enemy %x: %s, %.1f m away\n", person->introUniqueID, AiStateName(enemy.mind.state), distance / walkMetre);
 		act(*person, enemy.mind, changed);
+		if (!seen)
+			hear(steps, "steps");
 		enemy.sees = seen;
 		enemy.isFree = seen && !isFriendBetween(*person, *player, from, feet + (eyes + -feet) * 0.75f);
 		attack(*person, player, target, enemy, from, feet, eyes, seconds);

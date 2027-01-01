@@ -4,6 +4,24 @@ How hostile people see the player, notice them, decide and attack in retail, wha
 
 Certainty: **read** means read in the code or data of retail. **Guess** is a guess. **Ours** is an assumption of Icarus that replaces something not read or not built. Nothing here was compared with retail or seen in the running game.
 
+## Step 2: hearing (2027-01-01)
+
+Hostile people hear the steps and the shots of the player, become suspicious and turn there.
+
+* **Steps** (`StepNoise`, read by `readSteps`): the curve of the player over speed gives the radius, at most 12 m. Crouching makes no noise. Tested at every look, twice per second.
+* **Shots**: `WeaponSettings::noise`, 15 m for the pistol and the combat rifle. Tested in the next frame.
+* The way on foot over the navigation mesh must not be longer than the radius (`MOVEMENT_Distance`). Without a way nothing is heard.
+
+The console says `Enemy 502b: heard steps, suspicious` or `heard a shot, suspicious`.
+
+Checks: test `enemies` (the curve, its reader with malformed data, what hearing does to the state) and `dtp`. The part that joins it to the level was only compiled. **Not run in the game, and not compared with retail.**
+
+Uncertain or ours:
+
+* Retail takes 70 m instead of 15 m if a byte at the weapon (+0x70, +0x1C) is set. What it means was not found, so we always use 15 m. If soldiers hear shots too badly, look there first.
+* Retail stores what was heard in memories and lets goals decide. Here people only look there, for 5 s after the last noise. People who lost the player keep their way.
+* Jumps, landings, impacts of bullets, and shots of other people are not heard. Closed doors do not matter.
+
 ## Steps 3 and 4: shooting, and being hit (2027-01-01)
 
 Hostile people shoot bursts at a player in sight. A person of a hostile faction who is hurt becomes hostile at once and turns to the player. Warning friends, the other half of step 4, is missing.
@@ -66,9 +84,11 @@ The object data of people has, at +0x6F0, the bone of the eyes and three shapes.
 
 The player has to be in the shape, then lines to bones of the player must be free (0x649880, 0x783C40). The shape is chosen by 0x648310.
 
-### Hearing (read, not built)
+### Hearing (read)
 
-0x648230: each move of the player has a noise radius from a curve over speed (0x781E50), none while sneaking with the augmentation or in some stances. The way of the sound counts, not the straight line (0x7AF570). How shots and impacts arrive there was not read.
+0x648230: each move of the player has a noise radius from a curve over speed (0x781E50), none while sneaking with the augmentation or in some stances. The way of the sound counts, not the straight line (0x7AF570). The curve has 32 bytes at +0x208 of the tune data, its last speed at +0x78 and the radius at +0x228.
+
+A shot sends message 0x98 with a radius of the weapon settings, +0xF8 or +0xFC (0x752E4A). 0x7A0300 receives it and keeps one of two kinds of memories: a sure one if the way is within the radius, or if people are alarmed already and the straight line is. Else a weaker one. Messages 0x97, 0x99 and 0x9A are also sent around shots and were not followed.
 
 ### Noticing (read)
 
@@ -111,7 +131,7 @@ Not read: what chooses the kind of burst, and how long people take to reload.
 Each step can be tested by itself: synthetic tests first, then a look in the first level.
 
 1. **Seeing and noticing.** Written, see above. Look: soldiers turn to the player, and the console names the states.
-2. **Hearing and shots.** Read how a shot becomes a stimulus (memory at 0x63E1C0). Noise of walking and shots makes people suspicious of a place. Test: radius by speed and stance, a shot behind a soldier.
+2. **Hearing and shots.** Written, see above. Look: run behind a soldier, then crouch, then shoot. Next: what the byte for 70 m is, and impacts.
 3. **Shooting back.** Written, see above. Look: soldiers shoot in bursts, the health drops, nobody shoots through walls. Next: the weapon in their hands, its flash and the animations.
 4. **Being hit.** Half written: a hit makes that person hostile. Still to do: friends nearby are warned. Read how far such a warning goes.
 5. **Moving in a fight.** Walking closer with the fighting animations, then cover. Needs the cover data of levels, which was not read.

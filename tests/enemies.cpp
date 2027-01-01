@@ -100,6 +100,26 @@ static void attacked() {
     CHECK(mind.Wait(Awareness::interval) && !mind.Look(false, from, 1, settings) && mind.state == AiState::Hostile); // looks around first
 }
 
+static void hearing() {
+    StepNoise steps;
+    CHECK(steps.Radius(100) == 0); // no data
+    steps.speed = 310, steps.radius = 1000;
+    for (uint32_t i = 0; i < 32; ++i) steps.curve[i] = i < 12 ? 0 : uint8_t((i - 11) * 12 + 15);
+    steps.curve[31] = 255;
+    CHECK(steps.Radius(0) == 0 && steps.Radius(-5) == 0 && steps.Radius(NAN) == 0 && steps.Radius(100) == 0);
+    CHECK(std::fabs(steps.Radius(120) - 27 / 255.f * 1000) < .01f && std::fabs(steps.Radius(125) - 33 / 255.f * 1000) < .01f);
+    CHECK(steps.Radius(310) == 1000 && steps.Radius(1e9f) == 1000);
+
+    const Vector there {1, 2, 3, 0}, other {4, 5, 6, 0};
+    const dtp::NpcSettings settings {};
+    Awareness mind;
+    CHECK(mind.Heard(there) && mind.state == AiState::Suspicious && mind.knowsPlace && mind.lastSeen.x == 1);
+    CHECK(!mind.Heard(other) && mind.state == AiState::Suspicious && mind.lastSeen.x == 4);
+    for (float t = 0; t < Awareness::forgetTarget + 1; t += Awareness::interval) { CHECK(mind.Wait(Awareness::interval)); mind.Look(false, there, 1, settings); }
+    CHECK(mind.state == AiState::Calm && !mind.knowsPlace && mind.Heard(there)); // forgotten, and heard again
+    CHECK(mind.Attacked(other) && !mind.Heard(there) && mind.state == AiState::Hostile && mind.lastSeen.x == 4);
+}
+
 static dtp::WeaponSettings rifle() {
     dtp::WeaponSettings s {};
     s.interval = .1f, s.magazine = 10, s.numBursts = 2;
@@ -220,15 +240,46 @@ static void reader() {
     read(false, -1, [](Part& p) { p.bytes.resize(SIZE - 0x20); });
 }
 
+static void stepReader() {
+    constexpr uint32_t SIZE = 0x22C;
+    auto read = [](bool valid, float radius, const std::function<void(Part&)>& change) {
+        Part p{0, 1, std::vector<char>(SIZE)};
+        p.put(0, 3 << 16), p.put(4, 0xB00B), p.put(0x78, 0x42C80000), p.put(0x228, 0x41200000); // 100, 10
+        for (uint32_t i = 0; i < 32; ++i) p.bytes[0x208 + i] = char(i * 8);
+        change(p);
+        GenericSection generic;
+        ResolveSection* handlers[16] = {&generic};
+        auto file = build({p});
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        SectionRecord record;
+        CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        StepNoise data;
+        data.radius = 3;
+        CHECK(readSteps(record, reinterpret_cast<uintptr_t>(record.get(0)->base()), data) == valid && data.radius == radius);
+        malformed += !valid;
+        if (radius > 0) CHECK(data.speed == 100 && data.curve[0] == 0 && data.curve[31] == 248);
+    };
+    read(true, 10, [](Part&) {});
+    read(true, 0, [](Part& p) { p.put(0, 0x53 << 16); }); // somebody else
+    read(true, 0, [](Part& p) { p.put(4, 0); });
+    read(false, 0, [](Part& p) { p.put(0x228, 0x7FC00000); });
+    read(false, 0, [](Part& p) { p.put(0x228, 0xC1200000); });
+    read(false, 0, [](Part& p) { p.put(0x78, 0x7F800000); });
+    read(false, 0, [](Part& p) { p.bytes.resize(SIZE - 4); });
+}
+
 int main() {
     sight();
     curves();
     states();
     attacked();
+    hearing();
     bursts();
     directions();
     hits();
     weapons();
     reader();
+    stepReader();
     std::printf("%zu-bit enemies passed, %u malformed objects\n", sizeof(void*) * 8, malformed);
 }

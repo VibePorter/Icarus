@@ -35,7 +35,10 @@ struct WeaponSettings {
 	uint32_t pad28[5];
 	Burst bursts[5]; // 3C, what the AI chooses from. 0x7978C0
 	uint32_t numBursts; // DC
-	uint32_t padE0[14];
+	uint32_t padE0[6];
+	float noise; // F8, how far a shot is heard. 0x752E4A
+	float noiseOther; // FC, the same with something at the weapon that is not known
+	uint32_t pad100[6];
 	float spreadMin; // 118, percent of the way from the middle of the picture to its edge. 0x74D450
 	float spreadMax; // 11C
 	float spreadShot; // 120, how much each shot adds. 0x74F0C0
@@ -59,6 +62,7 @@ struct WeaponSettings {
 
 static_assert(offsetof(WeaponSettings, spreadMin) == 0x118 && offsetof(WeaponSettings, interval) == 0x504);
 static_assert(sizeof(Burst) == 0x20 && offsetof(WeaponSettings, bursts) == 0x3C && offsetof(WeaponSettings, numBursts) == 0xDC);
+static_assert(offsetof(WeaponSettings, noise) == 0xF8);
 static_assert(offsetof(WeaponSettings, rangePeople) == 0x540 && offsetof(WeaponSettings, range) == 0x564 && offsetof(WeaponSettings, numMarks) == 0x6A0);
 static_assert(sizeof(BulletMark) == 0x10 && (sizeof(void*) != 4 || sizeof(WeaponSettings) == 0x6A8));
 

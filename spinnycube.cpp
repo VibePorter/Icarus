@@ -2096,7 +2096,8 @@ int spinnyCube(HWND window,
 			Subtitles::Get().Update(gameTrackerX.seconds);
 			UpdateLookAtPlayer(player ? player->instance : nullptr, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, camera.cameraPosition, gameTrackerX.seconds);
 			OCCUPATION_Update();
-			ENEMY_Update(player ? player->instance : nullptr, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, camera.cameraPosition, gameTrackerX.seconds);
+			ENEMY_Update(player ? player->instance : nullptr, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, camera.cameraPosition,
+				camera.walks && camera.walker.grounded && !camera.crouches ? camera.getMovement().speed : 0.f, gameTrackerX.seconds);
 			MOVEMENT_Update(player && player->instance, cdc::Vector{feet.x, feet.y, feet.z, 0.f}, gameTrackerX.seconds);
 		}
 

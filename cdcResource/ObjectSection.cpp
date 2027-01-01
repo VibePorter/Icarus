@@ -482,6 +482,8 @@ bool ObjectSection::constructResolved(uint32_t domainId, const SectionRecord& re
 			fprintf(stderr, "Object %u: malformed parts of the body\n", objects[domainId].objectListIndex);
 		if (!readSight(record, data.tuneData, character.sight))
 			fprintf(stderr, "Object %u: malformed sight\n", objects[domainId].objectListIndex);
+		if (!readSteps(record, data.tuneData, character.steps))
+			fprintf(stderr, "Object %u: malformed noise of steps\n", objects[domainId].objectListIndex);
 		if (!character.face.bones.empty() || !character.barks.barks.empty() || character.health.max > 0.f)
 			object->character = &character;
 	}

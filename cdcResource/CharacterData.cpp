@@ -134,6 +134,24 @@ bool readSight(const SectionRecord& record, uintptr_t tuneData, SightData& out) 
 	return true;
 }
 
+bool readSteps(const SectionRecord& record, uintptr_t tuneData, StepNoise& out) { // 0x781E50
+	out = {};
+	SharedBlock head, block;
+	if (!head.open(record, tuneData, 1, 8) || (head.raw(4) & 0xFFFF) != 0xB00B || head.raw(0) >> 16 != 3)
+		return true;
+	constexpr uint32_t speed = 0x78, curve = 0x208, radius = 0x228;
+	if (!block.open(record, tuneData, 1, radius + 4))
+		return false;
+	StepNoise read;
+	std::memcpy(read.curve, block.start + curve, sizeof(read.curve));
+	std::memcpy(&read.speed, block.start + speed, 4);
+	std::memcpy(&read.radius, block.start + radius, 4);
+	if (!std::isfinite(read.speed) || !std::isfinite(read.radius) || read.radius < 0.f)
+		return false;
+	out = read;
+	return true;
+}
+
 namespace {
 
 struct BarkReader {

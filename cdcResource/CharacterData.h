@@ -19,6 +19,7 @@ struct CharacterData {
 	bool otherSex = false; // which of two animations fits. It is set for women
 	BodyParts body; // of a person
 	SightData sight; // of a person
+	StepNoise steps; // of the player
 };
 
 // From the base data of an object, which has a face at +0xB8. True without one, false if it is malformed
@@ -33,5 +34,7 @@ bool readHealth(const SectionRecord& record, uintptr_t base, uintptr_t tuneData,
 bool readBodyParts(const SectionRecord& record, uintptr_t base, uintptr_t tuneData, BodyParts& out);
 // From the tune data. True and without eyes if that is not of a person
 bool readSight(const SectionRecord& record, uintptr_t tuneData, SightData& out);
+// From the tune data. True and silent if that is not of the player
+bool readSteps(const SectionRecord& record, uintptr_t tuneData, StepNoise& out);
 
 }

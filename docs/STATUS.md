@@ -49,7 +49,7 @@ Details in [PLAYER](PLAYER.md) and [GAMEPLAY](GAMEPLAY.md).
 | Walking, sprinting, jumping, crouching | Works | Tried by hand. Some speeds and heights are assumed |
 | Collision with levels and objects | Partly | NPC bodies, robot parts, corpses and convex hulls have synthetic checks; moving platforms can carry the player. Dynamic objects do not fall or collide with each other |
 | Doors and switches | Partly | Most of those tried open. Objects 5076 to 5078 do not, and may not in retail either |
-| Hostile people | Started | See the player, get suspicious and hostile, turn and follow. They shoot back, but do not hear, warn others or take cover, and nothing shows the weapon in their hands ([ENEMIES](ENEMIES.md)). Synthetic tests only |
+| Hostile people | Started | See the player, get suspicious and hostile, turn and follow. They hear steps and shots, and shoot back, but do not warn others or take cover, and nothing shows the weapon in their hands ([ENEMIES](ENEMIES.md)). Synthetic tests only |
 | Sensors and trigger volumes | Partly | See the player, objects and people who walk through doors, not enemies or bodies |
 | Object states and timed updates | Partly | Some object animation graphs run; many effects and actions are skipped and reported |
 | Body of the player | Missing | Hidden, no animation |

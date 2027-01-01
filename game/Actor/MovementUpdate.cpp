@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <map>
 #include <memory>
 #include <unordered_map>
@@ -129,6 +130,20 @@ bool MOVEMENT_WalkTo(Instance *instance, VectorArg target) {
 	}
 	start(instance).follower.Walk(std::move(path), speed);
 	return true;
+}
+
+float MOVEMENT_Distance(VectorArg from, VectorArg to) {
+	std::vector<Vector> path;
+	if (!findPath(from, to, path))
+		return std::numeric_limits<float>::infinity();
+	float length = 0.f;
+	Vector last = from;
+	for (const Vector& point : path) {
+		const Vector step = point + -last;
+		length += std::sqrt(step.x * step.x + step.y * step.y + step.z * step.z);
+		last = point;
+	}
+	return length;
 }
 
 bool MOVEMENT_TurnTo(Instance *instance, VectorArg target) {

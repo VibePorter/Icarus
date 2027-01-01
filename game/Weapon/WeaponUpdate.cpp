@@ -23,6 +23,7 @@
 #include "cdcWorld/CollisionWorld.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Object.h"
+#include "game/AI/EnemyUpdate.h"
 #include "game/Actor/HealthUpdate.h"
 #include "game/DX3Player.h"
 #include "game/dtp/camerashake.h"
@@ -249,6 +250,7 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 			else if (auto *sound = static_cast<dtp::SoundPlex*>(DTPDataSection::getPointer(kind->fireSound)); sound && !isFireHeard())
 				fireSound = SOUND_StartPaused(sound, 0.f);
 			shoot(*settings, weapon, view, player->instance);
+			ENEMY_HearShot(settings->noise);
 			if (const auto *shake = getDtp<dtp::CameraShake>(kind->shake))
 				shakes.Start(*shake);
 			break;

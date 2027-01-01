@@ -38,6 +38,14 @@ float dtp::ReactionCurve::Seconds(float distance) const { // 0x64A970
 	return count ? points[count - 1].seconds : 0.f;
 }
 
+float StepNoise::Radius(float now) const {
+	if (!(now > 0.f) || !(speed > 0.f))
+		return 0.f;
+	const float at = std::min(now / speed, 1.f) * (points - 1);
+	const uint32_t i = uint32_t(at), next = std::min(i + 1, points - 1);
+	return (curve[i] + (float(curve[next]) - curve[i]) * (at - i)) / 255.f * radius;
+}
+
 const char *AiStateName(AiState state) {
 	static const char *const names[] {"calm", "suspicious", "alert", "hostile", "looking for its target", "calm again"};
 	return names[static_cast<uint8_t>(state)];
@@ -94,6 +102,19 @@ AiState Awareness::Next() const {
 	default:
 		return state;
 	}
+}
+
+// In retail the disturbance goes through memories and goals. Here they only look there
+bool Awareness::Heard(VectorArg from) {
+	if (threat || state == AiState::Hostile) // knows more already
+		return false;
+	disturbed = knowsPlace = true;
+	unseen = 0.f;
+	lastSeen = from;
+	if (state != AiState::Calm && state != AiState::CalmedDown)
+		return false;
+	state = AiState::Suspicious;
+	return true;
 }
 
 bool Awareness::Attacked(VectorArg from) {

@@ -24,6 +24,16 @@ struct SightData {
 	SightShape calm {}, searching {}, hostile {}; // in the order of the data
 };
 
+// How far the steps of the player are heard, 0x781E50 and 0x461820
+struct StepNoise {
+	static constexpr uint32_t points = 32;
+	uint8_t curve[points] {}; // of 255, over the speed
+	float speed = 0.f; // at the end of the curve
+	float radius = 0.f; // of 255. None if there is no data
+
+	float Radius(float speed) const;
+};
+
 // Retail only has numbers for these, the names are ours
 enum class AiState : uint8_t { Calm = 0, Suspicious = 1, Alert = 2, Hostile = 3, LostTarget = 4, CalmedDown = 5 };
 const char *AiStateName(AiState state);
@@ -44,6 +54,8 @@ public:
 	// The result of that look. True if the state changed
 	bool Look(bool sees, cdc::VectorArg target, float distance, const dtp::NpcSettings& settings);
 
+	// Something was heard there. True if the state changed
+	bool Heard(cdc::VectorArg from);
 	// Somebody was hurt from there, so there is no doubt. True if the state changed
 	bool Attacked(cdc::VectorArg from);
 
