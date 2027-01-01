@@ -45,7 +45,7 @@ constexpr Layout layouts[] = {
 	{game, "sequencergraph", 8, {0, 0}, 4, {{4, 0, 1}}}, // retail keeps the address of the record
 	{game, "action", 12, {0, 0, 0}, 8, {}, Layout::KEEPS_RECORD},
 	{game, "conversation", 8, {0, 0}, 8, {}, Layout::KEEPS_RECORD}, // a NativeConversationInit
-	{game, "tutorialdata", 8, {0, 0}, 8, {{4, 0, 0}, {4, 4, 1}}}, // DTP ids, see NtTutorial.cpp
+	{game, "tutorialdata", 4, {0}, 4, {{4, 0, 0}}}, // DTP id, see NtTutorial.cpp
 	// The record names the objective, the group of its locators and the one in it
 	{game, "objectivescriptablelocator", 16, {0, 0, 0, 0}, 12, {{4, 0, 3}, {4, 4, 1}, {4, 8, 2}}},
 

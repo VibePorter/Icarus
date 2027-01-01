@@ -12,6 +12,7 @@
 #include "cdcScript/NativeScriptType.h"
 #include "cdcScript/NativeValues.h"
 #include "cdcScript/ScriptManager.h"
+#include "cdcScript/Skipped.h"
 #include "cdcResource/DTPDataSection.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceManager.h"
@@ -133,6 +134,19 @@ public:
 	ScriptObject *CreateObject(ScriptType *scriptType) override { return new NsTriggerVolume(scriptType); }
 };
 
+// Volumes that act on everything inside them when a script says so, 0x7C8D60. The one in the
+// script of an e-mail removes loose physics objects.
+class NsVolume_ScriptType final : public NativeScriptType {
+public:
+	NsVolume_ScriptType() : NativeScriptType("game/script/game/game", "volume") {}
+	bool InitType(ScriptType *scriptType) override {
+		NativeScriptType::InitType(scriptType);
+		InitFunction(0, skipped<"what a volume does to things inside">); // TODO
+		return true;
+	}
+	ScriptObject *CreateObject(ScriptType *scriptType) override { return new NsTriggerVolume(scriptType); }
+};
+
 float squaredDistance(const Vector3& a, const Vector3& b) {
 	const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
 	return x * x + y * y + z * z;
@@ -143,6 +157,8 @@ float squaredDistance(const Vector3& a, const Vector3& b) {
 void RegisterTriggerVolumes(ScriptManager& manager) {
 	static NsTriggerVolumeBase_ScriptType type;
 	manager.RegisterNativeScriptType(&type);
+	static NsVolume_ScriptType volume;
+	manager.RegisterNativeScriptType(&volume);
 }
 
 std::map<uint32_t, TriggerVolumeFlags> SaveTriggerVolumes() {

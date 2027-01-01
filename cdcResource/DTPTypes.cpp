@@ -265,7 +265,8 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::EMail*) {
 	return convert<dtp::EMail>(record, address, sizeof(dtp::EMail), [](const auto& block, auto& out, Blocks&) {
 		copyWords(block, 0, sizeof(out), reinterpret_cast<char*>(&out));
-		out.picture = block.raw(0x10); // stays the id, although it is relocated
+		out.picture = block.raw(0x10); // these stay ids, although they are relocated
+		out.reaction = block.raw(0x18);
 		return true;
 	});
 }

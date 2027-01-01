@@ -246,7 +246,7 @@ struct EMail {
 	uint32_t picture; // 10, of the sender. An EMailPicture, see DTPDataSection::getId
 	uint8_t hasReaction; // 14, whether to run the script below each time it is read, 0x7E4FF8
 	uint8_t pad15[3];
-	uint32_t reaction; // 18, smartscript DTP id
+	uint32_t reaction; // 18, a smartscript, also see getId
 	// TODO: 1C, number and ids of things the player learns from it, 0x66C190
 };
 static_assert(sizeof(EMail) == 0x1C);

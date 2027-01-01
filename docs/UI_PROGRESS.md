@@ -829,7 +829,7 @@ data, EngineMenu answers them.
 
 * Login (0x7F1710, 0x7F1DC0): the name and the password are the two string indices of the keycode record, + 4 and + 6. The right one sends trigger 0x15, Disconnect or Escape 0x14. The movie has an input text field, which our player lacks, so TypedPassword collects letters and digits and writes them into it. It takes them from the keys and not from characters, so the language of the keyboard doesn't matter.
 * Mailbox: sender, receiver, subject and text of every e-mail, and the sender's picture, which the movie loads as `img://` and the number of the texture. Which e-mails were read is kept until the return to the title.
-* Reactions (0x7E4E90, 0x7D4FD0): 18 installed e-mails name a smartscript that makes an object of a script derived from `smartfunction` and calls its first function. That completes objectives, starts scenarios and sets variables. Like in retail it runs each time the e-mail is opened, as the scripts check the state of the missions themselves. Not tried in the game.
+* Reactions (0x7E4E90, 0x7D4FD0): 18 installed e-mails name a smartscript that makes an object of a script derived from `smartfunction` and calls its first function. That completes objectives, starts scenarios and sets variables. Like in retail it runs each time the e-mail is opened, as the scripts check the state of the missions themselves. Until 2027-01-01 the x64 build lost the reference to the smartscript (`SmartScript: reaction 0 is not loaded`), because EMail + 0x18 is relocated like the picture. Not tried in the game since. Script `0x1578F`, which three of them run, also tells a volume to remove loose physics objects (`volume` 0, 0x7C8D60), which is reported and skipped.
 * The movie player got hitTest with the shape flag, and `goto` with a fraction as the frame.
 
 Missing, each named once on the console: hacking and the lockout after it,
@@ -1024,6 +1024,12 @@ their text. Before, such a text was drawn too far to the left.
 
 Hints such as `#A:Jump` and `#V:9 $TO_VIEW` become `[Space]` and `[Tab] ...`, with
 the keys that the player has. How retail shows them was not found.
+
+Fixed on 2027-01-01: in the game no tutorial opened (`Tutorial aaeaae00: its data
+is missing`). A `tutorialdata` in the scripts is one DTP id of 4 bytes (0x8363F0
+copies it from the record). It was described here as 8 bytes, so the member did
+not fit, stayed unset, and the neighbouring memory was taken for an id. The test
+now uses a member of a script.
 
 Gaps:
 

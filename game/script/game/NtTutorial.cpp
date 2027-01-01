@@ -34,12 +34,8 @@ void show(void *value, int32_t, DataValue*, void*) { // 0x7D88B0, replaces the o
 }
 
 void setData(void *value, int32_t, DataValue *args, void*) { // 0x6A21D0
-	const auto *data = static_cast<const uint8_t*>(args[0].nativeValue); // a tutorialdata
-	if (!data)
-		return;
-	const uint32_t keyboard = dataOf(data + 4 * slotScale); // if it differs from that for gamepads
-	const uint32_t id = keyboard ? keyboard : dataOf(data);
-	memcpy(value, &id, 4);
+	if (const void *data = args[0].nativeValue) // a tutorialdata, which is only a DTP id
+		memcpy(value, data, 4);
 }
 
 class NtTutorial_ScriptType final : public NativeScriptType {

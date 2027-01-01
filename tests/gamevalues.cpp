@@ -130,10 +130,10 @@ struct InstanceType final : NativeScriptType {
 };
 
 enum : uint32_t { USER = 1, INSTANCE, ANCHOR, MODELMARKER, SOUND, CINEMATIC, MUSIC, UBEROBJECT, ACTORSENSOR, GAMEBASE, ACTOR, VOLUME, PLANE, SMART,
-    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, TUTORIAL, COREBASE, SMARTFUNCTION, SMARTREACTION, CONVERSATION };
+    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, TUTORIAL, COREBASE, SMARTFUNCTION, SMARTREACTION, CONVERSATION, TUTORIALDATA, KILLVOLUME };
 enum : uint32_t { SOUND1, SOUND2, HOSTED, UNKNOWN, ADDED, MOVED, NOTHING, CINEMATIC1, CINEMATIC2, SONG1, SONG2, SILENCE, SENSOR,
     SHARED1, SHARED2, NUMBER, FIXED, OWN, EXPRESSION, NOSMART,
-    DONE, STEPS, OTHERSTEPS, HEIGHT, TIMER, TICKER, TALK, LINE, NOTALK, NUM_MEMBERS };
+    DONE, STEPS, OTHERSTEPS, HEIGHT, TIMER, TICKER, TALK, LINE, NOTALK, OFFER, NUM_MEMBERS };
 
 struct ActorType final : NativeScriptType {
     ActorType() : NativeScriptType("game/script/game/game", "actor") {}
@@ -178,9 +178,9 @@ static uint32_t bits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
 static std::vector<Part> scripts() {
     Builder b(USER, 1);
     for (uint32_t i = 0x1C; i < 0x2C; i += 4) b.part.put(i, 0);
-    const uint32_t sizes[NUM_MEMBERS] = {4, 4, 24, 24, 24, 24, 24, 4, 4, 8, 8, 8, 4, 16, 16, 16, 16, 16, 16, 16, 24, 24, 24, 24, 4, 4, 8, 8, 8},
+    const uint32_t sizes[NUM_MEMBERS] = {4, 4, 24, 24, 24, 24, 24, 4, 4, 8, 8, 8, 4, 16, 16, 16, 16, 16, 16, 16, 24, 24, 24, 24, 4, 4, 8, 8, 8, 4},
         types[] = {SOUND, SOUND, MODELMARKER, MODELMARKER, MODELMARKER, MODELMARKER, MODELMARKER, CINEMATIC, CINEMATIC, MUSIC, MUSIC, MUSIC, ACTORSENSOR,
-            SMART, SMART, SMART, SMART, SMART, SMART, SMART, STICKYBOOL, STICKYINT, STICKYINT, STICKYFLOAT, CLOCK, CLOCK, CONVERSATION, CONVERSATION, CONVERSATION};
+            SMART, SMART, SMART, SMART, SMART, SMART, SMART, STICKYBOOL, STICKYINT, STICKYINT, STICKYFLOAT, CLOCK, CLOCK, CONVERSATION, CONVERSATION, CONVERSATION, TUTORIALDATA};
     std::vector<std::vector<uint32_t>> list;
     uint32_t offset = 4;
     for (uint32_t size : sizes) { list.push_back({DataType::NATIVE, offset, 0}); offset += size; }
@@ -241,12 +241,15 @@ static std::vector<Part> scripts() {
         b.part.local(members + i * 0x14 + 0x10, reference);
         b.part.local(reference, b.add({i == OTHERSTEPS ? 0xAAAA0008 : 0xBBBB0007}));
     }
-    return {b.part, nativeType(TUTORIAL, "tutorial"), nativeType(CONVERSATION, "conversation"), nativeType(SMART, "smartscript"), nativeType(STICKYBOOL, "stickybool"),
+    const auto offered = b.add({0}); // the last member, so a larger value would not fit
+    b.part.local(members + OFFER * 0x14 + 0x10, offered);
+    b.part.local(offered, b.add({302}));
+    return {b.part, nativeType(TUTORIAL, "tutorial"), nativeType(TUTORIALDATA, "tutorialdata"), nativeType(CONVERSATION, "conversation"), nativeType(SMART, "smartscript"), nativeType(STICKYBOOL, "stickybool"),
         nativeType(STICKYINT, "stickyint"), nativeType(STICKYFLOAT, "stickyfloat"), nativeType(INSTANCE, "instance"), nativeType(ANCHOR, "anchor"), nativeType(MODELMARKER, "modelmarker"), nativeType(SOUND, "sound"),
         nativeType(CINEMATIC, "cinematic"), nativeType(MUSIC, "music"), nativeType(UBEROBJECT, "uberobjectbase"),
         nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor", 120, 3, INSTANCE), nativeType(ACTORNPC, "actornpc", 31, 1, ACTOR),
         nativeType(CLOCK, "clock", 30, 0, 0, "game/script/core/core"), nativeType(COREBASE, "corebase", 29, 1, 0, "game/script/core/core"),
-        nativeType(VOLUME, "triggervolumebase", 21, 2), nativeType(PLANE, "triggerplanebase", 10, 1, VOLUME),
+        nativeType(VOLUME, "triggervolumebase", 21, 2), nativeType(PLANE, "triggerplanebase", 10, 1, VOLUME), nativeType(KILLVOLUME, "volume", 1, 0, VOLUME),
         nativeType(SMARTFUNCTION, "smartfunction", 1), nativeType(SMARTREACTION, nullptr, 1, 0, SMARTFUNCTION)};
 }
 
@@ -958,11 +961,11 @@ int main() {
     }
 
     { // tutorials, which two volumes offer here
-        auto offer = [&](void* tutorial, uint32_t gamepad, uint32_t keyboard) {
-            uint32_t ids[2 * slotScale]{gamepad};
-            ids[slotScale] = keyboard;
+        auto offer = [&](void* tutorial, uint32_t id) {
+            uint32_t value[2 * slotScale]{id};
+            value[slotScale] = 0xAAEAAE00; // belongs to something else
             DataValue data{};
-            data.nativeValue = ids;
+            data.nativeValue = value;
             game.call(TUTORIAL, 2, tutorial, nullptr, data);
             game.call(TUTORIAL, 0, tutorial);
         };
@@ -971,9 +974,18 @@ int main() {
             game.call(TUTORIAL, 0, first); // without data
             game.call(TUTORIAL, 2, first);
             CHECK(!TUTORIAL_Get());
-            offer(first, 300, 0);
+            offer(first, 300);
             CHECK(TUTORIAL_Get() == 300);
-            offer(second, 300, 301);
+            {
+                Values v(game);
+                DataValue data{};
+                data.nativeValue = v[OFFER]; // from its record in the script
+                game.call(TUTORIAL, 2, first, nullptr, data);
+                game.call(TUTORIAL, 0, first);
+                CHECK(TUTORIAL_Get() == 302);
+            }
+            offer(first, 300);
+            offer(second, 301);
             CHECK(TUTORIAL_Get() == 301);
             game.call(TUTORIAL, 1, first); // left the first volume inside the second one
             CHECK(TUTORIAL_Get() == 301);
@@ -1326,6 +1338,11 @@ int main() {
         place->m_scriptObject = static_cast<NsInstance*>(game.type(VOLUME)->CreateObject());
         place->m_scriptObject->m_instance = place;
         for (auto* i : {player, npc, thing}) i->m_scriptObject->m_instance = i;
+        { // skipped, so that the script goes on
+            GCPtr<ScriptObject> killer(game.type(KILLVOLUME)->CreateObject());
+            CHECK(killer);
+            game.call(KILLVOLUME, 0, killer.Get());
+        }
         TriggerVolumeExtraData data{};
         data.shape = TriggerVolumeExtraData::BOX;
         data.halfSize[0] = 10, data.halfSize[1] = 20, data.halfSize[2] = 300, data.radius = 250;
