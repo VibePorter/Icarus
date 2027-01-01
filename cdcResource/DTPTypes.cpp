@@ -215,7 +215,13 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::NpcSettings*) {
 	return convert<dtp::NpcSettings>(record, address, 0x2EC, [&](const auto& block, auto& out, Blocks& storage) {
-		COPY_WORDS(dtp::NpcSettings, unknown0, unknown0, 0, 0x268);
+		COPY_WORDS(dtp::NpcSettings, unknown0, numIgnoredNoises, 0, 0x1D8);
+		COPY_WORDS(dtp::NpcSettings, unknown1DC, unknown1DC, 0x1DC, 0x268);
+		uint32_t *ignored = nullptr;
+		if (!array(record, block, 0x1D8, out.numIgnoredNoises, 4, storage, ignored,
+			[](const SectionBlock& kind, uint32_t& dst) { dst = kind.raw(0); return true; }))
+			return false;
+		out.ignoredNoises = ignored;
 		COPY_WORDS(dtp::NpcSettings, unknown2B8, nearDistance, 0x2B8, 0x2EC);
 		auto curve = [&](uint32_t offset, dtp::ReactionCurve& curve) {
 			curve.count = block.raw(offset);

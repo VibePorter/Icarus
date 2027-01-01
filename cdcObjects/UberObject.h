@@ -70,6 +70,11 @@ class UberObjectComposite : public ObjState, private UberObjectHost {
 	void PlaceSections();
 	cdc::SoundComponent::Place SoundPlace(uint32_t section);
 	void UpdateSounds();
+	struct WantedObstacle { float scale[3], offset[3]; bool isWanted = false, exists = false; };
+	std::vector<WantedObstacle> obstacles; // of each section
+	void PlaceObstacles();
+	void MakeNoise(uint32_t section, const dtp::UberObjectProp::Action& action);
+	void EndEffects(uint32_t section); // that others notice
 	void TriggerLinked(uint32_t object, uint32_t trigger); // all of its sections
 	bool IsHidden(cdc::VectorArg position, cdc::VectorArg direction, float distance);
 	float AnimationLength(uint32_t section, uint32_t animation) override;

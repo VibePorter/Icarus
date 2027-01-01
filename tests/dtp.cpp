@@ -137,6 +137,7 @@ static std::vector<Part> fixture() {
     tutorial.put(0, 96), tutorial.put(4, 19);
     Part settings{7, 35, std::vector<char>(0x310)};
     settings.put(0x2E4, 40), settings.put(0x2E8, 0x42C80000); // 100
+    settings.put(0x1D4, 2), settings.local(0x1D8, 0x300), settings.put(0x300, 11), settings.put(0x304, 18); // noises
     settings.put(0x280, 2), settings.local(0x284, 0x2F0); // curves, two share their points
     settings.put(0x2B0, 1), settings.local(0x2B4, 0x2F8);
     settings.put(0x2F4, 0x3F000000), settings.put(0x2F8, 0x41200000), settings.put(0x2FC, 0x40000000); // (0, 0.5), (10, 2)
@@ -242,6 +243,7 @@ int main() {
         CHECK(weapon->numMarks == 2 && weapon->marks[0].surface == 7 && weapon->marks[0].picture == 6 && weapon->marks[1].picture == -1 && weapon->marks[1].size == 20);
         auto *settings = getDtp<dtp::NpcSettings>(35);
         CHECK(settings && settings->chanceNear == 40 && settings->nearDistance == 100 && !settings->threatFull.count && settings->disturbancePartly.count == 2);
+        CHECK(settings->numIgnoredNoises == 2 && settings->ignoredNoises[0] == 11 && settings->ignoredNoises[1] == 18);
         CHECK(settings->disturbancePartly.points[0].seconds == .5f && settings->disturbancePartly.points[1].metres == 10 && settings->threatPartly.points[0].seconds == 2);
         auto *shake = getDtp<dtp::CameraShake>(31);
         CHECK(shake && shake->kind == 1 && shake->forward.amplitude == 10 && shake->seconds == 1 && shake->keepsOld == 1);

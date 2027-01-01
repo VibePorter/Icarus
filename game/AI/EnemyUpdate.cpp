@@ -57,6 +57,12 @@ struct Enemy {
 };
 std::unordered_map<int32_t, Enemy> enemies; // by id
 float shotNoise = 0.f; // since the last update
+struct Lasting {
+	Disturbance what;
+	std::unordered_set<int32_t> noticed; // people
+};
+std::vector<Disturbance> disturbances; // since the last update
+std::unordered_map<uint32_t, Lasting> lasting; // by object
 std::unordered_set<int32_t> noticed; // people whom a script told about the player, since the last update
 
 float random01() {
@@ -105,10 +111,28 @@ bool sees(const Instance& person, const Instance& player, const Matrix& eye, con
 	return false;
 }
 
-// 0x7AF570: the way there counts, not the walls. Closed doors do not matter here
+// 0x7AF570: the way there counts, not the walls. TODO: closed doors make it longer, see action 0x36 of uber objects
 bool hears(const Instance& person, VectorArg at, float radius) {
 	const Vector to = at + -person.position;
-	return radius > 0.f && to.x * to.x + to.y * to.y + to.z * to.z <= radius * radius && MOVEMENT_Distance(person.position, at) <= radius;
+	return radius > 0.f && to.x * to.x + to.y * to.y + to.z * to.z <= radius * radius && MOVEMENT_Distance(person.position, at, true) <= radius;
+}
+
+bool ignores(const dtp::NpcSettings& settings, uint32_t kind) { // 0x790090
+	const uint32_t *end = settings.ignoredNoises + settings.numIgnoredNoises;
+	return settings.ignoredNoises && std::find(settings.ignoredNoises, end, kind) != end;
+}
+
+// 0x7A32A0. TODO: retail also asks what they know already, and some do not mind what the player may do
+bool notices(const Instance& person, const Disturbance& what, const dtp::NpcSettings& settings, const Matrix& eye, const SightShape& shape) {
+	if (ignores(settings, what.kind))
+		return false;
+	if (!what.isSeen)
+		return hears(person, what.at, what.radius);
+	if (!shape.Contains(eye, what.at))
+		return false;
+	const uint32_t ignored[] {uint32_t(person.introUniqueID), what.object};
+	CollisionHit hit;
+	return !COLLISION_Line({eye.m[3][0], eye.m[3][1], eye.m[3][2], 0.f}, what.at, {CollisionQuery::SIGHT, ignored, 2}, hit);
 }
 
 // A small part of what the goals of retail do (FaceThreat and SeekLostTarget)
@@ -228,6 +252,10 @@ void ENEMY_HearShot(float radius) {
 	shotNoise = std::max(shotNoise, radius);
 }
 
+void ENEMY_Disturb(const Disturbance& disturbance) { disturbances.push_back(disturbance); }
+void ENEMY_KeepDisturbing(const Disturbance& disturbance) { lasting[disturbance.object] = {disturbance, {}}; }
+void ENEMY_EndDisturbing(uint32_t object) { lasting.erase(object); }
+
 AiState ENEMY_State(int32_t person) {
 	const auto it = enemies.find(person);
 	return it == enemies.end() ? AiState::Calm : it->second.mind.state;
@@ -239,6 +267,7 @@ void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed,
 		return;
 	frame++;
 	const float shot = std::exchange(shotNoise, 0.f);
+	const std::vector<Disturbance> news = std::exchange(disturbances, {});
 	const float steps = player && player->object && player->object->character ? player->object->character->steps.Radius(speed) : 0.f;
 	const HealthSystem *playerHealth = player ? HEALTH_Of(player) : nullptr;
 	const bool target = player && !(playerHealth && playerHealth->IsDead());
@@ -281,6 +310,17 @@ void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed,
 			act(*person, enemy.mind, true);
 		};
 		hear(shot, "a shot");
+		auto disturb = [&](const Disturbance& what) {
+			if (enemy.mind.state == AiState::Hostile || !notices(*person, what, *settings, eye, enemy.mind.Shape(sight)))
+				return false;
+			if (enemy.mind.Heard(what.at)) {
+				fprintf(stderr, "Enemy %x: %s object %x (kind %u), suspicious\n", person->introUniqueID, what.isSeen ? "saw" : "heard", what.object, what.kind);
+				act(*person, enemy.mind, true);
+			}
+			return true;
+		};
+		for (const Disturbance& what : news)
+			disturb(what);
 		if (!enemy.mind.Wait(seconds)) {
 			attack(*person, player, target, enemy, from, feet, eyes, seconds);
 			continue;
@@ -294,6 +334,9 @@ void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed,
 		act(*person, enemy.mind, changed);
 		if (!seen)
 			hear(steps, "steps");
+		for (auto& [object, one] : lasting)
+			if (!one.noticed.count(person->introUniqueID) && disturb(one.what))
+				one.noticed.insert(person->introUniqueID);
 		enemy.sees = seen;
 		enemy.isFree = seen && !isFriendBetween(*person, *player, from, feet + (eyes + -feet) * 0.75f);
 		attack(*person, player, target, enemy, from, feet, eyes, seconds);

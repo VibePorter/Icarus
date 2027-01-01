@@ -11,6 +11,7 @@ Hostile people hear the steps and the shots of the player, become suspicious and
 * **Steps** (`StepNoise`, read by `readSteps`): the curve of the player over speed gives the radius, at most 12 m. Crouching makes no noise. Tested at every look, twice per second.
 * **Shots**: `WeaponSettings::noise`, 15 m for the pistol and the combat rifle. Tested in the next frame.
 * The way on foot over the navigation mesh must not be longer than the radius (`MOVEMENT_Distance`). Without a way nothing is heard.
+* **Objects** (`ENEMY_Disturb`, step 0x2D of uber objects, 0x70CE40): doors, extinguishers, taps and more disturb people once, or until step 0x2E. Some are heard so far on foot, 4 m to 25 m in the opening level. Others, such as a door that stands open, are seen: in the shape of sight and with nothing in between. Everybody notices a lasting one once. People ignore the kinds in their settings (+0x1D4, 0x790090), a list that is empty for all 56 people of the opening level. Read.
 
 The console says `Enemy 502b: heard steps, suspicious` or `heard a shot, suspicious`.
 
@@ -20,7 +21,8 @@ Uncertain or ours:
 
 * Retail takes 70 m instead of 15 m if a byte at the weapon (+0x70, +0x1C) is set. What it means was not found, so we always use 15 m. If soldiers hear shots too badly, look there first.
 * Retail stores what was heard in memories and lets goals decide. Here people only look there, for 5 s after the last noise. People who lost the player keep their way.
-* Jumps, landings, impacts of bullets, and shots of other people are not heard. Closed doors do not matter.
+* Jumps, landings, impacts of bullets, and shots of other people are not heard. Closed and locked doors do not matter.
+* Of a disturbance by an object we leave out how alarming it is, how long it is remembered, and that retail lets some pass where the player may be (0x7A32A0). No hostile person was near one in a run of the opening level, so nobody was seen to react.
 
 ## Steps 3 and 4: shooting, and being hit (2027-01-01)
 

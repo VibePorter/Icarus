@@ -1,11 +1,14 @@
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
+#include <cstring>
 #include <random>
 #include <set>
+#include <utility>
 #include <vector>
 #include "cdcAnim/AnimComponentV2.h"
 #include "cdcAnim/AnimFragment.h"
+#include "cdcCollide/NavMesh.h"
 #include "cdcKit/Animation/anitracker.h"
 #include "cdcNative/game/NsInstance.h"
 #include "cdcObjects/ObjectManager.h"
@@ -19,6 +22,8 @@
 #include "cdcWorld/InstanceProcess.h"
 #include "cdcWorld/InstncG2.h"
 #include "cdc/dtp/objectbasedata.h"
+#include "game/AI/EnemyUpdate.h"
+#include "game/Actor/MovementUpdate.h"
 #include "game/DX3Player.h"
 #include "game/SequencerUpdate.h"
 #include "cdcLocale/localstr.h"
@@ -98,6 +103,7 @@ UberObjectComposite::UberObjectComposite(Instance *instance, bool deferSectionIn
 
 	motions.resize(numSections);
 	sounds.resize(numSections);
+	obstacles.resize(numSections);
 	for (uint32_t i=0; i<numSections; i++)
 		motions[i].resize(prop->sectionList[i].numMotions);
 	places.assign(numSections, SECTION_Place(instance->position, instance->rotation));
@@ -110,6 +116,8 @@ UberObjectComposite::UberObjectComposite(Instance *instance, bool deferSectionIn
 }
 
 UberObjectComposite::~UberObjectComposite() {
+	for (uint32_t i=0; i<numSections; i++)
+		EndEffects(i);
 	composites.erase(std::remove(composites.begin(), composites.end(), this), composites.end());
 	delete[] sectionList;
 	SCREEN_CloseAll(instance->introUniqueID);
@@ -277,6 +285,62 @@ void UberObjectComposite::UpdateSounds() {
 			sounds[i].Update(SoundPlace(i));
 }
 
+// Box around the model of a section, in its own axes
+static bool boxOf(Instance *section, cdc::Vector& min, cdc::Vector& max, cdc::Matrix& place) {
+	auto *drawable = static_cast<cdc::InstanceDrawable*>(section->instanceDrawable);
+	auto& transform = section->GetTransformComponent();
+	if (!drawable || !transform.m_matrix || !drawable->GetBoundingBox(&min, &max))
+		return false;
+	place = transform.m_matrix[transform.GetNotAnimated() ? 0 : -1];
+	return true;
+}
+
+// 0x709C40. It stays where the section is now. TODO: retail takes the box around its collision
+void UberObjectComposite::PlaceObstacles() {
+	for (uint32_t i=0; i<numSections; i++) {
+		auto& wanted = obstacles[i];
+		Instance *section = std::exchange(wanted.isWanted, false) ? GetSection(i) : nullptr;
+		cdc::Vector min, max;
+		cdc::Matrix place;
+		cdc::NavObstacle obstacle;
+		if (section && boxOf(section, min, max, place) && cdc::NavObstacle::Make(min, max, wanted.scale, wanted.offset, place, obstacle)) {
+			MOVEMENT_SetObstacle(uint32_t(sectionList[i]), obstacle);
+			wanted.exists = true;
+		}
+	}
+}
+
+void UberObjectComposite::MakeNoise(uint32_t index, const dtp::UberObjectProp::Action& action) { // 0x70CE40
+	enum Mode : uint32_t { Once = 0, Lasting = 1, LastingAtOrigin = 2 };
+	float values[10];
+	static_assert(sizeof(values) <= sizeof(action.args));
+	std::memcpy(values, action.args, sizeof(values));
+	Instance *section = GetSection(index);
+	cdc::Vector min, max, at {section->position.x, section->position.y, section->position.z, 0.f};
+	cdc::Matrix place;
+	const uint32_t mode = action.args[9];
+	const bool atMiddle = mode != LastingAtOrigin || (action.args[10] >> 8 & 0xFF);
+	if (boxOf(section, min, max, place))
+		for (int i=0; i<3; i++) {
+			at.vec128[i] = place.m[3][i];
+			for (int j=0; j<3; j++)
+				at.vec128[i] += place.m[j][i] * (values[6 + j] + (atMiddle ? (min.vec128[j] + max.vec128[j]) / 2.f : 0.f));
+		}
+	// TODO: args 1 (whether it goes through walls?), 2 (seconds that it is remembered) and 4 (how alarming it is)
+	const Disturbance what {at, values[0], action.args[3] == 1, action.args[5], uint32_t(section->introUniqueID)};
+	if (mode == Once)
+		ENEMY_Disturb(what);
+	else if (mode == Lasting || mode == LastingAtOrigin)
+		ENEMY_KeepDisturbing(what);
+}
+
+void UberObjectComposite::EndEffects(uint32_t section) {
+	if (std::exchange(obstacles[section].exists, false))
+		MOVEMENT_RemoveObstacle(uint32_t(sectionList[section]));
+	obstacles[section].isWanted = false;
+	ENEMY_EndDisturbing(uint32_t(sectionList[section]));
+}
+
 void UberObjectComposite::TriggerLinked(uint32_t object, uint32_t trigger) { // 0x704F40
 	if (auto *other = Get(Instance::Find(object))) {
 		const auto target = other->state; // scripts can delete the object
@@ -291,6 +355,7 @@ void UberObjectComposite::Process(float seconds) {
 	state->Process(seconds);
 	MoveSections(seconds);
 	UpdateSounds();
+	PlaceObstacles();
 	lastTarget = nullptr;
 	repeatedOutputs = 0;
 	// TODO
@@ -457,6 +522,8 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 	if (!section)
 		return true;
 	switch (action.kind) {
+	case 0:
+		return true;
 	case 1:
 		return section->GetMeshComponent().SetRenderModel(uint8_t(action.args[0]));
 	case 2:
@@ -464,6 +531,7 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 		PlayAnimation(index, action.args[0] >> 16, action.kind == 3);
 		return true;
 	case 5:
+		EndEffects(index);
 		static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->EnableNoDraw();
 		INSTANCE_PlainDeath(section);
 		return true;
@@ -477,12 +545,34 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 	case 0x1E:
 		sounds[index].End(uint8_t(action.args[0]), action.args[0] >> 16);
 		return true;
+	case 0x23: // people have to go around it, for example a locked door
+		if (auto& wanted = obstacles[index]; !wanted.exists) {
+			std::memcpy(wanted.scale, action.args, sizeof(wanted.scale));
+			for (float& scale : wanted.scale)
+				scale /= 100.f;
+			std::memcpy(wanted.offset, action.args + 3, sizeof(wanted.offset));
+			wanted.isWanted = true;
+		}
+		return true;
+	case 0x24: // 0x708B80
+		if (std::exchange(obstacles[index].exists, false))
+			MOVEMENT_RemoveObstacle(uint32_t(sectionList[index]));
+		obstacles[index].isWanted = false;
+		return true;
 	case 0x25:
 		return OpenScreen(index, int32_t(action.args[0]));
 	case 0x26: // 0x711F6D, a movie over the picture. The game can also keep one from the last time
 		return OpenScreen(index, int32_t(action.args[0]));
 	case 0x27: // 0x71200B
 		SCREEN_Close(instance->introUniqueID, index);
+		return true;
+	case 0x2D:
+		MakeNoise(index, action);
+		return true;
+	case 0x2E: // 0x704700
+		ENEMY_EndDisturbing(uint32_t(section->introUniqueID));
+		return true;
+	case 0x5A: // opens or closes portals, through which retail draws the next room. Here all rooms are drawn
 		return true;
 	case 0x3A:
 		return StartMotion(index, action.args[0], action.args[1]);

@@ -44,7 +44,10 @@ struct ReactionCurve {
 // Of a kind of person, an own DTP section in behaviorarchetype_database. Full and partly is how well
 // they see it: retail only sees things fully that are no people
 struct NpcSettings {
-	uint8_t unknown0[0x268];
+	uint8_t unknown0[0x1D4];
+	uint32_t numIgnoredNoises; // 1D4, 0x790090
+	const uint32_t *ignoredNoises; // 1D8, kinds
+	uint8_t unknown1DC[0x268-0x1DC];
 	ReactionCurve disturbanceFull; // 268, until they look what it is
 	uint8_t unknown270[0x10];
 	ReactionCurve disturbancePartly; // 280
@@ -61,6 +64,6 @@ struct NpcSettings {
 
 static_assert(sizeof(void*) != 4 || sizeof(LookAtRule) == 0x24);
 static_assert(sizeof(LookAtTuning) == 0x28);
-static_assert(sizeof(void*) != 4 || (offsetof(NpcSettings, threatPartly) == 0x2B0 && offsetof(NpcSettings, nearDistance) == 0x2E8 && sizeof(NpcSettings) == 0x2EC));
+static_assert(sizeof(void*) != 4 || (offsetof(NpcSettings, ignoredNoises) == 0x1D8 && offsetof(NpcSettings, threatPartly) == 0x2B0 && offsetof(NpcSettings, nearDistance) == 0x2E8 && sizeof(NpcSettings) == 0x2EC));
 
 }

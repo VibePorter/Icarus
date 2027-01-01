@@ -113,6 +113,7 @@ Gaps. Skipped triggers, commands and actions are reported once per kind on stder
 
 * Triggers about the player and characters, game mode, tilting and items are missing. Use by the player came later, see above.
 * Commands 8 and 9 and all other actions are missing. Most of these are effects, sounds and interface.
+* Since 2027-01-01 objects also make noises (0x2D, 0x2E, [ENEMIES](ENEMIES.md)) and stand in the way of people (0x23, 0x24, [MOVEMENT](MOVEMENT.md)). Action 0 does nothing in retail. 0x5A opens and closes portals for drawing, which Icarus does not use, so it does nothing here.
 * The message table of the object is not used.
 * Outputs to objects that are not loaded are lost and reported. Retail delivers them later.
 * Limit that retail does not have: 100 nested changes with a transition. For states that lead to each other at once retail has a limit of 10, which is kept.

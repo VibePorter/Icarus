@@ -30,6 +30,14 @@ The console says who gets a route, and who has no way to a node ("Patrol: person
 
 Missing: alarmed people only remember their routes. All ways to move other than walking, what people say at a node, and whether somebody else has the chair already. In a list with several occupations the next one does not start when the time of one is over.
 
+### Obstacles (2027-01-01)
+
+Steps 0x23 and 0x24 of uber objects put something in the way of people and remove it. Locked and broken doors do that; ordinary closed doors remove it. `NavObstacle::Make` has the rule of retail for the box (0x709C40: a scale from the middle and an offset). `NavMesh::Without` cuts the box out of the areas, with the distance that the mesh keeps from walls. How it cuts is ours, retail leaves it to NavPower.
+
+* The box is that of the model. Retail takes the collision, so chairs of cinematics, whose model is a dot, hardly stand in the way here.
+* A way that was found before an obstacle appeared stays.
+* The opening level has 28 on both widths, the same ones. Its mesh goes from 881 to 934 areas, and all links still go both ways. All eleven people on routes still got theirs.
+
 ### What is from retail
 
 * The data above, and the walking animations of a movement set (0x68 kind, 0x6C count, 0x70 list; 0x740250, 0x73EBF0): several with a weight, or one for each of six directions, of which the first is straight on.
@@ -48,7 +56,7 @@ Missing: alarmed people only remember their routes. All ways to move other than 
 ### Missing
 
 * Anyone who decides to walk by themselves, except on routes and hostile people who lost sight of the player ([ENEMIES](ENEMIES.md)). Action 20 with 3 (a way) is skipped.
-* People don't avoid each other and walk through closed doors. Meshes of different levels are not joined.
+* People don't avoid each other, and walk through closed doors that are not locked. Meshes of different levels are not joined.
 * Running, walking sideways, with a weapon or alert, and turning with the feet.
 * People who sit or do something else refuse to walk, which the console says.
 * Bodies stay stiff, and don't slide down stairs or slopes. Healing doesn't get anybody up.

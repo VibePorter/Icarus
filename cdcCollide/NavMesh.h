@@ -6,6 +6,16 @@
 
 namespace cdc {
 
+// Something that stands in the way for a while, for example a locked door: an upright box
+struct NavObstacle {
+	float corner[4][2]; // counterclockwise from above
+	float bottom, top;
+
+	// Around a box of a model: `scale` makes it larger from its middle, then it is moved by `offset`. Both
+	// in the axes of the model. False if it has no area. 0x709C40
+	static bool Make(VectorArg min, VectorArg max, const float (&scale)[3], const float (&offset)[3], MatrixArg place, NavObstacle& out);
+};
+
 // Where people can walk in a level: convex areas that share edges. Retail made it with NavPower
 // (its data is version 2, and that of a graph version 0x1C) and searches it with the library.
 // The areas keep the distance of `radius` to walls already. This has a copy of the data, and how it
@@ -38,6 +48,8 @@ public:
 	int32_t Find(VectorArg point, float reach, Vector *on = nullptr) const;
 	// A short way over the floor, with both ends. False if there is none, or an end is not on the mesh
 	bool FindPath(VectorArg from, VectorArg to, float reach, std::vector<Vector>& path) const;
+	// A mesh with holes where the obstacles are, which also keep the distance of `radius`
+	NavMesh Without(const std::vector<NavObstacle>& obstacles) const;
 
 private:
 	float HeightAt(const Area& area, float x, float y) const;

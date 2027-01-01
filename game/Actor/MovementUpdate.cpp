@@ -40,29 +40,43 @@ std::unordered_map<uint32_t, Mover> movers; // by id
 struct LoadedMesh {
 	const void *source;
 	std::unique_ptr<NavMesh> mesh; // null if it is malformed
+	std::unique_ptr<NavMesh> open; // without the obstacles, if it is up to date
+	uint32_t version = 0; // of the obstacles
 };
 std::map<uint32_t, LoadedMesh> meshes; // by unit. Copies, so they do not depend on what is loaded
 
-const NavMesh *meshOf(const StreamUnit& unit) {
+std::map<uint32_t, NavObstacle> obstacles; // by object
+uint32_t obstacleVersion = 0;
+
+const NavMesh *meshOf(const StreamUnit& unit, bool throughObstacles) {
 	const char *start = static_cast<const char*>(unit.level->navMesh), *end = static_cast<const char*>(unit.level->navMeshEnd);
 	if (!start || end <= start)
 		return nullptr;
 	LoadedMesh& loaded = meshes[unit.StreamUnitID];
 	if (loaded.source != start) {
-		loaded = {start, std::make_unique<NavMesh>()};
+		loaded = {start, std::make_unique<NavMesh>(), nullptr, 0};
 		if (!NavMesh::Read(start, size_t(end - start), NavMesh::People, *loaded.mesh)) {
 			fprintf(stderr, "Movement: the navigation mesh of level %u is malformed\n", unit.StreamUnitID);
 			loaded.mesh = nullptr;
 		}
 	}
-	return loaded.mesh.get();
+	if (!loaded.mesh || throughObstacles || obstacles.empty())
+		return loaded.mesh.get();
+	if (!loaded.open || loaded.version != obstacleVersion) {
+		std::vector<NavObstacle> all;
+		for (const auto& [object, obstacle] : obstacles)
+			all.push_back(obstacle);
+		loaded.open = std::make_unique<NavMesh>(loaded.mesh->Without(all));
+		loaded.version = obstacleVersion;
+	}
+	return loaded.open.get();
 }
 
-bool findPath(VectorArg from, VectorArg to, std::vector<Vector>& path) {
+bool findPath(VectorArg from, VectorArg to, std::vector<Vector>& path, bool throughObstacles = false) {
 	bool any = false;
 	for (StreamUnit& unit : StreamTracker)
 		if (unit.IsLoaded())
-			if (const NavMesh *mesh = meshOf(unit)) {
+			if (const NavMesh *mesh = meshOf(unit, throughObstacles)) {
 				any = true;
 				if (mesh->FindPath(from, to, reach, path))
 					return true;
@@ -132,9 +146,9 @@ bool MOVEMENT_WalkTo(Instance *instance, VectorArg target) {
 	return true;
 }
 
-float MOVEMENT_Distance(VectorArg from, VectorArg to) {
+float MOVEMENT_Distance(VectorArg from, VectorArg to, bool throughObstacles) {
 	std::vector<Vector> path;
-	if (!findPath(from, to, path))
+	if (!findPath(from, to, path, throughObstacles))
 		return std::numeric_limits<float>::infinity();
 	float length = 0.f;
 	Vector last = from;
@@ -144,6 +158,16 @@ float MOVEMENT_Distance(VectorArg from, VectorArg to) {
 		last = point;
 	}
 	return length;
+}
+
+void MOVEMENT_SetObstacle(uint32_t object, const NavObstacle& obstacle) {
+	obstacles[object] = obstacle;
+	obstacleVersion++;
+}
+
+void MOVEMENT_RemoveObstacle(uint32_t object) {
+	if (obstacles.erase(object))
+		obstacleVersion++;
 }
 
 bool MOVEMENT_TurnTo(Instance *instance, VectorArg target) {
