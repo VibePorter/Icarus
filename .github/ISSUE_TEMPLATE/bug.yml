@@ -1,0 +1,30 @@
+name: Bug
+description: Something that works differently than it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what should happen
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it
+      description: Level, place and steps
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit and build
+      placeholder: 7f12ef2, Windows x64
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Console lines
+      description: Only the ones that matter. Remove your own paths. Do not attach files of the game
+      render: text

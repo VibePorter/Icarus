@@ -1,0 +1,52 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [native-resources]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows:
+    name: ${{ matrix.name }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: tests x64, arch: x64, source: ., flags: -DICARUS_TESTS=ON, test: true}
+          - {name: tests x86, arch: x86, source: ., flags: -DICARUS_TESTS=ON, test: true}
+          - {name: tests x64 ASan, arch: x64, source: tests, flags: '-DCMAKE_C_FLAGS=/fsanitize=address "-DCMAKE_CXX_FLAGS=/fsanitize=address /EHsc"', test: true}
+          - {name: tests x86 ASan, arch: x86, source: tests, flags: '-DCMAKE_C_FLAGS=/fsanitize=address "-DCMAKE_CXX_FLAGS=/fsanitize=address /EHsc"', test: true}
+          - {name: game x64, arch: x64, source: ., target: --target dxhr}
+          - {name: game x86, arch: x86, source: ., target: --target dxhr}
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VS=%%i"
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch }} || exit /b 1
+          cmake -G Ninja -S ${{ matrix.source }} -B build-ci -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ${{ matrix.flags }} || exit /b 1
+          cmake --build build-ci ${{ matrix.target }} || exit /b 1
+          if "${{ matrix.test }}"=="true" ctest --test-dir build-ci -j 4 --output-on-failure --no-tests=error || exit /b 1
+
+  checks: # the one that native-resources requires
+    name: checks
+    if: always()
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.windows.result }}" = success

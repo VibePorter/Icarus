@@ -4,7 +4,7 @@ Start here:
 
 * [STATUS.md](STATUS.md): what works, what does not, and how it was checked
 * [ROADMAP.md](ROADMAP.md): the plans, and when a milestone counts as reached
-* [NEXT_STEPS.md](../NEXT_STEPS.md): open problems and the next tasks
+* [NEXT_STEPS.md](../NEXT_STEPS.md): the current goal and the order of the work. Open problems and tasks are [issues](https://github.com/VibePorter/Icarus/issues)
 
 Details by topic, with commands and results:
 
