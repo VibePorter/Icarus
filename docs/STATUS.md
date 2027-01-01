@@ -70,7 +70,7 @@ Details in [SCRIPTS](SCRIPTS.md).
 |---|---|---|
 | Interpreter | Partly | Runs, sleeps, waits and starts scripts. A few opcodes are missing |
 | Scenarios | Partly | Scripts can add objects to a level and remove them. A level loaded with `--scene` gets the chapter that the chooser of the developers gives, in Detroit levels. Their state is not saved |
-| Native functions | Partly | 91 % of the shipped script functions find all they call. Some of it is only skipped and reported, because its game system is missing. Any other missing function stops the script |
+| Native functions | Partly | 91 % of the shipped script functions find all they call. Some of it is only skipped and reported, because its game system is missing. Any other missing function stops the script. The opening level calls 113 that are missing, listed by use in [SCRIPTS](SCRIPTS.md) |
 
 ## Interface
 

@@ -59,9 +59,6 @@ static Instance* animationTarget;
 static Instance* fallen;
 void MOVEMENT_Fall(Instance* instance) { fallen = instance; }
 static int32_t animationTrigger;
-static Instance* barkSpeaker;
-static uint32_t barkEvent;
-bool BARK_Say(Instance* person, uint32_t event) { barkSpeaker=person;barkEvent=event;return true; }
 namespace cdc { bool ANIM_TriggerTransition(Instance* instance, int32_t trigger) {
     animationTarget=instance;animationTrigger=trigger;return instance&&uint16_t(trigger)==0x1234;
 } }
@@ -433,16 +430,11 @@ int main() {
         CHECK(accepted==0&&animationTarget==nullptr);
     }
 
-    { // an actornpc says a line
+    { // function 30 of an actornpc takes a bool, not a bark
         auto* person = static_cast<NsInstance*>(game.type(ACTORNPC)->CreateObject());
         GCPtr<ScriptObject> keepsPerson(person);
         person->m_instance = instance;
-        uint32_t event[] = {277, 0};
-        game.call(ACTORNPC, 30, static_cast<ScriptObject*>(person), nullptr, DataValue{.nativeValue = event});
-        CHECK(barkSpeaker == instance && barkEvent == 277);
-        barkSpeaker = nullptr;
-        game.call(ACTORNPC, 30, static_cast<ScriptObject*>(person)); // without an event
-        CHECK(!barkSpeaker);
+        game.call(ACTORNPC, 30, static_cast<ScriptObject*>(person), nullptr, DataValue{.int32Value = 1});
         person->m_instance = nullptr;
     }
 

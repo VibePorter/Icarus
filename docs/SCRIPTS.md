@@ -2,6 +2,33 @@
 
 What runs of the game's scripts, and what is missing. The newest section is first. Test counts are those of the day a section was written.
 
+## All native functions of retail (2027-01-01)
+
+Read in the code: 0x844260 creates the 352 native script types, with the constructors 0x5D8A00 and 0x5D89C0 (package, name). Each sets its functions in `InitType` (slot 3 of the vtable) by calling 0x5D8AF0(index, function). That gives 1,587 functions, and every one of the 1,572 such calls in the exe belongs to a type (some types share an `InitType`). Most functions only convert arguments and call the one that does the work. Retail has no names for them, only numbers, so a name is a type and an index. The types of arguments and results come from the scripts.
+
+Here 273 of them are registered: 216 do something, 39 are skipped and reported, 8 have a fixed answer, and 10 are empty, as in retail. The 29 addresses that our tables name all agree with this list.
+
+One was wrong: `bark` was registered as function 30 of `actornpc`, which takes a bool, and would have used that bool as an address. Barks are function 30 of `controller` (0x835860). Only one script of the game calls the one of `actornpc`, not in the opening levels. It is skipped now.
+
+### What the first level needs
+
+Counted are the calls in the code of all scripts of `det_sarifhq_rail_tutorial` and its 33 objects. That a call is there does not mean that it runs. These scripts call 266 different native functions, 113 of which are missing here. A script that gets to one of those stops. In calls it is 199 of 2,084, and another 131 are skipped.
+
+| Type | Missing | Calls | Most called |
+|---|---|---|---|
+| `actor` | 12 | 33 | 117 (damage type of its health system), 8 (a controller by name), 112, 116 |
+| `controller` | 11 | 27 | 19, 3 (asks about an action), 5, 2 (on or off), 11 (its actor), 30 (bark) |
+| `action` | 2 | 16 | 0 (equal), 1 |
+| `playercontroller` | 7 | 16 | 8 and 9 (HUD groups), 4, 5 |
+| `actornpc` | 10 | 15 | 7 (a set of waypoints), 31, 32, 39 |
+| `actorplayer` | 8 | 11 | 35, 48, 60 |
+| `aicontroller` | 10 | 10 | once each |
+| `aimanager`, `gamebase` | 5, 6 | 8 each | 9, 16; 5, 43 |
+| `instance` | 4 | 7 | 5 |
+| 26 others | 38 | 48 | `soundgroup` 7, `cinematicmanager` 0 and 1, `triggervolumebase` 18 |
+
+There are no controllers here: function 9 of `actor` returns none. So the functions of `controller`, `playercontroller` and `aicontroller` (28 of the 113) need controllers first, and scripts that check for one pass over them.
+
 ## Conversations with people (2026-12-31)
 
 Scripts can start them too (2027-01-01): function 1 of the script type `conversation` (0x7CC610). Before, that call stopped the script. The elevator of Sarif HQ uses it at the start of its ride (script `0x7c37`): instance `0x5112` stands for conversation `0x7cc6`, the radio call that begins with "Pritchard, where's Megan?". The record of such a value is a `NativeConversationInit`. Its other kind, a line that a person offers, is reported once and skipped; functions 0, 2 and 3 are missing, and a script that calls one stops. Checked: record and call in `game_values` and `native_methods`, and outside of the game the reader and runner said the five lines of `0x7cc6` in order. CTest 48/48 x64 and 50/50 Win32, AddressSanitizer 44/44 and 46/46 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off). Not heard in the game yet. The same ride still stops scripts at function 1 of `npcinteraction`, function 26 of `actor` and function 2 of `tutorial`.
