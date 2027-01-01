@@ -8,7 +8,7 @@ Icarus rebuilds the engine of Deus Ex: Human Revolution Director's Cut in C++, f
 
 | Works | Partly | Missing |
 |---|---|---|
-| Main menu, with New Game and Exit | Options: FOV, mouse, volumes, subtitles and DX11 brightness/contrast apply and persist | Enemies, weapons other than a pistol, hacking |
+| Main menu, with New Game and Exit | Options: FOV, mouse, volumes, subtitles and DX11 brightness/contrast apply and persist | Enemies, weapons other than a pistol and a combat rifle, hacking |
 | Walking, jumping, crouching | HUD: live health movie, reticle layer and Use prompts | Conversations and radar |
 | Loading, drawing and unloading all levels | Doors, switches, sensors, object states | Animated characters and player body |
 | Native 64-bit data | Scripts: many native functions missing | Saved games, travelling between levels |

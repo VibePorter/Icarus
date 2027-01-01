@@ -5,17 +5,21 @@
 
 struct GlobalLoading;
 
-// Connects the pistol of the player to the level, the items and the sounds. Called once per frame, not while the
+// Connects the weapon of the player to the level, the items and the sounds. Called once per frame, not while the
 // game is paused.
 struct WeaponView {
 	cdc::Vector position, forward, right, up;
 	float edge; // tangent of the angle between the middle and the upper edge of the picture
 	ArmsMovement::Player moves {};
 };
-struct WeaponKeys { bool fire = false, reload = false, holster = false; }; // pressed in this frame
+struct WeaponKeys {
+	bool fire = false, reload = false, holster = false; // pressed in this frame
+	bool fireHeld = false;
+};
 
 void WEAPON_Initialize(const GlobalLoading& loading); // has the pictures of holes, must outlive the rest
 void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys);
+void WEAPON_Pause(); // ends the sound of shots, in every frame without an update
 
 // Shows the arms, the weapon and what bullets left behind, while a scene is recorded. The matrix goes from the
 // world to the camera, and neither is shaken: the arms stay where they are.
@@ -24,7 +28,7 @@ void WEAPON_Draw(const cdc::Matrix& view, const cdc::Vector& eyes, bool withArms
 void WEAPON_ShakeCamera(cdc::Matrix& view, cdc::Vector& eyes);
 void WEAPON_LeaveLevel(); // before its objects are released, and before the renderer goes away
 
-// Not from retail: for levels that are loaded directly, where the player may start without it
+// Not from retail: for levels that are loaded directly, where the player may start without one. Takes out the one there is
 void WEAPON_GivePistol();
 
 struct WeaponHud {

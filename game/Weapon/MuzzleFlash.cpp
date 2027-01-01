@@ -2,6 +2,7 @@
 #include <cstring>
 #include <memory>
 #include "MuzzleFlash.h"
+#include "WeaponKinds.h"
 #include "cdcMath/Math.h"
 #include "cdcMath/MatrixInlines.h"
 #include "cdcMath/VectorInlines.h"
@@ -21,27 +22,18 @@ using namespace cdc;
 
 namespace {
 
-// The end of the barrel, measured on the model: its foremost vertices, and the axis of the silencer
-constexpr float muzzle[3] {0.f, -52.3f, 17.1f};
-constexpr uint32_t lightData = 7631; // fx_pistol_muzzle_a_light_a.dlfxdata
 constexpr const char *lightShape = "deferred_fast_omni_diffuse"; // the light has no shape of its own
 
-// From fx_pistol_muzzle_a.datdfx (7663). It has a block of 0x244 bytes for each kind of particle, from 0x90 on:
-// what is taken for the size at 0, the first color at 0x90, the last one is black, and the material at 0x21C.
-// All pictures are 2 x 2 or a single one. TODO: read the file, there is no particle system.
-struct Particle { uint32_t material; float size; uint8_t color[4]; int tiles; };
-constexpr Particle particles[] {
-	{7351, 18.96f, {0x80, 0x50, 0x28, 0x80}, 2}, // flames to the front
-	{7659, 31.61f, {0x40, 0x28, 0x14, 0x20}, 2}, // fireball
-	{7658, 63.21f, {0x80, 0x50, 0x28, 0x80}, 1}, // glow
-};
+// The particles of WeaponKinds.h are from fx_pistol_muzzle_a.datdfx (7663) and data 10592 of the rifle.
+// Both have a block of 0x244 bytes for each kind of particle, from 0x90 on: what is taken for the size at 0, the first color at 0x90, the last one is black, and the material at 0x21C.
+// The pictures used are 2 x 2 or a single one. TODO: read the file, there is no particle system.
 
 uint32_t shapeObject = 0;
 RenderMesh *shape = nullptr;
 std::unique_ptr<RenderModelInstance> light;
 std::unique_ptr<IMatrixState> lightState;
 
-bool drawLight(const Matrix& at) {
+bool drawLight(uint32_t lightData, const Matrix& at) {
 	auto *data = getDtp<DeferredRenderingExtraData>(lightData);
 	const ObjectTracker *tracker = shapeObject ? getByObjectListIndex(shapeObject) : nullptr;
 	const Object *object = tracker ? tracker->objBlob : nullptr;
@@ -64,7 +56,7 @@ bool drawLight(const Matrix& at) {
 }
 
 // A square that faces the camera
-bool drawParticle(const Particle& particle, const Matrix& at, const Matrix& view, float left, uint32_t number) {
+bool drawParticle(const FlashParticle& particle, const Matrix& at, const Matrix& view, float left, uint32_t number) {
 	auto *material = static_cast<IMaterial*>(g_resolveSections[10]->GetBasePointer(particle.material));
 	if (!material)
 		return false;
@@ -100,15 +92,15 @@ void FLASH_Request() {
 		requestObjectNormal(shapeObject);
 }
 
-bool FLASH_Draw(const Matrix& pistol, const Matrix& view, float seconds, uint32_t number) {
+bool FLASH_Draw(const WeaponKind& kind, const Matrix& weapon, const Matrix& view, float seconds, uint32_t number) {
 	if (seconds < 0.f || seconds >= flashSeconds)
 		return true;
-	Matrix at = pistol;
+	Matrix at = weapon;
 	for (int i = 0; i < 3; i++)
 		for (int j = 0; j < 3; j++)
-			at.m[3][i] += pistol.m[j][i] * muzzle[j];
-	bool complete = drawLight(at);
-	for (const Particle& particle : particles)
+			at.m[3][i] += weapon.m[j][i] * kind.muzzle[j];
+	bool complete = drawLight(kind.light, at);
+	for (const FlashParticle& particle : kind.particles)
 		complete = drawParticle(particle, at, view, 1.f - seconds / flashSeconds, number) && complete;
 	return complete;
 }

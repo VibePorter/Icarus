@@ -21,7 +21,7 @@ Not from retail:
 
 Missing:
 
-* Everything else that hurts, except falls, scripts and the pistol of the player ([WEAPONS](WEAPONS.md)).
+* Everything else that hurts, except falls, scripts and the weapon of the player ([WEAPONS](WEAPONS.md)).
 * People who die or are knocked out fall over, but not as a ragdoll ([MOVEMENT](MOVEMENT.md)), and fall silent. No graph, script or other person is told.
 * Upgrades of the player against damage: only what is installed is known, not the values.
 * The effects on the screen and the sounds of damage, energy, and the script type `health`.

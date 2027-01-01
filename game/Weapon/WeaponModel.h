@@ -5,14 +5,16 @@
 #include "cdcMath/Math.h"
 
 namespace cdc { struct Object; }
+struct WeaponKind;
 
-// Shows the arms of the player and the pistol, in front of the camera. See docs/WEAPONS.md
+// Shows the arms of the player and the weapon, in front of the camera. See docs/WEAPONS.md
 
-// `object` is that of the pistol in the hands. False as long as it is not loaded.
+// `object` is that of the weapon in the hands. False as long as it is not loaded.
 bool WEAPON_GetMotionLengths(const cdc::Object *object, WeaponMotion::Lengths& lengths);
 ArmsMovement::Lengths WEAPON_GetMovementLengths(const cdc::Object *object);
 
 struct WeaponPicture {
+	const WeaponKind& kind;
 	const cdc::Object *object; // the same
 	WeaponMotion::Kind motion;
 	float seconds; // since that began

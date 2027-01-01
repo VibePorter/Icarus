@@ -1,25 +1,39 @@
 # Weapons
 
-## The ride to the lab takes the pistol out (2027-01-01)
+## The first level has the combat rifle (2027-01-01)
 
-The first level gives the pistol by scripts, decoded from `det_sarifhq_rail_tutorial`. None of this was seen in the game yet.
+Correction: an earlier version of this page said that the scripts of the first level give a pistol. They do not. The player of New Game carries the combat rifle, so the lift had nothing to take out. Not seen in the game yet.
 
-* The volume around the start (script 7C34) adds pickup 1531 and turns endless ammunition on. So the player has the pistol from the start of New Game, in the pockets.
-* A volume in the cabin of the lift (7C2E) and one in front of it (7C38) call `actor` 26 with action 7810 of `logicactionresource_database`. Its name is `Weapon_Draw`. 7C2E turns endless ammunition on again. Both also choose the input map "tutorialsarifattack" (`actorplayer` 49), which is still skipped.
+* **Where it comes from**: the spawn point of New Game (instance 5071) lists pickup 10569 with 20 rounds in it, 20 more (8562) and two other items. The script of the volume around the start (7C34) adds 20 rounds and turns endless ammunition on. Two other spawn points of the level have the pistol.
+* **At first it is put away**: either of the lowest two flags of a spawn point (18) does that, and that of New Game has one (0x78A023, 0x66F9E3; a weapon in state 4 cannot be reloaded, 0x750C10).
+* **The lift takes it out**: a volume in its cabin (7C2E) and one in front of it (7C38) call `actor` 26 with action 7810 of `logicactionresource_database`. Its name is `Weapon_Draw`. 7C2E turns endless ammunition on again. Both also choose the input map "tutorialsarifattack" (`actorplayer` 49), which is still skipped.
 
-`actor` 26 (0x830560) performs an action and returns whether it did. Here only `Weapon_Draw` of the player works, with a pistol in the pickups. Any other action is reported and answered with false. Before, the function was missing and stopped both scripts at this call, so what follows it runs now for the first time.
+`game/Weapon/WeaponKinds.h` has a table with what belongs to each weapon. For the rifle:
+
+* **Settings** (data 10658): 20 rounds, 0.12 s between shots, 8 damage, a range of 50 m, spread from 1.5 to 16 percent.
+* **Fire goes on while the button is held.** That it is automatic is taken from its sound of eight shots, no member of the settings was followed for it.
+* **Sound of shots**: sound 87988 is of type 16 (Stitching), which cdcSound cannot play. It joins a wave of eight shots (3047, 0.96 s, repeats) and their end (3048). The end may begin at 0.06 s and every 0.12 s after that. `FireLoop` in `game/Weapon/Weapon.h` does the same. The volume of 0.6 and the crossfades of 0.06 s are not applied.
+* **Animations** of `weapon_combatrifle_equip` have the same numbers as those of the pistol, without the one for reloading while rounds are left. Reloading takes 3.16 s and has eight sounds. Three more have conditions that are not known (10579, 10581, 10582) and are left out.
+* **Flash**: light 10583 and the same three materials as for the pistol, with the sizes and colors of data 10592. Its other five kinds of particles are left out. The end of the barrel was measured on the model.
+* **Push** of the camera: data 10584.
+
+The sounds of taking a weapon out and putting it away are now played at the frames of their animations, also if a script does it. Putting the rifle away has no sound of its own.
+
+Missing: changing between two weapons, the secondary weapon of a spawn point, and the state of a weapon that is not the current one.
+
+`actor` 26 (0x830560) performs an action and returns whether it did. Here only `Weapon_Draw` of the player works, with a weapon that is in the table. Any other action is reported and answered with false. Before, the function was missing and stopped both scripts at this call, so what follows it runs now for the first time.
 
 `actorplayer` 43 (0x787AF0) is endless ammunition. Reloading then needs no rounds and takes none (0x750C10, 0x750CB0), but the magazine still has to be reloaded. A checkpoint keeps it, and a new game ends it. The reserve is not shown while it is on.
 
-Not like retail: H takes the pistol out before the ride too. Retail seems to forbid it with one of the 65 values of `actorplayer` 22, which are not known.
+H takes the weapon out before the ride too. Whether retail forbids that is not known.
 
 ### Checks
 
-Windows, MSVC 19.44, RelWithDebInfo, Rust off: the game builds for 64 and 32 bits. All configured tests pass: 49 for 64 bits and 51 for 32 bits, and 45 and 47 with AddressSanitizer. `game_values` has the two script functions.
+Windows, MSVC 19.44, RelWithDebInfo, Rust off: the game builds for 64 and 32 bits. All configured tests pass: 49 for 64 bits and 51 for 32 bits, and 45 and 47 with AddressSanitizer. `game_values` has the two script functions. `weapon` has the rate of fire at 30, 60 and 144 pictures per second and the changes between the two waves, `native_checks` the spawn points.
 
 The 32-bit run found a fault in the test of malformed body parts, not in the reader: its table began exactly behind the section, and 32-bit builds take such an address for another resource. The table is now cut in the middle.
 
-Not run: the game itself and `ICARUS_WEAPON_SMOKE` on Windows, and Linux.
+Not run: the game itself and `ICARUS_WEAPON_SMOKE` on Windows, and Linux. So nobody has seen the rifle or heard its shots here yet.
 
 ## Together with keypads and newspapers (2026-12-31)
 
@@ -188,18 +202,18 @@ Assumed:
 * Part 3 is the head for headgear. Retail looks it up in a table that was not followed.
 * A shot stops at the first thing that also stops a look, so glass and thin walls may differ.
 * The sound of the empty trigger is that of the revolver, which the files of the pistol name.
-* The ids of the data are constants. Retail finds them through the item.
+* The ids of the data are constants in `WeaponKinds.h`. Retail finds them through the item.
 
 Not from retail:
 
 * The number of rounds in the lower right corner and four lines around the reticle, which show the spread.
-* A level that is loaded directly with `--scene` gives the player a pistol and 40 rounds if its spawn point has none. New Game does not: there the scripts of the level give it, see above.
+* A level that is loaded directly with `--scene` gives the player a pistol and 40 rounds if its spawn point has none. If there is a weapon, it is taken out at once. New Game does neither.
 * The console says what each shot hits.
 
 Missing:
 
 * Recoil of the view, bullet holes, blood, pushing bodies.
-* All other weapons, upgrades, the silencer, iron sights, and spread from walking and crouching.
+* Weapons other than the pistol and the combat rifle, upgrades, the silencer, iron sights, and spread from walking and crouching.
 * Nobody hears or notices a shot, and nobody shoots back. People keep standing until they fall.
 * Sounds have no place in the world, and a sound that is not loaded yet is left out.
 

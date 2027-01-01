@@ -1,4 +1,5 @@
 #include "DX3Player.h"
+#include "Weapon/WeaponKinds.h"
 #include "ObjectiveManager.h"
 #include "cdcWorld/Instance.h"
 #include "game/Actor/HealthUpdate.h"
@@ -32,7 +33,19 @@ bool DX3Player::uninit_b() {
 	return true;
 }
 
-// What a new player has. 0x789EB0, the items 0x66F8F0. TODO: other weapons than the pistol in the hands, and
+const WeaponKind *DX3Player::CarriedWeapon() {
+	if (const WeaponKind *kind = WEAPON_FindKind(weaponPickup); kind && pickups.Count(weaponPickup))
+		return kind;
+	for (const WeaponKind& kind : weaponKinds)
+		if (pickups.Count(kind.pickup)) {
+			weaponPickup = kind.pickup;
+			weapon = {};
+			return &kind;
+		}
+	return nullptr;
+}
+
+// What a new player has. 0x789EB0, the items 0x66F8F0. TODO: a secondary weapon, and
 // flags and other members of the data
 void DX3Player::GiveEquipment(const dtp::IntroDataPlayer *intro) {
 	hasEquipment = true;
@@ -40,10 +53,13 @@ void DX3Player::GiveEquipment(const dtp::IntroDataPlayer *intro) {
 	for (uint32_t i = 0; intro && i < intro->numItems; i++) {
 		const dtp::InitialItem& item = intro->items[i];
 		pickups.Add(item.pickup, int32_t(item.count));
-		if (item.pickup == 1531) { // see Weapon/WeaponUpdate.cpp
+		const bool isPrimary = i == intro->primaryWeapon;
+		if (WEAPON_FindKind(item.pickup) && (isPrimary || !weaponPickup)) {
+			weaponPickup = item.pickup;
+			weapon = {};
 			if (item.isCustom)
-				pistol.Load(item.loaded);
-			pistol.drawn = i == intro->primaryWeapon;
+				weapon.Load(item.loaded);
+			weapon.drawn = isPrimary && !(intro->flags & dtp::IntroDataPlayer::Holstered);
 		}
 	}
 }
@@ -52,7 +68,8 @@ void DX3Player::TakeEquipment() {
 	pickups = {};
 	augmentations = {};
 	health = {};
-	pistol = {};
+	weapon = {};
+	weaponPickup = 0;
 	endlessAmmunition = false;
 	hasEquipment = false;
 }

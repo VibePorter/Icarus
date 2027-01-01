@@ -25,6 +25,7 @@ struct InitialAugmentation {
 
 struct IntroDataPlayer {
 	static constexpr uint32_t kType = 0x40B;
+	static constexpr uint32_t Holstered = 3; // either flag: the primary weapon is not in the hands at first (0x78A023, 0x66F9E3)
 
 	uint32_t type; // 0
 	uint32_t primaryWeapon; // 4, index of an item or -1

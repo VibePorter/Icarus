@@ -12,6 +12,7 @@
 #include "cdcWorld/Intro.h"
 #include "cdcWorld/stream.h"
 #include "game/DX3Player.h"
+#include "game/Weapon/WeaponKinds.h"
 #include "game/GameState.h"
 #include "game/ObjectiveManager.h"
 #include "game/dtp/objecttypes/globalplayerinfo.h"
@@ -308,8 +309,24 @@ int main() {
         player.GiveEquipment(&intro);
         CHECK(player.augmentations.NumUpgrades() == 4 && is(1, 1, 1) && is(1, 1, 2) && is(1, 1, 3) && is(1, 0, 1));
         CHECK(player.pickups.Count(0x5FB) == 1 && player.pickups.Count(0x5FC) == 20 && !player.pickups.Count(5));
+        CHECK(player.weaponPickup == 0x5FB && player.weapon.drawn && !player.weapon.IsLoaded()); // the first item is the primary weapon
         player.TakeEquipment();
-        CHECK(!player.pickups.Count(0x5FC));
+        CHECK(!player.pickups.Count(0x5FC) && !player.weaponPickup && !player.weapon.drawn);
+
+        // A rifle that is put away, as in New Game
+        items[0].pickup = 10569, items[0].isCustom = 1, items[0].loaded = 20;
+        for (uint32_t flags : {9u, 2u, 8u}) {
+            intro.flags = flags;
+            player.GiveEquipment(&intro);
+            CHECK(player.CarriedWeapon() && player.CarriedWeapon()->ammo == 8562 && player.weapon.Loaded() == 20 && player.weapon.drawn == (flags == 8));
+            player.TakeEquipment();
+        }
+        intro.flags = 0, intro.primaryWeapon = ~0u; // in the pockets
+        player.GiveEquipment(&intro);
+        CHECK(player.weaponPickup == 10569 && !player.weapon.drawn);
+        player.pickups.Remove(10569, 1), player.pickups.Add(1531, 1); // another weapon starts anew
+        CHECK(player.CarriedWeapon() == WEAPON_FindKind(1531) && player.weaponPickup == 1531 && !player.weapon.IsLoaded());
+        player.TakeEquipment();
         globalPlayerInfo = nullptr;
     }
     {

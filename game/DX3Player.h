@@ -33,6 +33,8 @@ public:
 	}
 };
 
+struct WeaponKind;
+
 class DX3Player : public cdc::CdcPlayer {
 public:
 	Player *player; // 8
@@ -41,7 +43,8 @@ public:
 	PlayerPickups pickups;
 	PlayerAugmentations augmentations;
 	HealthSystem health; // comes along to other levels
-	Weapon pistol; // the only weapon that works, see Weapon/WeaponUpdate.h
+	Weapon weapon; // the one in the hands or put away. Others are not remembered, see Weapon/WeaponUpdate.h
+	uint32_t weaponPickup = 0; // which one it is
 	bool endlessAmmunition = false; // reloading takes no rounds from the pickups, and works without any
 	bool triggersCommentary = false; // the key went down in this frame
 	bool hasEquipment = false; // of the first spawn point. It stays when the player goes to another level
@@ -51,6 +54,7 @@ public:
 	bool uninit_a();
 	bool uninit_b();
 
+	const WeaponKind *CarriedWeapon(); // null if the player has none that works
 	void GiveEquipment(const dtp::IntroDataPlayer *intro); // null if the spawn point has no such data
 	void TakeEquipment(); // for a new game
 };

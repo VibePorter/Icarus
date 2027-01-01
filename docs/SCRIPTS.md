@@ -75,7 +75,7 @@ Again after merging it with the faces and the mission details, on 2026-12-31: 39
 
 A new player now has the items and augmentations of the spawn point, and scripts can ask for upgrades and remove instances. Behavior follows the 32-bit DXHRDC.exe unless noted.
 
-* The data of a spawn point (type 0x40B, game/dtp/objecttypes/playerintro.h) lists items and upgrades. In the hangar that is a pistol, 20 rounds and two more items. The spawn point of Sarif HQ has another weapon. None of the spawn points read in these two levels and det_city_sarif lists upgrades, so that part is only tested with synthetic data.
+* The data of a spawn point (type 0x40B, game/dtp/objecttypes/playerintro.h) lists items and upgrades. In the hangar that is a pistol, 20 rounds and two more items. That of New Game in Sarif HQ has the combat rifle. None of the spawn points read in these two levels and det_city_sarif lists upgrades, so that part is only tested with synthetic data.
 * 21 augmentations are listed in the player's global data. Those without a cost are there from the start, with every free upgrade whose requirements are met (0x65E010, 0x65DE90). That makes 12 upgrades (game/PlayerAugmentations.cpp).
 * augmentationupgrade 0 compares, 1 tells whether an upgrade is installed, 2 whether the player could buy it now, and 3 installs it.
 * Equipment is given once. It stays when another level is loaded, and New Game after a return to the title starts again.
@@ -84,7 +84,7 @@ A new player now has the items and augmentations of the spawn point, and scripts
 Gaps:
 
 * Upgrades change nothing yet: their values are not applied, and uber objects that need an augmentation still can't be used.
-* The state of weapons other than the pistol ([WEAPONS](WEAPONS.md)) and the other members of the spawn data are not used.
+* Weapons other than the pistol and the combat rifle ([WEAPONS](WEAPONS.md)) and the other members of the spawn data are not used.
 * instance 11 does not end the sounds and effects of the instance. Retail sends some objects a message instead (flag 4 of their base data), and what they do with it is not known. Here they are removed like the others.
 * controller 3 and 5 are not reached at present, because actor 9 returns no controller.
 
@@ -248,7 +248,7 @@ These work, following the 32-bit DXHRDC.exe:
 
 These give the answer that retail gives when the thing is not there: actor 9 (no controller), 92 and 93 (in no action), briefing 4 and 5 (not playing), scenarioref 1 (no object). Scripts skip calls on a missing object, as in retail.
 
-These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115 (26 draws the pistol since 2027-01-01, see [WEAPONS](WEAPONS.md)), actornpc 8, 11 and 21 (30 says a line since 2026-12-31, see [ANIMATION](ANIMATION.md)), briefing 2, soundgroup 1 and 3, trophy 0, reverb 1, reverbpreset 1, globalparams 0, deferredobjgroup 2, deferredlight 2 and light 1. instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
+These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115 (26 draws the weapon since 2027-01-01, see [WEAPONS](WEAPONS.md)), actornpc 8, 11 and 21 (30 says a line since 2026-12-31, see [ANIMATION](ANIMATION.md)), briefing 2, soundgroup 1 and 3, trophy 0, reverb 1, reverbpreset 1, globalparams 0, deferredobjgroup 2, deferredlight 2 and light 1. instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
 
 Fixed in PackageBinaryLoader.cpp: scripts were sorted by depth only if more than two were loaded together. With exactly two, a script could be linked before its parent and miss its native type. In the two scenes this removed 167 "instance not registered" messages.
 

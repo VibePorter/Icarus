@@ -56,7 +56,8 @@ struct Checkpoint {
 	PlayerPickups pickups;
 	PlayerAugmentations augmentations;
 	HealthSystem health;
-	Weapon pistol;
+	Weapon weapon;
+	uint32_t weaponPickup;
 	bool endlessAmmunition;
 	bool hasEquipment;
 	ObjectiveManager::Saved objectives;
@@ -90,7 +91,8 @@ std::unique_ptr<Checkpoint> save(DX3Player& player) {
 	to->pickups = player.pickups;
 	to->augmentations = player.augmentations;
 	to->health = player.health;
-	to->pistol = player.pistol;
+	to->weapon = player.weapon;
+	to->weaponPickup = player.weaponPickup;
 	to->endlessAmmunition = player.endlessAmmunition;
 	to->hasEquipment = player.hasEquipment;
 	if (player.objectiveManager)
@@ -195,7 +197,8 @@ void CHECKPOINT_RestorePlayer() {
 	player->pickups = checkpoint->pickups;
 	player->augmentations = checkpoint->augmentations;
 	player->health = checkpoint->health;
-	player->pistol = checkpoint->pistol;
+	player->weapon = checkpoint->weapon;
+	player->weaponPickup = checkpoint->weaponPickup;
 	player->endlessAmmunition = checkpoint->endlessAmmunition;
 	player->hasEquipment = checkpoint->hasEquipment;
 	if (player->objectiveManager)

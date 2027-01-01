@@ -785,18 +785,19 @@ int main() {
         player.instance = nullptr; // somebody else
         CHECK(act(93, is, 0) == 0);
         player.instance = instance, player.triggersCommentary = false;
-        { // a script takes the pistol out, if there is one
+        { // a script takes the weapon out, if there is one that works
             NativeAction draw{"Weapon_Draw"};
             NativeActionInit drawInit{&draw};
             void* isDraw[3] = {&drawInit};
             player.pickups = {};
-            CHECK(act(26, isDraw, 0) == 0 && !player.pistol.drawn);
-            player.pickups.Add(1531, 1);
-            CHECK(act(26, isOther, 0) == 0 && act(26, isNone, 0) == 0 && act(26, nullptr, 0) == 0 && !player.pistol.drawn);
+            player.pickups.Add(8562, 20); // rounds alone
+            CHECK(act(26, isDraw, 0) == 0 && !player.weapon.drawn && !player.CarriedWeapon());
+            player.pickups.Add(10569, 1);
+            CHECK(act(26, isOther, 0) == 0 && act(26, isNone, 0) == 0 && act(26, nullptr, 0) == 0 && !player.weapon.drawn);
             player.instance = nullptr;
-            CHECK(act(26, isDraw, 0) == 0 && !player.pistol.drawn);
+            CHECK(act(26, isDraw, 0) == 0 && !player.weapon.drawn);
             player.instance = instance;
-            CHECK(act(26, isDraw, 0) == 1 && player.pistol.drawn && act(26, isDraw, 0) == 1 && player.pistol.drawn);
+            CHECK(act(26, isDraw, 0) == 1 && player.weapon.drawn && act(26, isDraw, 0) == 1 && player.weapon.drawn && player.weaponPickup == 10569);
 
             auto endless = [&](bool value) {
                 DataValue args[1]{};
@@ -806,7 +807,7 @@ int main() {
             };
             CHECK(endless(true) && !endless(false) && endless(true));
             player.TakeEquipment();
-            CHECK(!player.endlessAmmunition && !player.pistol.drawn);
+            CHECK(!player.endlessAmmunition && !player.weapon.drawn && !player.CarriedWeapon());
         }
         GCObject* controller = nullptr;
         game.call(ACTOR, 9, self, &controller);

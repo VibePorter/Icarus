@@ -63,7 +63,7 @@ static PlayerPickups *pickupsOf(void *self) {
 	return nullptr;
 }
 
-// 0x830560. Performs an action, and says whether it did. Only the player draws a weapon, which is the pistol
+// 0x830560. Performs an action, and says whether it did. Only the player draws a weapon
 static void perform(void *self, int32_t, DataValue *args, void *result) {
 	const char *name = nameOf(args[0].nativeValue);
 	if (!name || strcmp(name, "Weapon_Draw")) {
@@ -71,9 +71,9 @@ static void perform(void *self, int32_t, DataValue *args, void *result) {
 		return returnBool(result, false);
 	}
 	DX3Player *player = playerOf(self);
-	const bool can = player && player->pickups.Count(1531); // see Weapon/WeaponUpdate.cpp
+	const bool can = player && player->CarriedWeapon();
 	if (can)
-		player->pistol.drawn = true;
+		player->weapon.drawn = true;
 	returnBool(result, can);
 }
 

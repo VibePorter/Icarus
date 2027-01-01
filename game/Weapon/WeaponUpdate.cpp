@@ -1,17 +1,23 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <random>
+#include <string>
 #include "BulletMarks.h"
 #include "CameraShakes.h"
 #include "HitParticles.h"
 #include "MuzzleFlash.h"
+#include "WeaponKinds.h"
 #include "WeaponModel.h"
 #include "WeaponUpdate.h"
 #include "cdc/dtp/soundplex.h"
 #include "cdcObjects/ObjectManager.h"
+#include "cdcFile/FileHelpers.h"
+#include "cdcFile/FileSystem.h"
 #include "cdcResource/CharacterData.h"
 #include "cdcResource/DTPTypes.h"
+#include "cdcResource/ResolveObject.h"
 #include "cdcSound/SoundPlex.h"
 #include "cdcWorld/CollisionWorld.h"
 #include "cdcWorld/Instance.h"
@@ -27,31 +33,24 @@
 using namespace cdc;
 
 extern GlobalDatabase *globalDatabase;
+extern char pathPrefix[36];
 
 namespace {
 
-// The pistol. Ids of data, from the installed files. TODO: retail finds all of them through the item:
-// the pickup names the ammunition at 40, the object in the hands (weapon_pistol_equip) the settings, and its
-// animations the sounds.
-constexpr uint32_t pistolPickup = 1531, pistolAmmo = 1532, pistolSettings = 7811;
-constexpr const char *pistolObject = "weapon_pistol_equip"; // brings the sounds
-constexpr uint32_t fireSound = 7621, dryFireSounds[] = {7627, 7628};
-constexpr uint32_t fireShake = 7643; // wfx_smallarm_light.camshake
 // Where a bullet hits. TODO: retail gets the object from the weapon
 constexpr const char *hitObject = "fx_bullet_hit_master";
 constexpr uint32_t hitSound = 88042, hitEffects = 88064, hitParticles = 88046; // spg_material.snd, .datfxi and .datdfx
 constexpr uint32_t fleshSurface = 17;
 constexpr float dryFireSecond = 7 / 30.f; // when the trigger comes back, frame 7 of wpn_dryfire
 
-// wpn_reload of the pistol: 27 keys of 200 ticks, 3000 ticks are a second. Its effects are placed by frame.
-constexpr float reloadSeconds = 27 * 200 / 3000.f;
-struct Cue { uint32_t sound; float at; };
-constexpr Cue reloadCues[] = {{7617, 6 / 30.f}, {7616, 24 / 30.f}, {7612, 28 / 30.f}, {7619, 35 / 30.f}}; // out, in, clip in, slide
-
 float reloadTime = 0.f; // since it began
 float dryFireLeft = 0.f; // until the second sound
-uint32_t requestedObject = 0, requestedHits = 0;
+uint32_t requestedHits = 0;
+std::map<const WeaponKind*, uint32_t> requestedObjects; // they stay loaded
+const WeaponKind *shownKind = nullptr; // whose movement and sounds the rest belongs to
 WeaponMotion motion;
+WeaponMotion::Kind lastMotion = WeaponMotion::Hidden;
+float lastMotionSeconds = 0.f;
 ArmsMovement movement;
 float sinceShot = 1000.f;
 uint32_t shots = 0;
@@ -62,8 +61,9 @@ BulletMarks marks;
 HitParticles particles;
 const GlobalLoading *globalLoading = nullptr;
 
-const Object *objectInHands() { // null until it is loaded
-	const ObjectTracker *tracker = requestedObject ? getByObjectListIndex(requestedObject) : nullptr;
+const Object *objectOf(const WeaponKind& kind) { // null until it is loaded
+	const auto it = requestedObjects.find(&kind);
+	const ObjectTracker *tracker = it != requestedObjects.end() && it->second ? getByObjectListIndex(it->second) : nullptr;
 	return tracker ? tracker->objBlob : nullptr;
 }
 
@@ -78,6 +78,42 @@ void play(uint32_t id) {
 	auto *sound = static_cast<dtp::SoundPlex*>(DTPDataSection::getPointer(id));
 	if (sound) // not loaded yet, or missing
 		SOUND_StartPaused(sound, 0.f);
+}
+
+// What is heard while the trigger is held
+FireLoop fireLoop;
+const WeaponFireLoop *loadedLoop = nullptr; // or tried to
+dtp::SoundPlex::Wave shotsWave {}, endWave {};
+dtp::SoundPlex shotsSound {dtp::SoundPlex::SoundPlexSelector_Wave, &shotsWave}, endSound {dtp::SoundPlex::SoundPlexSelector_Wave, &endWave};
+
+void loadLoop(const WeaponFireLoop& loop) {
+	if (loadedLoop == &loop)
+		return;
+	loadedLoop = &loop;
+	shotsWave.m_id = loop.shots, endWave.m_id = loop.end;
+	const std::string path = std::string(pathPrefix) + loop.archive;
+	if (getDefaultFileSystem()->FileExists(path.c_str())) // stays loaded
+		ResolveObject::create(path.c_str(), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, FileRequest::NORMAL);
+	else
+		fprintf(stderr, "Weapon: %s is missing, so shots are not heard\n", path.c_str());
+}
+
+void stopLoop() {
+	if (fireLoop.IsRunning())
+		SOUND_StopAll(&shotsSound);
+	fireLoop.Stop();
+}
+
+// Draws and holsters are heard where their animations say
+void playMotionCues(const WeaponKind& kind) {
+	const WeaponMotion::Kind now = motion.Now();
+	const float seconds = motion.Seconds(), before = now == lastMotion && seconds >= lastMotionSeconds ? lastMotionSeconds : -1.f;
+	lastMotion = now, lastMotionSeconds = seconds;
+	if (now != WeaponMotion::Draw && now != WeaponMotion::Holster)
+		return;
+	const WeaponCue& cue = now == WeaponMotion::Draw ? kind.drawCue : kind.holsterCue;
+	if (cue.sound && before < cue.at && cue.at <= seconds)
+		play(cue.sound);
 }
 
 // The sound, the smoke and so on, by the surface
@@ -148,15 +184,25 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 	DX3Player *player = getPlayer();
 	if (!player || !player->instance)
 		return;
-	Weapon& weapon = player->pistol;
-	const auto *settings = getDtp<dtp::WeaponSettings>(pistolSettings);
-	if (!settings || !player->pickups.Count(pistolPickup) || (player->health.IsSetUp() && player->health.IsDead())) {
+	const WeaponKind *kind = player->CarriedWeapon();
+	Weapon& weapon = player->weapon;
+	const auto *settings = kind ? getDtp<dtp::WeaponSettings>(kind->settings) : nullptr;
+	if (!settings || (player->health.IsSetUp() && player->health.IsDead())) {
 		weapon.Holster();
 		motion.Hide();
+		stopLoop();
 		return;
 	}
-	if (!requestedObject && (requestedObject = objectIdByName(pistolObject)))
-		requestObjectNormal(requestedObject); // stays loaded
+	if (kind != shownKind) {
+		shownKind = kind;
+		motion.Hide();
+		stopLoop();
+		dryFireLeft = 0.f;
+	}
+	if (uint32_t& object = requestedObjects[kind]; !object && (object = objectIdByName(kind->object)))
+		requestObjectNormal(object);
+	if (kind->fireLoop)
+		loadLoop(*kind->fireLoop);
 	if (!requestedHits && (requestedHits = objectIdByName(hitObject)))
 		requestObjectNormal(requestedHits);
 	FLASH_Request();
@@ -164,18 +210,18 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 		weapon.Load(settings->magazine);
 
 	if (dryFireLeft > 0.f && (dryFireLeft -= seconds) <= 0.f)
-		play(dryFireSounds[1]);
+		play(kind->dryFireSounds[1]);
 	const bool endless = player->endlessAmmunition; // 0x750C10, 0x750CB0
-	const auto reserve = [&] { return endless ? settings->magazine : uint32_t(std::max(player->pickups.Count(pistolAmmo), 0)); };
+	const auto reserve = [&] { return endless ? settings->magazine : uint32_t(std::max(player->pickups.Count(kind->ammo), 0)); };
 	if (weapon.IsReloading()) {
-		for (const Cue& cue : reloadCues)
+		for (const WeaponCue& cue : kind->reloadCues)
 			if (reloadTime <= cue.at && cue.at < reloadTime + seconds)
 				play(cue.sound);
 		reloadTime += seconds;
 	}
 	if (const uint32_t rounds = weapon.Update(*settings, reserve(), seconds)) {
 		if (!endless)
-			player->pickups.Remove(pistolAmmo, int32_t(rounds));
+			player->pickups.Remove(kind->ammo, int32_t(rounds));
 		fprintf(stderr, "Weapon: reloaded, %u rounds and %u left\n", weapon.Loaded(), reserve());
 	}
 
@@ -184,21 +230,21 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 			weapon.Holster();
 		else
 			weapon.drawn = true;
-		play(weapon.drawn ? 7614 : 7615);
 	}
 	bool fired = false;
-	if (keys.fire)
+	if (keys.fire || (kind->fireLoop && keys.fireHeld))
 		switch (weapon.Trigger(*settings)) {
 		case Weapon::Fired:
 			fired = true;
-			play(fireSound);
+			if (!kind->fireLoop)
+				play(kind->fireSound);
 			shoot(*settings, weapon, view, player->instance);
-			if (const auto *shake = getDtp<dtp::CameraShake>(fireShake))
+			if (const auto *shake = getDtp<dtp::CameraShake>(kind->shake))
 				shakes.Start(*shake);
 			break;
 		case Weapon::Empty:
-			if (!reserve()) {
-				play(dryFireSounds[0]);
+			if (keys.fire && !reserve()) {
+				play(kind->dryFireSounds[0]);
 				dryFireLeft = dryFireSecond;
 				fprintf(stderr, "Weapon: empty\n");
 			}
@@ -206,26 +252,36 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 		default:
 			break;
 		}
-	if ((keys.reload || (settings->flags & 1 && !weapon.Loaded())) && weapon.Reload(*settings, reserve(), reloadSeconds))
+	if ((keys.reload || (settings->flags & 1 && !weapon.Loaded())) && weapon.Reload(*settings, reserve(), kind->reloadSeconds))
 		reloadTime = 0.f;
+	if (const WeaponFireLoop *loop = kind->fireLoop)
+		switch (fireLoop.Update(fired, keys.fireHeld && weapon.drawn && weapon.Loaded() && !weapon.IsReloading(), seconds, loop->firstSwitch, loop->interval)) {
+		case FireLoop::Begin: SOUND_StartPaused(&shotsSound, 0.f); break;
+		case FireLoop::End: SOUND_StopAll(&shotsSound); SOUND_StartPaused(&endSound, 0.f); break;
+		default: break;
+		}
 
 	sinceShot = fired ? 0.f : sinceShot + seconds;
 	shots += fired;
 	motionClock = std::fmod(motionClock + seconds, 3600.f);
-	if (WeaponMotion::Lengths lengths; !WEAPON_GetMotionLengths(objectInHands(), lengths))
+	const Object *object = objectOf(*kind);
+	if (WeaponMotion::Lengths lengths; !WEAPON_GetMotionLengths(object, lengths))
 		motion.Hide();
 	else if (motion.Update(lengths, weapon.drawn, fired, weapon.IsReloading(), seconds))
 		weapon.Wait(lengths.draw);
-	movement.Update(WEAPON_GetMovementLengths(objectInHands()), view.moves, motion.Now() != WeaponMotion::Idle, seconds);
+	playMotionCues(*kind);
+	movement.Update(WEAPON_GetMovementLengths(object), view.moves, motion.Now() != WeaponMotion::Idle, seconds);
 }
+
+void WEAPON_Pause() { stopLoop(); }
 
 void WEAPON_Draw(const Matrix& view, const Vector& eyes, bool withArms) {
 	DX3Player *player = getPlayer();
 	isShown = false;
 	bool complete = !globalLoading || MARKS_Draw(marks, *globalLoading, eyes);
 	complete = PARTICLES_Draw(particles, view, eyes) && complete;
-	if (const Object *object = objectInHands(); withArms && object && player && player->instance)
-		isShown = WEAPON_DrawModel({object, motion.Now(), motion.Seconds(), motionClock, !player->pistol.Loaded(), movement, sinceShot, shots}, view, eyes) && complete;
+	if (const Object *object = shownKind ? objectOf(*shownKind) : nullptr; withArms && object && player && player->instance)
+		isShown = WEAPON_DrawModel({*shownKind, object, motion.Now(), motion.Seconds(), motionClock, !player->weapon.Loaded(), movement, sinceShot, shots}, view, eyes) && complete;
 }
 
 void WEAPON_ShakeCamera(Matrix& view, Vector& eyes) {
@@ -243,6 +299,7 @@ void WEAPON_LeaveLevel() {
 	marks.Clear();
 	particles.Clear();
 	motion.Hide();
+	stopLoop();
 	movement.Reset();
 	sinceShot = 1000.f;
 	WEAPON_ReleaseModel();
@@ -250,21 +307,28 @@ void WEAPON_LeaveLevel() {
 
 void WEAPON_GivePistol() {
 	DX3Player *player = getPlayer();
-	if (!player || player->pickups.Count(pistolPickup))
+	if (!player)
 		return;
-	player->pickups.Add(pistolPickup, 1);
-	player->pickups.Add(pistolAmmo, 40);
-	player->pistol = {};
-	player->pistol.drawn = true;
+	if (player->CarriedWeapon()) { // but it may be put away
+		player->weapon.drawn = true;
+		return;
+	}
+	const WeaponKind& pistol = weaponKinds[0];
+	player->pickups.Add(pistol.pickup, 1);
+	player->pickups.Add(pistol.ammo, 40);
+	player->weaponPickup = pistol.pickup;
+	player->weapon = {};
+	player->weapon.drawn = true;
 	fprintf(stderr, "Weapon: the level was loaded directly, so the player gets a pistol\n");
 }
 
 bool WEAPON_GetHud(WeaponHud& hud) {
-	const DX3Player *player = getPlayer();
-	const auto *settings = getDtp<dtp::WeaponSettings>(pistolSettings);
-	if (!player || !settings || !player->pistol.drawn || !player->pistol.IsLoaded())
+	DX3Player *player = getPlayer();
+	const WeaponKind *kind = player ? player->CarriedWeapon() : nullptr;
+	const auto *settings = kind ? getDtp<dtp::WeaponSettings>(kind->settings) : nullptr;
+	if (!settings || !player->weapon.drawn || !player->weapon.IsLoaded())
 		return false;
-	const Weapon& weapon = player->pistol;
-	hud = {weapon.Loaded(), uint32_t(std::max(player->pickups.Count(pistolAmmo), 0)), weapon.IsReloading(), weapon.Spread(*settings), isShown, player->endlessAmmunition};
+	const Weapon& weapon = player->weapon;
+	hud = {weapon.Loaded(), uint32_t(std::max(player->pickups.Count(kind->ammo), 0)), weapon.IsReloading(), weapon.Spread(*settings), isShown, player->endlessAmmunition};
 	return true;
 }

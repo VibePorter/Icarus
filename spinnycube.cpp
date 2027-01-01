@@ -2055,12 +2055,13 @@ int spinnyCube(HWND window,
             if(!typing&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_Jump))CINEMATIC_Skip(); // Space, as for videos
             const bool commentaryKey=!typing&&mouseLook&&!gamePaused&&!mainMenuActive&&inputSystem.IsKeyPressed(cdc::Input_TriggerCommentary);
             if(commentaryKey)BRIEFING_Trigger();
+            if(gamePaused||mainMenuActive||!startupUnit)WEAPON_Pause();
             if(!smoke&&!gamePaused&&!mainMenuActive&&startupUnit){
                 static const bool weaponSmoke=std::getenv("ICARUS_WEAPON_SMOKE");
                 const bool armed=!typing&&mouseLook&&!usesKeypad&&!CINEMATIC_GetView()&&!GAME_IsPlayerLocked();
                 const auto axis=[&](int i){return cdc::Vector{viewMatrix.m[0][i],viewMatrix.m[1][i],viewMatrix.m[2][i],0.f};};
                 WEAPON_Update(gameTrackerX.seconds,{camera.cameraPosition,direction,axis(0),axis(1),std::tan(renderViewport.fov*.5f),camera.getMovement()},
-                    {armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponFire),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponReload),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponHolster)});
+                    {armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponFire),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponReload),armed&&inputSystem.IsKeyPressed(cdc::Input_WeaponHolster),armed&&inputSystem.IsKeyDown(cdc::Input_WeaponFire)});
                 if(weaponSmoke&&icarus::video::active())icarus::video::skip();
                 else if(weaponSmoke&&!videoInput){
                     if(!mouseLook){mouseLook=true;mouseKeyboard->setCursorGrab(true);}

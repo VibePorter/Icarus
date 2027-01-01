@@ -15,7 +15,8 @@ public:
 	void Load(uint32_t rounds) { loaded = rounds; isLoaded = true; }
 	bool IsLoaded() const { return isLoaded; } // whether the number is known
 
-	Shot Trigger(const dtp::WeaponSettings& settings); // pressed, not held
+	// When it is pressed, and for automatic weapons as long as it is held
+	Shot Trigger(const dtp::WeaponSettings& settings);
 	bool Reload(const dtp::WeaponSettings& settings, uint32_t reserve, float seconds); // starts it, 0x750C10
 	void Holster(); // gives up reloading
 	void Wait(float seconds) { cooldown = cooldown > seconds ? cooldown : seconds; } // while it is taken out
@@ -35,5 +36,21 @@ private:
 	bool isLoaded = false; // 16
 	float heat = 0.f; // A0 of the weapon in the hands, 0 to 1
 	float cooldown = 0.f;
+	float late = 0.f; // how long ago it was over, within the last frame
 	float reloadLeft = 0.f;
+};
+
+// Which part of a WeaponFireLoop is heard. The end begins only where the loop has a place for it.
+class FireLoop {
+public:
+	enum Event { None, Begin, End };
+
+	// `fired`: a shot in this frame, `goesOn`: the trigger is held and there are rounds
+	Event Update(bool fired, bool goesOn, float seconds, float firstSwitch, float interval);
+	bool IsRunning() const { return running; }
+	void Stop() { running = false; }
+
+private:
+	bool running = false;
+	float at = 0.f; // since it began
 };

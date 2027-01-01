@@ -26,9 +26,9 @@ using namespace cdc;
 
 namespace {
 
-// Places in the animations of weapon_pistol_equip, from the installed files. TODO: retail gets there
+// Places in the animations of weapon_pistol_equip and weapon_combatrifle_equip, from the installed files. TODO: retail gets there
 // through the graphs that this object lends to the player.
-enum PistolAnimation : uint16_t {
+enum WeaponAnimation : uint16_t {
 	WeaponIdle = 1, WeaponDraw = 2, WeaponFire = 3, WeaponReload = 4, WeaponEmpty = 260, WeaponReloadLoaded = 296,
 	// Complete poses, the others are added to them
 	ArmsStand = 86, ArmsWalk = 60, ArmsRun = 58, ArmsSprint = 61, ArmsAir = 63, ArmsLand = 62,
@@ -36,9 +36,9 @@ enum PistolAnimation : uint16_t {
 };
 // Bones of the player, by their ids
 constexpr uint16_t eyeBone = 92, weaponBone = 149;
-// Parts of the models: the arms as the player sees them (2 is the body as others do), and the pistol
+// Parts of the models: the arms as the player sees them (2 is the body as others do), and the weapon
 // without upgrades, silencer, laser and cartridge
-constexpr uint32_t armsGroup = 1, pistolGroup = 0;
+constexpr uint32_t armsGroup = 1, weaponGroup = 0;
 constexpr float ticks = 3000.f; // per second
 
 class Clip : public AnimFragmentNode {
@@ -163,7 +163,7 @@ public:
 			parts[i].hide = before[i];
 	}
 };
-Shown arms, pistol;
+Shown arms, weapon;
 
 float lengthOf(const AnimFragment *fragment) {
 	return fragment ? fragment->mTimePerKey * fragment->mKeyCount / ticks : 0.f;
@@ -191,7 +191,7 @@ bool WEAPON_DrawModel(const WeaponPicture& picture, const Matrix& view, const Ve
 	if (picture.motion == WeaponMotion::Hidden)
 		return false;
 	DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
-	if (!player || !player->instance || !findClip(picture.object, ArmsStand) || !arms.Set(firstModel(player->instance->object)) || !pistol.Set(firstModel(picture.object)))
+	if (!player || !player->instance || !findClip(picture.object, ArmsStand) || !arms.Set(firstModel(player->instance->object)) || !weapon.Set(firstModel(picture.object)))
 		return false;
 
 	uint16_t armsNow = ArmsIdle, weaponNow = picture.empty ? WeaponEmpty : WeaponIdle;
@@ -204,7 +204,7 @@ bool WEAPON_DrawModel(const WeaponPicture& picture, const Matrix& view, const Ve
 	switch (picture.motion) {
 	case WeaponMotion::Draw: once(ArmsDraw, picture.empty ? WeaponEmpty : WeaponDraw); break;
 	case WeaponMotion::Fire: once(ArmsFire, picture.empty ? WeaponEmpty : WeaponFire); break;
-	case WeaponMotion::Reload: once(ArmsReload, picture.empty ? WeaponReload : WeaponReloadLoaded); break;
+	case WeaponMotion::Reload: once(ArmsReload, picture.empty || !findFragment(picture.object, WeaponReloadLoaded) ? WeaponReload : WeaponReloadLoaded); break;
 	case WeaponMotion::Holster: once(ArmsHolster, weaponNow); break;
 	default: break;
 	}
@@ -252,23 +252,23 @@ bool WEAPON_DrawModel(const WeaponPicture& picture, const Matrix& view, const Ve
 		body.m[3][i] = to[i] - (body.m[0][i] * from[0] + body.m[1][i] * from[1] + body.m[2][i] * from[2]);
 	arms.Move(body);
 
-	pistol.Begin();
+	weapon.Begin();
 	if (Clip *clip = findClip(picture.object, weaponNow)) {
 		clip->At(seconds, repeats);
-		pistol.Add(clip);
+		weapon.Add(clip);
 	}
-	// The animations of the pistol place it in front of the player, but the hand moves
-	pistol.HoldRoot();
-	if (!pistol.Place(*hand))
+	// The animations of the weapon place it in front of the player, but the hand moves
+	weapon.HoldRoot();
+	if (!weapon.Place(*hand))
 		return false;
 	arms.Draw(armsGroup);
-	pistol.Draw(pistolGroup);
-	return FLASH_Draw(*hand, view, picture.sinceShot, picture.shots);
+	weapon.Draw(weaponGroup);
+	return FLASH_Draw(picture.kind, *hand, view, picture.sinceShot, picture.shots);
 }
 
 void WEAPON_ReleaseModel() {
 	clips.clear();
 	arms.Clear();
-	pistol.Clear();
+	weapon.Clear();
 	FLASH_Release();
 }

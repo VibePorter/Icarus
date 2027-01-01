@@ -11,7 +11,7 @@ Details by topic, with commands and results:
 * [PLAYER.md](PLAYER.md): walking and collision
 * [GAMEPLAY.md](GAMEPLAY.md): timed updates, sensors, trigger volumes, using doors and switches, states of uber objects
 * [HEALTH.md](HEALTH.md): health, damage, falls and death
-* [WEAPONS.md](WEAPONS.md): the pistol, hits on parts of the body
+* [WEAPONS.md](WEAPONS.md): the pistol and the combat rifle, hits on parts of the body
 * [CHECKPOINTS.md](CHECKPOINTS.md): where the game goes back to when the player dies
 * [MOVEMENT.md](MOVEMENT.md): people who walk, turn and fall over
 * [SCRIPTS.md](SCRIPTS.md): the script interpreter and native functions
