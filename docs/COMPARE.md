@@ -24,6 +24,14 @@ Run all functions again after changing one of them.
 
 Nothing at the moment. New calculations that were only read in retail go here, with their addresses.
 
+## Ragdoll scope (2027-01-01)
+
+The function comparator has no ragdoll case. Its existing `logarithm` case was run from the `ragdoll-physics` worktree with `-n 1000 --no-proof`: 1000/1000 x64 and Win32 results matched at 53-bit x87 precision, and 250/250 per width at 24-bit precision. That checks the tool, **not the ragdoll**.
+
+Retail's `AnimRagdollNode::vf5` (0x4736E0) creates a `RagdollComponent` through 0x511910. The latter uses 1–24 authored rigid bodies, each with a 0x84-byte record, and 0x5112A0 creates their physics bodies. `vf6` (0x473F90) reads those bodies and the world, then writes an animation pose; `vf30` (0x472840) mixes the pose into the graph. Icarus's `Ragdoll` uses every model segment and its own distance constraints. No retail function has the same inputs and output as that solver, so comparing an isolated function would not establish equivalent falling.
+
+To compare the fall, first decode the authored rig and collision shapes, implement their use, then drive the same initial pose, rig, impulse, world geometry and time steps in retail and Icarus and compare each body transform over time. The current emulator deliberately stops on calls and state that a case has not described; it cannot run the full physics world as a single function. A live game check is also needed for the final pose and contacts. Until these are done, the fall is **not compared with retail**.
+
 ## Four functions for enemies and weapons (2027-01-01)
 
 Same tool and same method as below: 100000 inputs each for x64 and Win32, three seeds, a quarter of them also with the x87 in 24-bit mode. A mistake put into each of ours on purpose was noticed.
