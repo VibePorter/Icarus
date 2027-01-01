@@ -1,6 +1,6 @@
 <!-- Open this as a draft as soon as you start: it is the claim on the issue. Base: native-resources of VibePorter/Icarus.
-     Write "Closes #" instead of "Refs #" only if nobody has to check anything in the game afterwards. -->
-Refs #
+     Write "Refs #" instead of "Closes #" if a part of the issue stays open. -->
+Closes #
 
 ## What changes
 
@@ -21,5 +21,5 @@ What to look for in the game:
 
 ## Before review
 
-- [ ] Docs are current, and new open problems are issues
+- [ ] Docs are current, and new open problems are written down
 - [ ] No files of the game, decompiled code, captures or local paths are included
