@@ -8,7 +8,7 @@ In short: this is an engine you can start, choose New Game in and walk through a
 * **Partly**: useful, but with known gaps.
 * **Missing**: not there, or only declarations.
 
-"Checked" does not mean compared with the retail game at run time. That was never done. Behavior was taken from DXHRDC.exe by reading its code.
+"Checked" does not mean compared with the retail game at run time. That was never done for the whole game. Behavior was taken from DXHRDC.exe by reading its code. Four small functions were compared with it in an emulator ([COMPARE](COMPARE.md)).
 
 ## Platforms
 

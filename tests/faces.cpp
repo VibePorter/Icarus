@@ -50,7 +50,15 @@ static void archives() {
     CHECK(pose[0].rotation.x == 0 && pose[1].rotation.z == 0);
     FaceActor_GetPose(actor, {.5f, 1}, pose);
     CHECK(near(pose[0].position.x, -10.5f * unit) && near(pose[0].position.y, 21 * unit) && near(pose[0].position.z, 31.5f * unit));
-    CHECK(near(std::fabs(pose[1].rotation.z), 1.5707963f) && near(pose[1].position.x, -10 * unit));
+    CHECK(near(pose[1].rotation.z, 7.8539816f) && near(pose[1].position.x, -10 * unit)); // a shape with a positive w turns the long way
+    auto turn = [&](float angle) { // a shape with a negative w, as all in the game
+        FaceActor other = actor;
+        other.bones[1].links[0].rotation = {-std::cos(angle / 2), 0, 0, -std::sin(angle / 2)};
+        FaceActor_GetPose(other, {0, 1}, pose);
+        return pose[1].rotation.z;
+    };
+    CHECK(near(turn(1.5707963f), 1.5707963f) && near(turn(-.3f), -.3f) && near(turn(.0152f), .0152f));
+    CHECK(turn(.0148f) == 0 && turn(-.0148f) == 0); // too small to be a turn
     FaceActor_GetPose(actor, {}, pose); // without values it rests
     CHECK(near(pose[0].position.x, -10 * unit));
 

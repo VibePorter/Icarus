@@ -9,6 +9,7 @@ Automatic fire is a Stitching (type 16): a wave that repeats, and a second one f
 * The first wave begins after the delay of its part. Only the first part is ever played.
 * End goes over to the second wave. It takes the first point whose time and window are not over yet, in the current round of the first wave. If the mixer is past it, one of the next has to do.
 * The first wave stops and the second begins on the same tick of the mix clock. There is no crossfade. Without a point left, the first one just stops.
+* Times of points are rounded to ticks of 1/48000 s, but the time that has passed and the step from one point to the next are cut off. The very end of a round still belongs to it. Ours rounded everything and was often one tick off. This was compared with the code of retail, see [COMPARE](COMPARE.md).
 * End types 0, 2 and 3 cancel it before the first update. Type 6 stops it at once, all others let the end play. Unloading a unit therefore uses type 6 for its markers now, as its samples go away.
 
 For this, `AudioChannel` has `StopAt` next to `StartAt`, in all three devices. In FMOD it is FMOD_DELAYTYPE_DSPCLOCK_END.

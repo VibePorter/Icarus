@@ -83,11 +83,11 @@ bool lineHitsTriangle(VectorArg from, VectorArg delta, const Vector (&v)[3], Col
 		return false;
 	const Vector ap = sub(from, v[0]);
 	const float t = dot(ap, normal);
-	if (!(t >= 0.f) || t > hit.fraction * d)
+	if (!(t >= 0.f) || !(t <= hit.fraction * d)) // these also rule out what is no number, as in retail
 		return false;
 	const Vector e = cross(ap, delta);
 	const float u = dot(ac, e), w = -dot(ab, e);
-	if (u < -epsilon * d || w < -epsilon * d || u + w > (1.f + epsilon) * d)
+	if (!(u >= -epsilon * d) || !(w >= -epsilon * d) || !(u + w <= (1.f + epsilon) * d))
 		return false;
 	hit.fraction = t / d;
 	hit.normal = mul(normal, 1.f / std::sqrt(dot(normal, normal)));

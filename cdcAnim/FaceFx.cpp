@@ -115,11 +115,11 @@ FaceQuat normalize(const FaceQuat& q) {
 
 Vector logarithm(const FaceQuat& q) { // 0x466480
 	float angle = std::acos(std::clamp(q.w, -1.f, 1.f));
+	if (q.w < 0.f) // as a turn this is the same, but not if the face is only partly blended in
+		angle -= 6.2831855f;
 	const float sine = std::sin(angle);
-	if (!(std::fabs(sine) > 1e-5f))
+	if (!(std::fabs(sine) >= .0075f)) // turns below 0.86 degrees are none
 		return {0.f, 0.f, 0.f, 0.f};
-	if (q.w < 0.f)
-		angle -= 3.14159265f;
 	const float scale = 2.f * angle / sine;
 	return {q.x * scale, q.y * scale, q.z * scale, 0.f};
 }
@@ -264,7 +264,9 @@ void FaceActor_GetPose(const FaceActor& actor, const std::vector<float>& values,
 			rotation = multiply(rotation, multiply(bone.inverse, blend(bone.rotation, link.rotation, value)));
 		}
 		// Poses have no scale here, and those of the shapes are not used
-		pose[i].rotation = logarithm(normalize(rotation));
+		// Retail turns the sign around first (0x4665A0). Rotations of the shipped faces have a negative w, so this is the short way
+		const FaceQuat q = normalize(rotation);
+		pose[i].rotation = logarithm({-q.w, -q.x, -q.y, -q.z});
 		pose[i].position = {-position[0] * unitsPerFaceUnit, position[1] * unitsPerFaceUnit, position[2] * unitsPerFaceUnit, 0.f};
 	}
 }

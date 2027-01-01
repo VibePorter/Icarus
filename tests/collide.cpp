@@ -230,6 +230,11 @@ static float distanceTo(const CollideShape& s, VectorArg p) { // negative if ins
 
 static void shapes() {
     CollideHit hit;
+    // So long that the sides of the triangle cannot be told any more: no hit, as in retail
+    const CollideTriangle floor{{{0, 0, 0, 0}, {1, 0, 0, 0}, {1, 1, 0, 0}}};
+    CHECK(CollideLine(floor, {.5f, .25f, 10, 0}, {.5f, .25f, -10, 0}, hit) && near(hit.fraction, .5f));
+    hit = {};
+    CHECK(!CollideLine(floor, {.5f, .25f, 10, 0}, {3e38f, 3e38f, -3e38f, 0}, hit) && hit.fraction == 1);
     const CollideShape box = shape({10, 0, 0, 0}, 1.5707964f, {1, 2, 3, 0}); // turned, so 2 along x
     CHECK(CollideLine(box, {0, 0, 0, 0}, {20, 0, 0, 0}, hit) && near(hit.fraction, 0.4f) && near(hit.normal, {-1, 0, 0, 0}));
     hit.fraction = 0.3f; // something else is closer

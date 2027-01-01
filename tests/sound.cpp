@@ -571,6 +571,8 @@ static void stitching() {
     CHECK(is(S::FindSwitch({{.06f, .06f, 1}, {.18f, .9f, 2}}, 0, 46080, 40000, 40000), 0, 46080 + 2880)); // the next is in another round
     CHECK(is(S::FindSwitch({{.06f, .06f, 1}}, 1000, 46080, 10000, 900), -1, 11000) && is(S::FindSwitch({}, 1000, 46080, 0, 900), -1, 1000));
     CHECK(is(S::FindSwitch({{.06f, .06f, 1}}, 0, 0, 0, 3000), -1, 3000)); // does not repeat, and too late
+    CHECK(is(S::FindSwitch({{.035f, .035f, 1}, {.105f, .035f, 2}}, 1000, 46080, 1690, 2691), 1, 6039)); // the step between two points is cut off: 3359, not 3360
+    CHECK(is(S::FindSwitch({{0, .1f, 1}}, 1000, 6978, 0, 1000 + 2 * 6978), -1, 1000 + 2 * 6978)); // the very end still belongs to a round
     S::FindSwitch({{NAN, NAN, 1}, {1e30f, 1, 2}, {-1e30f, 1, 2}}, 1000, 0, 5000, 7000); // returns
 
     SectionRecord record;

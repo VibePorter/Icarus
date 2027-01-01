@@ -20,6 +20,7 @@ Both parts are FaceFX archives, little endian. A string is a 32-bit length and i
 ### From retail
 
 * Curves are cubic Hermite curves (0xA27630), values stay within the limits of the shape, and all shapes of a bone add up (0x466A80). Positions are multiplied by 3.16 with x negated (0x4665A0).
+* Turns of a face bone below 0.86 degrees are none (0x466480), which was missing here. Before that, retail turns the sign of the rotation around. In four people of the opening levels all 1017 rotations of bones and shapes have a negative w, so they turn the short way. See [COMPARE](COMPARE.md).
 * The time comes from the sound that is heard (0xA11D60). A face that already speaks does not start again (0x5E8540).
 * The FaceFx node (0x46E1E0) lays the face over the pose of the body. Its setting is the length of the fade in frames of 1/30 s, always 10 here. Its other inputs are a weight and a bone set, which leaves the head itself out. So people can look at the player while they speak.
 * What people say is in the tune data of their object: a tree of lines for each event, by voice and city, with conditions, weights and shortest times between two lines. The script function actornpc 30 (0x835860) asks for a line too.

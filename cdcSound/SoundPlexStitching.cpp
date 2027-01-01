@@ -7,9 +7,12 @@
 
 namespace cdc {
 
-static int64_t toTicks(float seconds) { // none for what cannot be a time
-	return seconds > -3600.f && seconds < 3600.f ? std::llround(double(seconds) * AudioDevice::mixClockRate) : 0;
+// None for what cannot be a time. Retail rounds points and delays, but cuts off differences and the time that has passed
+static int64_t toTicks(double seconds, double round = .5) {
+	return seconds > -3600. && seconds < 3600. ? int64_t(seconds * AudioDevice::mixClockRate + round) : 0;
 }
+
+static uint64_t elapsedTicks(float seconds) { return uint64_t(std::max<int64_t>(toTicks(seconds, 0.), 0)); }
 
 SoundPlexStitching::SoundPlexStitching( // 0x771030
 	const dtp::SoundPlex::Stitching& data,
@@ -51,9 +54,9 @@ SoundPlexStitching::Switch SoundPlexStitching::FindSwitch( // 0x5F8A90
 	uint64_t start, uint64_t length, uint64_t elapsed, uint64_t now)
 {
 	const uint64_t earliest = std::max(now, start + elapsed), since = earliest > start ? earliest - start : 0;
-	const uint64_t position = length ? since % length : since;
+	const uint64_t position = length && since ? (since - 1) % length + 1 : since; // the very end still belongs to a round
 	size_t i = 0;
-	while (i < points.size() && toTicks(points[i].m_time + points[i].m_window) <= int64_t(position))
+	while (i < points.size() && toTicks(double(points[i].m_time) + points[i].m_window) <= int64_t(position))
 		i++;
 	// A point can be chosen for a while after its time. If that has been mixed already, one of the next has to do
 	uint64_t at = i < points.size() ? start + (since - position) + uint64_t(std::max<int64_t>(toTicks(points[i].m_time), 0)) : 0;
@@ -61,10 +64,10 @@ SoundPlexStitching::Switch SoundPlexStitching::FindSwitch( // 0x5F8A90
 		if (at >= now)
 			return {int(i), at};
 		const size_t next = (i + 1) % points.size();
-		int64_t step = toTicks(points[next].m_time) - toTicks(points[i].m_time);
-		if (step <= 0)
-			step += int64_t(length); // in the next round
-		if (step <= 0)
+		int64_t step = toTicks(double(points[next].m_time) - points[i].m_time, 0.);
+		if (step < 0 || next == i) // in the next round. Retail never returns if there is only one point
+			step += int64_t(length);
+		if (step < 0)
 			break;
 		at += uint64_t(step);
 		i = next;
@@ -89,7 +92,7 @@ SoundPlex *SoundPlexStitching::Update(float time) { // 0x7711F0
 	}
 	if (ends && m_first && !m_switched) {
 		m_switched = true;
-		const Switch to = FindSwitch(m_points, m_start, m_length, uint64_t(std::max<int64_t>(toTicks(m_elapsed), 0)), gAudioDevice->GetNextMixClock());
+		const Switch to = FindSwitch(m_points, m_start, m_length, elapsedTicks(m_elapsed), gAudioDevice->GetNextMixClock());
 		m_first->StopAt(to.at);
 		if (to.point >= 0)
 			m_second = Start(m_points[to.point].m_wave, to.at, nullptr);
