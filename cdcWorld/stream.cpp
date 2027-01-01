@@ -11,6 +11,7 @@
 #include "Scenario.h"
 #include "stream.h"
 #include "StreamUnit.h"
+#include "cdcCollide/Walk.h"
 #include "cdcFile/FileHelpers.h"
 #include "cdcFile/FileSystem.h"
 #include "cdcGameShell/cdcGameShell.h" // for LOAD_UnitFileName
@@ -135,7 +136,7 @@ static void recommendedPostLoadActions(UIActions& uiact, ObjListEntry& entry) {
 			Vector spawnPos {
 				intro->position[0],
 				intro->position[1],
-				intro->position[2] + 580.f // approx. eye height
+				intro->position[2] + walkStanding.eyes
 			};
 			bool match = // someone should make an operator== overload
 				cameraPos.x == spawnPos.x &&

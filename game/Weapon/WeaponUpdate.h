@@ -26,8 +26,11 @@ void WEAPON_ShowHit(const dtp::WeaponSettings& settings, const CollisionHit& hit
 void WEAPON_Pause(); // ends the sound of shots, in every frame without an update
 
 // Shows the arms, the weapon and what bullets left behind, while a scene is recorded. The matrix goes from the
-// world to the camera, and neither is shaken: the arms stay where they are.
+// world to the camera, and neither is shaken by shots: the arms
+// stay where they are.
 void WEAPON_Draw(const cdc::Matrix& view, const cdc::Vector& eyes, bool withArms);
+// The eyes bob with the steps, in the picture only. Call before WEAPON_ShakeCamera.
+void WEAPON_MoveEyes(cdc::Matrix& view, cdc::Vector& eyes);
 // A shot pushes the camera for a moment, but not where the player looks and aims. Call after WEAPON_Update.
 void WEAPON_ShakeCamera(cdc::Matrix& view, cdc::Vector& eyes);
 void WEAPON_LeaveLevel(); // before its objects are released, and before the renderer goes away

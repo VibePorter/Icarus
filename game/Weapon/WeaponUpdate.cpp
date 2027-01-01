@@ -54,6 +54,7 @@ WeaponMotion motion;
 WeaponMotion::Kind lastMotion = WeaponMotion::Hidden;
 float lastMotionSeconds = 0.f;
 ArmsMovement movement;
+EyeMovement eyeMovement;
 float sinceShot = 1000.f;
 uint32_t shots = 0;
 float motionClock = 0.f;
@@ -187,6 +188,23 @@ void WEAPON_ShowHit(const dtp::WeaponSettings& settings, const CollisionHit& hit
 	showHit(isPerson ? fleshSurface : surface, at, hit.normal);
 }
 
+static WeaponPicture pictureOf(const Object *object, const DX3Player& player) {
+	return {*shownKind, object, motion.Now(), motion.Seconds(), motionClock, !player.weapon.Loaded(), movement, sinceShot, shots};
+}
+
+// After what the weapon does in this frame
+static void updateMovement(const WeaponView& view, float seconds) {
+	const Object *object = motion.Now() != WeaponMotion::Hidden && shownKind ? objectOf(*shownKind) : nullptr;
+	const DX3Player *player = getPlayer();
+	if (object && player) {
+		movement.Update(WEAPON_GetMovementLengths(object), view.moves, motion.Now() != WeaponMotion::Idle, seconds);
+		eyeMovement.Update(WEAPON_GetEyes(pictureOf(object, *player)), 2 + motion.Now(), seconds);
+	} else {
+		movement.Update(WEAPON_GetUnarmedLengths(), view.moves, false, seconds);
+		eyeMovement.Update(WEAPON_GetUnarmedEyes(movement, view.moves.crouched), view.moves.crouched, seconds);
+	}
+}
+
 void WEAPON_Initialize(const GlobalLoading& loading) { globalLoading = &loading; }
 
 void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys) {
@@ -202,6 +220,7 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 		weapon.Holster();
 		motion.Hide();
 		endFireSound(SoundTypes::k6);
+		updateMovement(view, seconds);
 		return;
 	}
 	if (kind != shownKind) {
@@ -279,7 +298,7 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 	else if (motion.Update(lengths, weapon.drawn, fired, weapon.IsReloading(), seconds))
 		weapon.Wait(lengths.draw);
 	playMotionCues(*kind);
-	movement.Update(WEAPON_GetMovementLengths(object), view.moves, motion.Now() != WeaponMotion::Idle, seconds);
+	updateMovement(view, seconds);
 }
 
 void WEAPON_Pause() { endFireSound(SoundTypes::k6); }
@@ -290,8 +309,10 @@ void WEAPON_Draw(const Matrix& view, const Vector& eyes, bool withArms) {
 	bool complete = !globalLoading || MARKS_Draw(marks, *globalLoading, eyes);
 	complete = PARTICLES_Draw(particles, view, eyes) && complete;
 	if (const Object *object = shownKind ? objectOf(*shownKind) : nullptr; withArms && object && player && player->instance)
-		isShown = WEAPON_DrawModel({*shownKind, object, motion.Now(), motion.Seconds(), motionClock, !player->weapon.Loaded(), movement, sinceShot, shots}, view, eyes) && complete;
+		isShown = WEAPON_DrawModel(pictureOf(object, *player), view, eyes) && complete;
 }
+
+void WEAPON_MoveEyes(Matrix& view, Vector& eyes) { EYES_Move(eyeMovement.Now(), view, eyes); }
 
 void WEAPON_ShakeCamera(Matrix& view, Vector& eyes) {
 	const Vector offset = shakes.Offset(); // to the right, down and forward
@@ -310,6 +331,7 @@ void WEAPON_LeaveLevel() {
 	motion.Hide();
 	endFireSound(SoundTypes::k6);
 	movement.Reset();
+	eyeMovement.Reset();
 	sinceShot = 1000.f;
 	WEAPON_ReleaseModel();
 }

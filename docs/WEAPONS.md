@@ -123,7 +123,7 @@ Not run: Windows, Linux and 32-bit builds.
 
 From the installed files:
 
-* **Poses** are complete animations of `weapon_pistol_equip`: walking 60 (1.33 s), running 58 (0.67 s), sprinting 61 (0.53 s), in the air 63, landing 62 (0.4 s). The movement of shooting, reloading and so on is added to them. The eyes bob in them, and stay at the camera here, so the arms bob instead.
+* **Poses** are complete animations of `weapon_pistol_equip`: walking 60 (1.33 s), running 58 (0.67 s), sprinting 61 (0.53 s), in the air 63, landing 62 (0.4 s). The movement of shooting, reloading and so on is added to them. The eyes bob in them, and the picture follows since 2027-01-01 ([PLAYER](PLAYER.md)).
 * **Light** of the flash: `fx_pistol_muzzle_a_light_a` (data 7631), with its color and radius, for the 0.1 s that `muzzle_firstperson` gives. It is read like a light of a level.
 * **Particles**: materials 7351, 7659 and 7658 of `fx_pistol_muzzle_a` (data 7663). It has a block of 0x244 bytes for each kind.
 

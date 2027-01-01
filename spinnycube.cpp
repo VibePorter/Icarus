@@ -659,7 +659,7 @@ struct HackCamera : private cdc::ICamera {
 	ArmsMovement::Player getMovement() const {
 		if (!walks) // flies
 			return {};
-		return {std::hypot(walker.velocity.x, walker.velocity.y), sprints, walker.grounded};
+		return {std::hypot(walker.velocity.x, walker.velocity.y), sprints, walker.grounded, walker.crouched};
 	}
 
 	// Values from -1 to 1, relative to where the camera looks
@@ -2142,6 +2142,9 @@ int spinnyCube(HWND window,
 #endif
 		}
 		if (fromPlayer && !editorMode)
+			WEAPON_MoveEyes(viewMatrix, eyes);
+		const cdc::Vector calmEyes = eyes; // the arms do not follow the pushes of shots
+		if (fromPlayer && !editorMode)
 			WEAPON_ShakeCamera(viewMatrix, eyes);
 
 		renderDevice->resetRenderLists(1.f/60);
@@ -2434,7 +2437,7 @@ int spinnyCube(HWND window,
 		if (!editorMode)
 			g_scene->RenderWithoutCellTracing(renderViewport);
 		if (!smoke && !editorMode && startupUnit && !mainMenuActive && !CINEMATIC_GetView())
-			WEAPON_Draw(fromPlayer ? aimMatrix : viewMatrix, fromPlayer ? camera.cameraPosition : eyes, fromPlayer);
+			WEAPON_Draw(fromPlayer ? aimMatrix : viewMatrix, calmEyes, fromPlayer);
 
 		{
 			// draw red/green/blue X/Y/Z lines

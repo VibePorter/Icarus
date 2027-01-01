@@ -8,6 +8,7 @@
 #include "game/Weapon/ArmsMovement.h"
 #include "game/Weapon/BulletMarks.h"
 #include "game/Weapon/CameraShakes.h"
+#include "game/Weapon/EyeMovement.h"
 #include "game/Weapon/HitParticles.h"
 #include "game/Weapon/Weapon.h"
 #include "game/Weapon/WeaponKinds.h"
@@ -152,6 +153,71 @@ static void movement() {
     CHECK(near(sum(), 1) && arms.Step() == 0);
     arms.Reset();
     CHECK(arms.Weight(A::Stand) == 1 && arms.Weight(A::Run) == 0);
+}
+
+static void eyes() {
+    // The bone turned about each axis, and back
+    for (int axis = 0; axis < 3; axis++)
+        for (float angle : {-.3f, -.01f, 0.f, .02f, .4f}) {
+            const int a = (axis + 1) % 3, b = (axis + 2) % 3;
+            Matrix bone = identity4x4;
+            bone.m[a][a] = bone.m[b][b] = std::cos(angle), bone.m[a][b] = std::sin(angle), bone.m[b][a] = -std::sin(angle);
+            bone.m[3][0] = 3, bone.m[3][1] = -2, bone.m[3][2] = 495;
+            const EyePose pose = EYES_FromBone(bone, 500);
+            CHECK(near(pose.offset[0], 3) && near(pose.offset[1], -2) && near(pose.offset[2], -5));
+            for (int i = 0; i < 3; i++) CHECK(near(pose.turn[i], i == axis ? angle : 0));
+        }
+    {   // Another kind of pose, or none
+        Matrix bone = identity4x4;
+        bone.m[3][2] = 250;
+        CHECK(EYES_FromBone(bone, 500).offset[2] == 0);
+        bone.m[3][2] = NAN;
+        CHECK(EYES_FromBone(bone, 500).offset[2] == 0);
+        bone = identity4x4, bone.m[0][1] = NAN;
+        CHECK(EYES_FromBone(bone, 0).turn[2] == 0);
+    }
+    // Looking along +y with x to the right, and the same 45 degrees down
+    const float h = std::sqrt(.5f);
+    for (bool down : {false, true}) {
+        Matrix view{};
+        view.m[0][0] = 1, view.m[3][3] = 1;
+        view.m[1][1] = down ? h : 0, view.m[2][1] = down ? h : 1;
+        view.m[1][2] = down ? h : 1, view.m[2][2] = down ? -h : 0;
+        Vector at{10, 20, 30};
+        for (int k = 0; k < 3; k++) view.m[3][k] = -(view.m[0][k] * at.x + view.m[1][k] * at.y + view.m[2][k] * at.z);
+        Matrix same = view;
+        Vector there = at;
+        EYES_Move({}, same, there);
+        CHECK(near(there.x, 10) && near(there.y, 20) && near(there.z, 30));
+        for (int i = 0; i < 4; i++) for (int k = 0; k < 3; k++) CHECK(near(same.m[i][k], view.m[i][k]));
+        EYES_Move({{1, 2, -4}, {}}, same, there); // 1 to the left, 2 back and 4 down, wherever the player looks
+        CHECK(near(there.x, 9) && near(there.y, 18) && near(there.z, 26));
+        for (int k = 0; k < 3; k++) CHECK(near(same.m[3][k], -(same.m[0][k] * 9 + same.m[1][k] * 18 + same.m[2][k] * 26)) && near(same.m[1][k], view.m[1][k]));
+    }
+    {   // Turned in the pose: about x, which is to the left, the eyes that look along -y go down. About z, to the left
+        Matrix view{};
+        view.m[0][0] = view.m[2][1] = view.m[1][2] = view.m[3][3] = 1;
+        Matrix pitched = view, turned = view;
+        Vector at{};
+        EYES_Move({{}, {.1f, 0, 0}}, pitched, at);
+        CHECK(near(pitched.m[0][0], 1) && near(pitched.m[1][2], std::cos(.1f)) && near(pitched.m[2][2], -std::sin(.1f)) && near(pitched.m[1][1], std::sin(.1f)));
+        EYES_Move({{}, {0, 0, .1f}}, turned, at);
+        CHECK(near(turned.m[2][1], 1) && near(turned.m[1][2], std::cos(.1f)) && near(turned.m[0][2], -std::sin(.1f)));
+    }
+    EyeMovement moves;
+    moves.Update({{0, 0, -5}, {}}, 0, .02f);
+    CHECK(near(moves.Now().offset[2], -5)); // follows at once
+    moves.Update({{0, 0, 9}, {}}, 1, .02f);
+    CHECK(near(moves.Now().offset[2], -5)); // but other animations do not make it jump
+    float before = -5;
+    for (int i = 0; i < 100; i++) {
+        moves.Update({{0, 0, 9}, {}}, 1, .02f);
+        CHECK(moves.Now().offset[2] >= before && moves.Now().offset[2] - before < 4 && moves.Now().offset[2] <= 9.001f);
+        before = moves.Now().offset[2];
+    }
+    CHECK(near(before, 9));
+    moves.Reset();
+    CHECK(moves.Now().offset[2] == 0);
 }
 
 static void matrices() {
@@ -392,6 +458,7 @@ int main() {
     rounds(), automatic();
     motion();
     movement();
+    eyes();
     matrices();
     spread();
     parts();

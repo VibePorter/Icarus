@@ -8,7 +8,7 @@ public:
 	struct Lengths { float walk = 0.f, run = 0.f, sprint = 0.f, land = 0.f; }; // seconds
 	struct Player {
 		float speed = 0.f; // on the ground
-		bool sprints = false, grounded = true;
+		bool sprints = false, grounded = true, crouched = false;
 	};
 
 	// `busy` when the hands have something to do, then they do not swing as in a sprint

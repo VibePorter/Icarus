@@ -2,6 +2,33 @@
 
 How the player walks and what stops bodies, lines and sensors. The newest section is first. Test counts are those of the day a section was written.
 
+## Height of the eyes, and their bobbing (2027-01-01)
+
+`game/Weapon/EyeMovement.cpp` moves the picture as the eyes move in the animations of the player. It knows only numbers. `WeaponModel.cpp` makes the poses, without a weapon as well.
+
+Read in the code: in first person, retail puts the camera at a bone of the player, with its place and rotation and without smoothing (`CameraMode_Combat`, 0x6A2D60; `SmartVariable_BoneTransformation`, 0x828320). The object of the player gives the segment at 0x1E8.
+
+Measured in the installed files: it is segment 154, which has the id 92, the eye bone that the arms use already.
+
+| | Animations | Height of the eyes | Up and down |
+|---|---|---|---|
+| Standing | 222 | 521.5 (1.65 m, was 1.6 m) | none |
+| Crouched | 233 | 252.85 (0.80 m, was 0.75 m) | none |
+| Walking, without a weapon / pistol / rifle | 224 / 60 / 60 | 517 / 521 / 522 | 11 / 1.3 / 1 |
+| Running | 223 / 58 / 58 | 520 / 520 / 522 | 3.3 / 3.1 / 1.7, without a weapon also 19 forward and back |
+| Sprinting | 225 / 61 / 61 | 530 / 496 / 521.5 | 0 / 4.9 / 0 |
+| Landing | 229 / 62 / 62 | 517 / 517 / 519 | 13 / 13 / 8 |
+
+The first numbers are animations of the object of the player, the others of the equipped weapon. The eyes also turn, by about a degree at most while moving and by 2 degrees while the rifle is reloaded. So the bobbing of retail is small, and there is no number for its strength.
+
+* Only the picture moves. Walking, aiming, what enemies see and checkpoints keep to the calm position. While running the crosshair can be off by up to a third of a degree.
+* The arms now stay with the body, so they no longer bob in place of the eyes.
+* Not in cinematics, in front of a screen, or while flying.
+
+Assumed: which animation belongs to which state (by their lengths and how they look in numbers), that the turn of the eyes comes after looking up or down, and that the eyes take about 0.1 s to follow when other animations take over. How walking and running are mixed is that of the arms ([WEAPONS](WEAPONS.md)). The pistol is held 15 units higher while walking crouched, which is left out.
+
+Tests: `weapon` has the bone, the view and the change between animations, `collide` the heights. Not compared with retail, and not seen in the game.
+
 ## Character, hull and moving object collision (2026-12-30)
 
 Instance collision now places the upright body of NPCs separately from their visible model shapes. Robot parts can stop movement, and corpses stop it only when their intro says so. Convex hulls are built from the geometry of the currently loaded object file. Lines and floor hits report the instance and model segment they hit. The walker remembers its supporting segment and follows its translation and rotation; it can crouch when a moving object leaves insufficient headroom. The geometry solver remains our own approximation of retail's contact solver.
@@ -57,7 +84,7 @@ The player walks: gravity, stairs, slopes, crouching and jumping. W/A/S/D walk, 
 
 * cdcCollide/Walk.cpp moves the player, without engine dependencies. The body floats above the feet, so what is lower is a step. A line straight down finds the floor. `COLLISION_Floor` and `COLLISION_Fits` are new for it.
 * From retail: both bodies (object of the player at 0x78C and 0x790: radius 0.3 m, 1.66 m high and 0.33 m above the feet, crouched 0.61 m and 0.27 m), the speeds at 0x64, 0x74 and 0x78 (2.5 m/s crouched, 5 m/s, and 6 m/s in another mode, 0x77E440), gravity (0xAA69B8, 16.3 m/s²) and the height of jumps without augmentation (1.1 m, GlobalPlayerInfo 0xC80, 0x7BC0D0). In the file of GlobalPlayerInfo, that structure starts at 0x150 of section 0x15533.
-* Assumptions: that 6 m/s is for sprinting, the eyes at 1.6 m and 0.75 m (retail follows a bone), the acceleration, and that floors steeper than 45° (normal below 0.7) do not hold. Who falls out of the level comes back to the last floor after 100 m, which is not from retail either.
+* Assumptions: that 6 m/s is for sprinting, the acceleration, and that floors steeper than 45° (normal below 0.7) do not hold. Who falls out of the level comes back to the last floor after 100 m, which is not from retail either.
 * Sensors and trigger volumes get the real feet.
 
 Found on the way, and corrected:

@@ -27,10 +27,10 @@ struct WalkStance {
 	float eyes; // above the feet
 };
 
-// From the object of the player, at 0x78C and 0x790. The heights of the eyes are assumptions, in retail
-// the camera follows a bone.
-constexpr WalkStance walkStanding {{94.817f, 524.65f}, 104.29f, 1.6f * walkMetre};
-constexpr WalkStance walkCrouched {{94.817f, 192.79f}, 85.33f, 0.75f * walkMetre};
+// From the object of the player, at 0x78C and 0x790. The eyes are where the camera's bone is (92) while
+// the player stands still, in animations 222 and 233 of that object. See game/Weapon/EyeMovement.h
+constexpr WalkStance walkStanding {{94.817f, 524.65f}, 104.29f, 521.5f};
+constexpr WalkStance walkCrouched {{94.817f, 192.79f}, 85.33f, 252.85f};
 
 constexpr float walkGravity = 5.72443f * 30.f * 30.f; // 0xAA69B8, per frame of 1/30 s in retail
 constexpr float walkJumpHeight = 347.661f; // GlobalPlayerInfo 0xC80, without augmentation

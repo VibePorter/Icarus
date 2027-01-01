@@ -203,7 +203,7 @@ if(ICARUS_TESTS)
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
     add_executable(health_checks health.cpp ../game/Actor/HealthSystem.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
-    add_executable(weapon_checks weapon.cpp ../game/Weapon/Weapon.cpp ../game/Weapon/WeaponMotion.cpp ../game/Weapon/ArmsMovement.cpp ../game/Weapon/BulletMarks.cpp ../game/Weapon/CameraShakes.cpp ../game/Weapon/HitParticles.cpp ../cdcAnim/PoseMatrices.cpp ../cdcMath/Math.cpp ../cdcMath/MathUtil.cpp ../game/Actor/BodyParts.cpp ../game/Actor/HealthSystem.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
+    add_executable(weapon_checks weapon.cpp ../game/Weapon/Weapon.cpp ../game/Weapon/WeaponMotion.cpp ../game/Weapon/ArmsMovement.cpp ../game/Weapon/EyeMovement.cpp ../game/Weapon/BulletMarks.cpp ../game/Weapon/CameraShakes.cpp ../game/Weapon/HitParticles.cpp ../cdcAnim/PoseMatrices.cpp ../cdcMath/Math.cpp ../cdcMath/MathUtil.cpp ../game/Actor/BodyParts.cpp ../game/Actor/HealthSystem.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
     # What hostile people see and when they notice it
     add_executable(enemy_checks enemies.cpp ../game/AI/Awareness.cpp ../game/AI/BurstFire.cpp ../game/Weapon/Weapon.cpp ../cdcMath/Math.cpp ../cdcMath/MathUtil.cpp ../game/Actor/BodyParts.cpp ../game/Actor/HealthSystem.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp

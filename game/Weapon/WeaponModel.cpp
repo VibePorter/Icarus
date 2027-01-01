@@ -11,6 +11,7 @@
 #include "cdcAnim/AnimNodes/AnimFragmentNode.h"
 #include "cdcAnim/AnimPose.h"
 #include "cdcAnim/PoseMatrices.h"
+#include "cdcCollide/Walk.h"
 #include "cdcKit/Animation/anitracker.h"
 #include "cdcRender/CommonRenderDevice.h"
 #include "cdcRender/CommonRenderModelInstance.h"
@@ -34,6 +35,11 @@ enum WeaponAnimation : uint16_t {
 	ArmsStand = 86, ArmsWalk = 60, ArmsRun = 58, ArmsSprint = 61, ArmsAir = 63, ArmsLand = 62,
 	ArmsDraw = 89, ArmsFire = 91, ArmsHolster = 93, ArmsIdle = 94, ArmsReload = 95
 };
+struct MovingPoses { uint16_t stand, walk, run, sprint, air, land; };
+constexpr MovingPoses armedPoses {ArmsStand, ArmsWalk, ArmsRun, ArmsSprint, ArmsAir, ArmsLand};
+// Of the object of the player, without a weapon. Crouched, only landing moves the eyes (232 and 235 are still)
+constexpr uint16_t none = 0xFFFF;
+constexpr MovingPoses unarmedPoses {222, 224, 223, 225, 228, 229}, crouchedPoses {233, none, none, none, 239, 237};
 // Bones of the player, by their ids
 constexpr uint16_t eyeBone = 92, weaponBone = 149;
 // Parts of the models: the arms as the player sees them (2 is the body as others do), and the weapon
@@ -169,8 +175,67 @@ float lengthOf(const AnimFragment *fragment) {
 	return fragment ? fragment->mTimePerKey * fragment->mKeyCount / ticks : 0.f;
 }
 
+ArmsMovement::Lengths lengthsOf(const Object *object, const MovingPoses& poses) {
+	return {lengthOf(findFragment(object, poses.walk)), lengthOf(findFragment(object, poses.run)),
+		lengthOf(findFragment(object, poses.sprint)), lengthOf(findFragment(object, poses.land))};
+}
+
 dtp::Model *firstModel(const Object *object) {
 	return object && object->models && object->numModels ? object->models[0] : nullptr;
+}
+
+Instance *playerInstance() {
+	DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+	return player ? player->instance : nullptr;
+}
+
+// What the hands and the weapon do beside moving
+struct Action {
+	uint16_t arms, weapon;
+	float seconds;
+	bool repeats;
+};
+Action actionOf(const WeaponPicture& picture) {
+	const uint16_t still = picture.empty ? WeaponEmpty : WeaponIdle;
+	switch (picture.motion) {
+	case WeaponMotion::Draw: return {ArmsDraw, picture.empty ? WeaponEmpty : WeaponDraw, picture.seconds, false};
+	case WeaponMotion::Fire: return {ArmsFire, picture.empty ? WeaponEmpty : WeaponFire, picture.seconds, false};
+	case WeaponMotion::Reload: return {ArmsReload, picture.empty || !findFragment(picture.object, WeaponReloadLoaded) ? WeaponReload : WeaponReloadLoaded, picture.seconds, false};
+	case WeaponMotion::Holster: return {ArmsHolster, still, picture.seconds, false};
+	default: return {ArmsIdle, still, picture.clock, true};
+	}
+}
+
+// The body in its own space, with the feet at 0. False as long as something is not loaded
+bool poseBody(const Object *object, const MovingPoses& poses, const ArmsMovement& movement, const Action *action) {
+	const Instance *player = playerInstance();
+	Clip *stand = findClip(object, poses.stand);
+	if (!player || !stand || !arms.Set(firstModel(player->object)))
+		return false;
+	arms.Begin();
+	const ArmsMovement::Lengths lengths = lengthsOf(object, poses);
+	float standing = movement.Weight(ArmsMovement::Stand);
+	auto mix = [&](ArmsMovement::Pose pose, uint16_t number, float at, bool repeats) {
+		Clip *clip = findClip(object, number);
+		if (!clip) {
+			standing += movement.Weight(pose);
+			return;
+		}
+		clip->At(at, repeats);
+		arms.Mix(clip, movement.Weight(pose));
+	};
+	mix(ArmsMovement::Walk, poses.walk, movement.Step() * lengths.walk, true);
+	mix(ArmsMovement::Run, poses.run, movement.Step() * lengths.run, true);
+	mix(ArmsMovement::Sprint, poses.sprint, movement.Step() * lengths.sprint, true);
+	mix(ArmsMovement::Air, poses.air, movement.AirSeconds(), true);
+	mix(ArmsMovement::Land, poses.land, movement.LandSeconds(), false);
+	stand->At(0.f, false);
+	arms.Mix(stand, standing);
+	if (Clip *clip = action ? findClip(object, action->arms) : nullptr) {
+		clip->At(action->seconds, action->repeats);
+		arms.Add(clip);
+	}
+	return arms.Place(identity4x4);
 }
 
 }
@@ -182,59 +247,34 @@ bool WEAPON_GetMotionLengths(const Object *object, WeaponMotion::Lengths& length
 	return true;
 }
 
-ArmsMovement::Lengths WEAPON_GetMovementLengths(const Object *object) {
-	return {lengthOf(findFragment(object, ArmsWalk)), lengthOf(findFragment(object, ArmsRun)),
-		lengthOf(findFragment(object, ArmsSprint)), lengthOf(findFragment(object, ArmsLand))};
+ArmsMovement::Lengths WEAPON_GetMovementLengths(const Object *object) { return lengthsOf(object, armedPoses); }
+
+ArmsMovement::Lengths WEAPON_GetUnarmedLengths() {
+	const Instance *player = playerInstance();
+	return lengthsOf(player ? player->object : nullptr, unarmedPoses);
+}
+
+static EyePose eyesOfBody(const WalkStance& stance) {
+	const Matrix *eye = arms.Bone(eyeBone);
+	return eye ? EYES_FromBone(*eye, stance.eyes) : EyePose {};
+}
+
+EyePose WEAPON_GetEyes(const WeaponPicture& picture) {
+	const Action action = actionOf(picture);
+	return picture.motion != WeaponMotion::Hidden && poseBody(picture.object, armedPoses, picture.movement, &action) ? eyesOfBody(walkStanding) : EyePose {};
+}
+
+EyePose WEAPON_GetUnarmedEyes(const ArmsMovement& movement, bool crouched) {
+	const Instance *player = playerInstance();
+	return player && poseBody(player->object, crouched ? crouchedPoses : unarmedPoses, movement, nullptr) ?
+		eyesOfBody(crouched ? walkCrouched : walkStanding) : EyePose {};
 }
 
 bool WEAPON_DrawModel(const WeaponPicture& picture, const Matrix& view, const Vector& eyes) {
 	if (picture.motion == WeaponMotion::Hidden)
 		return false;
-	DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
-	if (!player || !player->instance || !findClip(picture.object, ArmsStand) || !arms.Set(firstModel(player->instance->object)) || !weapon.Set(firstModel(picture.object)))
-		return false;
-
-	uint16_t armsNow = ArmsIdle, weaponNow = picture.empty ? WeaponEmpty : WeaponIdle;
-	float seconds = picture.clock;
-	bool repeats = true;
-	auto once = [&](uint16_t forArms, uint16_t forWeapon) {
-		armsNow = forArms, weaponNow = forWeapon;
-		seconds = picture.seconds, repeats = false;
-	};
-	switch (picture.motion) {
-	case WeaponMotion::Draw: once(ArmsDraw, picture.empty ? WeaponEmpty : WeaponDraw); break;
-	case WeaponMotion::Fire: once(ArmsFire, picture.empty ? WeaponEmpty : WeaponFire); break;
-	case WeaponMotion::Reload: once(ArmsReload, picture.empty || !findFragment(picture.object, WeaponReloadLoaded) ? WeaponReload : WeaponReloadLoaded); break;
-	case WeaponMotion::Holster: once(ArmsHolster, weaponNow); break;
-	default: break;
-	}
-
-	arms.Begin();
-	const ArmsMovement& movement = picture.movement;
-	const ArmsMovement::Lengths lengths = WEAPON_GetMovementLengths(picture.object);
-	float standing = movement.Weight(ArmsMovement::Stand);
-	auto mix = [&](ArmsMovement::Pose pose, uint16_t number, float at, bool repeats) {
-		Clip *clip = findClip(picture.object, number);
-		if (!clip) {
-			standing += movement.Weight(pose);
-			return;
-		}
-		clip->At(at, repeats);
-		arms.Mix(clip, movement.Weight(pose));
-	};
-	mix(ArmsMovement::Walk, ArmsWalk, movement.Step() * lengths.walk, true);
-	mix(ArmsMovement::Run, ArmsRun, movement.Step() * lengths.run, true);
-	mix(ArmsMovement::Sprint, ArmsSprint, movement.Step() * lengths.sprint, true);
-	mix(ArmsMovement::Air, ArmsAir, movement.AirSeconds(), true);
-	mix(ArmsMovement::Land, ArmsLand, movement.LandSeconds(), false);
-	Clip *stand = findClip(picture.object, ArmsStand);
-	stand->At(0.f, false);
-	arms.Mix(stand, standing);
-	if (Clip *clip = findClip(picture.object, armsNow)) {
-		clip->At(seconds, repeats);
-		arms.Add(clip);
-	}
-	if (!arms.Place(identity4x4))
+	const Action action = actionOf(picture);
+	if (!weapon.Set(firstModel(picture.object)) || !poseBody(picture.object, armedPoses, picture.movement, &action))
 		return false;
 	const Matrix *eye = arms.Bone(eyeBone), *hand = arms.Bone(weaponBone);
 	if (!eye || !hand)
@@ -253,8 +293,8 @@ bool WEAPON_DrawModel(const WeaponPicture& picture, const Matrix& view, const Ve
 	arms.Move(body);
 
 	weapon.Begin();
-	if (Clip *clip = findClip(picture.object, weaponNow)) {
-		clip->At(seconds, repeats);
+	if (Clip *clip = findClip(picture.object, action.weapon)) {
+		clip->At(action.seconds, action.repeats);
 		weapon.Add(clip);
 	}
 	// The animations of the weapon place it in front of the player, but the hand moves
