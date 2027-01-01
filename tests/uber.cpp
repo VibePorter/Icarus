@@ -906,7 +906,32 @@ static void startEvents() {
     open.state.Process(.1f), IS(0, 0);
 }
 
+// Somebody left while both leaves of a door were opening, so its script closes it as soon as the
+// first one is open. The second one ends in the same update and has to hear that too.
+static void leaves() {
+    Object o;
+    Section leaf{{{{0}, {}}, {{1}, {}}}, {{LOCAL, 1, 1, {}, ANIMATE | WAIT, 7}, {LOCAL, 0, 2, {}, ANIMATE | WAIT, 8}}};
+    o.sections = {leaf, leaf};
+    o.handlers = {{{{0, 4, 1}, {1, 4, 1}}}, {{{0, 4, 2}, {1, 4, 2}}}};
+    for (int32_t first : {0, 1}) {
+        o.reactions = {{1, first, 1}};
+        Run run(o);
+        run.host.length = 1.f;
+        run.host.onReact = [&](uint32_t) { run.state.Event(1); };
+        run.state.Process(0.f), IS(0, 0), IS(1, 0);
+        run.state.Event(0);
+        run.state.Process(.5f);
+        run.state.Event(1); // too early, both ignore it
+        CHECK(run.state.GetTransition(0) == 0 && run.state.GetTransition(1) == 0);
+        run.host.take();
+        run.state.Process(.5f);
+        CHECK(run.state.GetTransition(0) == 1 && run.state.GetTransition(1) == 1);
+        run.state.Process(.5f), IS(0, -1), IS(1, -1); // the whole animation plays
+        run.state.Process(.5f), IS(0, 0), IS(1, 0);
+    }
+}
+
 int main() {
-    for (int i = 0; i < 2; ++i) door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), computers(), newspapers(), motions(), attached(), checkpoints(), startEvents();
+    for (int i = 0; i < 2; ++i) leaves(), door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), computers(), newspapers(), motions(), attached(), checkpoints(), startEvents();
     std::puts("states, queries, commands, nesting, transitions, signals, uses, rays and malformed data checked");
 }

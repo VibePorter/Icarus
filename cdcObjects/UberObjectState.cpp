@@ -112,6 +112,15 @@ bool UberObjectState::Fires(uint32_t s, const Prop::Transition& t) {
 }
 
 void UberObjectState::Process(float seconds) { // 0x4F3510
+	// The leaves of a door end their animations together. If the script of the door reacts to the first
+	// one by closing it, the others must not miss that, see Trigger. How retail avoids this is unknown.
+	for (auto& section : sections) {
+		section.due = false;
+		if (section.present && section.transition >= 0) {
+			section.animation -= seconds;
+			section.due = section.animation <= 0.f;
+		}
+	}
 	for (uint32_t s = 0; s < sections.size(); s++) {
 		auto& section = sections[s];
 		if (!section.present)
@@ -119,14 +128,19 @@ void UberObjectState::Process(float seconds) { // 0x4F3510
 		if (!section.started)
 			Start(s);
 		if (section.transition >= 0) {
-			section.animation -= seconds;
-			if (section.animation <= 0.f)
-				EnterState(s, prop.sectionList[s].transitions[section.transition].target);
+			if (section.due)
+				EndTransition(s);
 		} else {
 			CheckTransitions(s);
 			section.time += seconds;
 		}
 	}
+}
+
+void UberObjectState::EndTransition(uint32_t s) {
+	auto& section = sections[s];
+	section.due = false;
+	EnterState(s, prop.sectionList[s].transitions[section.transition].target);
 }
 
 void UberObjectState::Start(uint32_t s) {
@@ -190,6 +204,7 @@ void UberObjectState::StartTransition(uint32_t s, int32_t transition) {
 		LeaveState(s);
 		section.transition = transition;
 		section.animation = 0.f;
+		section.due = false;
 		if ((t.flags & Prop::Transition::Animate) && t.animation != 0xFFFF) {
 			host.PlayAnimation(s, t.animation);
 			section.played = t.animation;
@@ -239,6 +254,8 @@ void UberObjectState::CheckTransitions(uint32_t s) { // 0x4F3340
 // Starts the first transition that waits for this. 0x4F3400, 0x4F3C60 and 0x4F3CD0
 void UberObjectState::Trigger(uint32_t s, uint32_t trigger, const uint32_t *signal) {
 	auto& section = sections[s];
+	if (section.transition >= 0 && section.due && section.ready)
+		EndTransition(s);
 	if (section.transition >= 0 || !section.started || section.state < 0)
 		return;
 	auto& state = StateOf(s);

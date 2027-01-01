@@ -72,6 +72,7 @@ private:
 		bool started = false; // entered the initial state
 		bool ready = true; // otherwise it is changing, and further changes are queued
 		bool present = true;
+		bool due = false; // the transition ends in this update
 		bool itemKnown = true; // see trigger 0x1D
 		uint16_t played = 0xFFFF; // the last animation of a transition
 	};
@@ -99,6 +100,7 @@ private:
 	void EnterState(uint32_t s, int32_t state);
 	void LeaveState(uint32_t s);
 	void StartTransition(uint32_t s, int32_t transition);
+	void EndTransition(uint32_t s);
 	void ProcessQueue(uint32_t s);
 	void CheckTransitions(uint32_t s);
 	void Trigger(uint32_t s, uint32_t trigger, const uint32_t *signal);
