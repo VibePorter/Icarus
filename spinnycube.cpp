@@ -2033,6 +2033,7 @@ int spinnyCube(HWND window,
 		{
 			const cdc::Vector3 feet = camera.getFeet();
 			auto *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+			UpdateScriptClocks(gameTrackerX.seconds);
 			UpdateScriptSensors(player ? player->instance : nullptr, feet, gameTrackerX.seconds);
 			UpdateTriggerVolumes(player ? player->instance : nullptr, feet);
 			BARK_Update(gameTrackerX.seconds);

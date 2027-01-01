@@ -89,6 +89,7 @@ target_sources(dxhr PRIVATE
 	NsWorldSpaceSelectionBoxMovieController.cpp
 	NtActorSensor.cpp
 	NtCinematic.cpp
+	NtClock.cpp
 	NtMusic.cpp
 	NtSmartScript.cpp
 	NtSticky.cpp

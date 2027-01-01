@@ -19,6 +19,9 @@ void InitInstanceMethods(cdc::NativeScriptType& type);
 void SetInstanceVisible(Instance *instance, bool visible);
 void RemoveInstance(Instance *instance); // at the end of the frame
 
+// Lets the clocks of scripts go on. Once per frame.
+void UpdateScriptClocks(float seconds);
+
 // Lets sounds follow the anchors they play at. Once per frame, after the scripts.
 void UpdateScriptSounds();
 

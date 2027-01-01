@@ -142,6 +142,17 @@ tests/level.cpp loads synthetic scenarios through stream.cpp: missing and malfor
 * None of these levels started a scenario by itself in five frames. Whether the city levels should, and what does it in retail, is not known.
 * Not run: walking into a trigger volume by hand, a look at the added objects, other levels, Rust, GNU, Linux, and a comparison with retail at run time.
 
+## Clocks
+
+`game/script/game/NtClock.cpp` has the script type `clock` of `game/script/core/core` with all nine functions: start, stop, pause, go on, whether it runs, its time, its limit, a new limit, and whether two are the same. Behavior follows the 32-bit DXHRDC.exe (0x4d4380 to 0x4d4932). A record is 12 bytes: whether it runs at first, the limit in seconds, and whether it repeats.
+
+* When the time reaches the limit, function 28 of corebase is called in the script that has the clock, with the clock as the argument. This happens once, or each time for one that repeats, at most once per frame. The time goes on afterwards.
+* Starting one that runs does nothing. Otherwise it starts from zero, also after a pause. A new limit lets it report again.
+* They go on with the time of the game, once per frame before the sensors. Where retail does this in a frame was not looked up.
+* Retail forgets the owner of a clock when that is gone. Here this also happens when the value that the clock was made for is overwritten.
+
+`tests/gamevalues.cpp` covers them. CTest: 48/48 x64 and 50/50 Win32 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off), AddressSanitizer 44/44 and 46/46. Not run: the game.
+
 ## Security cameras
 
 The script of the security cameras in Sarif HQ runs (0x2136 in the messages). It has a sensor in the lens and sends the camera an event when the player comes into view or leaves. Behavior follows the 32-bit DXHRDC.exe unless noted.

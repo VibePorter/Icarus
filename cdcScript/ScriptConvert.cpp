@@ -226,6 +226,8 @@ class Converter {
 			bytes = 8;
 		else if (kind == "actorsensor")
 			bytes = 32;
+		else if (kind == "clock")
+			bytes = 12;
 		else if (kind == "stickybool" || kind == "stickyint" || kind == "stickyfloat")
 			bytes = 2;
 		if (!soundInit && !actionInit && !musicInit && !markerInit && !smartInit && !bytes)

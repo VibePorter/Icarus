@@ -129,10 +129,10 @@ struct InstanceType final : NativeScriptType {
 };
 
 enum : uint32_t { USER = 1, INSTANCE, ANCHOR, MODELMARKER, SOUND, CINEMATIC, MUSIC, UBEROBJECT, ACTORSENSOR, GAMEBASE, ACTOR, VOLUME, PLANE, SMART,
-    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC };
+    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, COREBASE };
 enum : uint32_t { SOUND1, SOUND2, HOSTED, UNKNOWN, ADDED, MOVED, NOTHING, CINEMATIC1, CINEMATIC2, SONG1, SONG2, SILENCE, SENSOR,
     SHARED1, SHARED2, NUMBER, FIXED, OWN, EXPRESSION, NOSMART,
-    DONE, STEPS, OTHERSTEPS, HEIGHT, NUM_MEMBERS };
+    DONE, STEPS, OTHERSTEPS, HEIGHT, TIMER, TICKER, NUM_MEMBERS };
 
 struct ActorType final : NativeScriptType {
     ActorType() : NativeScriptType("game/script/game/game", "actor") {}
@@ -153,11 +153,11 @@ struct ActorNpcType final : NativeScriptType {
     ScriptObject* CreateObject(ScriptType* type) override { return new NsInstance(type); }
 };
 
-static Part nativeType(uint32_t id, const char* name, uint32_t count = 30, uint32_t numArgs = 0, uint32_t parent = 0) {
+static Part nativeType(uint32_t id, const char* name, uint32_t count = 30, uint32_t numArgs = 0, uint32_t parent = 0, const char* package = "game/script/game/game") {
     Builder b(id, parent ? 1 : 0);
     b.part.put(0x08, 0x00220000 | id); // its name
     for (uint32_t i = 0x1C; i < 0x2C; i += 4) b.part.put(i, 0);
-    b.part.local(0x0C, b.text("game/script/game/game"));
+    b.part.local(0x0C, b.text(package));
     b.part.local(0x10, b.text(name));
     if (parent) b.part.byId(0x18, SCRIPT, parent);
     const auto args = numArgs ? b.members(std::vector<std::vector<uint32_t>>(numArgs, {DataType::INT, 0, 0})) : 0;
@@ -177,9 +177,9 @@ static uint32_t bits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
 static std::vector<Part> scripts() {
     Builder b(USER, 1);
     for (uint32_t i = 0x1C; i < 0x2C; i += 4) b.part.put(i, 0);
-    const uint32_t sizes[NUM_MEMBERS] = {4, 4, 24, 24, 24, 24, 24, 4, 4, 8, 8, 8, 4, 16, 16, 16, 16, 16, 16, 16, 24, 24, 24, 24},
+    const uint32_t sizes[NUM_MEMBERS] = {4, 4, 24, 24, 24, 24, 24, 4, 4, 8, 8, 8, 4, 16, 16, 16, 16, 16, 16, 16, 24, 24, 24, 24, 4, 4},
         types[] = {SOUND, SOUND, MODELMARKER, MODELMARKER, MODELMARKER, MODELMARKER, MODELMARKER, CINEMATIC, CINEMATIC, MUSIC, MUSIC, MUSIC, ACTORSENSOR,
-            SMART, SMART, SMART, SMART, SMART, SMART, SMART, STICKYBOOL, STICKYINT, STICKYINT, STICKYFLOAT};
+            SMART, SMART, SMART, SMART, SMART, SMART, SMART, STICKYBOOL, STICKYINT, STICKYINT, STICKYFLOAT, CLOCK, CLOCK};
     std::vector<std::vector<uint32_t>> list;
     uint32_t offset = 4;
     for (uint32_t size : sizes) { list.push_back({DataType::NATIVE, offset, 0}); offset += size; }
@@ -209,6 +209,11 @@ static std::vector<Part> scripts() {
     const auto sensor = b.add({0});
     b.part.local(members + SENSOR * 0x14 + 0x10, sensor);
     b.part.local(sensor, b.add({0x0101, ActorSensorInit::SPHERE, bits(10), bits(4), 0, 0x0100, 0x01000101, 0}));
+    for (uint32_t i : {TIMER, TICKER}) { // one stands at first, one runs and repeats
+        const auto reference = b.add({0});
+        b.part.local(members + i * 0x14 + 0x10, reference);
+        b.part.local(reference, i == TIMER ? b.add({0xAAAAAA00, 0, 0xAAAAAA00}) : b.add({0xAAAAAA01, bits(1), 0xAAAAAA01}));
+    }
     record(HOSTED, {0xAAAA0007, 8, 1, 0}, 12, {33});
     record(UNKNOWN, {0xAAAA0007, 8, 1, 0}, 12, {34});
     record(ADDED, {7, 8, 2, 0}, 12, {0xAAAA0001, 5, bits(1), bits(2), bits(3), bits(180), 0, 0});
@@ -238,6 +243,7 @@ static std::vector<Part> scripts() {
         nativeType(STICKYINT, "stickyint"), nativeType(STICKYFLOAT, "stickyfloat"), nativeType(INSTANCE, "instance"), nativeType(ANCHOR, "anchor"), nativeType(MODELMARKER, "modelmarker"), nativeType(SOUND, "sound"),
         nativeType(CINEMATIC, "cinematic"), nativeType(MUSIC, "music"), nativeType(UBEROBJECT, "uberobjectbase"),
         nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor", 120, 3, INSTANCE), nativeType(ACTORNPC, "actornpc", 31, 1, ACTOR),
+        nativeType(CLOCK, "clock", 30, 0, 0, "game/script/core/core"), nativeType(COREBASE, "corebase", 29, 1, 0, "game/script/core/core"),
         nativeType(VOLUME, "triggervolumebase", 21, 2), nativeType(PLANE, "triggerplanebase", 10, 1, VOLUME)};
 }
 
@@ -845,6 +851,70 @@ int main() {
         CHECK((place(copy) == Vec{98, 201, 303}) && instance->markers.Get(models, 3, 1, 15, segment));
         on.object = nullptr;
         game.call(MODELMARKER, 1, v[NOTHING], nullptr, on);
+    }
+
+    { // clocks, which call a function of the script
+        static std::string seen;
+        static std::function<void(void*)> reaction;
+        auto& handler = game.type(COREBASE)->blob->m_functions[28];
+        handler.flags |= Function::NATIVE;
+        handler.prototype->callType = 0;
+        handler.nativeFunc = [](void*, int32_t count, DataValue* args, void*) {
+            CHECK(count == 1);
+            reaction(args[0].nativeValue);
+        };
+        GCPtr<ScriptObject> owner(new ScriptObject(game.type(COREBASE)));
+        void *timer, *ticker;
+        reaction = [&](void* which) {
+            CHECK(game.ask(CLOCK, 8, timer, which) != game.ask(CLOCK, 8, ticker, which));
+            seen += game.ask(CLOCK, 8, timer, which) ? "timer " : "ticker ";
+        };
+        auto go = [&](float seconds) { seen.clear(); UpdateScriptClocks(seconds); return seen; };
+        auto read = [&](uint32_t method, void* clock) { float result = -1; game.call(CLOCK, method, clock, &result); return result; };
+        auto limit = [&](void* clock, float seconds) { DataValue value{}; value.floatValue = seconds; game.call(CLOCK, 7, clock, nullptr, value); };
+        Value copy(game.native(CLOCK));
+        {
+            Values v(game, owner.Get());
+            timer = v[TIMER], ticker = v[TICKER];
+            CHECK(!game.ask(CLOCK, 4, timer) && game.ask(CLOCK, 4, ticker) && read(6, timer) == 0 && read(6, ticker) == 1);
+            CHECK(go(0.5f) == "" && go(0) == "" && go(0.75f) == "ticker " && read(5, ticker) == 0.25f && read(5, timer) == 0);
+            CHECK(go(2.75f) == "ticker " && go(0.25f) == "ticker "); // at most once per frame
+            game.call(CLOCK, 1, ticker);
+            CHECK(go(5) == "" && !game.ask(CLOCK, 4, ticker));
+
+            // As the script of a lab door does when everybody left
+            game.call(CLOCK, 1, timer);
+            limit(timer, 3);
+            game.call(CLOCK, 0, timer);
+            CHECK(go(2) == "" && go(0.5f) == "" && go(0.5f) == "timer " && go(5) == "" && read(5, timer) == 8 && game.ask(CLOCK, 4, timer));
+            game.call(CLOCK, 0, timer); // it still runs
+            CHECK(go(1) == "" && read(5, timer) == 9);
+            limit(timer, 10); // a new one counts again
+            CHECK(go(1) == "timer " && go(1) == "");
+            game.call(CLOCK, 1, timer);
+            game.call(CLOCK, 0, timer);
+            CHECK(read(5, timer) == 0 && go(4) == "");
+            game.call(CLOCK, 2, timer); // pause
+            CHECK(go(20) == "" && !game.ask(CLOCK, 4, timer) && read(5, timer) == 4);
+            game.call(CLOCK, 3, timer);
+            CHECK(go(5) == "" && go(1) == "timer ");
+            game.call(CLOCK, 1, timer);
+            game.call(CLOCK, 3, timer); // only after a pause
+            CHECK(!game.ask(CLOCK, 4, timer));
+            game.call(CLOCK, 2, timer);
+            game.call(CLOCK, 0, timer);
+            CHECK(read(5, timer) == 0);
+
+            CHECK(!game.ask(CLOCK, 8, timer, copy));
+            game.native(CLOCK).CopyValue(copy, timer);
+            game.native(CLOCK).CopyValue(copy, copy);
+            CHECK(game.ask(CLOCK, 8, timer, copy) && game.ask(CLOCK, 4, copy) && go(10) == "timer ");
+            limit(copy, 1);
+            reaction = [&](void*) { Value other(game.native(CLOCK)); game.native(CLOCK).CopyValue(timer, other); seen += "dropped "; };
+            CHECK(go(1) == "dropped " && game.ask(CLOCK, 4, copy) && !game.ask(CLOCK, 4, timer));
+        }
+        limit(copy, 1);
+        CHECK(go(100) == "" && game.ask(CLOCK, 4, copy)); // nobody to tell anymore
     }
 
     { // actor sensors, which call a function of the script
