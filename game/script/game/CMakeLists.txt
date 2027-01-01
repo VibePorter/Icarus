@@ -77,6 +77,7 @@ target_sources(dxhr PRIVATE
 	NsSubtitlesMovieController.cpp
 	NsTargetLockingMovieController.cpp
 	NsTechTreeMovieController.cpp
+	NsDeadBody.cpp
 	NsTriggerVolume.cpp
 	NsTutorialMovieController.cpp
 	NsTutorialViewerMovieController.cpp

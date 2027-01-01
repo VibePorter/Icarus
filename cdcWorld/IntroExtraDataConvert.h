@@ -6,6 +6,7 @@
 #include "game/dtp/objecttypes/npcintro.h"
 #include "game/dtp/objecttypes/playerintro.h"
 #include "game/script/game/TriggerVolumeData.h"
+#include "cdc/dtp/objecttypes/deadbodyintro.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
 
 namespace cdc {
@@ -14,9 +15,9 @@ struct SectionRecord;
 
 // Extra data of an intro with native pointers. Its layout depends on the object family.
 struct NativeIntroExtraData {
-	static constexpr uint32_t UberObject = 2, Player = 3, Npc = 0x53, Deferred = 0x50, LensFlare = 0x5B, TriggerVolume = TriggerVolumeExtraData::family;
+	static constexpr uint32_t UberObject = 2, Player = 3, Npc = 0x53, Deferred = 0x50, LensFlare = 0x5B, TriggerVolume = TriggerVolumeExtraData::family, DeadBody = dtp::IntroDataDeadBody::family;
 	static bool handles(uint32_t family) {
-		return family == UberObject || family == Player || family == Npc || family == Deferred || family == LensFlare || family == TriggerVolume;
+		return family == UberObject || family == Player || family == Npc || family == Deferred || family == LensFlare || family == TriggerVolume || family == DeadBody;
 	}
 
 	uint32_t family = 0;
@@ -34,6 +35,8 @@ struct NativeIntroExtraData {
 	dtp::IntroDataPlayer player {};
 	dtp::IntroDataNpc npc {};
 	dtp::NpcVoice voice {};
+	dtp::IntroDataDeadBody deadBody {};
+	std::vector<dtp::LootItem> bodyItems;
 	std::vector<dtp::NpcItem> npcItems;
 	dtp::NpcBehaviour behaviour {};
 	dtp::NpcAtAnchor occupation {}; // the anchor is only used by behaviours at one
@@ -50,6 +53,7 @@ struct NativeIntroExtraData {
 		if (family == Npc) return &npc;
 		if (family == LensFlare) return &lensFlare;
 		if (family == TriggerVolume) return &trigger;
+		if (family == DeadBody) return &deadBody;
 		return &deferred;
 	}
 };

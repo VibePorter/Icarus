@@ -51,6 +51,8 @@
 #include "game/Actor/Barks.h"
 #include "game/Actor/MovementUpdate.h"
 #include "game/Actor/Occupations.h"
+#include "cdc/dtp/objecttypes/deadbodyintro.h"
+#include "game/script/game/NsDeadBody.h"
 #include "game/script/game/NsTriggerVolume.h"
 #include "game/script/game/NsUberObjectBase.h"
 #include "game/script/game/NtActorSensor.h"
@@ -154,7 +156,7 @@ struct InstanceType final : NativeScriptType {
 
 enum : uint32_t { USER = 1, INSTANCE, ANCHOR, MODELMARKER, SOUND, CINEMATIC, MUSIC, UBEROBJECT, ACTORSENSOR, GAMEBASE, ACTOR, VOLUME, PLANE, SMART,
     STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, TUTORIAL, COREBASE, SMARTFUNCTION, SMARTREACTION, CONVERSATION, TUTORIALDATA, KILLVOLUME, ACTORPLAYER,
-    CONTROLLER, PLAYERCONTROLLER, AICONTROLLER, FACTORY, HUDGROUP };
+    CONTROLLER, PLAYERCONTROLLER, AICONTROLLER, FACTORY, HUDGROUP, DEADBODY };
 enum : uint32_t { SOUND1, SOUND2, HOSTED, UNKNOWN, ADDED, MOVED, NOTHING, CINEMATIC1, CINEMATIC2, SONG1, SONG2, SILENCE, SENSOR,
     SHARED1, SHARED2, NUMBER, FIXED, OWN, EXPRESSION, NOSMART,
     DONE, STEPS, OTHERSTEPS, HEIGHT, TIMER, TICKER, TALK, LINE, NOTALK, OFFER, NUM_MEMBERS };
@@ -288,7 +290,7 @@ static std::vector<Part> scripts() {
         nativeType(CINEMATIC, "cinematic"), nativeType(MUSIC, "music"), nativeType(UBEROBJECT, "uberobjectbase"),
         nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor", 150, 3, INSTANCE), nativeType(ACTORNPC, "actornpc", 40, 1, ACTOR), nativeType(ACTORPLAYER, "actorplayer", 61, 1, ACTOR),
         nativeType(CLOCK, "clock", 30, 0, 0, "game/script/core/core"), nativeType(CONTROLLER, "controller", 32, 2), nativeType(PLAYERCONTROLLER, "playercontroller", 13, 1, CONTROLLER), nativeType(AICONTROLLER, "aicontroller", 51, 1, CONTROLLER),
-        nativeType(FACTORY, "globalscriptbase", 2, 1), nativeType(HUDGROUP, "hudgroup", 1, 1),
+        nativeType(FACTORY, "globalscriptbase", 2, 1), nativeType(HUDGROUP, "hudgroup", 1, 1), nativeType(DEADBODY, "deadbodybase", 2, 0, INSTANCE),
         nativeType(COREBASE, "corebase", 29, 1, 0, "game/script/core/core"),
         nativeType(VOLUME, "triggervolumebase", 21, 2), nativeType(PLANE, "triggerplanebase", 10, 1, VOLUME), nativeType(KILLVOLUME, "volume", 1, 0, VOLUME),
         nativeType(SMARTFUNCTION, "smartfunction", 1), nativeType(SMARTREACTION, nullptr, 1, 0, SMARTFUNCTION)};
@@ -398,6 +400,7 @@ int main() {
     manager.RegisterNativeScriptType(&actorPlayerType);
     RegisterGameValues(manager);
     RegisterTriggerVolumes(manager);
+    RegisterDeadBodies(manager);
     RegisterControllers(manager);
     SOUND_Init();
 
@@ -1200,7 +1203,7 @@ int main() {
             instance->introData = &intro;
             CHECK(!game.ask(ACTORNPC, 32, self) && !game.ask(ACTORNPC, 32, empty)); // something else
             instance->objectFamilyId = 0x53;
-            CHECK(game.ask(ACTORNPC, 32, self));
+            CHECK(game.ask(ACTORNPC, 32, self) && !game.ask(ACTORNPC, 31, self));
             intro.numItems = 0;
             CHECK(!game.ask(ACTORNPC, 32, self));
             instance->introData = nullptr;
@@ -1890,9 +1893,82 @@ int main() {
         functions[10].nativeFunc = [](void* self, int32_t, DataValue* a, void*) { tell('E', a); static_cast<NsInstance*>(static_cast<ScriptObject*>(self))->m_instance = nullptr; };
         CHECK(walk(500, 0, 0) == "E0 " && walk(500, 0, 0) == "");
 
-        place->m_scriptObject = static_cast<NsInstance*>(game.type(PLANE)->CreateObject()); // planes are missing
-        place->m_scriptObject->m_instance = place;
-        CHECK(walk(500, 0, 0) == "");
+        { // planes
+            auto* crossed = &game.type(PLANE)->blob->m_functions[0];
+            for (uint32_t i : {8, 9}) crossed[i].flags |= Function::NATIVE, crossed[i].prototype->callType = 0;
+            crossed[8].nativeFunc = [](void*, int32_t, DataValue* a, void*) { CHECK(a[0].object == visitor); seen += "X "; };
+            crossed[9].nativeFunc = [](void*, int32_t, DataValue* a, void*) { CHECK(a[0].object == visitor); seen += "x "; };
+            place->m_scriptObject = static_cast<NsInstance*>(game.type(PLANE)->CreateObject());
+            ScriptObject* plane = place->m_scriptObject.Get();
+            place->m_scriptObject->m_instance = place;
+            place->position = place->oldPosition = Vector3 {0, 0, 200};
+            place->objectFamilyId = 0;
+            place->rotation.z = 0;
+            data = {};
+            data.halfSize[0] = 100, data.halfSize[1] = 7, data.halfSize[2] = 50; // across y
+            npc->position = npc->oldPosition = thing->position = thing->oldPosition = Vector3 {0, -900, 0};
+            player->isNew = npc->isNew = thing->isNew = false;
+            visitor = player->m_scriptObject.Get();
+            walk(0, -10, 0);
+            CHECK(seen == "" && walk(0, 10, 0) == "X " && walk(0, 20, 0) == "" && walk(0, -10, 0) == "X " && walk(150, -10, 0) == "");
+            CHECK(walk(150, 10, 0) == "" && walk(99, 10, 0) == "" && walk(99, -10, 0) == "X "); // beside it
+            CHECK(walk(0, -10, 60) == "" && walk(0, 10, 60) == "" && walk(0, 10, -49) == "" && walk(0, -10, -49) == "X "); // above it
+            data.oneSided = 1;
+            std::string ways = walk(0, 10, 0);
+            CHECK((ways + walk(0, -10, 0)) == "X " && (ways + walk(0, 10, 0) + walk(0, -10, 0)) == ways + "X "); // the same way each time
+            data.oneSided = 0;
+            place->position.y = -20; // like in retail, it does not notice whom it passes itself
+            CHECK(walk(0, -10, 0) == "" && walk(0, -10, 0) == "");
+            place->position.y = 0, walk(0, -10, 0);
+            player->isNew = true; // put there
+            CHECK(walk(0, 10, 0) == "");
+            place->rotation.z = 1.5707964f;
+            walk(-10, -10, 0);
+            CHECK(walk(-10, 10, 0) == "" && walk(10, 0, 0) == "X ");
+            place->rotation.z = 0;
+            walk(0, -10, 0);
+
+            CHECK(game.ask(PLANE, 1, plane) && game.ask(PLANE, 3, plane) && !game.ask(PLANE, 5, plane) && !game.ask(PLANE, 6, plane));
+            game.call(PLANE, 7, plane, nullptr, yes);
+            CHECK(game.ask(PLANE, 6, plane));
+            game.call(PLANE, 2, plane, nullptr, no);
+            CHECK(!game.ask(PLANE, 3, plane) && walk(0, 10, 0) == "");
+            game.call(PLANE, 4, plane, nullptr, yes);
+            visitor = thing->m_scriptObject.Get();
+            thing->position.y = 10; // from -900, and it is no person
+            CHECK(game.ask(PLANE, 5, plane) && walk(0, 10, 0) == "");
+            thing->position = Vector3 {0, 10, 200}, walk(0, 10, 0);
+            thing->position.y = -10;
+            CHECK(walk(0, 10, 0) == "x ");
+            game.call(PLANE, 0, plane, nullptr, no);
+            thing->position.y = 10;
+            CHECK(!game.ask(PLANE, 1, plane) && walk(0, 10, 0) == "");
+            game.call(PLANE, 0, plane, nullptr, yes);
+            data.halfSize[0] = NAN;
+            thing->position.y = -10;
+            CHECK(walk(0, 10, 0) == "");
+            visitor = nullptr;
+        }
+        { // bodies
+            GCPtr<ScriptObject> body(game.type(DEADBODY)->CreateObject());
+            auto* script = static_cast<NsInstance*>(body.Get());
+            CHECK(!game.ask(DEADBODY, 0, script) && !game.ask(DEADBODY, 1, script));
+            dtp::LootItem item {};
+            dtp::IntroDataDeadBody lies {dtp::IntroDataDeadBody::kType, 1, &item};
+            npc->introData = &lies;
+            script->m_instance = npc;
+            CHECK(!game.ask(DEADBODY, 1, script)); // another family
+            npc->objectFamilyId = dtp::IntroDataDeadBody::family;
+            CHECK(!game.ask(DEADBODY, 0, script) && game.ask(DEADBODY, 1, script));
+            lies.type = 0;
+            CHECK(!game.ask(DEADBODY, 1, script));
+            lies.type = dtp::IntroDataDeadBody::kType, lies.numItems = 0;
+            CHECK(!game.ask(DEADBODY, 1, script));
+            npc->introData = nullptr;
+            CHECK(!game.ask(DEADBODY, 1, script));
+            npc->objectFamilyId = 0;
+            script->m_instance = nullptr;
+        }
         InstanceManager::s_instances.clear();
         for (auto* i : {player, npc, thing, place}) {
             i->m_scriptObject = static_cast<NsInstance*>(nullptr);

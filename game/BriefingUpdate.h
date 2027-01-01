@@ -17,6 +17,7 @@ void BRIEFING_Trigger(); // the player wants to hear or stop the commentary that
 // Conversations of people in the level. An instance stands for each, whose data says who takes part
 void TALK_Start(const Instance& talk, bool resumes); // from the place where it was left
 void TALK_Start(uint32_t talk); // from its beginning. Nothing happens if the instance is not there
+uint16_t TALK_Symbol(uint32_t talk); // the name of its conversation for scripts, or 0
 void TALK_Stop(uint32_t talk);
 void TALK_Leave(uint32_t talk); // its place is remembered
 

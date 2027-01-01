@@ -69,10 +69,27 @@ bool deferred(const SectionRecord& record, uintptr_t address, NativeIntroExtraDa
 
 bool triggerVolume(const SectionRecord& record, uintptr_t address, NativeIntroExtraData& native) {
 	Block block;
-	const uint32_t size = block.find(record, address, 1, sizeof(native.trigger)) ? sizeof(native.trigger) : TriggerVolumeExtraData::plainSize;
-	if (!block.find(record, address, 1, size))
+	for (const uint32_t size : {uint32_t(sizeof(native.trigger)), TriggerVolumeExtraData::planeSize, TriggerVolumeExtraData::plainSize})
+		if (block.find(record, address, 1, size)) {
+			copyWords(block, 0, size, reinterpret_cast<char*>(&native.trigger));
+			return true;
+		}
+	return false;
+}
+
+bool deadBody(const SectionRecord& record, uintptr_t address, NativeIntroExtraData& native) {
+	Block block;
+	if (!block.find(record, address, 1, 0xC))
 		return false;
-	copyWords(block, 0, size, reinterpret_cast<char*>(&native.trigger));
+	auto& out = native.deadBody;
+	out.type = block.word(0);
+	out.numItems = block.raw(4);
+	if (!forEach(record, block, 8, out.numItems, sizeof(dtp::LootItem), [&](const Block& item, uint32_t) {
+		copyWords(item, 0, sizeof(dtp::LootItem), reinterpret_cast<char*>(&native.bodyItems.emplace_back()));
+		return true;
+	}))
+		return false;
+	out.items = native.bodyItems.data();
 	return true;
 }
 
@@ -279,7 +296,8 @@ std::unique_ptr<NativeIntroExtraData> convertIntroExtraData(const SectionRecord&
 		family == NativeIntroExtraData::Player ? playerData :
 		family == NativeIntroExtraData::Npc ? npcData :
 		family == NativeIntroExtraData::LensFlare ? lensFlare :
-		family == NativeIntroExtraData::TriggerVolume ? triggerVolume : deferred;
+		family == NativeIntroExtraData::TriggerVolume ? triggerVolume :
+		family == NativeIntroExtraData::DeadBody ? deadBody : deferred;
 	if (!convert(record, address, *native))
 		return nullptr;
 	return native;

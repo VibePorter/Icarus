@@ -176,6 +176,19 @@ static void conversationPerson(void *value, int32_t, DataValue*, void *result) {
 	memcpy(result, &person, 4);
 }
 
+static void conversationSymbol(void *value, int32_t, DataValue*, void *result) { // 0x7CC6F0
+	const NativeConversationInit *init;
+	memcpy(&init, value, sizeof(init));
+	uint16_t symbol = 0;
+	if (init && init->target) {
+		if (init->kind == NativeConversationInit::INSTANCE)
+			symbol = TALK_Symbol(*init->target);
+		else
+			reportSkipped<"the name of a conversation that a person offers">();
+	}
+	memcpy(result, &symbol, 2);
+}
+
 template<void (*function)(uint32_t)> void onSequencer(void *value, int32_t, DataValue*, void*) { function(idOf(value)); }
 
 template<bool paused> void pauseSequencer(void *value, int32_t, DataValue*, void*) { SEQUENCER_Pause(idOf(value), paused); }
@@ -364,6 +377,7 @@ std::vector<NativeMethod> GetPlayerMethods() {
 
 		{"conversation", 1, startConversation},
 
+		{"conversation", 2, conversationSymbol},
 		{"conversation", 3, conversationPerson},
 		{"unitref", 6, levelNumber<false>},
 		{"unitref", 7, levelNumber<true>},

@@ -66,3 +66,14 @@ video	2	is it over
 cinematicmanager	0	preload or stop all of its cinematics
 cinematicmanager	1	start or stop all of its cinematics
 cinematicmanager	2	the reverse for those with byte 5
+deadbodybase	0	searched: byte D of its items
+deadbodybase	1	has items
+conversation	2	its name for scripts, the first half word of its data
+triggerplanebase	0	set visible (triggervolumebase 2)
+triggerplanebase	1	is visible
+triggerplanebase	2	set: for the player
+triggerplanebase	3	for the player
+triggerplanebase	4	set: for other objects
+triggerplanebase	5	for other objects
+triggerplanebase	6	ignores the cloaked
+triggerplanebase	7	set: ignores the cloaked

@@ -18,6 +18,7 @@
 #include "game/script/game/NsController.h"
 #include "game/script/game/NsScaleformMovieController.h"
 #include "game/script/game/NsScenario.h"
+#include "game/script/game/NsDeadBody.h"
 #include "game/script/game/NsTriggerVolume.h"
 #include "game/script/game/NsUberObjectBase.h"
 
@@ -249,7 +250,6 @@ void Init_NativeScripts() { // line 44434
 	// scriptManager->RegisterNativeScriptType(new NtConversationHistory_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtConversationValue_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtDamageType_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsDeadBodyBase_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtDefendPoint_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtDeferredLight_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtDeferredObjAnimation_ScriptType());
@@ -426,7 +426,7 @@ void Init_NativeScripts() { // line 44434
 	// scriptManager->RegisterNativeScriptType(new NtTechTree_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtTerrainGroup_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtTimeManager_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsTriggerPlaneBase_ScriptType());
+	RegisterDeadBodies(*scriptManager);
 	RegisterTriggerVolumes(*scriptManager);
 	// scriptManager->RegisterNativeScriptType(new NtTrophy_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtTutorial_ScriptType());

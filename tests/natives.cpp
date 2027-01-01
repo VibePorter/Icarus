@@ -64,6 +64,7 @@ void SEQUENCER_Pause(uint32_t id, bool paused) { sequencerCalls += (paused ? "pa
 void SEQUENCER_SendSymbol(uint32_t id, uint16_t symbol) { sequencerCalls += "send" + std::to_string(id) + ":" + std::to_string(symbol) + " "; }
 bool SEQUENCER_IsPlaying(uint32_t id) { return id == 6; }
 static std::string briefingCalls;
+uint16_t TALK_Symbol(uint32_t id) { return uint16_t(id + 1); }
 void TALK_Start(uint32_t id) { briefingCalls += "talk" + std::to_string(id) + " "; }
 void BRIEFING_Play(uint32_t id) { briefingCalls += "play" + std::to_string(id) + " "; }
 void BRIEFING_Stop(uint32_t id) { briefingCalls += "stop" + std::to_string(id) + " "; }
@@ -303,6 +304,10 @@ int main() {
             for (auto& method : methods)
                 if (!std::strcmp(method.type, "conversation") && method.index == 3) method.function(value, 0, nullptr, &person);
             CHECK(person == (init == &line ? 501u : 0u));
+            uint16_t symbol[2] {9, 9};
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "conversation") && method.index == 2) method.function(value, 0, nullptr, symbol);
+            CHECK(symbol[0] == (init == &talk ? 502u : 0u) && symbol[1] == 9);
         }
         for (int32_t index : {6, 7}) { // of a level that is not there
             float number = 9;

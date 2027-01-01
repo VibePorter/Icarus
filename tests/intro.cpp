@@ -122,7 +122,26 @@ int main() {
         for (uint32_t i = 0; i < 2; ++i)
             CHECK(!!convertIntroExtraData(record, reinterpret_cast<uintptr_t>(record.get(i)->base()), families[i]) == valid);
     }
-    for (uint32_t size : {0x58, 0x54, 0x2C, 0x28}) { // the damage is only there as a whole
+    for (uint32_t count : {2u, 0u, 3u, UINT32_MAX}) { // a body
+        Part body{0, 9, std::vector<char>(0x10 + 2 * 0x24)};
+        body.put(0, 7), body.put(4, count), body.local(8, 0x10);
+        for (uint32_t at = 0x10; at < body.bytes.size(); at += 4) body.put(at, 0x100 + at);
+        GenericSection generic;
+        ResolveSection* handlers[16] = {&generic};
+        auto file = build({body});
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        SectionRecord record;
+        CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        auto converted = convertIntroExtraData(record, reinterpret_cast<uintptr_t>(record.get(0)->base()), Extra::DeadBody);
+        CHECK(!!converted == (count <= 2));
+        if (converted) {
+            const auto& d = *static_cast<dtp::IntroDataDeadBody*>(converted->data());
+            CHECK(d.type == 7 && d.numItems == count && converted->bodyItems.size() == count);
+            CHECK(!count || (d.items[0].pickupDtpIndex == 0x110 && d.items[1].pickupDtpIndex == 0x134 && d.items[1].dword20 == 0x154));
+        }
+    }
+    for (uint32_t size : {0x58, 0x54, 0x30, 0x2C, 0x28}) { // the damage is only there as a whole
         const bool valid = size >= 0x2C, harms = size == 0x58;
         Part trigger{0, 9, std::vector<char>(size)};
         trigger.put(0, 0x10), trigger.bytes[0x18] = 1;
@@ -142,6 +161,7 @@ int main() {
             CHECK(d.shape == TriggerVolumeExtraData::BOX);
             SAME(d, halfSize, 0x1C);
             SAME(d, radius, 0x28);
+            if (size >= 0x30) CHECK(d.oneSided == 0x2C);
             if (harms) SAME(d, playerDamage, 0x44);
             if (harms) SAME(d, damageType, 0x50);
             if (!harms && sizeof(void*) == 8) CHECK(!d.playerDamage && !d.peopleDamage && !d.damageType);

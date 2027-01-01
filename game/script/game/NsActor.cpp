@@ -403,6 +403,9 @@ static void hasItems(void *self, int32_t, DataValue*, void *result) {
 	returnBool(result, intro && intro->type == dtp::IntroDataNpc::kType && intro->numItems);
 }
 
+// Whether somebody has searched them, D of their items. Nobody can. 0x785B60
+static void isSearched(void*, int32_t, DataValue*, void *result) { returnBool(result, false); } // TODO
+
 static void getAiState(void *self, int32_t, DataValue*, void *result) { // 0x785720
 	const Instance *instance = instanceOf(self);
 	const uint32_t state = instance ? uint32_t(ENEMY_State(instance->introUniqueID)) : 0;
@@ -434,6 +437,7 @@ void InitActorNpcMethods(NativeScriptType& type) { // TODO: the others, which ar
 	type.InitFunction(21, skipped<"an interaction of an NPC">);
 	type.InitFunction(27, noticeSomebody);
 	type.InitFunction(30, skipped<"a setting of an NPC">); // 0x785790, a bool for its AI. Barks are function 30 of controllers
+	type.InitFunction(31, isSearched);
 	type.InitFunction(32, hasItems);
 	type.InitFunction(39, skipped<"function 39 of an NPC">); // 0x831F00
 }
