@@ -325,3 +325,190 @@ bool CoverStay::Update(const std::vector<CoverLine>& lines, VectorArg feet, floa
 		return false;
 	return in = true;
 }
+
+bool COVER_IsAtEnd(const CoverRun& run, VectorArg feet, bool right, const CoverTuning& tuning) {
+	const Vector way {-run.normal.y, run.normal.x, 0.f, 0.f};
+	return (right ? level(minus(run.right, feet), way) : level(minus(feet, run.left), way)) <= tuning.end + tuning.lean;
+}
+
+namespace {
+
+struct Candidate {
+	CoverMove move;
+	CoverRun run;
+};
+
+// The best one with room for somebody and a free way
+CoverMove choose(std::vector<Candidate>& all, VectorArg feet, const CoverIsFree& isFree) {
+	std::stable_sort(all.begin(), all.end(), [](const Candidate& a, const Candidate& b) { return a.move.score > b.move.score; });
+	for (const Candidate& c : all) {
+		Vector from = feet;
+		bool isGood = true;
+		for (uint32_t i = 0; isGood && i < c.move.numPlaces; i++) {
+			isGood = !isFree || isFree(from, c.move.places[i]);
+			from = c.move.places[i];
+		}
+		if (isGood)
+			return c.move;
+	}
+	return {};
+}
+
+// A segment as seen from the end of a run: x to the free side, y in the direction in which one goes
+struct Ahead {
+	Vector origin, normal, way;
+	Vector operator()(VectorArg at) const {
+		const Vector d = minus(at, origin);
+		return {level(d, normal), level(d, way), d.z, 0.f};
+	}
+};
+
+// The run itself, and what lies behind it in the same line
+bool isPart(VectorArg a, VectorArg b, const CoverTuning& tuning) {
+	return std::fabs(a.x) < tuning.join && std::fabs(b.x) < tuning.join && std::max(a.y, b.y) < tuning.join;
+}
+
+bool isLevel(VectorArg a, VectorArg b, const CoverTuning& tuning) {
+	return (a.z <= tuning.below || b.z <= tuning.below) && (a.z >= -tuning.above || b.z >= -tuning.above);
+}
+
+bool hasRoom(const CoverRun& run, const CoverTuning& tuning) { return run.Width() >= tuning.bodyWidth - tuning.slack; }
+
+}
+
+CoverMove COVER_Corner(const std::vector<CoverLine>& lines, const CoverRun& run, const CoverView& view, bool right,
+	const CoverTuning& tuning, const CoverIsFree& isFree) {
+	constexpr float sharpest = 2.79252672f, half = 1.57079637f; // 160 and 90 degrees
+	const float side = right ? 1.f : -1.f, reach = tuning.wall * 4.f;
+	const Vector end = right ? run.right : run.left, feet = view.feet;
+	const Ahead seen {end, run.normal, {-run.normal.y * side, run.normal.x * side, 0.f, 0.f}};
+	const float own = seen(feet).y;
+	std::vector<Candidate> all;
+	for (size_t l = 0; l < lines.size(); l++)
+		for (size_t i = 0; i + 1 < lines[l].points.size(); i++) {
+			const Vector first = lines[l].points[i], second = lines[l].points[i + 1], a = seen(first), b = seen(second);
+			if (isPart(a, b, tuning) || !isLevel(a, b, tuning) || std::max(a.y, b.y) < own + tuning.join)
+				continue;
+			const Vector nearest = COVER_Place(end, first, second, {}, 0.f, 0.f, true, 0.f);
+			const float apart = length(minus(nearest, end));
+			const Vector normal = lines[l].Normal(uint32_t(i));
+			const float turn = std::acos(std::clamp(level(normal, run.normal), -1.f, 1.f));
+			if (!(apart <= reach) || !(turn <= sharpest) || length(normal) == 0.f)
+				continue;
+
+			Candidate c;
+			const Vector corner {end.x + run.normal.x * tuning.wall, end.y + run.normal.y * tuning.wall, end.z, 0.f};
+			c.run = COVER_Run(lines, int32_t(l), int32_t(i), corner, tuning);
+			if (!hasRoom(c.run, tuning))
+				continue;
+			const auto stand = [&](VectorArg at) { return COVER_Place(at, c.run.left, c.run.right, normal, tuning.end, tuning.wall, true, 0.f); };
+			Vector place = stand(right ? c.run.right : c.run.left);
+			if (c.run.Width() >= tuning.narrow + tuning.slack || !(length(minus(place, feet)) < reach)) {
+				place = stand(feet);
+				if (level(minus(place, feet), run.normal) < -tuning.slack) // round the outside
+					place = stand(corner);
+			}
+			const Vector way = minus(place, feet);
+			if (!(length(way) <= reach))
+				continue;
+			// Not for what is behind the player
+			const Vector at = COVER_Place(feet, c.run.left, c.run.right, {}, tuning.end, 0.f, true, 0.f);
+			const float facing = level(direction(minus(at, feet)), direction(view.look));
+			if (facing < -0.5f)
+				continue;
+			const float sharp = turn < half ? turn / half * 0.5f + 0.5f : (sharpest - turn) / (sharpest - half);
+			c.move.score = std::max(((reach - length(way)) / reach + sharp) * 0.5f * ((facing + 1.f) * 0.5f), 0.001f);
+			c.move.line = int32_t(l);
+			c.move.segment = int32_t(i);
+			c.move.gentle = std::fabs(std::cos(turn)) >= 0.70710678f && apart <= tuning.end + tuning.still;
+			if (level(normal, seen.way) > 0.f && turn > tuning.straight * radians) { // wide enough round the outside
+				const float out = tuning.wall * std::min(1.f, std::tan(turn * 0.5f));
+				const Vector back = minus(nearest, place), along = direction({-normal.y, normal.x, 0.f, 0.f});
+				const float sign = level(back, along) < 0.f ? -out : out;
+				c.move.places[0] = {corner.x + seen.way.x * out, corner.y + seen.way.y * out, feet.z, 0.f};
+				c.move.places[1] = {nearest.x + normal.x * tuning.wall + along.x * sign, nearest.y + normal.y * tuning.wall + along.y * sign, feet.z, 0.f};
+				c.move.numPlaces = 2;
+			}
+			c.move.places[c.move.numPlaces++] = place;
+			all.push_back(c);
+		}
+	return choose(all, feet, isFree);
+}
+
+CoverMove COVER_Swap(const std::vector<CoverLine>& lines, const CoverRun& run, const CoverView& view, bool right,
+	const CoverTuning& tuning, const CoverIsFree& isFree) {
+	const float side = right ? 1.f : -1.f, reach = tuning.swapReach + tuning.slack;
+	const Vector feet = view.feet, way {-run.normal.y * side, run.normal.x * side, 0.f, 0.f};
+	// Not for somebody who looks back along the cover, or far away from it. 0x697C40
+	const Vector look = direction(view.look);
+	const float angle = std::atan2(level(look, way), -level(look, run.normal)) / radians;
+	if (!COVER_IsAtEnd(run, feet, right, tuning) || !(angle >= -30.f && angle <= 100.f))
+		return {};
+	const Vector on = COVER_Place(feet, run.left, run.right, {}, tuning.end, 0.f, true, 0.f);
+	const Vector from {on.x + way.x * tuning.end, on.y + way.y * tuning.end, on.z, 0.f};
+	const Ahead seen {right ? run.right : run.left, run.normal, way};
+	std::vector<Candidate> all;
+	for (size_t l = 0; l < lines.size(); l++)
+		for (size_t i = 0; i + 1 < lines[l].points.size(); i++) {
+			const Vector first = lines[l].points[i], second = lines[l].points[i + 1], a = seen(first), b = seen(second);
+			const Vector normal = lines[l].Normal(uint32_t(i));
+			if (isPart(a, b, tuning) || !isLevel(a, b, tuning) ||
+				level(normal, run.normal) < std::cos((tuning.swapTurn + 0.1f) * radians))
+				continue;
+			const Vector to = minus(COVER_Place(from, first, second, {}, 0.f, 0.f, true, 0.f), from);
+			const float distance = length(to);
+			if (!(distance <= reach))
+				continue;
+			const float aside = distance > 0.f ? std::fabs(std::atan2(level(to, run.normal), level(to, way))) / radians : 0.f;
+			if (!(aside <= tuning.swapAngle + 0.1f))
+				continue;
+			Candidate c;
+			c.run = COVER_Run(lines, int32_t(l), int32_t(i), from, tuning);
+			if (!hasRoom(c.run, tuning))
+				continue;
+			c.move.line = int32_t(l);
+			c.move.segment = int32_t(i);
+			c.move.score = std::max(std::clamp((tuning.swapAngle - aside) / tuning.swapAngle, 0.f, 1.f) * 0.2f + (reach - distance) / reach * 0.8f, 0.001f);
+			c.move.places[c.move.numPlaces++] = COVER_Place(from, c.run.left, c.run.right, normal, tuning.end, tuning.wall, true, 0.f);
+			all.push_back(c);
+		}
+	return choose(all, feet, isFree);
+}
+
+void CoverTravel::Begin(const std::vector<CoverLine>& lines, const CoverMove& to, VectorArg feet, float speed) {
+	on = to && size_t(to.line) < lines.size() && to.numPlaces && speed > 0.f;
+	if (!on)
+		return;
+	move = to;
+	line = lines[to.line].id;
+	next = 0;
+	float all = 0.f;
+	Vector from = feet;
+	for (uint32_t i = 0; i < to.numPlaces; i++) {
+		all += length(minus(to.places[i], from));
+		from = to.places[i];
+	}
+	left = 0.5f + 1.5f * all / speed; // an assumption
+}
+
+bool CoverTravel::Update(const std::vector<CoverLine>& lines, VectorArg feet, float seconds, Vector& place, CoverSpot& arrived) {
+	if (!on)
+		return false;
+	on = false;
+	const auto at = std::find_if(lines.begin(), lines.end(), [&](const CoverLine& l) { return l.id == line; });
+	if (at == lines.end() || size_t(move.segment) + 1 >= at->points.size())
+		return false;
+	while (next < move.numPlaces && length(minus(move.places[next], feet)) < 1.f)
+		next++;
+	if (next == move.numPlaces) {
+		arrived.line = int32_t(at - lines.begin());
+		arrived.segment = move.segment;
+		return true;
+	}
+	left -= seconds;
+	if (!(left > 0.f))
+		return false;
+	place = move.places[next];
+	place.z = feet.z;
+	return on = true;
+}

@@ -1,9 +1,13 @@
 #include <algorithm>
+#include <cmath>
 #include "CoverUpdate.h"
 #include "cdc/dtp/admd.h"
+#include "cdcCollide/Walk.h"
 #include "cdcWorld/CollisionWorld.h"
+#include "cdcWorld/Instance.h"
 #include "cdcWorld/stream.h"
 #include "cdcWorld/StreamUnit.h"
+#include "game/DX3Player.h"
 
 using namespace cdc;
 
@@ -34,22 +38,89 @@ static bool isLow(VectorArg place, VectorArg normal) {
 	return !COLLISION_Line(from, {from.x - normal.x * depth, from.y - normal.y * depth, from.z, 0.f}, {CollisionQuery::SIGHT}, hit);
 }
 
+// At the height of the waist. Retail moves a shape along (0x7B6620, 0x695230)
+static bool isFree(VectorArg from, VectorArg to) {
+	constexpr float waist = 158.025f;
+	DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+	const bool hasBody = player && player->instance;
+	const uint32_t ignored[] {hasBody ? uint32_t(player->instance->introUniqueID) : 0};
+	CollisionHit hit;
+	return !COLLISION_Line({from.x, from.y, from.z + waist, 0.f}, {to.x, to.y, to.z + waist, 0.f}, {CollisionQuery::MOVEMENT, ignored, hasBody ? 1u : 0u}, hit);
+}
+
+void PlayerCover::Look(const PlayerCoverInput& input) {
+	const CoverRun& run = stay.Run();
+	const Vector& feet = input.view.feet;
+	// Retail remembers which way the player is turned. At one end it is that one, else where they look
+	const bool atRight = COVER_IsAtEnd(run, feet, true, tuning), atLeft = COVER_IsAtEnd(run, feet, false, tuning);
+	const Vector way {-run.normal.y, run.normal.x, 0.f, 0.f};
+	const bool right = atRight != atLeft ? atRight : input.view.look.x * way.x + input.view.look.y * way.y >= 0.f;
+	corner = COVER_Corner(lines, run, input.view, right, tuning, isFree);
+	swap = COVER_Swap(lines, run, input.view, right, tuning, isFree);
+	if (corner && swap && corner.line == swap.line && corner.segment == swap.segment)
+		(corner.gentle ? swap : corner) = {}; // 0x697C40
+
+	// A gentle corner needs no key. 0x697960
+	const Vector end = right ? run.right : run.left;
+	const float left = ((end.x - feet.x) * way.x + (end.y - feet.y) * way.y) * (right ? 1.f : -1.f);
+	if (corner.gentle && left <= tuning.end + tuning.still && (input.wish.x * way.x + input.wish.y * way.y) * (right ? 1.f : -1.f) > 0.5f)
+		Go(corner, input);
+}
+
+void PlayerCover::Go(const CoverMove& to, const PlayerCoverInput& input) {
+	travel.Begin(lines, to, input.view.feet, walkSpeed);
+	if (travel.IsOn())
+		stay.Leave();
+	corner = swap = {};
+	holds = -1.f;
+}
+
 void PlayerCover::Update(const PlayerCoverInput& input, float seconds) {
 	if (!(seconds > 0.f))
 		return;
 	const Vector& feet = input.view.feet;
 	if (!input.able) {
-		stay.Leave();
+		Leave();
+		holds = -1.f;
 		found = {};
 		return;
 	}
 	gather(lines);
+	if (travel.IsOn()) {
+		found = {};
+		CoverSpot at;
+		if (input.holdToStay ? !input.held : input.pressed) {
+			travel.Stop();
+		} else if (travel.Update(lines, feet, seconds, place, at) && at && stay.Enter(lines, at, feet, tuning)) {
+			if (stay.Update(lines, feet, seconds, tuning, place))
+				low = isLow(place, stay.Run().normal);
+		}
+		return;
+	}
 	if (stay.IsIn()) {
 		found = {};
 		if (input.holdToStay ? !input.held : input.pressed)
-			stay.Leave();
+			Leave();
 		else if (stay.Update(lines, feet, seconds, tuning, place))
 			low = isLow(place, stay.Run().normal);
+		corner = swap = {};
+		if (stay.HasArrived())
+			Look(input);
+		if (!stay.IsIn()) {
+			holds = -1.f;
+			return;
+		}
+		constexpr float isLong = 0.25f; // an assumption
+		if (input.movePressed && (corner || swap))
+			holds = 0.f;
+		if (holds < 0.f)
+			return;
+		holds += seconds;
+		if (corner && swap && input.moveHeld && holds < isLong)
+			return;
+		if (const CoverMove to = corner && (!swap || input.moveHeld) ? corner : swap)
+			Go(to, input);
+		holds = -1.f;
 		return;
 	}
 

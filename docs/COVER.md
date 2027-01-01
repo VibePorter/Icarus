@@ -3,7 +3,7 @@
 Issue [#4](https://github.com/VibePorter/Icarus/issues/4). The parts, in order:
 
 1. Lines from the level, and which one somebody would take: done, see below
-2. The player enters cover, moves along it and leaves it: done, see below. Missing: round corners (0x697960), swapping to another cover (0x691390) and the camera over the shoulder
+2. The player enters cover, moves along it and leaves it: done, see below. Round corners and to other cover: done, see below. Missing: the camera over the shoulder
 3. Aiming from behind cover, and the 7 native functions that wait for it
 4. Doorways (step 0x32 of uber objects, 0x6F34D0)
 5. People choose and use cover
@@ -27,6 +27,30 @@ Simplified or ours:
 * The view stays in first person. Retail shows the player from outside.
 
 Synthetic tests: `tests/cover.cpp` and `sliding()` in `tests/collide.cpp`. The joining code in `CoverUpdate.cpp` and `spinnycube.cpp` has no test, and nobody has seen any of this in the game. Look for: the prompt at walls and boxes, being drawn to the wall, stopping before its end, and crouching behind low ones.
+
+## Round corners and to other cover (2027-01-02)
+
+At an end of the cover the jump key goes on. With "Round Corner" or "Swap Cover" shown, pressing it does that. If both are possible, a short press swaps and holding it goes round the corner. Gentle corners need no key: one pushes on in that direction. `COVER_Corner`, `COVER_Swap` and `CoverTravel` in `game/Actor/Cover.h` do the work.
+
+From retail, read but not compared:
+
+* Both start within 205 units of an end: 126 for where one stops, and 79 more (0x696520, 0x6965E0).
+* A corner leads to a segment within 506 units of the end. Its free side may be turned by up to 160 degrees. Near, less sharp and looked at scores higher (0x694760). One ends up at the nearest place, outer corners at their near end, and runs of less than 351 units at their far end (0x6928D0).
+* A corner is gentle up to 45 degrees (0x692460).
+* A swap leads up to 1899 units across a gap, within 20 degrees of the direction of the cover, to a free side turned by at most 20 degrees. Near and straight ahead scores higher (0x694380). The player must look between 30 degrees back from the wall and 100 degrees towards the gap (0x697C40).
+* There must be room for a body (0x692620) and a free way. If both lead to the same segment, a gentle corner stays a corner and the rest are swaps.
+
+Simplified or ours:
+
+* The way is checked with lines at the height of the waist. Retail moves a shape along it (0x7B6620, 0x695230).
+* One walks there at normal speed, outside of the edge, and gives up if it takes half as long again and 0.5 s. Retail plays animations.
+* Holding the key starts to count as long after 0.25 s.
+* At an end one goes on in that direction. Close to both ends the view decides. Retail remembers how the player is turned.
+* Retail only rounds a gentle corner if there is no room to lean out (0x695F80). Ours always does, as leaning is missing.
+* Retail only offers a swap to the same line if the wall steps back by 250 units in between. Ours leaves out that check.
+* The slope limit (0x691490) is missing.
+
+Synthetic tests: `moves()` in `tests/cover.cpp`. A private check with the lines of the first level, x64 and Win32, without the check of the way: of 1340 ends, 1171 have a corner (67 of them gentle) and 468 a swap (469 on Win32). Looking for both takes 0.1 ms on average. Nobody has seen it in the game. Look for: the prompts at the ends, no jump when the key is used for this, going round boxes without getting stuck at the edge, and letting go of the key for cover on the way.
 
 ## Lines and the search (2027-01-02)
 

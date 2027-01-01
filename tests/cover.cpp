@@ -1,4 +1,5 @@
 #include "game/Actor/Cover.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -163,7 +164,115 @@ static void stays() {
     CHECK(!stay.Enter({line({{0, 0, 0}})}, spot, feet, tuning) && !stay.Enter({}, spot, feet, tuning));
 }
 
+static void moves() {
+    const CoverTuning tuning;
+    std::vector<CoverLine> lines;
+    CoverRun run;
+    CoverView view;
+    const CoverIsFree free = [](const Vector&, const Vector&) { return true; };
+    // Somebody near the right end of the first segment, who looks to the right along it
+    auto stand = [&](std::vector<CoverLine> all, float x = 1000 - 126) {
+        lines = std::move(all);
+        for (size_t i = 0; i < lines.size(); i++) lines[i].id = uint32_t(i + 10);
+        view = {{x, -126.422f, 0}, {x, -126.422f, 591}, {1, 0.1f, 0}};
+        run = COVER_Run(lines, 0, 0, view.feet, tuning);
+    };
+    auto corner = [&](bool right = true, const CoverIsFree& isFree = {}) { return COVER_Corner(lines, run, view, right, tuning, isFree); };
+    auto swap = [&](bool right = true, const CoverIsFree& isFree = {}) { return COVER_Swap(lines, run, view, right, tuning, isFree); };
+    const std::vector<Vector> wall {{0, 0, 0}, {1000, 0, 0}};
+
+    // Round the outside of a box, over the place in front of its edge
+    stand({line({{0, 0, 0}, {1000, 0, 0}, {1000, 1000, 0}})});
+    CHECK(COVER_IsAtEnd(run, view.feet, true, tuning) && !COVER_IsAtEnd(run, view.feet, false, tuning));
+    CoverMove to = corner(true, free);
+    CHECK(to && to.line == 0 && to.segment == 1 && !to.gentle && to.numPlaces == 3);
+    CHECK(near(to.places[0], 1126.422f, -126.422f, 0) && near(to.places[1], 1126.422f, -126.422f, 0) && near(to.places[2], 1126.422f, 126.422f, 0));
+    CHECK(!corner(false) && !swap());
+    CHECK(!corner(true, [](const Vector&, const Vector& b) { return b.y < 0; })); // something stands there
+    view.look = {-1, -1, 0}; // looks away from it, by more than 120 degrees
+    CHECK(!corner());
+    // The same to the left
+    stand({line({{0, 0, 0}, {1000, 0, 0}}), line({{0, 1000, 0}, {0, 0, 0}})}, 126);
+    view.look = {-1, 0.1f, 0};
+    to = corner(false);
+    CHECK(to && to.line == 1 && near(to.places[to.numPlaces - 1], -126.422f, 126.422f, 0) && !corner(true));
+    // Too far from the corner
+    stand({line({{0, 0, 0}, {1000, 0, 0}, {1000, 1000, 0}})}, 400);
+    CHECK(!corner());
+    // Into an inner corner, straight there
+    stand({line({{0, 0, 0}, {1000, 0, 0}}), line({{1000, 0, 0}, {1000, -1000, 0}})});
+    to = corner();
+    CHECK(to && to.line == 1 && to.numPlaces == 1 && near(to.places[0], 1000 - 126.422f, -126.422f, 0));
+    // A narrow side: to its far end, which is its middle if there is no room for two
+    stand({line({{0, 0, 0}, {1000, 0, 0}, {1000, 260, 0}})});
+    to = corner();
+    CHECK(to && near(to.places[to.numPlaces - 1], 1126.422f, 260 - 126.422f, 0));
+    stand({line({{0, 0, 0}, {1000, 0, 0}, {1000, 200, 0}})}); // and nobody fits there
+    CHECK(!corner());
+    // Gentle ones
+    stand({line({{0, 0, 0}, {1000, 0, 0}, {1900, 500, 0}})});
+    CHECK(corner().gentle);
+    stand({line({{0, 0, 0}, {1000, 0, 0}, {1600, 800, 0}})});
+    CHECK(corner() && !corner().gentle);
+    // The other side of a wall, and another floor
+    stand({line(wall), line({{1000, 50, 0}, {0, 50, 0}}), line({{1000, 0, 400}, {1000, 1000, 400}})});
+    CHECK(!corner());
+
+    // Across a gap
+    stand({line(wall), line({{2000, 0, 0}, {3000, 0, 0}})});
+    to = swap(true, free);
+    CHECK(to && to.line == 1 && to.numPlaces == 1 && near(to.places[0], 2126.422f, -126.422f, 0) && !corner());
+    CHECK(!swap(true, [](const Vector&, const Vector&) { return false; }) && !swap(false));
+    view.look = {1, -1, 0}; // 45 degrees further than along the cover
+    CHECK(!swap());
+    view.look = {-1, 0.5f, 0};
+    CHECK(!swap());
+    stand({line(wall), line({{2000, 0, 0}, {3000, 0, 0}})}, 500);
+    CHECK(!swap()); // not at the end
+    stand({line(wall), line({{2950, 0, 0}, {3950, 0, 0}})});
+    CHECK(!swap());
+    stand({line(wall), line({{2000, 500, 0}, {3000, 500, 0}})}); // too far aside
+    CHECK(!swap());
+    stand({line(wall), line({{2000, 0, 0}, {3000, 600, 0}})}); // turned too far
+    CHECK(!swap());
+    stand({line(wall), line({{3000, 0, 0}, {2000, 0, 0}})}); // its free side is the other one
+    CHECK(!swap());
+    stand({line(wall), line({{2000, 0, 0}, {2200, 0, 0}})}); // narrow
+    CHECK(!swap());
+    stand({line(wall), line({{2200, 0, 0}, {3000, 0, 0}}), line({{1700, 0, 0}, {2000, 0, 0}})}); // the nearer one
+    CHECK(swap().line == 2);
+    CHECK(swap(true, [](const Vector&, const Vector& b) { return b.x > 2000; }).line == 1); // or the next if it is blocked
+
+    // The way there, as somebody walks it
+    stand({line({{0, 0, 0}, {1000, 0, 0}, {1000, 1000, 0}})});
+    CoverTravel travel;
+    Vector feet = view.feet, place;
+    CoverSpot at;
+    CHECK(!travel.Update(lines, feet, 0.1f, place, at) && !travel.IsOn());
+    travel.Begin(lines, {}, feet, 1000);
+    CHECK(!travel.IsOn());
+    travel.Begin(lines, corner(), feet, 1000);
+    bool wasOut = false;
+    for (int i = 0; i < 100 && travel.Update(lines, feet, 0.05f, place, at) && travel.IsOn(); i++) {
+        const float x = place.x - feet.x, y = place.y - feet.y, part = std::min(1.f, 50 / std::hypot(x, y));
+        feet.x += x * part, feet.y += y * part;
+        wasOut |= feet.x > 1100 && feet.y < -100;
+    }
+    CHECK(wasOut && at.line == 0 && at.segment == 1 && near(feet, 1126.422f, 126.422f, 0));
+    CoverStay stay;
+    CHECK(stay.Enter(lines, at, feet, tuning) && stay.Update(lines, feet, 0.1f, tuning, place) && stay.HasArrived() && near(place, feet.x, feet.y, 0));
+    // Gives up if it cannot get there, or if the line is gone
+    travel.Begin(lines, corner(), view.feet, 1000);
+    int frames = 0;
+    for (at = {}; travel.Update(lines, view.feet, 0.1f, place, at); ) frames++;
+    CHECK(frames > 5 && frames < 20 && !at && !travel.IsOn());
+    travel.Begin(lines, corner(), view.feet, 1000);
+    lines.clear();
+    CHECK(!travel.Update(lines, view.feet, 0.1f, place, at) && !travel.IsOn());
+}
+
 void coverChecks() {
+    moves();
     runs();
     stays();
     points();

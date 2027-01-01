@@ -1936,8 +1936,14 @@ int spinnyCube(HWND window,
 			input.able = startupUnit && !mainMenuActive && camera.walker.grounded && !CINEMATIC_GetView() && !GAME_IsPlayerLocked() && !(deadSeconds > 0.f);
 			input.pressed = mouseLook && inputSystem.IsKeyPressed(cdc::Input_Cover);
 			input.held = mouseLook && inputSystem.IsKeyDown(cdc::Input_Cover);
+			input.movePressed = jump;
+			input.moveHeld = inputSystem.IsKeyDown(cdc::Input_Jump);
+			input.wish = {sinf(turn) * forward - cosf(turn) * sideways, -cosf(turn) * forward - sinf(turn) * sideways, 0.f, 0.f};
 			input.holdToStay = settings.value("HoldToStayInCover") != 0;
+			const bool usesJump = camera.cover.UsesMoveKey();
 			camera.cover.Update(input, frameSeconds);
+			if (usesJump || camera.cover.UsesMoveKey())
+				jump = false; // one key for both, as in retail
 		}
 		if (camera.walks) {
 			camera.walk(forward, sideways, sprint, jump, gamePaused?0.f:frameSeconds);
@@ -2121,8 +2127,8 @@ int spinnyCube(HWND window,
                 if(inputSystem.IsKeyPressed(cdc::Input_Action))UBEROBJECT_Use(target);
             }
 #if ENABLE_IMGUI
-            else if(camera.walks&&camera.cover.CanEnter()&&settings.value("ShowPrompts")&&mouseLook&&!typing&&!gamePaused&&!mainMenuActive&&!usesKeypad&&!GAME_IsHudHidden()&&!GAME_GetFade()&&showsHud(HudPart::UsePrompt)){
-                const auto code=mouseKeyboard->keybinds.keybinds[cdc::Keyboard_Cover].keycode[0];
+            else if(camera.walks&&(camera.cover.CanEnter()||camera.cover.CanRoundCorner()||camera.cover.CanSwap())&&settings.value("ShowPrompts")&&mouseLook&&!typing&&!gamePaused&&!mainMenuActive&&!usesKeypad&&!GAME_IsHudHidden()&&!GAME_GetFade()&&showsHud(HudPart::UsePrompt)){
+                const auto code=mouseKeyboard->keybinds.keybinds[camera.cover.CanEnter()?cdc::Keyboard_Cover:cdc::Keyboard_Jump].keycode[0];
                 char name[80]{};
 #ifdef _WIN32
                 if(code==VK_RBUTTON)std::snprintf(name,sizeof(name),"RMB"); // mouse buttons have no name in Windows
@@ -2132,8 +2138,9 @@ int spinnyCube(HWND window,
 #else
                 if(code)std::snprintf(name,sizeof(name),"%s",SDL_GetScancodeName(SDL_Scancode(code)));
 #endif
-                const char* text=localstr_get(13346); // Take Cover
-                const std::string hint=(name[0]?"["+std::string(name)+"] ":"")+(text&&*text?text:"Take Cover");
+                const bool corner=camera.cover.CanRoundCorner(),swap=camera.cover.CanSwap();
+                const char* text=camera.cover.CanEnter()?localstr_get(13346):corner&&swap?localstr_get(13741):localstr_get(corner?13742:13743);
+                const std::string hint=(name[0]?"["+std::string(name)+"] ":"")+(text&&*text?text:camera.cover.CanEnter()?"Take Cover":corner?"Round Corner":"Swap Cover");
                 const ImVec2 size=ImGui::CalcTextSize(hint.c_str());auto* list=ImGui::GetForegroundDrawList();
                 const ImVec2 point{(viewport.Width-size.x)/2,viewport.Height*.60f};
                 list->AddRectFilled({point.x-10,point.y-6},{point.x+size.x+10,point.y+size.y+6},IM_COL32(0,0,0,210),4);

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <vector>
 #include "cdcMath/Math.h"
 #include "game/dtp/markup.h"
@@ -20,6 +21,9 @@ struct CoverTuning {
 	float middle = 126.422f; // 6C8, as wide is the part in the middle where the view chooses the end
 	float wall = 126.422f; // 85C, distance to keep from the line
 	float end = 126.422f; // 860, and from its ends
+	float lean = 79.014f; // 758, one is at an end up to this far before the place where it stops
+	float narrow = 347.661f; // 6FC, round a corner one goes to the far end of less than that
+	float swapReach = 1896.33f, swapAngle = 20.f, swapTurn = 20.f; // 840, 848 and 84C, 844 (degrees)
 	float still = 3.16056f; // 864, half of it is too little to move
 };
 
@@ -62,6 +66,43 @@ struct CoverRun {
 CoverRun COVER_Run(const std::vector<CoverLine>& lines, int32_t line, int32_t segment, cdc::VectorArg point, const CoverTuning& tuning);
 
 // Somebody who is in cover, or on the way there
+struct CoverMove { // to another cover
+	int32_t line = -1, segment = -1;
+	float score = 0.f;
+	bool gentle = false; // pushing sideways is enough to go round this corner. 0x692460
+	uint32_t numPlaces = 0;
+	cdc::Vector places[3]; // for the feet, on the way and where it ends
+	explicit operator bool() const { return line >= 0; }
+};
+using CoverIsFree = std::function<bool(cdc::VectorArg from, cdc::VectorArg to)>;
+
+// At the end of a run to which somebody turned. 0x696520 and 0x6965E0
+bool COVER_IsAtEnd(const CoverRun& run, cdc::VectorArg feet, bool right, const CoverTuning& tuning);
+
+// Round the corner at that end, or onto what stands close to it. 0x694760 with 0x6928D0, and 0x6766E0 for which are close
+CoverMove COVER_Corner(const std::vector<CoverLine>& lines, const CoverRun& run, const CoverView& view, bool right,
+	const CoverTuning& tuning, const CoverIsFree& isFree);
+
+// Across a gap to cover that goes on in the same direction. 0x694380
+CoverMove COVER_Swap(const std::vector<CoverLine>& lines, const CoverRun& run, const CoverView& view, bool right,
+	const CoverTuning& tuning, const CoverIsFree& isFree);
+
+// Somebody on the way to another cover
+class CoverTravel {
+public:
+	void Begin(const std::vector<CoverLine>& lines, const CoverMove& to, cdc::VectorArg feet, float speed); // units per second
+	void Stop() { on = false; }
+	bool IsOn() const { return on; }
+	// Where to go next, and whether that is it. Stops, and returns false, if the line is gone or it takes too long
+	bool Update(const std::vector<CoverLine>& lines, cdc::VectorArg feet, float seconds, cdc::Vector& place, CoverSpot& arrived);
+
+private:
+	bool on = false;
+	uint32_t line = 0, next = 0; // the id of the line
+	float left = 0.f; // seconds until it gives up
+	CoverMove move;
+};
+
 class CoverStay {
 public:
 	// False if it is too narrow there
