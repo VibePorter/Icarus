@@ -37,6 +37,9 @@ struct UberObjectTarget {
 bool UBEROBJECT_FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target);
 void UBEROBJECT_Use(const UberObjectTarget& target);
 
+// A shot or something else that hits the instance of a section. Ignored if it is something else
+void UBEROBJECT_Hurt(uint32_t section, float amount, uint32_t type, bool byPlayer);
+
 // From the screen of a section, which is closed. Triggers are those of UberObjectState::ScreenTrigger
 void UBEROBJECT_LeaveScreen(uint32_t object, uint32_t section, uint32_t trigger);
 // Null if it isn't there, else also the id of the section's instance
@@ -79,6 +82,9 @@ class UberObjectComposite : public ObjState, private UberObjectHost {
 	bool IsHidden(cdc::VectorArg position, cdc::VectorArg direction, float distance);
 	float AnimationLength(uint32_t section, uint32_t animation) override;
 	int32_t RandomPercent() override;
+	uint32_t HiddenGroups(uint32_t section) override;
+	void SetHiddenGroups(uint32_t section, uint32_t groups) override;
+	bool IsProtected() override;
 	void Report(Missing what, uint32_t kind) override;
 public:
 	UberObjectComposite(Instance *instance, bool deferSectionInit);
@@ -89,6 +95,7 @@ public:
 	std::vector<std::vector<SectionMotion>> const& GetMotions() { return motions; }
 	void RestoreMotions(std::vector<std::vector<SectionMotion>> const& saved); // of the same object
 	void Process(float seconds);
+	bool Hurt(uint32_t sectionId, float amount, uint32_t type, bool byPlayer); // false if that is not one of its sections
 	bool FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target); // if it is closer
 	void Use(uint32_t section, int32_t transition);
 	void CreateSections(Instance *instance);

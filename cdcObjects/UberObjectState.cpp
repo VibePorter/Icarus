@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstring>
 #include "UberObjectState.h"
 
@@ -13,7 +14,7 @@ enum TriggerKind : uint32_t {
 enum ActionKind : uint32_t {
 	RemoveThisSection = 5, SendEvent = 0xC, BroadcastSignal = 0x10, SetSectionFlag = 0x22,
 	// of the DX3 object
-	ActOutput = 0x37, CheckItem = 0x38
+	BreakSections = 0x2C, ActOutput = 0x37, CheckItem = 0x38, SetInvulnerable = 0x4B
 };
 
 constexpr uint8_t maxDepth = 10;
@@ -26,8 +27,10 @@ uint32_t bitOf(uint32_t bit) { return 1u << (bit & 31); }
 UberObjectState::UberObjectState(const Prop& prop, UberObjectHost& host) :
 	prop(prop), host(host), sections(prop.numSections)
 {
+	health = prop.GetBreaking().health;
 	for (uint32_t s = 0; s < prop.numSections; s++) {
 		auto& info = prop.sectionList[s];
+		sections[s].health = info.health;
 		for (uint32_t i = 0; i < info.numFlags; i++)
 			if (info.flags[i])
 				sections[s].flags |= bitOf(i);
@@ -125,6 +128,12 @@ void UberObjectState::Process(float seconds) { // 0x4F3510
 		auto& section = sections[s];
 		if (!section.present)
 			continue;
+		if (section.removal >= 0.f && (section.removal -= seconds) <= 0.f) {
+			Prop::Action remove {};
+			remove.kind = RemoveThisSection;
+			Act(s, remove);
+			continue;
+		}
 		if (!section.started)
 			Start(s);
 		if (section.transition >= 0) {
@@ -153,6 +162,8 @@ void UberObjectState::Start(uint32_t s) {
 void UberObjectState::EnterState(uint32_t s, int32_t state) {
 	auto& section = sections[s];
 	auto& info = prop.sectionList[s];
+	if (section.broken)
+		return;
 	if (!section.ready) {
 		section.queuedState = state;
 		section.queuedTransition = -1;
@@ -392,6 +403,11 @@ void UberObjectState::Act(uint32_t s, const Prop::Action& action) {
 		return;
 	case ActOutput:
 		return host.SendOutput(action.args[0]);
+	case BreakSections:
+		return Break(StageOf(action));
+	case SetInvulnerable:
+		isInvulnerable = uint8_t(action.args[0]) != 0;
+		return;
 	case CheckItem: // whether the player has it
 		sections[s].itemKnown = false;
 		break;
@@ -437,12 +453,180 @@ void UberObjectState::React(uint32_t kind, int32_t section, int32_t subject, uin
 	}
 }
 
+// Steps point to a stage of the object. Converted ones have its number instead, see UberObjectConvert.cpp
+const Prop::BreakStage *UberObjectState::StageOf(const Prop::Action& action) const {
+#ifdef ICARUS_NATIVE_RESOURCES
+	const auto& all = prop.GetBreaking();
+	return action.args[0] && action.args[0] <= all.numStages ? &all.stages[action.args[0] - 1] : nullptr;
+#else
+	return reinterpret_cast<const Prop::BreakStage*>(uintptr_t(action.args[0]));
+#endif
+}
+
+bool UberObjectState::CanBeHurt() const {
+	return !isInvulnerable && ((prop.GetBreaking().flags & 1) ||
+		std::any_of(prop.sectionList, prop.sectionList + prop.numSections, [](auto& section) { return section.healthFlags & 1; }));
+}
+
+bool UberObjectState::Fits(const Prop::BreakStage& stage, const Damage& damage, float before, float now, uint32_t hiddenGroups) {
+	using Stage = Prop::BreakStage;
+	const bool passes = stage.limit >= now && stage.limit < before;
+	switch (stage.kind) {
+	case Stage::HealthBelow:
+		if (!passes)
+			return false;
+		break;
+	case Stage::DamageAbove:
+		if (!(damage.amount >= stage.limit))
+			return false;
+		break;
+	case Stage::DamageType:
+		if (damage.type != stage.type)
+			return false;
+		break;
+	case Stage::HealthBelowByType:
+		if (!passes || (damage.type == stage.damageType) == bool(stage.isOtherType))
+			return false;
+		break;
+	default:
+		return false;
+	}
+	if (stage.needsPart && damage.type != 4 && damage.type != 0xA && damage.type != 0xE &&
+		std::none_of(stage.parts, stage.parts + stage.numParts, [&](uint8_t part) { return damage.parts & bitOf(part); }))
+		return false;
+	return !stage.needsGroup || !stage.numGroups ||
+		std::any_of(stage.groups, stage.groups + stage.numGroups, [&](uint8_t group) { return !(hiddenGroups & bitOf(group - 1u)); });
+}
+
+void UberObjectState::Hurt(uint32_t s, const Damage& damage) {
+	enum : uint32_t { OnlySection = 0xC, HurtByPlayer = 0x32, HurtByOther = 0x33 };
+	if (!HasSection(int32_t(s)) || host.IsProtected())
+		return;
+	const auto& whole = prop.GetBreaking();
+	if (damage.type != OnlySection && (whole.flags & 1) && !isInvulnerable && health > 0.f) { // 0x70D660
+		const float before = health;
+		switch (damage.type) {
+		case 7: case 0x10: case 0x11: case 0x17: case 0x19: // but stages can still ask for these types
+			break;
+		default:
+			health = std::max(health - damage.amount, 0.f);
+		}
+		for (uint32_t i = 0; i < sections.size(); i++)
+			SendTrigger(i, damage.byPlayer ? HurtByPlayer : HurtByOther);
+		for (uint32_t i = 0; i < whole.numStages && damage.amount > 0.f; i++)
+			if (Fits(whole.stages[i], damage, before, health, 0))
+				Break(&whole.stages[i]);
+	}
+	auto& section = sections[s];
+	auto& info = prop.sectionList[s];
+	if (!section.present || !(info.healthFlags & 1) || isInvulnerable || !(section.health > 0.f))
+		return;
+	const float before = section.health;
+	section.health = std::max(before - damage.amount, 0.f);
+	if (!(damage.amount > 0.f) || section.broken)
+		return;
+	const float now = section.health;
+	for (uint32_t i = 0; i < info.numBreakStages; i++)
+		if (info.breakStages[i] && Fits(*info.breakStages[i], damage, before, now, host.HiddenGroups(s)))
+			Break(s, *info.breakStages[i]);
+}
+
+void UberObjectState::Break(const Prop::BreakStage *stage) {
+	for (uint32_t s = 0; stage && s < sections.size(); s++) {
+		auto& info = prop.sectionList[s];
+		if (sections[s].present && !sections[s].broken &&
+			std::find(info.breakStages, info.breakStages + info.numBreakStages, stage) != info.breakStages + info.numBreakStages)
+			Break(s, *stage);
+	}
+}
+
+void UberObjectState::Break(uint32_t s, const Prop::BreakStage& stage) { // 0x70BBB0
+	const uint32_t number = uint32_t(&stage - prop.GetBreaking().stages);
+	const bool isFirst = std::find(ranStages.begin(), ranStages.end(), number) == ranStages.end();
+	if (isFirst)
+		ranStages.push_back(number);
+	auto& section = sections[s];
+	// Retail forgets the state after the effects. They cannot give it another one here, which would be lost
+	if (!stage.keeps) {
+		section.broken = true;
+		section.state = section.transition = section.queuedState = section.queuedTransition = -1;
+		section.due = false;
+	}
+	for (uint32_t i = 0; i < stage.numEffects; i++) {
+		auto& effect = stage.effects[i];
+		if (std::all_of(effect.queries, effect.queries + effect.numQueries, [&](auto *query) { return !query || Holds(query); }))
+			Run(s, effect, isFirst);
+	}
+}
+
+void UberObjectState::Run(uint32_t s, const Prop::BreakEffect& effect, bool isFirst) {
+	using Effect = Prop::BreakEffect;
+	const auto real = [&](uint32_t i) { float value; std::memcpy(&value, &effect.args[i], 4); return value; };
+	auto& section = sections[s];
+	switch (effect.kind) {
+	case Effect::FadeOut: // TODO: it goes at once at the end, retail makes it transparent
+		if (const float after = std::max(real(0) + real(1), 0.f); uint8_t(effect.args[2]))
+			section.removal = section.removal >= 0.f ? std::min(section.removal, after) : after;
+		return;
+	case Effect::RemoveAfter:
+		section.removal = std::max(real(0), 0.f);
+		return;
+	case Effect::StartEffect:
+		return host.Report(UberObjectHost::Missing::BreakEffect, effect.kind);
+	}
+	if (!isFirst)
+		return;
+	const uint32_t other = effect.args[0];
+	const auto act = [&](uint32_t kind) {
+		if (!HasSection(int32_t(other)) || uint8_t(effect.args[1]) == 0xFF)
+			return;
+		Prop::Action action {};
+		action.kind = kind;
+		action.args[0] = uint8_t(effect.args[1]);
+		Act(other, action);
+	};
+	switch (effect.kind) {
+	case Effect::PlayAnimation:
+		if (HasSection(int32_t(other)))
+			host.PlayAnimation(other, effect.args[1] >> 16);
+		return;
+	case Effect::EnterState:
+		if (HasSection(int32_t(other))) {
+			Start(other);
+			EnterState(other, int32_t(effect.args[1]));
+		}
+		return;
+	case Effect::SendEvent:
+		return Event(effect.args[0]);
+	case Effect::SetModel:
+		return act(1);
+	case Effect::SetPassable:
+		return act(0x52);
+	case Effect::ShowGroup:
+		return host.SetHiddenGroups(s, host.HiddenGroups(s) & ~bitOf(effect.args[0] - 1));
+	case Effect::HideGroup:
+		return host.SetHiddenGroups(s, host.HiddenGroups(s) | bitOf(effect.args[0] - 1));
+	default: // also pieces, which need physics
+		host.Report(UberObjectHost::Missing::BreakEffect, effect.kind);
+	}
+}
+
+UberObjectState::Saved UberObjectState::Save() const {
+	Saved to {sections, reacted, sentStartEvents, health, isInvulnerable, ranStages};
+	for (uint32_t s = 0; s < sections.size(); s++)
+		to.sections[s].hiddenGroups = sections[s].present ? host.HiddenGroups(s) : 0;
+	return to;
+}
+
 void UberObjectState::Restore(const Saved& saved) {
 	if (saved.sections.size() != sections.size())
 		return;
 	const auto shows = [](const Prop::Action& action) { return (action.kind >= 1 && action.kind <= 3) || action.kind == 0x21 || action.kind == 0x3D; };
 	reacted = saved.reacted;
 	sentStartEvents = saved.sentStartEvents;
+	health = saved.health;
+	isInvulnerable = saved.isInvulnerable;
+	ranStages = saved.ranStages;
 	for (uint32_t s = 0; s < sections.size(); s++) {
 		auto& section = sections[s];
 		auto& from = saved.sections[s];
@@ -454,6 +638,8 @@ void UberObjectState::Restore(const Saved& saved) {
 		const bool present = section.present && from.present;
 		section = from;
 		section.present = present;
+		if (present)
+			host.SetHiddenGroups(s, section.hiddenGroups);
 		if (!present || !section.started)
 			continue;
 		if (section.played != 0xFFFF)

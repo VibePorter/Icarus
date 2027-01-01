@@ -60,15 +60,9 @@ static void testSetting(void *self, int32_t, DataValue*, void *result) {
 	*static_cast<uint8_t*>(result) = extra && extra->HasLinks() && extra->byte58;
 }
 
-// Neither the object nor one of its sections has a flag from its data. Its meaning is not known. 0x78B9C0
-// TODO: retail says yes at once if something has set 7C of the object
-static void hasNoFlag(void *self, int32_t, DataValue*, void *result) {
+static void cannotBeHurt(void *self, int32_t, DataValue*, void *result) {
 	const auto state = stateOf(static_cast<NsInstance*>(static_cast<ScriptObject*>(self)));
-	const dtp::UberObjectProp *prop = state ? &state->GetProp() : nullptr;
-	bool found = prop && (prop->Flags() & 1);
-	for (uint32_t i = 0; prop && !found && i < prop->numSections; i++)
-		found = prop->sectionList[i].pad50[8] & 1;
-	*static_cast<uint8_t*>(result) = !found;
+	*static_cast<uint8_t*>(result) = !state || !state->CanBeHurt();
 }
 
 namespace {
@@ -83,7 +77,7 @@ public:
 		InitFunction(2, sectionAnchor);
 		InitFunction(7, skipped<"adding a target of an uber object">);
 		InitFunction(8, skipped<"removing a target of an uber object">);
-		InitFunction(9, hasNoFlag);
+		InitFunction(9, cannotBeHurt);
 		InitFunction(14, skipped<"a number of a section of an uber object">); // 0x78BB90, at 2D0 of the section
 		InitFunction(15, testSetting);
 		return true;

@@ -11,6 +11,19 @@ using Block = SectionBlock;
 class Converter {
 	const SectionRecord& record;
 	std::vector<std::shared_ptr<void>>& arrays;
+	uintptr_t stagesAt = 0; // the break stages of the object, others point into them
+	const Prop::Breaking *breaking = nullptr;
+
+	static constexpr uint32_t stageBytes = 0x34;
+
+	// The number of a stage of the object, or none
+	bool stageIndex(uintptr_t address, uint32_t& index) const {
+		const uintptr_t offset = address - stagesAt;
+		if (!breaking || !address || address < stagesAt || offset % stageBytes || offset / stageBytes >= breaking->numStages)
+			return false;
+		index = uint32_t(offset / stageBytes);
+		return true;
+	}
 
 	template<class T> T *allocate(uint32_t count) {
 		std::shared_ptr<T> array(new T[count](), std::default_delete<T[]>());
@@ -85,6 +98,8 @@ class Converter {
 	// Some steps point to their value. That has no place for a native pointer, so it holds the value
 	void action(const Block& block, uint32_t at, Prop::Action& out) {
 		Block value;
+		if (uint32_t stage; out.kind == 0x2C && stageIndex(block.address(at + 4), stage))
+			out.args[0] = stage + 1; // see UberObjectState::StageOf
 		if (out.kind == 9 && block.address(at + 4) && value.find(record, block.address(at + 4), 1, 4))
 			out.args[0] = value.word(0);
 	}
@@ -134,13 +149,30 @@ class Converter {
 		return !block.address(8) ? !block.slot(8) && !block.raw(8) : words(block, 8, 1, out.description);
 	}
 
+	bool bytes(const Block& block, uint32_t offset, uint32_t count, uint8_t *&out) {
+		return array(block, offset, count, 1, out, [](const Block& entry, uint8_t& value) { value = uint8_t(*entry.start); return true; });
+	}
+
+	bool breakStage(const Block& block, Prop::BreakStage& out) {
+		COPY_WORDS(Prop::BreakStage, kind, numEffects, 0, 0x14);
+		COPY_WORDS(Prop::BreakStage, keeps, numParts, 0x18, 0x20);
+		COPY_WORDS(Prop::BreakStage, needsGroup, numGroups, 0x24, 0x2C);
+		out.dword30 = block.word(0x30);
+		return bytes(block, 0x20, out.numParts, out.parts) && bytes(block, 0x2C, out.numGroups, out.groups) &&
+			array(block, 0x14, out.numEffects, 0x18, out.effects, [&](const Block& entry, Prop::BreakEffect& effect) {
+				copyWords(entry, 0, 0x14, reinterpret_cast<char*>(&effect));
+				return queries(entry, 0x14, effect.numQueries, effect.queries);
+			});
+	}
+
 	bool section(const Block& block, Prop::SectionProp& out) {
 		COPY_WORDS(Prop::SectionProp, dword0, numStates, 0, 0x10);
 		out.numTransitions = block.raw(0x14);
 		COPY_WORDS(Prop::SectionProp, initialState, numFlags, 0x1C, 0x24);
 		COPY_WORDS(Prop::SectionProp, modelIndex, pad29, 0x28, 0x48);
 		out.numScreens = block.raw(0x4C);
-		COPY_WORDS(Prop::SectionProp, pad50, pad50, 0x50, 0xB4);
+		out.numBreakStages = block.raw(0x50);
+		COPY_WORDS(Prop::SectionProp, healthFlags, pad60, 0x58, 0xB4);
 		out.numMotions = block.raw(0xB4);
 		COPY_WORDS(Prop::SectionProp, padBC, lookAtMarker, 0xBC, 0x120);
 		COPY_WORDS(Prop::SectionProp, pad148, pad148, 0x148, 0x2F0);
@@ -152,6 +184,12 @@ class Converter {
 				[](const Block& entry, uint8_t& flag) { flag = uint8_t(*entry.start); return true; }) &&
 			array(block, 0x48, out.numScreens, 0xC, out.screens,
 				[&](const Block& entry, Prop::Screen& s) { return screen(entry, s); }) &&
+			array(block, 0x54, out.numBreakStages, 4, out.breakStages, [&](const Block& entry, Prop::BreakStage *&stage) {
+				uint32_t index = 0;
+				const bool found = stageIndex(entry.address(0), index);
+				stage = found ? &breaking->stages[index] : nullptr;
+				return found || (!entry.slot(0) && !entry.raw(0));
+			}) &&
 			words(block, 0xB8, out.numMotions, out.motions);
 	}
 
@@ -187,6 +225,19 @@ public:
 				[&](const Block& entry, Prop::Query& q) { return query(entry, q); });
 	}
 
+	// Before the rest, which refers to it
+	bool objectBreaking(const Block& block, Prop::Breaking& out) {
+		out.numStages = block.raw(0xB4);
+		out.flags = block.raw(0xBC);
+		const uint32_t health = block.raw(0xC0);
+		std::memcpy(&out.health, &health, 4);
+		if (!array(block, 0xB8, out.numStages, stageBytes, out.stages, [&](const Block& entry, Prop::BreakStage& stage) { return breakStage(entry, stage); }))
+			return false;
+		stagesAt = block.address(0xB8);
+		breaking = &out;
+		return true;
+	}
+
 	bool objectUse(const Block& block, Prop& out) {
 		COPY_WORDS(Prop, pad38, pad38, 0x38, 0x84);
 		return use(block, 0x84, out.use);
@@ -198,10 +249,11 @@ public:
 bool convertUberObject(const SectionRecord& record, uintptr_t address, NativeUberObject& native) {
 	Block block, whole, longer;
 	Converter converter(record, native);
-	return block.find(record, address, 1, 0x38) && converter.object(block, native.prop) &&
+	return block.find(record, address, 1, 0x38) &&
 #ifdef ICARUS_NATIVE_RESOURCES // others have no place for it
-		(!longer.find(record, address, 1, 0xC0) || (native.prop.flags = longer.raw(0xBC), true)) &&
+		(!longer.find(record, address, 1, 0xC4) || converter.objectBreaking(longer, native.prop.breaking)) &&
 #endif
+		converter.object(block, native.prop) &&
 		(!whole.find(record, address, 1, 0xAC) || converter.objectUse(whole, native.prop));
 }
 

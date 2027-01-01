@@ -166,6 +166,8 @@ static bool convertBase(
 	out.randomSets = animGraphs.randomSets(record, pointer(0xD8), out.dwordD4);
 	out.animDelays = animGraphs.delays(record, pointer(0xBC));
 	out.animIdle = animGraphs.idle(record, pointer(0xBC));
+	if (const auto factors = record.locate(pointer(0x2C)); factors && factors->remaining >= 27 * 4 && pointer(0x2C) % 4 == 0)
+		out.resistances = reinterpret_cast<const float*>(pointer(0x2C));
 	out.pAnimGraph = graphs.empty() ? nullptr : graphs.data();
 	out.pHostedAnimGraphs = hostedGraphs.empty() ? nullptr : hostedGraphs.data();
 

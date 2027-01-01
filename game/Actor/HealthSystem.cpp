@@ -19,8 +19,8 @@ float orOne(float divisor) { return divisor > 0.f ? divisor : 1.f; }
 
 }
 
-float HealthData::Resistance(uint32_t type) const {
-	if (type > 0x1C || type == 0xF || type == 0x1B)
+float HealthData::Resistance(const float *resistances, uint32_t type) {
+	if (!resistances || type > 0x1C || type == 0xF || type == 0x1B)
 		return 1.f;
 	if (type == 0x12)
 		return resistances[26];

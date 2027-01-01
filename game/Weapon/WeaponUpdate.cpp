@@ -24,6 +24,7 @@
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Object.h"
 #include "game/AI/EnemyUpdate.h"
+#include "cdcObjects/UberObject.h"
 #include "game/Actor/HealthUpdate.h"
 #include "game/DX3Player.h"
 #include "game/dtp/camerashake.h"
@@ -167,6 +168,8 @@ void shoot(const dtp::WeaponSettings& settings, const Weapon& weapon, const Weap
 		WEAPON_ShowHit(settings, hit, at, health);
 		if (!health) {
 			fprintf(stderr, "Weapon: shot hits %s %x after %.1f m, surface %d\n", target ? "object" : "the level", hit.instance, metres, int(surface));
+			if (target)
+				UBEROBJECT_Hurt(hit.instance, settings.damage, settings.damageType, true);
 			continue;
 		}
 		const float factor = globalDatabase && target->object->character ?

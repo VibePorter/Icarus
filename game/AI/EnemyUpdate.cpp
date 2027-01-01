@@ -22,6 +22,7 @@
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceManager.h"
 #include "cdcWorld/Object.h"
+#include "cdcObjects/UberObject.h"
 #include "game/Actor/HealthUpdate.h"
 #include "game/Actor/MovementUpdate.h"
 #include "game/Actor/PathFollower.h"
@@ -216,6 +217,8 @@ void shoot(const Instance& person, Instance& player, const dtp::WeaponSettings& 
 		} else if (isStopped) { // other people are not hurt
 			const Instance *other = hit.instance ? Instance::Find(hit.instance) : nullptr;
 			WEAPON_ShowHit(settings, hit, from + (end + -from) * hit.fraction, other && other->objectFamilyId == 0x53);
+			if (other)
+				UBEROBJECT_Hurt(hit.instance, settings.damage, settings.damageType, false);
 		}
 	}
 }

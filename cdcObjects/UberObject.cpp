@@ -23,6 +23,7 @@
 #include "cdcWorld/InstncG2.h"
 #include "cdc/dtp/objectbasedata.h"
 #include "game/AI/EnemyUpdate.h"
+#include "game/Actor/HealthSystem.h"
 #include "game/Actor/MovementUpdate.h"
 #include "game/DX3Player.h"
 #include "game/SequencerUpdate.h"
@@ -722,9 +723,40 @@ int32_t UberObjectComposite::RandomPercent() {
 	return int32_t(random() % 100);
 }
 
+uint32_t UberObjectComposite::HiddenGroups(uint32_t index) {
+	Instance *section = GetSection(index);
+	return section ? section->GetMeshComponent().hiddenGroups : 0;
+}
+
+void UberObjectComposite::SetHiddenGroups(uint32_t index, uint32_t groups) {
+	if (Instance *section = GetSection(index))
+		section->GetMeshComponent().hiddenGroups = groups;
+}
+
+bool UberObjectComposite::IsProtected() {
+	auto *extra = static_cast<const dtp::IntroDataUberObject*>(instance->introData);
+	return extra && extra->HasLinks() && extra->cannotBeDamaged;
+}
+
+bool UberObjectComposite::Hurt(uint32_t sectionId, float amount, uint32_t type, bool byPlayer) {
+	const auto found = std::find(sectionList, sectionList + numSections, int32_t(sectionId));
+	if (found == sectionList + numSections)
+		return false;
+	const auto keep = state; // scripts can delete the object
+	const float factor = HealthData::Resistance(instance->object->dtpData->resistances, type);
+	keep->Hurt(uint32_t(found - sectionList), {amount * factor, type, 0, byPlayer});
+	return true;
+}
+
+void UBEROBJECT_Hurt(uint32_t section, float amount, uint32_t type, bool byPlayer) {
+	for (size_t i=0; i<composites.size(); i++)
+		if (composites[i]->Hurt(section, amount, type, byPlayer))
+			return;
+}
+
 void UberObjectComposite::Report(Missing what, uint32_t kind) {
 	static std::set<std::pair<Missing, uint32_t>> known;
-	const char *names[] = {"trigger", "command", "action"};
+	const char *names[] = {"trigger", "command", "action", "effect of breaking"};
 	if (known.insert({what, kind}).second)
 		fprintf(stderr, "Uber object %x: %s %x is not implemented and skipped, also in other objects\n",
 			instance->introUniqueID, names[int(what)], kind);

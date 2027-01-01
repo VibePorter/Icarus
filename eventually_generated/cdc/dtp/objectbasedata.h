@@ -50,7 +50,11 @@ struct ObjectBaseData {
 	uint8_t byte26;
 	uint8_t f27;
 	float fl28;
-	uint8_t f2C[4];
+#ifdef ICARUS_NATIVE_RESOURCES
+	uint8_t f2C[4]; // see resistances
+#else
+	const float *resistances; // 2C, factors for damage, see HealthData::Resistance
+#endif
 	uint16_t word30;
 	uint8_t f32[6];
 	uint32_t numAnims; // 38
@@ -125,6 +129,7 @@ struct ObjectBaseData {
 	const dtp::AnimRandomSet *randomSets; // at +0xD8, dwordD4 of them. Null without
 	const dtp::AnimDelays *animDelays; // converted from TuneDataPtr, null without
 	const dtp::AnimIdle *animIdle; // like this
+	const float *resistances; // at +0x2C, factors for damage, see HealthData::Resistance. Null without
 #endif
 };
 

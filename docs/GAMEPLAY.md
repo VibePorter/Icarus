@@ -2,6 +2,20 @@
 
 Timed updates, actor sensors, trigger volumes, using objects, and the states of uber objects. The newest section is first. Test counts are those of the day a section was written.
 
+## Breaking objects
+
+Doors, glass, crates and other uber objects take damage and break (2027-01-02, read in retail, not compared and not seen in the game). `cdcObjects/UberObjectState.cpp` has the rules.
+
+* Shots of the player and of enemies reach the section they hit. The resistances of the object (ObjectBaseData + 0x2C) scale the damage first.
+* The object (UberObjectProp + 0xB4) and each section (SectionProp + 0x50) have health and a list of stages. A stage can play an animation, enter a state, send an event, change the model, hide or show parts, let people through, or remove the section at once or later.
+* Step 0x4B hurts the object and step 0x2C breaks it with a given stage. The level can make an object unbreakable (IntroDataUberObject + 0xC4), and uberobjectbase 9 tells scripts that it cannot be hurt.
+* Damage to a whole object sends trigger 0x32 if the player did it, otherwise 0x33.
+* Checkpoints keep health, what is broken and what is hidden.
+
+Missing: the pieces that fly off need physics, and effects that start or end with a stage need the effects system; both are reported. A section that should fade out just disappears at the end. Hits by hand (trigger 0x31), damage that depends on the body part, and the noise and messages of breaking are missing. Nothing explodes yet.
+
+Checks: `uber_objects` covers the rules, the data and malformed stages, `intro_layout` the two fields of the level.
+
 ## Sounds of objects
 
 Three steps of uber objects start and end sounds (2027-01-01, read in retail). `cdcSound/SoundComponent.cpp` keeps them for each section.

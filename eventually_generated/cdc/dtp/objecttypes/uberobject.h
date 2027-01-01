@@ -99,6 +99,53 @@ struct UberObjectProp {
 		float speed; // 10
 		float acceleration; // 14
 	};
+	// What happens when the object or a section loses health or is hit by something. 0x70BBB0
+	struct BreakEffect {
+		enum Kind : uint32_t {
+			PlayAnimation = 1, // section, animation in the upper half
+			FadeOut = 2, // seconds before, seconds, whether the section is removed then
+			RemoveAfter = 3, // seconds
+			EnterState = 4, // section, state
+			SendEvent = 5,
+			SpawnPiece = 6, // seconds before, description of an object
+			EndEffects = 7,
+			SetModel = 8, // section, model
+			SetPassable = 9, // section, as step 0x52
+			ShowGroup = 10, HideGroup = 11, // number from 1
+			StartEffect = 12
+		};
+		uint32_t kind; // 0
+		uint32_t args[3]; // 4, zero in converted objects if it's a pointer
+		uint32_t numQueries; // 10, all have to hold
+		Query **queries; // 14
+	};
+	struct BreakStage {
+		enum Kind : uint32_t { Never = 0, HealthBelow = 1, DamageAbove = 2, DamageType = 3, HealthBelowByType = 5 };
+		uint32_t kind; // 0
+		union { // 4
+			float limit;
+			uint32_t type;
+		};
+		uint8_t isOtherType; // 8, for HealthBelowByType: any type but that one
+		uint32_t damageType; // C
+		uint32_t numEffects; // 10
+		BreakEffect *effects; // 14
+		uint8_t keeps; // 18, otherwise the section has no state after this
+		uint8_t byte19;
+		uint8_t needsPart; // 1A
+		uint32_t numParts; // 1C
+		uint8_t *parts; // 20, one of them has to be hit
+		uint8_t needsGroup; // 24
+		uint32_t numGroups; // 28
+		uint8_t *groups; // 2C, one of them must not be hidden yet
+		uint32_t dword30;
+	};
+	struct Breaking { // of the whole object. Those of sections are among them
+		uint32_t numStages; // B4
+		BreakStage *stages; // B8
+		uint32_t flags; // BC, 1 if it has health
+		float health; // C0
+	};
 	struct SectionProp {
 		uint32_t dword0;
 		int16_t animationTrigger; // 4, sent to the animation graph to play something else
@@ -117,7 +164,11 @@ struct UberObjectProp {
 		uint8_t pad29[0x48-0x29];
 		Screen *screens; // 48
 		uint32_t numScreens; // 4C
-		uint8_t pad50[0xB4-0x50];
+		uint32_t numBreakStages; // 50
+		BreakStage **breakStages; // 54
+		uint32_t healthFlags; // 58, 1 if it has health
+		float health; // 5C
+		uint8_t pad60[0xB4-0x60];
 		uint32_t numMotions; // B4
 		Motion *motions; // B8
 		uint8_t padBC[0xE0-0xBC];
@@ -197,10 +248,10 @@ struct UberObjectProp {
 	uint8_t pad38[0x84-0x38]; // of the DX3 object from here, others may be shorter
 	Use use; // 84
 #ifdef ICARUS_NATIVE_RESOURCES
-	uint32_t flags = 0; // BC, retail's records are longer than this. See Flags()
-	uint32_t Flags() const { return flags; }
+	Breaking breaking {}; // B4, retail's records are longer than this. See GetBreaking()
+	const Breaking& GetBreaking() const { return breaking; }
 #else
-	uint32_t Flags() const { return *reinterpret_cast<const uint32_t*>(reinterpret_cast<const char*>(this) + 0xBC); } // only objects of DX3 have it
+	const Breaking& GetBreaking() const { return *reinterpret_cast<const Breaking*>(reinterpret_cast<const char*>(this) + 0xB4); } // only objects of DX3 have it
 #endif
 };
 
@@ -370,7 +421,11 @@ struct IntroDataUberObject {
 	UberObjectMotionChange *motions; // 78
 	uint8_t gap7C[0x88-0x7C];
 	uint32_t *defaultPrograms; // 88
-	uint8_t gap8C[0xD8-0x8C];
+	uint8_t gap8C[0x90-0x8C];
+	int32_t soundRoom; // 90, whose openness step 0x36 changes, or -1. Only in types with links, as the next one
+	uint8_t gap94[0xC4-0x94];
+	uint8_t cannotBeDamaged; // C4
+	uint8_t gapC5[0xD8-0xC5];
 	uint8_t numLinks; // D8
 	uint8_t numLoot; // D9
 	uint8_t gapDA[2];
@@ -390,6 +445,9 @@ static_assert(sizeof(UberObjectProp::Condition) == 0x10 && sizeof(UberObjectProp
 	sizeof(UberObjectProp::ConditionalAction) == 0x44 && sizeof(UberObjectProp::Command) == 0x44 &&
 	sizeof(UberObjectProp::FlagCondition) == 8 && sizeof(UberObjectLink) == 0xC);
 static_assert(sizeof(void*) != 4 || sizeof(UberObjectProp::Reaction) == 0x24);
+static_assert(sizeof(void*) != 4 || (sizeof(UberObjectProp::BreakStage) == 0x34 && sizeof(UberObjectProp::BreakEffect) == 0x18 &&
+	offsetof(UberObjectProp::SectionProp, healthFlags) == 0x58 && offsetof(IntroDataUberObject, soundRoom) == 0x90 &&
+	offsetof(IntroDataUberObject, cannotBeDamaged) == 0xC4 && offsetof(IntroDataUberObject, numLinks) == 0xD8));
 static_assert(sizeof(UberObjectProp::Motion) == 0x18 && sizeof(UberObjectMotionChange) == 0x20);
 static_assert(sizeof(void*) != 4 || (offsetof(UberObjectProp::SectionProp, motions) == 0xB8 &&
 	offsetof(UberObjectProp::SectionProp, attachedTo) == 0xEC &&

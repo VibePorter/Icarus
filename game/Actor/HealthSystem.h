@@ -30,7 +30,8 @@ struct HealthData {
 	std::array<float, numResistances> resistances; // factors, from the base data of the object at 2C
 
 	HealthData() { resistances.fill(1.f); }
-	float Resistance(uint32_t type) const; // 0x6E89D0
+	float Resistance(uint32_t type) const { return Resistance(resistances.data(), type); }
+	static float Resistance(const float *table, uint32_t type); // 0x6E89D0, 1 without a table
 };
 
 // From the global data, for each of the three levels of difficulty

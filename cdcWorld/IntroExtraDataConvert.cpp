@@ -129,6 +129,8 @@ bool uberObject(const SectionRecord& record, uintptr_t address, NativeIntroExtra
 			return true;
 		})) return false;
 		out.links = native.links.empty() ? nullptr : native.links.data();
+		out.soundRoom = int32_t(block.word(0x90));
+		out.cannotBeDamaged = static_cast<uint8_t>(block.start[0xC4]);
 		out.numMotions = static_cast<uint8_t>(block.start[0xDC]);
 		if (!forEach(record, block, 0x78, out.numMotions, 0x20, [&](const Block& entry, uint32_t) {
 			copyWords(entry, 0, 0x20, reinterpret_cast<char*>(&native.motions.emplace_back()));
