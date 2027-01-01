@@ -829,12 +829,14 @@ data, EngineMenu answers them.
 
 * Login (0x7F1710, 0x7F1DC0): the name and the password are the two string indices of the keycode record, + 4 and + 6. The right one sends trigger 0x15, Disconnect or Escape 0x14. The movie has an input text field, which our player lacks, so TypedPassword collects letters and digits and writes them into it. It takes them from the keys and not from characters, so the language of the keyboard doesn't matter.
 * Mailbox: sender, receiver, subject and text of every e-mail, and the sender's picture, which the movie loads as `img://` and the number of the texture. Which e-mails were read is kept until the return to the title.
+* Reactions (0x7E4E90, 0x7D4FD0): 18 installed e-mails name a smartscript that makes an object of a script derived from `smartfunction` and calls its first function. That completes objectives, starts scenarios and sets variables. Like in retail it runs each time the e-mail is opened, as the scripts check the state of the missions themselves. Not tried in the game.
 * The movie player got hitTest with the shape flag, and `goto` with a fraction as the frame.
 
 Missing, each named once on the console: hacking and the lockout after it,
-e-mails with a condition, and what happens after reading an e-mail (the word
-after EMail + 0x14, a variable or script; one of the four in the first level has
-it). Read e-mails are not part of checkpoints. A keycode without a localized
+e-mails with a condition, and e-mails that wait for more than one script step
+(none of the installed ones does). Also missing, without a message: what the
+player learns from an e-mail (a count and a list at EMail + 0x1C, 0x66C190;
+168 installed ones have it). Read e-mails are not part of checkpoints. A keycode without a localized
 text has no name here. The security hub and the shop can't be used, because
 their own screens are missing. SCREEN_AreEnough keeps an object unusable that
 would wait forever for such a screen. Retail has no such check.
@@ -845,6 +847,10 @@ Win32, AddressSanitizer 44/44 and 46/46 (MSVC 19.44, RelWithDebInfo, Rust off).
 A temporary probe ran the three installed movies on x64 outside the engine: a wrong
 password was refused and the right one accepted, and the mailbox showed the four
 e-mails of the first level.
+
+Reactions to e-mails: `dtp_layout` and `game_values` have synthetic cases. CTest
+passed 48/48 on x64 and 50/50 on Win32, AddressSanitizer 44/44 and 46/46 (MSVC
+19.44, RelWithDebInfo, Rust off), and the x64 game builds. The game was not run.
 
 Then the player used one: its movie was in the window and the camera stayed. The
 monitor has a dark material, and each state that opens a movie first gives it

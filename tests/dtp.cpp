@@ -62,6 +62,7 @@ static std::vector<Part> fixture() {
     email.put(0xC, 2);
     email.byId(0x10, 7, 18);
     email.bytes[0x14] = 1;
+    email.put(0x18, 123);
     Part sender{7, 18, std::vector<char>(8)};
     sender.put(4, 116);
     Part television{7, 8, std::vector<char>(20)};
@@ -168,7 +169,7 @@ int main() {
         auto *screen = getDtp<dtp::ScaleformScreen>(15);
         CHECK(screen && screen->movie == 9622 && !std::strcmp(screen->path, "keypad"));
         auto *mail = getDtp<dtp::EMail>(7);
-        CHECK(mail && mail->stridx_subject == 33 && mail->stridx_body == 57 && mail->type == 2 && mail->hasReaction == 1);
+        CHECK(mail && mail->stridx_subject == 33 && mail->stridx_body == 57 && mail->type == 2 && mail->hasReaction == 1 && mail->reaction == 123);
         CHECK(DTPDataSection::getId(mail->picture) == 18 && getDtp<dtp::EMailPicture>(18)->texture == 116);
         CHECK(!std::strcmp(getDtp<NativeAction>(14)->name, "crouch"));
         CHECK(getDtp<dtp::TvProgram>(8)->entries[0].showDtpId == 9);

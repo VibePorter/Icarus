@@ -240,12 +240,14 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 		out.readOnly = block.start[0x24] & 1;
 		const bool isBool = out.type == NativeSmartInit::BOOL;
 		uintptr_t number;
-		if (!isBool && out.type != NativeSmartInit::INT && out.type != NativeSmartInit::FLOAT)
+		if (!isBool && out.type != NativeSmartInit::INT && out.type != NativeSmartInit::FLOAT && out.type != NativeSmartInit::OBJECT)
 			return true;
 		if (!block.pointer(0x20, number)) return false;
 		SectionBlock value;
-		if (number && !value.find(record, number, 1, isBool ? 1 : 4, isBool ? 1 : 4)) return false;
+		const bool isObject = out.type == NativeSmartInit::OBJECT;
+		if (number && !value.find(record, number, 1, isBool ? 1 : isObject ? 8 : 4, isBool ? 1 : 4)) return false;
 		out.value = !number ? 0 : isBool ? value.start[0] != 0 : value.raw(0);
+		out.hasParameters = number && isObject && value.raw(4) != 0;
 		return true;
 	});
 }

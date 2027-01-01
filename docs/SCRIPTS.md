@@ -240,7 +240,7 @@ A temporary survey went through every script function in the shipped DRMs and li
 
 These work, following the 32-bit DXHRDC.exe:
 
-* smartscript 1, 2, 5, 16 and 19 (game/script/game/NtSmartScript.cpp): variables that scripts share, or values of their own. The current value is kept in the loaded resource, as in retail, so it is lost when that is unloaded. Only bool and int have values. They are 347 of the 357 shared variables that were counted. The others are reported once, read as false or zero and cannot change.
+* smartscript 1, 2, 5, 16 and 19 (game/script/game/NtSmartScript.cpp): variables that scripts share, or values of their own. The current value is kept in the loaded resource, as in retail, so it is lost when that is unloaded. Only bool and int have values. Objects derived from `smartfunction` can be executed if they have no parameters and do not wait. Bool and int are 347 of the 357 shared variables that were counted. The others are reported once, read as false or zero and cannot change.
 * instance 15 hides and shows an instance, also for collisions.
 * actor 63, 64, 65 and 68 count, add and remove pickups of the player (PlayerPickups in game/DX3Player.h).
 * objectivescriptablelocator 0, 2 and 3 show and hide the locators of objectives. Nothing draws them yet.

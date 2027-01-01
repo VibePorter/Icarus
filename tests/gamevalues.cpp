@@ -130,7 +130,7 @@ struct InstanceType final : NativeScriptType {
 };
 
 enum : uint32_t { USER = 1, INSTANCE, ANCHOR, MODELMARKER, SOUND, CINEMATIC, MUSIC, UBEROBJECT, ACTORSENSOR, GAMEBASE, ACTOR, VOLUME, PLANE, SMART,
-    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, TUTORIAL, COREBASE, CONVERSATION };
+    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, TUTORIAL, COREBASE, SMARTFUNCTION, SMARTREACTION, CONVERSATION };
 enum : uint32_t { SOUND1, SOUND2, HOSTED, UNKNOWN, ADDED, MOVED, NOTHING, CINEMATIC1, CINEMATIC2, SONG1, SONG2, SILENCE, SENSOR,
     SHARED1, SHARED2, NUMBER, FIXED, OWN, EXPRESSION, NOSMART,
     DONE, STEPS, OTHERSTEPS, HEIGHT, TIMER, TICKER, TALK, LINE, NOTALK, NUM_MEMBERS };
@@ -159,7 +159,7 @@ static Part nativeType(uint32_t id, const char* name, uint32_t count = 30, uint3
     b.part.put(0x08, 0x00220000 | id); // its name
     for (uint32_t i = 0x1C; i < 0x2C; i += 4) b.part.put(i, 0);
     b.part.local(0x0C, b.text(package));
-    b.part.local(0x10, b.text(name));
+    if (name) b.part.local(0x10, b.text(name));
     if (parent) b.part.byId(0x18, SCRIPT, parent);
     const auto args = numArgs ? b.members(std::vector<std::vector<uint32_t>>(numArgs, {DataType::INT, 0, 0})) : 0;
     const auto table = b.functions(count), virtuals = b.add(std::vector<uint32_t>(count));
@@ -246,7 +246,8 @@ static std::vector<Part> scripts() {
         nativeType(CINEMATIC, "cinematic"), nativeType(MUSIC, "music"), nativeType(UBEROBJECT, "uberobjectbase"),
         nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor", 120, 3, INSTANCE), nativeType(ACTORNPC, "actornpc", 31, 1, ACTOR),
         nativeType(CLOCK, "clock", 30, 0, 0, "game/script/core/core"), nativeType(COREBASE, "corebase", 29, 1, 0, "game/script/core/core"),
-        nativeType(VOLUME, "triggervolumebase", 21, 2), nativeType(PLANE, "triggerplanebase", 10, 1, VOLUME)};
+        nativeType(VOLUME, "triggervolumebase", 21, 2), nativeType(PLANE, "triggerplanebase", 10, 1, VOLUME),
+        nativeType(SMARTFUNCTION, "smartfunction", 1), nativeType(SMARTREACTION, nullptr, 1, 0, SMARTFUNCTION)};
 }
 
 struct Vec { float x, y, z; bool operator==(const Vec& o) const { return x == o.x && y == o.y && z == o.z; } };
@@ -375,6 +376,34 @@ int main() {
     instances[77] = instance;
 
     Game game;
+    { // A mailbox reaction constructs a smartfunction object and calls its authored override.
+        int calls = 0;
+        auto& function = game.type(SMARTREACTION)->blob->m_functions[0];
+        function.flags |= Function::NATIVE;
+        function.prototype->callType = 0;
+        static int *seen;
+        seen = &calls;
+        function.nativeFunc = [](void*, int32_t count, DataValue*, void*) { CHECK(count == 0); ++*seen; };
+        Part reaction{7, 55, std::vector<char>(0x40)};
+        reaction.put(0x1C, uint32_t(NativeSmartInit::OBJECT) << 24);
+        reaction.local(0x20, 0x30);
+        reaction.put(0x30, SMARTREACTION);
+        Handlers handlers;
+        handlers.list[7] = &dtpHandler;
+        SectionRecord record;
+        CHECK(handlers.load(record, {reaction}));
+        g_resolveSections[8] = &game.handlers.scripts;
+        CHECK(ExecuteGameSmartScript(55) && calls == 1);
+        CHECK(ExecuteGameSmartScript(55) && calls == 2);
+        Part given{7, 56, reaction.bytes}; // one with parameters is not run without them
+        given.local(0x20, 0x30);
+        given.put(0x34, 1);
+        SectionRecord other;
+        CHECK(handlers.load(other, {given}));
+        CHECK(!ExecuteGameSmartScript(56) && calls == 2);
+        CHECK(!ExecuteGameSmartScript(57) && !ExecuteGameSmartScript(0)); // not loaded
+        g_resolveSections[8] = nullptr;
+    }
     auto* object = static_cast<NsInstance*>(game.type(INSTANCE)->CreateObject());
     GCPtr<ScriptObject> keeps(object), nobody(game.type(INSTANCE)->CreateObject());
     ScriptObject *self = object, *empty = nobody.Get();

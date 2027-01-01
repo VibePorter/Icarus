@@ -1,8 +1,11 @@
 #include <cstdio>
 #include <cstring>
 #include "cdcResource/DTPTypes.h"
+#include "cdcResource/ScriptSection.h"
 #include "cdcScript/NativeInit.h"
 #include "cdcScript/NativeScriptType.h"
+#include "cdcScript/NativeValues.h"
+#include "cdcScript/ScriptObject.h"
 #include "cdcScript/ScriptManager.h"
 #include "cdcScript/ScriptStorage.h"
 #include "NtSmartScript.h"
@@ -15,13 +18,14 @@ namespace {
 // a type and an initial value. Like in retail the current value is inside that resource, so it
 // lasts until all levels that use it are gone. A smartscript can also have a value of its own.
 //
-// Only bools and ints are implemented. Others are expressions, functions and objects.
+// Bools, ints and object-backed functions are implemented. Other expressions and values remain missing.
 
 struct SmartValue { // two 4-byte slots each here with 8-byte pointers, 16 bytes in the scripts
 	uint8_t *variable; // null if it has a value of its own
 	uint32_t type; // NativeSmartInit::Type
 	uint32_t value; // the initial one if there is a variable
 	bool readOnly;
+	bool hasParameters;
 };
 static_assert(sizeof(SmartValue) <= 16 * slotScale);
 
@@ -68,7 +72,8 @@ void read(SmartValue& smart, uint32_t& type, uint32_t& value) {
 		type = *current.type;
 		memcpy(&value, current.value, 4);
 	}
-	if (type != NativeSmartInit::EMPTY && type != NativeSmartInit::BOOL && type != NativeSmartInit::INT) {
+	if (type != NativeSmartInit::EMPTY && type != NativeSmartInit::BOOL && type != NativeSmartInit::INT &&
+		type != NativeSmartInit::OBJECT) {
 		static bool known = false;
 		if (!known)
 			fprintf(stderr, "Script: a smartscript of type %u is not implemented. It has no value and cannot change, also in other scripts\n", type);
@@ -91,9 +96,44 @@ template<uint32_t wanted> void write(void *self, uint32_t number) {
 	}
 }
 
-void execute(void *self, int32_t, DataValue*, void*) { // 0x7D4FD0, does nothing for plain values
+bool run(SmartValue& smart) {
 	uint32_t type, value;
-	read(get(self), type, value); // reports the others
+	read(smart, type, value);
+	if (type != NativeSmartInit::OBJECT || !value)
+		return false; // plain values have no action
+	if (smart.hasParameters) { // TODO: 0x83D400 gives them to the members. None of the e-mails has any
+		static bool known = false;
+		if (!known)
+			fprintf(stderr, "SmartScript: object script %x has parameters, which is not implemented and skipped, also in others\n", value);
+		known = true;
+		return false;
+	}
+	auto *scripts = static_cast<ScriptSection*>(g_resolveSections[8]);
+	ScriptType *scriptType = scripts ? scripts->FindScript(value) : nullptr;
+	if (!scriptType || !scriptType->blob) {
+		fprintf(stderr, "SmartScript: object script %x is not loaded\n", value);
+		return false;
+	}
+	Function *base = FindNativeFunction(scriptType, "smartfunction", 0, 0);
+	GCPtr<ScriptObject> object = scriptType->CreateObject();
+	if (!object)
+		return false;
+	object->Start();
+	Function *function = base ? object->GetFunction(object->GetState(), base->prototype->vtIndex) : nullptr;
+	if (!function) {
+		fprintf(stderr, "SmartScript: object script %x has no execute function\n", value);
+		return false;
+	}
+	const bool done = object->CallFunction(function, 0, nullptr, nullptr);
+	if (object->HasSequences()) { // TODO: retail keeps the object in the variable, here it is gone after the call
+		fprintf(stderr, "SmartScript: object script %x has to wait, which is not implemented. The rest is skipped\n", value);
+		object->Stop();
+	}
+	return done;
+}
+
+void execute(void *self, int32_t, DataValue*, void*) { // 0x7D4FD0
+	run(get(self));
 }
 
 void setBool(void *self, int32_t, DataValue *args, void*) { // 0x7D5070
@@ -148,9 +188,16 @@ public:
 		smart.type = init.type;
 		smart.value = init.value;
 		smart.readOnly = init.readOnly;
+		smart.hasParameters = init.hasParameters;
 	}
 
 	void CopyValue(void *value, const void *from) override { get(value) = *static_cast<const SmartValue*>(from); }
+};
+
+class NtSmartFunction_ScriptType final : public NativeScriptType {
+public:
+	NtSmartFunction_ScriptType() : NativeScriptType("game/script/game/game", "smartfunction") {}
+	ScriptObject *CreateObject(ScriptType *type) override { return new ScriptObject(type); }
 };
 
 }
@@ -168,7 +215,7 @@ static SmartValue gameVariable(uint32_t id) { // 0x7D07F0
 		init = ReadSmartInit(record);
 	}
 #endif
-	return {init.variable, init.type, init.value, init.readOnly || !init.variable};
+	return {init.variable, init.type, init.value, init.readOnly || !init.variable, init.hasParameters};
 }
 
 bool GetGameBool(uint32_t id) {
@@ -195,6 +242,15 @@ void SetGameInt(uint32_t id, int32_t number) {
 	write<NativeSmartInit::INT>(&value, uint32_t(number));
 }
 
+bool ExecuteGameSmartScript(uint32_t id) {
+	if (!id || id >= 0x18000 || DTPDataSection::getSize(id) < 0x28) {
+		fprintf(stderr, "SmartScript: reaction %x is not loaded\n", id);
+		return false;
+	}
+	SmartValue value = gameVariable(id);
+	return run(value);
+}
+
 GameVariables SaveGameVariables() {
 	GameVariables values = restored;
 	for (const auto& [id, variable] : used)
@@ -216,5 +272,7 @@ void RestoreGameVariables(const GameVariables& values) {
 
 void RegisterSmartScripts(ScriptManager& manager) {
 	static NtSmartScript_ScriptType smartScript;
+	static NtSmartFunction_ScriptType smartFunction;
 	manager.RegisterNativeScriptType(&smartScript);
+	manager.RegisterNativeScriptType(&smartFunction);
 }

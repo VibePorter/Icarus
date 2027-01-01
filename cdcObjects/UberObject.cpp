@@ -309,7 +309,7 @@ static std::vector<ScreenMail> collectMails(const dtp::IntroDataUberObject& extr
 		const uint32_t record = mail->picture ? DTPDataSection::getId(mail->picture) : ~0u;
 		auto *picture = record != ~0u ? cdc::getDtp<dtp::EMailPicture>(record) : nullptr;
 		mails.push_back({extra.email[i], mail->stridx_from, mail->stridx_to, mail->stridx_subject, mail->stridx_body,
-			mail->type, picture ? picture->texture : 0, SCREEN_WasRead(extra.email[i]), mail->hasReaction != 0});
+			mail->type, picture ? picture->texture : 0, SCREEN_WasRead(extra.email[i]), mail->hasReaction != 0, mail->reaction});
 	}
 	static bool reported = false;
 	if (extra.numConditionalEMail && !std::exchange(reported, true)) // TODO: 0x7E4EFE

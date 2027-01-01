@@ -180,7 +180,11 @@ void EngineMenu::prepareComputer(const ObjectScreen& screen){ // 0x7F1710
         if(name=="ComputerAuthentication_StartHacking"){if(code.canBeHacked)notYet("hacking is not implemented and skipped");return true;} // TODO
         if(name=="ComputerEmails_OnEmailRead"){ // 0x7E4E90
             const size_t index=args.empty()||args[0].type!=MovieValue::Number||!(args[0].number>=0)||args[0].number>=double(code.mails.size())?code.mails.size():size_t(args[0].number);
-            if(index<code.mails.size()&&SCREEN_MarkRead(code.mails[index].id)&&code.mails[index].hasReaction)notYet("what happens after reading some e-mails is not implemented and skipped"); // TODO
+            if(index<code.mails.size()){
+                SCREEN_MarkRead(code.mails[index].id);
+                // Each time and not only the first, as the scripts look at the state of the missions themselves
+                if(code.mails[index].hasReaction)ExecuteGameSmartScript(code.mails[index].reaction);
+            }
             return true;
         }
         for(const char* ending:{"_SetCursorType","_PCBeginTextInput","_PCEndTextInput","_onASAPIReady"}) // the system's cursor and keys are used

@@ -320,11 +320,16 @@ class Converter {
 				smart->type = from.byte(3);
 				smart->readOnly = from.byte(8) & 1;
 				const bool isBool = smart->type == NativeSmartInit::BOOL;
-				if (isBool || smart->type == NativeSmartInit::INT || smart->type == NativeSmartInit::FLOAT) {
+				if (isBool || smart->type == NativeSmartInit::INT || smart->type == NativeSmartInit::FLOAT ||
+					smart->type == NativeSmartInit::OBJECT) {
 					View number;
 					if (const uintptr_t address = from.pointer(4)) {
 						if (!find(address, number) || number.size < (isBool ? 1u : 4u)) return false;
 						smart->value = isBool ? number.byte(0) != 0 : number.raw(0);
+						if (smart->type == NativeSmartInit::OBJECT) {
+							if (number.size < 8) return false;
+							smart->hasParameters = number.raw(4) != 0;
+						}
 					} else if (from.strayPointer(4)) {
 						return false;
 					}

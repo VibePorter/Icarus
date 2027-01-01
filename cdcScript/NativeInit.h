@@ -35,11 +35,12 @@ static_assert(sizeof(NativeMarkerPlace) == 0x20);
 
 // The initial value of a smartscript: a shared variable or a value of its own
 struct NativeSmartInit {
-	enum Type : uint8_t { EMPTY = 0, BOOL = 5, FLOAT = 6, INT = 7 }; // others have no value here
+	enum Type : uint8_t { EMPTY = 0, OBJECT = 2, BOOL = 5, FLOAT = 6, INT = 7 };
 	uint8_t *variable; // the resource of the shared variable, which has room for the current value
-	uint32_t value; // zero for other types
+	uint32_t value; // scalar value, or the script type id of an OBJECT
 	uint8_t type;
 	bool readOnly;
+	bool hasParameters; // of an OBJECT: initial values for its members, whose count follows the script type id
 };
 
 #ifndef ICARUS_NATIVE_RESOURCES
@@ -61,6 +62,12 @@ inline NativeSmartInit ReadSmartInit(const uint8_t *record) {
 		init.value = *number != 0;
 	else if (number && (init.type == NativeSmartInit::INT || init.type == NativeSmartInit::FLOAT))
 		memcpy(&init.value, number, 4);
+	else if (number && init.type == NativeSmartInit::OBJECT) { // 0x7D4010
+		memcpy(&init.value, number, 4);
+		uint32_t parameters;
+		memcpy(&parameters, number + 4, 4);
+		init.hasParameters = parameters != 0;
+	}
 	return init;
 }
 #endif

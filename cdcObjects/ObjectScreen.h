@@ -27,6 +27,7 @@ struct ScreenMail {
 	uint32_t picture; // of the sender, a texture's section id. 0 for none
 	bool read; // before
 	bool hasReaction;
+	uint32_t reaction; // smartscript DTP id
 };
 
 // The screen of an object that the player uses now, for example of a keypad. An action of the object opens

@@ -10,6 +10,8 @@ bool GetGameBool(uint32_t id);
 int32_t GetGameInt(uint32_t id);
 void SetGameBool(uint32_t id, bool value);
 void SetGameInt(uint32_t id, int32_t value);
+// Run an authored smartscript reaction by DTP id. Returns false if it cannot be run.
+bool ExecuteGameSmartScript(uint32_t id);
 
 // For checkpoints: the current values by id. Restoring them comes before the level is loaded. A variable gets its
 // value when it is used first, all others begin with their initial ones again
