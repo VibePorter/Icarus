@@ -186,12 +186,16 @@ The player then rode down by hand. The buttons flew towards the player when used
 
 Step 0x19 starts a `.fxfxa` file at a section, for example the water of a tap (0x58D290). Read in retail on 2027-01-02 and covered by synthetic tests. Nobody has seen it in the game, and nothing was compared with retail.
 
+Correction: the first version (b992a06) started no effect of the real files. They refer to their kinds of particles with a pointer, but the code and its synthetic test expected a plain id. A temporary program, not in the repo, has since read the real effects of a tap and of the exploding door on both widths: particles, lights and the shake are found.
+
 * The file is a list of parts, each with a frame of 1/30 s (0x605950). They have different lengths: two words and as many more as the upper four bits of the first say. The layouts are in `game/dtp/hiteffect.h`.
 * A part is a sound at a marker, or something with a type (0x5808C0). Type 3 starts a kind of particles, 21 and 26 end the emitters with an id, 44 removes the particles of a group. The effect that shuts a tap has all three numbers 69, as have the kinds of its water. 24 and 27 belong to effects that do not exist here, and do nothing.
 * Kinds name places on the object: where particles come from, whose axes their place and speed have (the world's if none), and what they stay attached to. Water is attached, smoke is not. Kinds whose number of frames is -1 go on until they are ended or the object is gone.
 * `UberObjectComposite::UpdateEffects` has the times, `game/ObjectParticles.cpp` looks up the places, and `game/Weapon/HitParticles.cpp` moves the particles as for bullet hits. They are kept apart from those, with the same limits: 1024 particles and 64 emitters. Retail's limits were not read.
 * Guess: the gravity of attached particles is in the axes of the object.
-* Missing, and reported once per type: 68 (a short light) and 72 (a shake of the camera), which the exploding door of the lab uses, and 74 (elevator and helicopter, purpose unknown). Sounds that should be heard everywhere are heard at the object. Hidden objects still emit. Checkpoints do not keep running effects.
+* 68 switches on a light for some seconds (0x718570): at most 10 at once, and the oldest one goes for another. Its data is that of a light of a level, followed by its shape and its place on the object (`EffectLight`). `game/EffectLightModel.cpp` draws it, as it does the flash of a weapon. The exploding door of the lab has two, which fade within half a second.
+* 72 calls a script as cinematics do (0x773D20). Only `smartfunction_camerashake_start` and `_play` are done, others are reported. The door shakes the camera for 0.3 s by up to 4 degrees, at any distance, as retail gives no position then (0x7C6A30).
+* Missing, and reported once: 74 (elevator and helicopter, purpose unknown). Sounds that should be heard everywhere are heard at the object. Hidden objects still emit. Checkpoints do not keep running effects.
 * Particles that belong to the scenery, without a step of an object, are not started.
 
 To see it: use a tap or a drinking fountain, twice. The console names an effect or a file that is not loaded.

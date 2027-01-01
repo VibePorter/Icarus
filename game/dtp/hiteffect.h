@@ -56,6 +56,8 @@ struct HitEffect { // .fxfxa, what happens one after the other. Read by 0x605950
 		EndEmittersToo = 26,
 		EndTrails = 24, EndTrailsToo = 27, // these two are of effects that do not exist here
 		RemoveParticles = 44, // those of the group in half 1
+		Light = 68, // word 1 is a reference to an EffectLight, word 2 the seconds. 0x718780
+		CallScript = 72, // word 1 is a pointer to a call as in a cinematic, see CinematicCues.h. 0x773D20
 	};
 	static constexpr uint32_t mostWords = 1024; // that are read here
 
@@ -71,10 +73,15 @@ struct HitEffect { // .fxfxa, what happens one after the other. Read by 0x605950
 		return isLeft;
 	}
 
-	uint32_t file; // 0, the ParticleKinds
+	float Real(const Part& part, uint32_t i) const { return i < part.NumWords() ? reinterpret_cast<const float*>(part.Words())[i] : 0.f; }
+
+	// References are an id, or on x86 the address of the data if it is loaded. DTPDataSection::getId takes both
+	uint32_t file; // 0, a reference to the ParticleKinds
 	const Part *parts; // 4
 #ifdef ICARUS_NATIVE_RESOURCES
-	SoundPlex *const *sounds; // the words of the parts have the index
+	struct Call { uint32_t script, object; }; // as in CinematicCue
+	const Call *calls; // the words of the parts have the index, as for the sounds
+	SoundPlex *const *sounds;
 	SoundPlex *Sound(const Part& part) const { return sounds[part.Words()[1]]; }
 #else
 	SoundPlex *Sound(const Part& part) const { return reinterpret_cast<SoundPlex*>(part.Words()[1]); }

@@ -79,6 +79,7 @@ class UberObjectComposite : public ObjState, private UberObjectHost {
 	struct RunningEffect { uint32_t section, id; float frame; };
 	std::vector<RunningEffect> effects; // whose times did not all pass. TODO: checkpoints don't keep them
 	void UpdateEffects(float seconds);
+	void CallScript(const dtp::HitEffect& effect, const dtp::HitEffect::Part& part);
 	void StartPart(uint32_t section, const dtp::HitEffect& effect, const dtp::HitEffect::Part& part);
 	struct WantedObstacle { float scale[3], offset[3]; bool isWanted = false, exists = false; };
 	std::vector<WantedObstacle> obstacles; // of each section

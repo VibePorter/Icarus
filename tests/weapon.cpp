@@ -5,6 +5,7 @@
 #include "cdcAnim/AnimFragment.h"
 #include "cdcAnim/PoseMatrices.h"
 #include "cdcCollide/Walk.h"
+#include "game/LightList.h"
 #include "game/Weapon/ArmsMovement.h"
 #include "game/Weapon/BulletMarks.h"
 #include "game/Weapon/CameraShakes.h"
@@ -339,36 +340,56 @@ static void shakes() {
         std::fill_n(channel->samples, 128, uint8_t(127));
     s.forward.amplitude = 10;
     s.forward.samples[0] = 255, s.forward.samples[1] = 0; // from the far end to the near one
-    CameraShakes shakes;
-    CHECK(shakes.Offset().z == 0 && shakes.Start(s));
-    CHECK(near(shakes.Offset().z, 31.605f) && shakes.Offset().x == 0 && shakes.Offset().y == 0);
-    shakes.Update(1 / 127.f); // half of a sample
-    CHECK(std::fabs(shakes.Offset().z) < 1e-3f);
-    shakes.Update(1 / 127.f);
-    CHECK(near(shakes.Offset().z, -31.605f) || std::fabs(shakes.Offset().z + 31.605f) < 1e-2f);
-    CHECK(shakes.Start(s) && std::fabs(shakes.Offset().z) < 1e-2f); // they add up
-    shakes.Update(1);
-    CHECK(shakes.Offset().z == 0);
     s.forward.samples[127] = 255;
-    shakes.Update(.98f); // the first one is at its end
-    CHECK(shakes.Offset().z > 0);
+    CameraShakes shakes;
+    using Camera = CameraShakes::Camera;
+    const auto moved = [&] { Camera c {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}; shakes.Move(c); return c; };
+    const auto offset = [&] { return moved().eyes; };
+    CHECK(offset().z == 0 && shakes.Start(s));
+    CHECK(near(offset().z, 31.605f) && offset().x == 0 && offset().y == 0);
+    shakes.Update(1 / 127.f); // half of a sample
+    CHECK(std::fabs(offset().z) < 1e-3f);
+    shakes.Update(1 / 127.f);
+    CHECK(near(offset().z, -31.605f) || std::fabs(offset().z + 31.605f) < 1e-2f);
+    CHECK(shakes.Start(s) && std::fabs(offset().z) < 1e-2f); // they add up
     shakes.Update(1);
-    CHECK(shakes.Offset().z == 0);
+    CHECK(offset().z == 0);
+    shakes.Update(.98f); // the first one is at its end
+    CHECK(offset().z > 0);
+    shakes.Update(1);
+    CHECK(offset().z == 0);
     for (size_t i = 0; i < CameraShakes::most; i++) CHECK(shakes.Start(s));
     CHECK(!shakes.Start(s));
     shakes.Clear();
-    CHECK(shakes.Offset().z == 0);
+    CHECK(offset().z == 0);
     auto refuses = [&](auto change) {
         auto other = s;
         change(other);
-        CHECK(!shakes.Start(other) && shakes.Offset().z == 0);
+        CHECK(!shakes.Start(other) && offset().z == 0);
     };
     refuses([](auto& o) { o.kind = dtp::CameraShake::Waves; });
     refuses([](auto& o) { o.seconds = 0; });
     refuses([](auto& o) { o.repeats = 1; });
     refuses([](auto& o) { o.fades = 1; });
     refuses([](auto& o) { o.forward.random[1] = 1; });
-    refuses([](auto& o) { o.angles[1].amplitude = 1, o.angles[1].samples[5] = 0; });
+    refuses([](auto& o) { o.angles[3].amplitude = 1, o.angles[3].samples[5] = 0; });
+    refuses([](auto& o) { o.angles[1].amplitude = 1, o.angles[1].random[0] = 1, o.angles[1].samples[5] = 0; });
+
+    // Turns by 90 degrees, about the axes forward, right and down
+    const cdc::Vector right {1, 0, 0, 0}, down {0, 1, 0, 0}, forward {0, 0, 1, 0};
+    const auto is = [](const cdc::Vector& a, const cdc::Vector& b, float sign) { return near(a.x, b.x * sign) && near(a.y, b.y * sign) && near(a.z, b.z * sign); };
+    for (int i = 0; i < 3; i++) {
+        auto turn = s;
+        turn.forward.samples[0] = 255, turn.angles[i].amplitude = 90, turn.angles[i].samples[0] = 255;
+        CHECK(shakes.Start(turn));
+        turn = {}; // it has a copy
+        const Camera c = moved();
+        if (i == 0) CHECK(is(c.right, down, 1) && is(c.down, right, -1) && is(c.forward, forward, 1));
+        if (i == 1) CHECK(is(c.right, right, 1) && is(c.down, forward, 1) && is(c.forward, down, -1));
+        if (i == 2) CHECK(is(c.right, forward, -1) && is(c.down, down, 1) && is(c.forward, right, 1));
+        CHECK(near(c.eyes.x, c.forward.x * 31.605f) && near(c.eyes.y, c.forward.y * 31.605f) && near(c.eyes.z, c.forward.z * 31.605f)); // pushed along the new axes
+        shakes.Clear();
+    }
 }
 
 static void marks() {
@@ -548,7 +569,25 @@ static void objectParticles() {
     CHECK(p.All().size() == 2);
 }
 
+static void lights() {
+    LightList list;
+    const auto stays = [](uint32_t) { return false; };
+    list.Start(1, 5, .5f, 1000), list.Start(2, 6, .4f, 1000);
+    list.Update(1400, stays);
+    CHECK(list.All().size() == 2);
+    list.Update(1401, stays);
+    CHECK(list.All().size() == 1 && list.All()[0].owner == 1 && list.All()[0].data == 5);
+    list.Update(1401, [](uint32_t owner) { return owner == 1; });
+    CHECK(list.All().empty());
+    list.Start(1, 5, NAN, 0);
+    list.Update(1, stays);
+    CHECK(list.All().empty());
+    for (uint32_t i = 0; i < 12; i++) list.Start(i, 5, 1, 0);
+    CHECK(list.All().size() == LightList::most && list.All()[0].owner == 2);
+}
+
 int main() {
+    lights();
     particles();
     objectParticles();
     shakes();

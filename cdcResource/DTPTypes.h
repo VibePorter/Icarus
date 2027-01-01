@@ -3,7 +3,7 @@
 #include <type_traits>
 
 struct LogicInputBlob;
-struct DeferredRenderingExtraData;
+struct EffectLight;
 namespace dtp {
 struct Pickup;
 struct Objective;
@@ -72,7 +72,7 @@ std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::ParticleK
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::LightColors*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, dtp::LightRotations*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, NativeSmartInit*); // of a game variable
-std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, DeferredRenderingExtraData*); // of an effect, in IntroExtraDataConvert.cpp
+std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, EffectLight*); // of an effect, in IntroExtraDataConvert.cpp
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, NativeAction*);
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, SequencerGraph*); // in SequencerData.cpp
 std::shared_ptr<void> convertDtp(const SectionRecord&, uintptr_t, Conversation*); // in ConversationData.cpp
@@ -85,7 +85,7 @@ T *getDtp(uint32_t id) {
 	// Meshes, pickups, lights and particles can refer to runtime objects supplied by the
 	// particular DRM that established the relocation.
 	constexpr bool borrowsRuntimeObjects = std::is_same_v<T, dtp::IntermediateMesh> || std::is_same_v<T, dtp::Pickup> ||
-		std::is_same_v<T, DeferredRenderingExtraData> || std::is_same_v<T, dtp::ParticleKinds>;
+		std::is_same_v<T, EffectLight> || std::is_same_v<T, dtp::ParticleKinds>;
 	return static_cast<T*>(DTPDataSection::getConverted(id,
 		[](const SectionRecord& record, uintptr_t address) {
 			return convertDtp(record, address, static_cast<T*>(nullptr));

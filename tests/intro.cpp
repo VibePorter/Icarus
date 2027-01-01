@@ -84,10 +84,12 @@ static void run(const Part& p, uint32_t family, bool valid, const std::function<
     const auto address = reinterpret_cast<uintptr_t>(bytes);
     auto extra = convertIntroExtraData(record, address + (family == Extra::Deferred ? DEFERRED : LENS), family);
     if (family == Extra::Deferred) { // the same thing as the light of an effect
-        const auto light = convertDtp(record, address + DEFERRED, static_cast<DeferredRenderingExtraData*>(nullptr));
+        const auto light = convertDtp(record, address + DEFERRED, static_cast<EffectLight*>(nullptr));
         CHECK(!!light == valid);
         if (light && extra) {
-            const auto& d = *static_cast<const DeferredRenderingExtraData*>(light.get());
+            const auto& d = *static_cast<const EffectLight*>(light.get());
+            const auto word = [&](uint32_t at) { return drm::word(bytes + DEFERRED + at); };
+            CHECK(d.shape == uint16_t(word(0x11C)) && d.weaponMarker == word(0x120) && d.placeKind == word(0x124) && d.place == word(0x128));
             CHECK(d.material == extra->deferred.material && d.numBillboards == extra->deferred.numBillboards && !d.billboards == !extra->deferred.billboards);
             CHECK(!std::memcmp(d.params, extra->deferred.params, sizeof(d.params)) && !std::memcmp(d.scale, extra->deferred.scale, sizeof(d.scale)));
         }

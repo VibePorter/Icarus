@@ -67,6 +67,6 @@ std::unique_ptr<NativeIntroExtraData> convertIntroExtraData(const SectionRecord&
 bool convertOccupations(const SectionRecord& record, uintptr_t address, dtp::NpcOccupations& out, std::vector<dtp::NpcOccupation>& entries);
 
 // The light of an effect (dlfxdata), for getDtp
-std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, DeferredRenderingExtraData*);
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, EffectLight*);
 
 }

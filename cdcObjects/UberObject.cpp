@@ -28,6 +28,12 @@
 #include "game/Actor/MovementUpdate.h"
 #include "game/DX3Player.h"
 #include "game/ObjectParticles.h"
+#include "game/Weapon/WeaponUpdate.h"
+#include "game/dtp/camerashake.h"
+#include "cdcSound/CinematicCues.h"
+#include "cdcResource/ScriptSection.h"
+#include "cdcResource/SectionRecord.h"
+#include "cdcScript/ScriptType.h"
 #include "game/SequencerUpdate.h"
 #include "cdcLocale/localstr.h"
 #include "cdcRender/CommonRenderModelInstance.h"
@@ -287,6 +293,27 @@ void UberObjectComposite::UpdateSounds() {
 			sounds[i].Update(SoundPlace(i));
 }
 
+// Effects call scripts in the same way as cinematics. 0x773D20, 0x7C6A30
+void UberObjectComposite::CallScript(const dtp::HitEffect& effect, const dtp::HitEffect::Part& part) {
+#ifdef ICARUS_NATIVE_RESOURCES
+	const auto& call = effect.calls[part.Words()[1]];
+#else
+	cdc::CinematicCue call;
+	if (!cdc::CINEMATIC_ReadCall({}, part.NumWords() > 1 ? part.Words()[1] : 0, call)) {
+		fprintf(stderr, "Uber object %x: malformed call of an effect\n", instance->introUniqueID);
+		return;
+	}
+#endif
+	const cdc::ScriptType *type = static_cast<cdc::ScriptSection*>(cdc::g_resolveSections[8])->FindScript(call.script);
+	const std::string_view name = type && type->blob && type->blob->m_nativeScriptName ? type->blob->m_nativeScriptName : "an unknown script";
+	if (name == "smartfunction_camerashake_start" || name == "smartfunction_camerashake_play") {
+		const uint32_t id = DTPDataSection::getId(call.object); // this one is for a shake, not for an instance
+		if (const auto *shake = id < 0x18000 ? cdc::getDtp<dtp::CameraShake>(id) : nullptr)
+			return WEAPON_Shake(*shake);
+	}
+	fprintf(stderr, "Uber object %x: an effect calls %.*s, which is skipped\n", instance->introUniqueID, int(name.size()), name.data());
+}
+
 // One thing that an effect does at its time. 0x6057A0, 0x5808C0
 void UberObjectComposite::StartPart(uint32_t index, const dtp::HitEffect& effect, const dtp::HitEffect::Part& part) {
 	using Effect = dtp::HitEffect;
@@ -305,13 +332,17 @@ void UberObjectComposite::StartPart(uint32_t index, const dtp::HitEffect& effect
 	case Effect::EndTrails: case Effect::EndTrailsToo:
 		return;
 	case Effect::Particles:
-		return OBJECTPARTICLES_Start(id, effect.file, uint16_t(part.Half(1)), part.Half(2));
+		return OBJECTPARTICLES_Start(id, DTPDataSection::getId(effect.file), uint16_t(part.Half(1)), part.Half(2));
 	case Effect::EndEmitters: case Effect::EndEmittersToo:
 		if (part.Half(2)) // of who uses or holds it
 			return skipped(part.Type() | uint32_t(part.Half(2)) << 16);
 		return OBJECTPARTICLES_EndEmitters(id, part.Half(1));
 	case Effect::RemoveParticles:
 		return OBJECTPARTICLES_RemoveGroup(uint8_t(part.Half(1)));
+	case Effect::Light:
+		return OBJECTPARTICLES_StartLight(id, DTPDataSection::getId(part.NumWords() > 1 ? part.Words()[1] : 0), effect.Real(part, 2));
+	case Effect::CallScript:
+		return CallScript(effect, part);
 	}
 	skipped(part.Type());
 }

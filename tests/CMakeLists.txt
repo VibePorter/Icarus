@@ -72,7 +72,7 @@ if(ICARUS_TESTS)
     target_compile_features(resource_checks PRIVATE cxx_std_17)
     add_test(NAME resource_layout COMMAND resource_checks)
     add_executable(dtp_checks dtp.cpp ../game/PlayerControls.cpp $<TARGET_OBJECTS:libdeflate>
-        ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp
+        ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp ../cdcSound/CinematicCues.cpp
         ../cdcResource/GenericSection.cpp ../cdcSound/SoundConvert.cpp)
     target_include_directories(dtp_checks PRIVATE .. ../3rdParty ../eventually_generated backend_config)
     target_compile_features(dtp_checks PRIVATE cxx_std_20)
@@ -145,7 +145,7 @@ if(ICARUS_TESTS)
     add_test(NAME material_layout COMMAND material_checks)
     # Objectives and missions of the engine, used by the script methods
     add_executable(native_checks natives.cpp $<TARGET_OBJECTS:libdeflate> ../cdcSound/SoundGroups.cpp ../cdcSound/SoundRooms.cpp ../game/script/game/NativeMethods.cpp
-        ../game/ObjectiveManager.cpp ../game/DX3Player.cpp ../game/Actor/EnergySystem.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp
+        ../game/ObjectiveManager.cpp ../game/DX3Player.cpp ../game/Actor/EnergySystem.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp ../cdcSound/CinematicCues.cpp
         ../cdcResource/GenericSection.cpp ../cdcSound/SoundConvert.cpp ../cdcScript/GarbageCollector.cpp
         ../cdcScript/GCObject.cpp ../cdcSys/Assert.cpp)
     set(script_runtime ../cdcScript/ScriptObject.cpp ../cdcScript/ScriptExec.cpp ../cdcScript/ScriptList.cpp ../cdcScript/ScriptStorage.cpp
@@ -165,7 +165,7 @@ if(ICARUS_TESTS)
     # Anchors, markers and sounds of scripts, with sounds on the silent audio device
     add_executable(value_checks gamevalues.cpp ../game/Weapon/Weapon.cpp $<TARGET_OBJECTS:libdeflate> ../game/script/game/NsUberObjectBase.cpp ../cdcObjects/UberObjectState.cpp ../game/script/game/Anchor.cpp ../game/script/game/GameValues.cpp
         ../game/script/game/NtSound.cpp ../game/script/game/NtCinematic.cpp ../game/Cinematic.cpp ../game/script/game/NtMusic.cpp ../cdcWorld/InstanceMarkers.cpp
-        ../game/script/game/NtSmartScript.cpp ../cdcWorld/GameTracker.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/script/game/NsController.cpp ../game/GameState.cpp ../cdcSound/SoundGroups.cpp ../cdcSound/SoundRooms.cpp ../game/DX3Player.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../game/PlayerState.cpp ../game/Actor/EnergySystem.cpp ../game/Actor/AugmentationSystem.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp
+        ../game/script/game/NtSmartScript.cpp ../cdcWorld/GameTracker.cpp ../game/script/game/NtSticky.cpp ../game/script/game/NsActor.cpp ../game/script/game/NsController.cpp ../game/GameState.cpp ../cdcSound/SoundGroups.cpp ../cdcSound/SoundRooms.cpp ../game/DX3Player.cpp ../game/Actor/HealthSystem.cpp ../game/Actor/HealthUpdate.cpp ../game/PlayerAugmentations.cpp ../game/PlayerState.cpp ../game/Actor/EnergySystem.cpp ../game/Actor/AugmentationSystem.cpp ../game/ObjectiveManager.cpp ../cdcResource/DTPTypes.cpp ../cdcSound/CinematicCues.cpp
         ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp ../cdcCollide/Collide.cpp ../game/script/game/NtActorSensor.cpp ../game/script/game/NtTutorial.cpp ../game/script/game/NtClock.cpp ../game/script/game/NsDeadBody.cpp ../game/script/game/NsTriggerVolume.cpp
         ../cdcSound/SoundPlex.cpp ../cdcSound/SoundPlexAssignment.cpp ../cdcSound/SoundPlexChoiceList.cpp ../cdcSound/SoundPlexStitching.cpp ../cdcSound/SoundPlexWave.cpp
         ../cdcSound/Sound.cpp ../cdcSound/SoundOwner.cpp ../cdcSound/Sample.cpp ../cdcSound/Voice.cpp ../cdcSound/snd.cpp
@@ -226,7 +226,7 @@ if(ICARUS_TESTS)
     # The camera in front of the screen of an object, and the mouse on it
     add_executable(screen_checks screen.cpp ../cdcObjects/ScreenView.cpp ../cdcRender/MeshTriangles.cpp ../game/CinematicStream.cpp ../cdcMath/Math.cpp)
     add_executable(intro_checks intro.cpp $<TARGET_OBJECTS:libdeflate> ../cdcWorld/IntroExtraDataConvert.cpp ../cdcResource/GenericSection.cpp
-        ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp ../cdcSound/SoundConvert.cpp)
+        ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp ../cdcSound/CinematicCues.cpp ../cdcSound/SoundConvert.cpp)
     target_compile_features(intro_checks PRIVATE cxx_std_20)
     # The engine's cell group searches what the converter builds.
     add_executable(scene_checks scene.cpp $<TARGET_OBJECTS:libdeflate> ../cdcScene/SceneConvert.cpp
@@ -243,7 +243,7 @@ if(ICARUS_TESTS)
         ../cdcFile/HackFileSystem.cpp)
     # stream.cpp loads units from files. The scene and instances are stand-ins.
     add_executable(level_checks level.cpp $<TARGET_OBJECTS:libdeflate> ../cdcWorld/LevelConvert.cpp ../cdcWorld/WaypointConvert.cpp ../cdcWorld/IntroExtraDataConvert.cpp ../cdcWorld/stream.cpp
-        ../cdcWorld/Scenario.cpp ../game/script/game/NsScenario.cpp ../cdcResource/DTPTypes.cpp
+        ../cdcWorld/Scenario.cpp ../game/script/game/NsScenario.cpp ../cdcResource/DTPTypes.cpp ../cdcSound/CinematicCues.cpp
         ../postprocessing/ActiveSetConvert.cpp ../cdcScene/SceneConvert.cpp ../cdcSound/SfxMarkerConvert.cpp
         ../cdcSound/SoundConvert.cpp ../cdcSound/SoundRooms.cpp ../cdcObjects/ObjectManager.cpp ../cdcObjects/ObjectTracker.cpp
         ../cdcResource/ResolveObject.cpp ../cdcResource/ResolveReceiver.cpp ../cdcResource/DRMIndex.cpp
@@ -431,7 +431,7 @@ if(ICARUS_DX11_PROBE)
     add_executable(dx11_draw dx11_draw.cpp $<TARGET_OBJECTS:libdeflate> ../cdcResource/MaterialSection.cpp
         ../cdcResource/ShaderLibSection.cpp ../cdcResource/RenderResourceSection.cpp ../cdcResource/GenericSection.cpp
         ../cdcWorld/InstanceDrawable.cpp ../cdcWorld/CalcSkeleton.cpp ../game/DeferredRenderingObject.cpp
-        ../game/LightAnimation.cpp ../cdcWorld/GameTracker.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp ../cdcSound/SoundConvert.cpp
+        ../game/LightAnimation.cpp ../cdcWorld/GameTracker.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp ../cdcSound/CinematicCues.cpp ../cdcSound/SoundConvert.cpp
         ../game/DistanceFade.cpp ../game/PackedVector.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp)
     foreach(target dx11_backend dx11_resources dx11_draw)
         target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/backend_config" .. ../3rdParty ../eventually_generated)

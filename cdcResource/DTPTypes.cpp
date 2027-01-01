@@ -5,6 +5,7 @@
 #include "cdc/dtp/objectproperties/intermediatemesh.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
 #include "cdcScript/NativeInit.h"
+#include "cdcSound/CinematicCues.h"
 #include "cdcSound/SoundConvert.h"
 #include "cdcWorld/Scenario.h"
 #include "game/LightAnimation.h"
@@ -299,11 +300,12 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 	return convert<dtp::HitEffect>(record, address, 8, [&](const auto& block, auto& out, Blocks& storage) {
 		uintptr_t parts;
 		if (!block.pointer(4, parts) || !parts) return false;
-		out.file = block.word(0);
-		// The parts stay as they are, only sounds become an index
+		out.file = block.raw(0); // a pointer, but the payload keeps the id
+		// The parts stay as they are, only sounds and calls become an index
 		using Part = dtp::HitEffect::Part;
 		std::vector<uint32_t> words;
 		std::vector<dtp::SoundPlex*> sounds;
+		std::vector<dtp::HitEffect::Call> calls;
 		const auto plexes = std::make_shared<NativeSounds>();
 		while (true) {
 			SectionBlock part;
@@ -323,6 +325,19 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 				if (count < 4 || !part.pointer(0xC, address) || !plexes->convert(record, address, sound)) return false;
 				words[first + 3] = uint32_t(sounds.size());
 				sounds.push_back(sound);
+			} else if ((bits & 3) == Part::Effect && count > 2) {
+				const uint16_t type = uint16_t(words[first + 2]);
+				if (type == dtp::HitEffect::Light) {
+					if (count < 5) return false;
+					words[first + 3] = part.raw(0xC);
+				} else if (type == dtp::HitEffect::CallScript) {
+					uintptr_t address;
+					CinematicCue call;
+					if (count < 4 || !part.pointer(0xC, address)) return false;
+					if (!CINEMATIC_ReadCall(record, address, call)) call = {}; // the rest works without it
+					words[first + 3] = uint32_t(calls.size());
+					calls.push_back({call.script, call.object});
+				}
 			}
 		}
 		words.push_back(Part::end);
@@ -332,6 +347,9 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 		auto *list = storage.allocate<dtp::SoundPlex*>(uint32_t(sounds.size()));
 		std::copy(sounds.begin(), sounds.end(), list);
 		out.sounds = list;
+		auto *callList = storage.allocate<dtp::HitEffect::Call>(uint32_t(calls.size()));
+		std::copy(calls.begin(), calls.end(), callList);
+		out.calls = callList;
 		storage.allocations.push_back(plexes);
 		return true;
 	});

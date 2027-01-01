@@ -313,9 +313,17 @@ std::unique_ptr<NativeIntroExtraData> convertIntroExtraData(const SectionRecord&
 }
 
 // It begins like the extra data of a light in a level
-std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, DeferredRenderingExtraData*) {
-	std::shared_ptr<NativeIntroExtraData> native = convertIntroExtraData(record, address, NativeIntroExtraData::Deferred);
-	return native ? std::shared_ptr<void>(native, &native->deferred) : nullptr;
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, EffectLight*) {
+	struct Native { NativeIntroExtraData extra; EffectLight light; };
+	Block block;
+	auto native = std::make_shared<Native>();
+	EffectLight& out = native->light;
+	if (!block.find(record, address, 1, 0x12C) || !deferred(record, address, native->extra))
+		return nullptr;
+	static_cast<DeferredRenderingExtraData&>(out) = native->extra.deferred;
+	out.shape = uint16_t(block.raw(0x11C));
+	out.weaponMarker = block.word(0x120), out.placeKind = block.word(0x124), out.place = block.word(0x128);
+	return {native, &native->light};
 }
 
 }

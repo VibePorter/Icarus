@@ -2,6 +2,7 @@
 #include "cdcFile/FileHelpers.h"
 #include "cdc/dtp/lookat.h"
 #include "cdc/dtp/soundplex.h"
+#include "cdcSound/CinematicCues.h"
 #include "cdcResource/DTPTypes.h"
 #include "game/dtp/camerashake.h"
 #include "game/dtp/hiteffect.h"
@@ -199,24 +200,32 @@ static std::vector<Part> fixture() {
     return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book, sender, video, tutorial, settings, weapon, shake, effects, effect, particles, colors, rotations};
 }
 
-// Input maps and the movies of HUD groups
 // Parts of different lengths, one of them with a sound, and kinds that name places on the object
 static std::vector<Part> timeline() {
     Part effect{7, 50, std::vector<char>(0x60)};
-    effect.put(0, 51), effect.local(4, 0x10);
-    effect.put(0x10, 0x2000), effect.put(0x14, 1), effect.put(0x18, uint32_t(-2) << 16 | 0x100), effect.local(0x1C, 0x50);
-    effect.put(0x20, 10 << 16 | 0x4001), effect.put(0x28, 68);
+    effect.byId(0, 7, 51), effect.local(4, 0x10); // as in the files, a pointer and not a plain id
+    effect.put(0x10, 0x2000), effect.put(0x14, 1), effect.put(0x18, uint32_t(-2) << 16 | 0x100);
+    effect.put(0x20, 10 << 16 | 0x4001), effect.put(0x28, 68), effect.byId(0x2C, 7, 52), effect.put(0x30, 0x3F000000);
     effect.put(0x38, 2 << 16 | 0x2001), effect.put(0x40, 1 << 16 | 3), effect.put(0x44, 7);
-    effect.put(0x48, 0xFFFF);
-    effect.put(0x50, 2), effect.local(0x54, 0x58), effect.put(0x58, 77);
     Part kinds{7, 51, std::vector<char>(0x10 + 0x244 + 4)};
     kinds.local(8, 0x10), kinds.put(0xC, 1);
     kinds.local(0x10 + 0x10, 0x254), kinds.local(0x10 + 0x138, 0x256);
     kinds.put(0x254, uint32_t(-127) << 16 | uint16_t(-2));
     kinds.put(0x10 + 0xEC, 69 << 16), kinds.put(0x10 + 0x18C, 70 << 16);
-    return {effect, kinds};
+    // A call as of the exploding door: a resource that names a native script, and what it is for
+    effect.bytes.resize(0xA0);
+    effect.put(0x48, 11 << 16 | 0x2001), effect.put(0x50, 72), effect.local(0x54, 0x60), effect.put(0x58, 0xFFFF);
+    effect.put(0x5C, 77), effect.put(0x98, 2), effect.local(0x9C, 0x5C), effect.local(0x1C, 0x98);
+    effect.put(0x60, 0x01020EEF), effect.local(0x64, 0x68);
+    effect.byId(0x68, 7, 53), effect.local(0x6C, 0x78);
+    effect.put(0x78, 0x09080DE8), effect.local(0x7C, 0x80);
+    effect.local(0x84, 0x88), effect.byId(0x88, 7, 52);
+    Part shake{7, 52, std::vector<char>(0x488)}, native{7, 53, std::vector<char>(0x40)};
+    native.put(0x1C, 0x02020538), native.local(0x20, 0x30), native.put(0x30, 0x50E);
+    return {effect, kinds, shake, native};
 }
 
+// Input maps and the movies of HUD groups
 static std::vector<Part> controls() {
     auto text = [](Part& p, uint32_t at, const char* s) { std::memcpy(p.bytes.data() + at, s, std::strlen(s) + 1); };
     auto input = [&](uint32_t id, const char* name) {
@@ -373,7 +382,7 @@ int main() {
         SectionRecord record;
         load(record, timeline());
         const auto *effect = getDtp<dtp::HitEffect>(50);
-        CHECK(effect && effect->file == 51);
+        CHECK(effect && DTPDataSection::getId(effect->file) == 51);
         using Piece = dtp::HitEffect::Part;
         std::vector<const Piece*> found;
         const auto note = [&](const Piece& part) { found.push_back(&part); };
@@ -384,22 +393,42 @@ int main() {
         CHECK(effect->Play(2, 10, note) && found.size() == 2);
         CHECK(found[1]->What() == Piece::Effect && found[1]->Type() == dtp::HitEffect::Particles && found[1]->Half(1) == 1 && found[1]->Half(2) == 7);
         CHECK(!found[1]->Half(4)); // there is no more
-        CHECK(!effect->Play(10, 11, note) && found.size() == 3 && found[2]->Type() == 68);
+        CHECK(effect->Play(10, 11, note) && found.size() == 3 && found[2]->Type() == dtp::HitEffect::Light);
+        CHECK(DTPDataSection::getId(found[2]->Words()[1]) == 52 && effect->Real(*found[2], 2) == .5f && effect->Real(*found[2], 9) == 0.f);
+        CHECK(!effect->Play(11, 12, note) && found.size() == 4 && found[3]->Type() == dtp::HitEffect::CallScript);
+#ifdef ICARUS_NATIVE_RESOURCES
+        const auto& call = effect->calls[found[3]->Words()[1]];
+#else
+        CinematicCue call;
+        CHECK(CINEMATIC_ReadCall({}, found[3]->Words()[1], call));
+#endif
+        CHECK(call.script == 0x50E && DTPDataSection::getId(call.object) == 52);
         const auto& kind = getDtp<dtp::ParticleKinds>(51)->kinds[0];
         CHECK(kind.start.Value() == -2 && kind.attached.Value() == dtp::ParticleKind::Marker::none && !kind.turnsSpeed.Value());
         CHECK(kind.id == 69 && kind.group == 70);
     }
-    if (native) for (int change = 0; change < 5; change++) {
+    if (native) for (int change = 0; change < 6; change++) {
         auto parts = timeline();
-        if (change == 0) parts[0].bytes.resize(0x48), parts[0].fixups[0].resize(1); // without an end
-        if (change == 1) parts[0].put(0x48, 0xF001); // longer than the file
+        if (change == 0) parts[0].put(0x58, 0xF001); // without an end
+        if (change == 1) parts[0].put(0x48, 11 << 16 | 0xF001), parts[0].bytes.resize(0xA0); // longer than the file
         if (change == 2) parts[0].put(0x10, 0x1000); // a sound without its pointer
-        if (change == 3) parts[0].put(0x58, 0), parts[0].put(0x50, uint32_t(-1)); // no sound
+        if (change == 3) parts[0].put(0x98, uint32_t(-1)); // no sound
+        if (change == 5) parts[0].put(0x20, 10 << 16 | 0x2001), parts[0].put(0x30, 0xFFFF); // a light without its time
         if (change == 4) parts[1].put(0xC, 2); // fewer kinds than it says
         SectionRecord record;
         load(record, parts);
-        CHECK(!getDtp<dtp::HitEffect>(50) == (change < 4) && !getDtp<dtp::ParticleKinds>(51) == (change == 4));
+        CHECK(!getDtp<dtp::HitEffect>(50) == (change != 4) && !getDtp<dtp::ParticleKinds>(51) == (change == 4));
     }
+#ifdef ICARUS_NATIVE_RESOURCES
+    {
+        auto parts = timeline();
+        parts[3].put(0x1C, 0x05020538); // a call of nothing, the other parts stay
+        SectionRecord record;
+        load(record, parts);
+        const auto *effect = getDtp<dtp::HitEffect>(50);
+        CHECK(effect && !effect->calls[0].script && !effect->calls[0].object);
+    }
+#endif
 
     if (native) {
         SectionRecord record;

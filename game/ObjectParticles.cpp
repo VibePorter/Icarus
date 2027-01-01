@@ -4,7 +4,12 @@
 #include <set>
 #include "ObjectParticles.h"
 #include "cdcResource/DTPTypes.h"
+#include "cdcMath/MatrixInlines.h"
+#include "cdcWorld/GameTracker.h"
 #include "cdcWorld/Instance.h"
+#include "game/DeferredRenderingObject.h"
+#include "game/EffectLightModel.h"
+#include "game/LightList.h"
 #include "game/Weapon/HitParticles.h"
 #include "game/dtp/hiteffect.h"
 #include "game/script/game/Anchor.h"
@@ -15,6 +20,8 @@ namespace {
 
 struct File { const dtp::ParticleKind *kinds; uint32_t count; };
 HitParticles particles;
+LightList lights;
+EffectLightModel lightModels[LightList::most];
 std::map<uint32_t, File> files; // those in use, by id
 
 float random01() {
@@ -31,6 +38,26 @@ bool place(uint32_t owner, int16_t marker, Matrix& result) {
 	result = anchor.GetRotation();
 	result.m[3][0] = at.x, result.m[3][1] = at.y, result.m[3][2] = at.z, result.m[3][3] = 1.f;
 	return true;
+}
+
+void drawLights() { // as DeferredRenderingObject::Drawable::draw has it
+	size_t next = 0;
+	for (const auto& one : lights.All()) {
+		const auto *light = getDtp<EffectLight>(one.data);
+		Matrix at;
+		if (!light || !place(one.owner, light->Marker(), at))
+			continue;
+		const float age = gameTrackerX.Milliseconds() - one.start;
+		const auto& own = light->animations;
+		LightColor color;
+		if (const auto *colors = own.colors ? getDtp<dtp::LightColors>(own.colors) : nullptr)
+			color = LIGHT_Color(*colors, own.color, age);
+		if (color.IsDark())
+			continue;
+		if (const auto *rotations = own.rotations ? getDtp<dtp::LightRotations>(own.rotations) : nullptr)
+			at = at * LIGHT_Matrix(LIGHT_Rotation(*rotations, own.rotation, age));
+		lightModels[next++].Draw(*light, at, &color); // its shape may still be loading
+	}
 }
 
 // Levels are unloaded while others stay, and the kinds go with them
@@ -69,13 +96,25 @@ void OBJECTPARTICLES_RemoveGroup(uint8_t group) {
 	particles.RemoveGroup(group);
 }
 
+void OBJECTPARTICLES_StartLight(uint32_t instance, uint32_t data, float seconds) {
+	const auto *light = getDtp<EffectLight>(data);
+	if (!light) {
+		fprintf(stderr, "Effect: light %x is not loaded\n", data);
+		return;
+	}
+	EffectLightModel::Request(light->shape);
+	lights.Start(instance, data, seconds, gameTrackerX.Milliseconds());
+}
+
 void OBJECTPARTICLES_Update(float seconds) {
+	lights.Update(gameTrackerX.Milliseconds(), [](uint32_t owner) { return !Instance::Find(owner); });
 	forgetUnloaded();
 	particles.Update(seconds, random01, place);
 }
 
 void OBJECTPARTICLES_Draw(const Matrix& view, const Vector& eyes) {
 	forgetUnloaded();
+	drawLights();
 	static bool reported = false;
 	if (!PARTICLES_Draw(particles, view, eyes) && !reported) {
 		reported = true;
@@ -86,4 +125,7 @@ void OBJECTPARTICLES_Draw(const Matrix& view, const Vector& eyes) {
 void OBJECTPARTICLES_LeaveLevel() {
 	particles.Clear();
 	files.clear();
+	lights.Clear();
+	for (auto& model : lightModels)
+		model.Release();
 }

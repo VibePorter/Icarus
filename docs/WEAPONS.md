@@ -91,7 +91,7 @@ Not run: Windows, Linux and 32-bit builds.
 
 From the installed files and the code of retail:
 
-* **Push**: `wfx_smallarm_light.camshake` (data 7643). It holds seven curves of 128 samples over 1 s. For the pistol only one is not flat: forward, 10 cm at most. The curves are read as at 0x7719F0 and 0x771A60, in centimeters, along the axes of the camera. Shots that overlap add up. Where the player aims does not change.
+* **Push**: `wfx_smallarm_light.camshake` (data 7643). It holds seven curves of 128 samples over 1 s. For the pistol only one is not flat: forward, 10 cm at most. The curves are read as at 0x7719F0 and 0x771A60, in centimeters, along the axes of the camera. Shots that overlap add up. Where the player aims does not change. Shakes can also turn the camera (0x772660, 0x4CFBC0): the turn comes first, and the push goes along the new axes. Several go one after the other (0x771F50).
 * **Kind of mark**: a table in the settings of the weapon (+0x6A0) goes from the surface to a picture and a size. The surface is a byte of the collision face (0x761DDE). Surfaces that are not in the table get the entry of surface 0 (0x772960), and some get no mark.
 * **Pictures**: a list of materials in GlobalLoading (+0x8).
 * **Size and turn** are random, the size from half to the whole.
@@ -106,7 +106,7 @@ Missing:
 
 * A mark is a flat square where the bullet hit the collision geometry. Retail cuts it out of the faces that are drawn. So a mark can stick out over an edge, and hangs in the air where the collision is larger than what is seen. This was seen at a tree and in front of a street in `det_city_sarif`.
 * Marks on objects and people. They have a table of their own (+0x6A8).
-* Of the shakes: turning, waves, random strength, fading in and with the distance, repeating. A shake that needs one of these is not started.
+* Of the shakes: changing the angle of the lens, waves, random strength, fading in and with the distance, repeating. A shake that needs one of these is not started.
 * Nothing was compared with retail side by side.
 
 ### Checks

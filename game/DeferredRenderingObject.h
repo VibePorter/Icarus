@@ -46,6 +46,19 @@ struct DeferredRenderingExtraData {
 };
 
 static_assert(sizeof(void*) != 4 || sizeof(DeferredRenderingExtraData) == 0x11C);
+
+// A light that effects switch on for a moment (.dlfxdata). Begins like one of a level. Read by 0x718570
+struct EffectLight : DeferredRenderingExtraData {
+	uint16_t shape; // 11C, index in the list of objects
+	uint16_t pad11E;
+	uint32_t weaponMarker; // 120, instead of the place if a weapon has the effect
+	uint32_t placeKind; // 124, 1 for a segment of the object, 0 for a marker
+	uint32_t place; // 128
+
+	int16_t Marker() const { return placeKind == 1 ? int16_t(place) : placeKind == 0 ? int16_t(-int32_t(place)) : int16_t(0); } // as Anchor::Of has it
+};
+
+static_assert(sizeof(void*) != 4 || (offsetof(EffectLight, shape) == 0x11C && sizeof(EffectLight) == 0x12C));
 static_assert(sizeof(void*) != 4 || offsetof(DeferredRenderingExtraData, texture) == 0x64);
 static_assert(sizeof(void*) != 4 || offsetof(DeferredRenderingExtraData, material) == 0xDC);
 static_assert(sizeof(void*) != 4 || offsetof(DeferredRenderingExtraData, billboards) == 0x118);
