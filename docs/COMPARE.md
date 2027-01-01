@@ -24,6 +24,10 @@ Run all functions again after changing one of them.
 
 `PATROL_StopAt` (0x798020): what a person does at a node of a route. `SoundRooms::Nearest` (0x495AE0): where a way for sound passes a portal. New calculations that were only read in retail go here, with their addresses.
 
+## Strength of highlights (2027-01-02)
+
+`HIGHLIGHT_Strength` (0x7161B0): 100000 inputs each for x64 and Win32, three seeds, and 25000 each with the x87 in 24-bit mode. A mistake put in on purpose was noticed. About 1 of 26 has no number in retail, because rounding takes the cosine above 1 when looking straight at something; retail then skips the outline for that frame, ours does not. All others are the same.
+
 ## Distance of sounds (2027-01-02)
 
 `SoundDistances::At` (0x5E6950 with 0x461820): 100000 inputs each for x64 and Win32, three seeds, a quarter of them also with the x87 in 24-bit mode. A mistake put in on purpose was noticed. Only a distance that is not a number differed, and now gives the end of the curve too. The way through the rooms (0x5E2AC0, 0x5E5B90, 0x495AE0) was only read.

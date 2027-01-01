@@ -1225,7 +1225,7 @@ int spinnyCube(HWND window,
 	renderViewport.farz = f;
 	renderViewport.fov = 0.925f;
 	renderViewport.aspect = w;
-	renderViewport.mask = 0x718A | coronasPass; // pass 14, 12. 13, 1, 8, 7 and coronas
+	renderViewport.mask = 0x718A | coronasPass | 1 << cdc::kPassIndexHighlight; // pass 14, 12. 13, 1, 8, 7, coronas and highlights
 	// pass 14 non-normal depth (for lines)
 	// pass 12 normals
 	// pass 13 deferred shading
@@ -2063,6 +2063,7 @@ int spinnyCube(HWND window,
 			// This replaces the contextual actions of the player, which depend on the camera as well.
 			// TODO: retail has other keys for the other inputs
 			const cdc::Vector direction {viewMatrix.m[0][2], viewMatrix.m[1][2], viewMatrix.m[2][2], 0.f};
+			UBEROBJECT_UpdateHighlights(settings.value("ObjectHighlight") && !CINEMATIC_GetView() ? &globalLoading->highlight : nullptr, camera.cameraPosition, direction);
 			UberObjectTarget target;
             const bool found=settings.value("ShowPrompts")&&mouseLook&&!gamePaused&&!mainMenuActive&&!usesKeypad&&!CINEMATIC_GetView()&&!GAME_IsPlayerLocked()&&UBEROBJECT_FindTarget(camera.cameraPosition,direction,target);
 			if(firstLevelTrace&&startupUnit&&menuWorldFrames%60==0)std::fprintf(stderr,"First-level use-target frame=%u found=%d object=%x section=%u\n",menuWorldFrames,int(found),found?target.object:0,found?target.section:0);

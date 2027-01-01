@@ -68,7 +68,7 @@ static_assert(sizeof(Base::SoundHandle) == 12 && sizeof(dtp::AnimGraphRootRef) =
 
 constexpr uint32_t OBJECT = 7, BASE = 500, MODEL = 42, ARRAYS = 43;
 constexpr uint32_t SEGLIST = 0x74, BONEMAP = 0x7C, BONES = 0x88, SEGMENTS = 0x90, OLDSEGS = 0x110, HINFO = 0x150, MARKERS = 0x178, SHAPES = 0x198, MODEL_SIZE = 0x228;
-constexpr uint32_t MODELS = 0x130, ANIMS = 0x138, TUNE = 0x150, SETS = 0x160, RANGES = 0x16C, FACE = 0x174, ARCHIVE = 0x184;
+constexpr uint32_t MODELS = 0x140, ANIMS = 0x148, TUNE = 0x160, SETS = 0x170, RANGES = 0x17C, FACE = 0x184, ARCHIVE = 0x194;
 static const std::vector<char> face = FaceBytes::actor();
 static const uint32_t BASE_SIZE = ARCHIVE + uint32_t(face.size() + 3 & ~3);
 
@@ -77,7 +77,7 @@ static const uint32_t BASE_SIZE = ARCHIVE + uint32_t(face.size() + 3 & ~3);
 static std::vector<Part> fixture(uint32_t shift = 0) {
     Part o{11, OBJECT, std::vector<char>(0x90)}, b{7, BASE, std::vector<char>(shift + BASE_SIZE)},
             m{0, MODEL, std::vector<char>(MODEL_SIZE)}, a{0, ARRAYS, std::vector<char>(0x90)};
-    for (uint32_t at = 0; at < 0x130; ++at) b.bytes[shift + at] = char(at);
+    for (uint32_t at = 0; at < 0x140; ++at) b.bytes[shift + at] = char(at);
     for (uint32_t at = 4; at < 0x8C; ++at) o.bytes[at] = char(at);
     std::memcpy(&o.bytes[0x8C], "obj", 4);
     o.cross(0, 1, shift);
@@ -308,6 +308,7 @@ static void checkBase(const dtp::ObjectBaseData* d, const Object* o, char* raw) 
     CHECK(d->dword8C == 0x8f8e8d8c && d->m_scriptTypeID == 0xc3c2c1c0);
     CHECK(d->dwordC8 == 0xcbcac9c8 && d->dwordF8 == 0xfbfaf9f8 && d->dword104 == 0x07060504);
     CHECK(d->baseObject_objectListIndex == 0x1918 && d->hasDeferredLightMaybe == 0x2f2e2d2c);
+    CHECK(d->isHighlighted == 0x3c && d->highlightFromAnyAngle == 0x3d);
 }
 
 static void checkObject(const Object* o, uint32_t shift) {

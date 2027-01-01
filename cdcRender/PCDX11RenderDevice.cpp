@@ -177,6 +177,7 @@ PCDX11RenderDevice::PCDX11RenderDevice(HWND hwnd, uint32_t width, uint32_t heigh
 	renderPasses.addRenderPass(kRegularPass, 0x1800, 1, /*10*/ kRenderFunctionNormal,        /*12*/ kPassIndexNormal);
 	renderPasses.addRenderPass(kRegularPass, 0x1900, 2, /* 5*/ kRenderFunctionTranslucent,   /*13*/ kPassIndexDeferredShading);
 	renderPasses.addRenderPass(kRegularPass, 0x1400, 1, /* 1*/ kRenderFunctionDepth,         /*14*/ kPassIndexNonNormalDepth);
+	renderPasses.addRenderPass(kRegularPass, 0x1950, 0, /* 5*/ kRenderFunctionTranslucent,   /*15*/ kPassIndexHighlight); // 0x7166A0
 	setupPassCallbacks();
 	registerComparatorsAndDrawersModel();
 	registerComparatorsAndDrawersTerrain();
@@ -195,6 +196,7 @@ PCDX11RenderDevice::PCDX11RenderDevice(HWND hwnd, uint32_t width, uint32_t heigh
 	renderPasses.setRenderPassDebugName(kPassIndexNormal,          "Normal");
 	renderPasses.setRenderPassDebugName(kPassIndexDeferredShading, "Def. Shad");
 	renderPasses.setRenderPassDebugName(kPassIndexNonNormalDepth,  "NonNormalDepth"); // guessed
+	renderPasses.setRenderPassDebugName(kPassIndexHighlight,       "Highlight");
 	internalCreateIfDeviceManagerAgrees();
 }
 
@@ -494,6 +496,7 @@ void PCDX11RenderDevice::setupPassCallbacks() {
 	setPassCallback(/* 5*/ kPassIndexPostFSX,         &postFSXPassCallbacks);
 	setPassCallback(/*12*/ kPassIndexNormal,          &normalPassCallbacks);
 	setPassCallback(/*13*/ kPassIndexDeferredShading, &deferredShadingPassCallbacks);
+	setPassCallback(/*15*/ kPassIndexHighlight,       &highlightPassCallbacks);
 
 	renderPasses.bufferNames[9] = "scene color copy";
 	renderPasses.bufferNames[10] = "depth buffer";

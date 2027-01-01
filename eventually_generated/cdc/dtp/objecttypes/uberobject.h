@@ -152,6 +152,22 @@ struct UberObjectProp {
 		uint32_t flags; // BC, 1 if it has health
 		float health; // C0
 	};
+	struct LookChange { // also the arguments of step 0x3D
+		uint8_t hasParameter; // 0, of the shaders
+		uint32_t parameter; // 4, its number
+		uint32_t isColor; // 8, four bytes instead of four integers
+		union { int32_t integers[4]; uint8_t color[4]; }; // C
+		uint8_t hasTexture; // 1C
+		uint32_t textureGroup; // 20, the parts that have it
+		uint32_t textureSlot; // 24
+		uint32_t texture; // 28
+		uint8_t hasMaterial; // 2C
+		uint32_t materialGroup; // 30
+		uint32_t material; // 34
+
+		float Parameter(uint32_t i) const { return isColor ? float(color[i]) / 255.f : float(integers[i]); }
+	};
+	struct Look { LookChange *changes; uint32_t numChanges; };
 	struct SectionProp {
 		uint32_t dword0;
 		int16_t animationTrigger; // 4, sent to the animation graph to play something else
@@ -167,7 +183,9 @@ struct UberObjectProp {
 		uint32_t numFlags; // 20
 		uint8_t *flags; // 24, initial values
 		uint8_t modelIndex; // 28
-		uint8_t pad29[0x48-0x29];
+		uint8_t pad29[0x38-0x29];
+		uint32_t bodyFlags; // 38, 1 if physics move it, 2 if people go around it after step 0x52
+		uint8_t pad3C[0x48-0x3C];
 		Screen *screens; // 48
 		uint32_t numScreens; // 4C
 		uint32_t numBreakStages; // 50
@@ -193,7 +211,13 @@ struct UberObjectProp {
 		uint32_t fovOriginBone; // 118
 		int32_t lookAtMarker; // 11C, id of the marker that the camera looks at. 0x6A1A50
 		Use use; // 120, that of the object counts if there is none
-		uint8_t pad148[0x2F0-0x148];
+		uint8_t pad148[0x164-0x148];
+		Look *looks; // 164, for step 0x43
+		uint32_t numLooks; // 168
+		uint8_t pad16C[0x2EC-0x16C];
+		uint8_t hasOwnHighlight; // 2EC, otherwise that of the object counts
+		uint8_t isHighlighted; // 2ED
+		uint16_t word2EE;
 	};
 	struct Command {
 		enum Kind : uint32_t {

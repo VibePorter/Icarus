@@ -53,6 +53,7 @@ public:
 	std::vector<AdditionalRMI> m_additionalModelInstances; // 18
 	cdc::IMatrixState *m_pMatrixState; // 24
 	uint8_t flags = 0; // 38
+	float highlight = 0.f; // strength of its outline
 protected:
 	InstanceDrawable *m_pPrevDirty = nullptr;
 	InstanceDrawable *m_pNextDirty = nullptr;

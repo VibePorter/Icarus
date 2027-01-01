@@ -175,7 +175,7 @@ if(ICARUS_TESTS)
         ../cdcSys/RCObject.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp ${script_runtime}
         ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
     # States of uber objects from the serialized properties
-    add_executable(uber_checks uber.cpp $<TARGET_OBJECTS:libdeflate> ../cdcObjects/UberObjectState.cpp ../cdcObjects/ObjectScreen.cpp ../cdcObjects/SectionMotion.cpp
+    add_executable(uber_checks uber.cpp $<TARGET_OBJECTS:libdeflate> ../cdcObjects/Highlight.cpp ../cdcObjects/UberObjectState.cpp ../cdcObjects/ObjectScreen.cpp ../cdcObjects/SectionMotion.cpp
         ../cdcObjects/UberObjectConvert.cpp ../cdcResource/GenericSection.cpp ../cdcObjects/SectionPlace.cpp
         ../cdcWorld/InstanceMarkers.cpp ../cdcMath/Math.cpp)
     # Lines and moving bodies against meshes and shapes

@@ -130,6 +130,8 @@ Gaps. Skipped triggers, commands and actions are reported once per kind on stder
 * Since 2027-01-01 objects also make noises (0x2D, 0x2E, [ENEMIES](ENEMIES.md)) and stand in the way of people (0x23, 0x24, [MOVEMENT](MOVEMENT.md)). Action 0 does nothing in retail. 0x5A opens and closes portals for drawing, which Icarus does not use, so it does nothing here.
 * 0x09 hides parts of the model, for example the glass of a door that broke (`cdcRender/DrawGroups.h`, 0x60ABD0 and 0x51A1A0, read in retail). Eight steps of objects in the opening level use it. Nobody has seen it in the game yet.
 * 0x36 lets sound through the room of a door or shuts it (0x70C4C0), at once or over the time of an animation. Checkpoints keep it. See [AUDIO](AUDIO.md#sound-through-doors).
+* 0x3F says whether a section can shine, see below. 0x3D and 0x43 change materials, textures and shader parameters, 0x43 a whole list of the section (SectionProp + 0x164, 0x70A540). 0x52 makes the body of a section anew (0x708C90): here only the obstacle for people moves to where it is now. Sections that physics would move are still reported.
+* Still skipped in the opening level: effects such as water and sparks (0x19, needs the particle system), hacking (0x2A, 0x46, 0x4C, 0x5B), places that count as doorways for cover (0x32), the helicopter (0x39), and 0x07 and 0x08, whose purpose is unknown. Its objects do not use 0x3E or 0x40 to 0x42.
 * The message table of the object is not used.
 * Outputs to objects that are not loaded are lost and reported. Retail delivers them later.
 * Limit that retail does not have: 100 nested changes with a transition. For states that lead to each other at once retail has a limit of 10, which is kept.
@@ -143,6 +145,17 @@ tests/uber.cpp builds serialized objects and covers the logic and malformed data
 * Not run: the functions of NsUberObjectBase.cpp from a script in a level, startup without a scene, the interactive menu, Rust, GNU, Linux, and a comparison with retail at run time.
 
 Units and instances start their scripts since then, see SCRIPTS.md. Missing native functions still cause 10,160 stops in the temporary program, most often actor 9, smartscript 2 and 16, instanceref 3 and briefing 2.
+
+## Highlights of objects (2027-01-02)
+
+Objects that can be used now shine when the player looks at them from nearby. Read in retail; nobody has seen it in the game.
+
+* A section shines if its object says so (ObjectBaseData + 0x13C, or its own SectionProp + 0x2EC and 0x2ED), step 0x3F has not switched it off, it can be used now and its script allows that (0x723430). The option ObjectHighlight switches all of it off, and so do cinematics.
+* `HIGHLIGHT_Strength` (cdcObjects/Highlight.cpp, 0x7161B0) takes the distance and the angle to the view, with limits from GlobalLoading + 0x70: full up to 1000 units and 5 degrees, none from 5000 units and 25 degrees. ObjectBaseData + 0x13D ignores the angle.
+* The object is drawn once more into the light buffer, in a pass of its own after the lights (0x7166A0, order 0x1950), with the strength as shader parameter 0 (0x716750). The editor already marked objects in that buffer. Its post-processing makes the outline.
+* Checkpoints keep what step 0x3F set.
+
+Missing: things that the player can only take (0x660190), parts that never shine (ObjectBaseData + 0x140), and the three actions of the player during which retail shows nothing (0x716AB0). Retail asks the script when a state begins, here it is asked while the section would shine. Where rounding takes the cosine above 1 retail has no number and skips the frame, ours goes on.
 
 ## Elevators and other moving sections (2026-12-31)
 

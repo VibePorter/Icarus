@@ -4,6 +4,7 @@
 #include <cstring>
 #include <random>
 #include <set>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "cdcAnim/AnimComponentV2.h"
@@ -28,6 +29,8 @@
 #include "game/DX3Player.h"
 #include "game/SequencerUpdate.h"
 #include "cdcLocale/localstr.h"
+#include "cdcRender/CommonRenderModelInstance.h"
+#include "cdcRender/surfaces/TextureMap.h"
 #include "cdcSound/SoundGroups.h"
 #include "cdcSound/SoundRooms.h"
 #include "cdcResource/DTPTypes.h"
@@ -107,6 +110,7 @@ UberObjectComposite::UberObjectComposite(Instance *instance, bool deferSectionIn
 	motions.resize(numSections);
 	sounds.resize(numSections);
 	obstacles.resize(numSections);
+	highlightable.assign(numSections, true);
 	for (uint32_t i=0; i<numSections; i++)
 		motions[i].resize(prop->sectionList[i].numMotions);
 	places.assign(numSections, SECTION_Place(instance->position, instance->rotation));
@@ -364,6 +368,42 @@ void UberObjectComposite::Process(float seconds) {
 	// TODO
 }
 
+void UberObjectComposite::RestoreHighlightable(std::vector<uint8_t> const& saved) {
+	if (saved.size() == highlightable.size())
+		highlightable = saved;
+}
+
+// Retail asks the script when a state begins (0x7072A0), here it is asked while the section would shine.
+// TODO: there, things that the player can take shine as well (0x660190)
+void UberObjectComposite::UpdateHighlights(const dtp::HighlightSettings *settings, cdc::VectorArg position, cdc::VectorArg direction) { // 0x723430
+	for (uint32_t i=0; i<numSections; i++) {
+		Instance *section = GetSection(i);
+		auto *drawable = section ? static_cast<cdc::InstanceDrawable*>(section->instanceDrawable) : nullptr;
+		if (!drawable)
+			continue;
+		drawable->highlight = 0.f;
+		auto& prop = static_cast<dtp::UberObjectProp*>(instance->object->data)->sectionList[i];
+		const auto& base = *instance->object->dtpData;
+		cdc::Vector min, max;
+		cdc::Matrix place;
+		if (!settings || !highlightable[i] || !(prop.hasOwnHighlight ? prop.isHighlighted : base.isHighlighted) ||
+			drawable->QueryNoDraw() || state->FindUse(i) < 0 || !boxOf(section, min, max, place))
+			continue;
+		cdc::Vector middle {place.m[3][0], place.m[3][1], place.m[3][2], 1.f};
+		for (int a=0; a<3; a++)
+			for (int b=0; b<3; b++)
+				middle.vec128[b] += place.m[a][b] * (min.vec128[a] + max.vec128[a]) / 2.f;
+		const float strength = HIGHLIGHT_Strength(*settings, position, direction, middle, base.highlightFromAnyAngle);
+		if (strength > settings->minimum && ScriptAllowsUse())
+			drawable->highlight = strength;
+	}
+}
+
+void UBEROBJECT_UpdateHighlights(const dtp::HighlightSettings *settings, cdc::VectorArg position, cdc::VectorArg direction) {
+	for (size_t i=0; i<composites.size(); i++)
+		composites[i]->UpdateHighlights(settings, position, direction);
+}
+
 bool UBEROBJECT_FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target) {
 	target.distance = FLT_MAX;
 	bool found = false;
@@ -529,6 +569,38 @@ uint32_t UberObjectComposite::Setting(uint32_t id) const { // 0x4EF330
 	return id < prop.numSettings && prop.settings[id].value ? *prop.settings[id].value : 0;
 }
 
+bool UberObjectComposite::ChangeLook(Instance *section, const dtp::UberObjectProp::LookChange& change) { // 0x708F60
+	auto& models = static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->m_renderModelInstances;
+	if (change.hasMaterial) {
+		if (auto *material = static_cast<cdc::IMaterial*>(cdc::g_resolveSections[10]->GetBasePointer(change.material))) {
+			for (auto *model : models)
+				if (model)
+					model->SetMaterial(change.materialGroup, material);
+		} else
+			fprintf(stderr, "Uber object %x: material %x is not loaded\n", instance->introUniqueID, change.material);
+	}
+	if (change.hasParameter) {
+		if (change.parameter >= std::extent_v<decltype(cdc::RenderModelInstanceData::instanceParams)>)
+			return false;
+		for (auto *model : models)
+			if (model)
+				static_cast<cdc::CommonRenderModelInstance*>(model)->accessInstanceData()->instanceParams[change.parameter] =
+					{change.Parameter(0), change.Parameter(1), change.Parameter(2), change.Parameter(3)};
+	}
+	if (change.hasTexture && change.texture) {
+		auto *texture = static_cast<cdc::RenderResource*>(cdc::g_resolveSections[5]->GetBasePointer(change.texture));
+		if (auto *map = dynamic_cast<cdc::TextureMap*>(texture)) {
+			if (change.textureSlot >= 4)
+				return false;
+			for (auto *model : models)
+				if (model)
+					model->SetInstanceTexture(change.textureGroup, change.textureSlot, map);
+		} else
+			fprintf(stderr, "Uber object %x: texture %x is not loaded\n", instance->introUniqueID, change.texture);
+	}
+	return true;
+}
+
 bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action& action) { // 0x4F51D0
 	Instance *section = GetSection(index);
 	if (!section)
@@ -625,6 +697,9 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 		cdc::gSoundRooms.SetOpenness(instance->m_streamComponent__m_birthStreamUnitID, extra->soundRoom, openness, seconds);
 		return true;
 	}
+	case 0x3F: // 0x711D30. It does not shine while somebody uses it, or it moves
+		highlightable[index] = uint8_t(action.args[0]);
+		return true;
 	case 0x3A:
 		return StartMotion(index, action.args[0], action.args[1]);
 	case 0x4D: // 0x704FB0
@@ -641,18 +716,30 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 				action.kind == 0x50 ? UberObjectState::OpenDoor : UberObjectState::CloseDoor);
 		return true;
 	}
-	case 0x3D: { // 0x708F60, for example a monitor that is switched on
-		if (uint8_t(action.args[11])) {
-			auto *material = static_cast<cdc::IMaterial*>(cdc::g_resolveSections[10]->GetBasePointer(action.args[13]));
-			if (material) {
-				for (auto *model : static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->m_renderModelInstances)
-					if (model)
-						model->SetMaterial(action.args[12], material);
-			} else
-				fprintf(stderr, "Uber object %x: material %x is not loaded\n", instance->introUniqueID, action.args[13]);
+	case 0x3D: { // for example a monitor that is switched on
+		dtp::UberObjectProp::LookChange change;
+		static_assert(sizeof(change) == sizeof(action.args));
+		std::memcpy(&change, action.args, sizeof(change));
+		return ChangeLook(section, change);
+	}
+	case 0x43: { // 0x70A540, all changes of a look of the section. -1 for none
+		const auto& prop = static_cast<dtp::UberObjectProp*>(instance->object->data)->sectionList[index];
+		bool done = true;
+		if (action.args[0] < prop.numLooks)
+			for (uint32_t i=0; i<prop.looks[action.args[0]].numChanges; i++)
+				done &= ChangeLook(section, prop.looks[action.args[0]].changes[i]);
+		return done;
+	}
+	case 0x52: { // 0x708C90. It makes the body of the section anew, here collision always follows the model
+		const uint32_t flags = static_cast<dtp::UberObjectProp*>(instance->object->data)->sectionList[index].bodyFlags;
+		if (flags & 1)
+			return false; // TODO: physics would move it from now on
+		if (flags & 2) {
+			if (std::exchange(obstacles[index].exists, false))
+				MOVEMENT_RemoveObstacle(uint32_t(sectionList[index]));
+			obstacles[index] = {{1.f, 1.f, 1.f}, {0.f, 0.f, 0.f}, true, false};
 		}
-		// TODO: it can also set one of the shader's parameters (args 0 to 6) and a texture (args 7 to 10)
-		return !uint8_t(action.args[0]) && !uint8_t(action.args[7]);
+		return true;
 	}
 	case 0x21:
 		if (uint8_t(action.args[0]))

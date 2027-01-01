@@ -45,6 +45,7 @@ struct SavedInstance {
 	std::optional<UberObjectState::Saved> uber;
 	std::vector<std::vector<SectionMotion>> motions; // of its sections
 	std::optional<LightState> light;
+	std::vector<uint8_t> highlightable; // see UberObjectComposite
 };
 
 struct SavedLevel {
@@ -127,7 +128,7 @@ SavedLevel saveLevel(const DX3Player& player, const CheckpointPlace& place) {
 		if (instance == player.instance || !placed.count(instance->introUniqueID))
 			continue;
 		const auto *drawable = drawableOf(*instance);
-		SavedInstance saved {instance->position, instance->rotation, drawable && drawable->QueryNoDraw(), {}, {}, {}, {}};
+		SavedInstance saved {instance->position, instance->rotation, drawable && drawable->QueryNoDraw(), {}, {}, {}, {}, {}};
 		if (const auto *light = lightOf(*instance))
 			saved.light = light->GetState();
 		if (const HealthSystem *health = HEALTH_Of(instance))
@@ -135,6 +136,7 @@ SavedLevel saveLevel(const DX3Player& player, const CheckpointPlace& place) {
 		if (auto *composite = UberObjectComposite::Get(instance)) {
 			saved.uber = composite->GetState()->Save();
 			saved.motions = composite->GetMotions();
+			saved.highlightable = composite->GetHighlightable();
 		}
 		to.instances.emplace(instance->introUniqueID, std::move(saved));
 	}
@@ -155,6 +157,7 @@ void restore(Instance& instance, const SavedInstance& from) {
 		if (from.uber) {
 			composite->GetState()->Restore(*from.uber);
 			composite->RestoreMotions(from.motions);
+			composite->RestoreHighlightable(from.highlightable);
 		}
 		return; // it is not drawn itself, and stays where it is
 	}

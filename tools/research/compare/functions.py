@@ -428,4 +428,32 @@ class SoundDistance(Function):
     @staticmethod
     def same(a,b,c): return close(a[0],b[0],0,1e-5)
 
-ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate,LightColor,LightRotation,SoundDistance)
+class HighlightStrength(Function):
+    """float __thiscall(Drawable*, bool fromAnyAngle). The instance at +8 has an object at +64 with the volume at +F0, whose middle counts. Camera: direction at +50 of the matrix at +30, place at +60.
+    Where the C runtime gives no angle ours takes the nearest one. Equal limits divide by 0 and are not compared"""
+    name='HIGHLIGHT_Strength'; address=0x7161B0; ours=16; source='cdcObjects/Highlight.cpp'
+    runs=(0x7161b0,0x617d50,0x479240,0xa38388,(0xa3836c,0x50),0x4cf140,0xa34330,0xa3f890,0xa3f8ae,0xa411d0,0xa411ee)+ROOT; globals={**ROOT_GLOBALS,0x1f158e4:b'\1\0\0\0',0x1c4c5b0:bytes(0x80)}; borderline=True
+    def middle(m,a): m.write(a[0],raw(m.case[6:9]+[w(1.)])); return a[0] # that of the volume, which depends on its kind
+    stubs={0x81eb60:Stub(1,0,lambda m,a:m.record),0x5bbf30:Stub(1,4,middle),0xa421e7:Logarithm.stubs[0xa421e7]}
+    kinds='fffffffff'+'ffff'+'i'; labels=['camera x','camera y','camera z','direction x','direction y','direction z','x','y','z','near','far','near angle','far angle','any angle']; results=('strength',); result_kinds='f'
+    allowed='2e-4'
+    breaks=('strength * fade(','fade(')
+    @staticmethod
+    def case(r):
+        d=[r.gauss(0,1) for _ in range(3)]; n=sum(x*x for x in d)**.5 or 1; d=[x/n for x in d]
+        camera=[r.uniform(-5e3,5e3) for _ in range(3)]; near,far,a,b=r.choice(((1000.,5000.,5.,25.),(r.uniform(0,2e3),r.uniform(2100,9e3),r.uniform(0,40),r.uniform(41,170))))
+        way=r.uniform(0,far*1.3); off=r.choice((0,.05,.2,.5,2)); at=[camera[i]+d[i]*way+r.gauss(0,1)*way*off for i in range(3)]
+        return [w(x) for x in camera+d+at+[near,far,a,b]]+[int(r.random()<.2)]
+    @staticmethod
+    def retail(m,c):
+        m.case=c; m.record=m.new('settings',0x88,{0x70:raw(c[9:13])})
+        m.write(0x1c4c600,raw(c[3:6]+[0])+raw(c[:3]+[w(1.)]))
+        volume=m.new('object',0x150)
+        drawable=m.new('drawable',0xC,{8:struct.pack('<I',m.new('instance',0x68,{0x64:struct.pack('<I',volume)}))})
+        return [w(m.call(0x7161b0,[drawable,c[13]],pops=8,real=True))]
+    @staticmethod
+    def same(a,b,c): return close(a[0],b[0],0,2e-4)
+    @staticmethod
+    def accept(c,a,b): return 'NaN in retail where rounding takes the cosine above 1, ours takes an angle of 0 or 180 degrees' if f(a[0])!=f(a[0]) and f(b[0])==f(b[0]) else None
+
+ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate,LightColor,LightRotation,SoundDistance,HighlightStrength)

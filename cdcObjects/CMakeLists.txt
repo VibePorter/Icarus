@@ -1,4 +1,5 @@
 target_sources(dxhr PRIVATE
+	Highlight.cpp
 	ObjectComponent.cpp
 	ObjectManager.cpp
 	ObjectTracker.cpp

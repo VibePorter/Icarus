@@ -157,7 +157,7 @@ std::unique_ptr<NativeGlobalLoading> convertGlobalLoading(const SectionRecord& r
 		return malformed<NativeGlobalLoading>("GlobalLoading");
 	COPY_WORDS(GlobalLoading, unknown, unknown, 0x00, 0x08);
 	out.numMarks = block.raw(0x08);
-	COPY_WORDS(GlobalLoading, unknown10, unknown10, 0x10, 0x144);
+	COPY_WORDS(GlobalLoading, unknown10, unknown84, 0x10, 0x144);
 	if (!forEach(record, block, 0x0C, out.numMarks, 4, [&](const SectionBlock& block, uint32_t) {
 		native->marks.push_back(block.opaque<IMaterial>(0));
 		return true;

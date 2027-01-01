@@ -26,6 +26,7 @@ void runPatrolFacing(const uint32_t*, uint32_t*);
 void runEnergyUpdate(const uint32_t*, uint32_t*);
 void runLightColor(const uint32_t*, uint32_t*);
 void runSoundDistance(const uint32_t*, uint32_t*);
+void runHighlight(const uint32_t*, uint32_t*);
 void runLightRotation(const uint32_t*, uint32_t*);
 #ifdef _M_IX86
 // A few instructions of our own on the real processor, to check the emulator: cdecl, arguments 1 and 2 are a double, 3 the result
@@ -46,7 +47,7 @@ static void runCode(const uint32_t*, uint32_t*) { std::abort(); }
 int main() {
 	_setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 	SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
-	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation, runSoundDistance};
+	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation, runSoundDistance, runHighlight};
 	for (uint32_t head[4]; std::fread(head, 4, 4, stdin) == 4;) {
 		std::vector<uint32_t> in(size_t(head[1]) * head[2]), out(size_t(head[1]) * head[3]);
 		if (head[0] >= std::size(all) || std::fread(in.data(), 4, in.size(), stdin) != in.size())
@@ -195,6 +196,14 @@ void runEnergyUpdate(const uint32_t *in, uint32_t *out) { // energy, time since 
 	system.Update(as<float>(in[2]), {as<float>(in[3]), as<float>(in[4]), in[5], as<float>(in[6]), in[7] != 0});
 	out[0] = as<uint32_t>(system.energy);
 	out[1] = as<uint32_t>(system.sinceUse);
+}
+
+#elif PART == 11
+#include "cdcObjects/Highlight.cpp"
+void runHighlight(const uint32_t *in, uint32_t *out) { // camera, direction, object, 4 limits, any angle
+	const auto vector = [&](int i) { return cdc::Vector {as<float>(in[i]), as<float>(in[i + 1]), as<float>(in[i + 2]), 0.f}; };
+	const dtp::HighlightSettings settings {as<float>(in[9]), as<float>(in[10]), as<float>(in[11]), as<float>(in[12]), 0.f};
+	out[0] = as<uint32_t>(HIGHLIGHT_Strength(settings, vector(0), vector(3), vector(6), in[13] != 0));
 }
 
 #elif PART == 10

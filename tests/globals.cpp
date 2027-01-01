@@ -244,7 +244,8 @@ static void check(GlobalPlayerInfo& d, const char* bytes, const char*, bool conv
 }
 static void check(GlobalLoading& d, const char* bytes, const char* thing, bool converted) {
     const auto source = loading()[0].bytes;
-    CHECK(!std::memcmp(d.unknown, source.data(), 8) && !std::memcmp(d.unknown10 + 4, source.data() + 0x14, 0x130));
+    CHECK(!std::memcmp(d.unknown, source.data(), 8) && !std::memcmp(d.unknown10 + 4, source.data() + 0x14, 0x5C));
+    CHECK(!std::memcmp(&d.highlight, source.data() + 0x70, 20) && !std::memcmp(d.unknown84, source.data() + 0x84, 0xC0));
     if (converted) CHECK(!drm::word(d.unknown10));
     CHECK(d.numMarks == 2 && is(d.marks[0], thing) && !d.marks[1]);
     CHECK(is(d.pp_defaultInputs, thing + 4));

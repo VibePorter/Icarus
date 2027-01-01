@@ -1,4 +1,5 @@
 #include "render.h"
+#include "cdcObjects/Highlight.h"
 #include "cdcObjects/ObjectScreen.h"
 #include "cdcObjects/SectionMotion.h"
 #include "cdcObjects/SectionPlace.h"
@@ -589,7 +590,7 @@ static void malformed() {
         CHECK(p.family == 2 && p.id == 0xB00B && p.numSections == 2 && p.sectionList[0].modelIndex == 3);
         CHECK(p.sectionList[0].states[0].transitions[1] == &p.sectionList[0].transitions[1]);
         CHECK(!p.sectionList[1].states && p.reactions[0].queries[0]->conditions[0].kind == 1);
-        CHECK(!std::memcmp(p.sectionList[0].pad148 + 0x2EC - 0x148, "\xFE\xCA", 2));
+        CHECK(p.sectionList[0].hasOwnHighlight == 0xFE && p.sectionList[0].isHighlighted == 0xCA);
         CHECK(p.use.kind == 4 && p.use.range == 2.f && p.use.axis == 3 && p.use.needsFacing && p.use.numPlayerActions == 2 && p.use.playerActions[1] == 7);
         const auto& all = p.GetBreaking();
         CHECK(all.flags == 1 && all.health == 7.f && all.numStages == 1 && p.sectionList[0].breakStages[0] == all.stages);
@@ -1026,6 +1027,30 @@ static void settings() {
     CHECK(!Loaded(part).valid);
 }
 
+static void looks() {
+    using Change = dtp::UberObjectProp::LookChange;
+    static_assert(sizeof(Change) == 0x38 && offsetof(Change, hasTexture) == 0x1C && offsetof(Change, materialGroup) == 0x30);
+    Object o;
+    o.sections = {{}};
+    Part part = Writer(o).part;
+    const auto list = uint32_t(part.bytes.size()), changes = list + 16;
+    part.bytes.resize(changes + 2 * 0x38);
+    part.local(head + 0x164, list), part.put(head + 0x168, 2); // the first look has no changes
+    part.local(list + 8, changes), part.put(list + 12, 2);
+    part.put(changes, 1), part.put(changes + 4, 3), part.put(changes + 8, 1), part.put(changes + 12, 0xFF003300);
+    part.put(changes + 0x38, 1), part.put(changes + 0x38 + 12, uint32_t(-2)), part.put(changes + 0x38 + 0x34, 0x77);
+    Loaded l(part);
+    CHECK(l.valid);
+    auto& section = l.prop->sectionList[0];
+    CHECK(section.numLooks == 2 && !section.looks[0].numChanges && section.looks[1].numChanges == 2);
+    const Change *c = section.looks[1].changes;
+    CHECK(c[0].hasParameter && c[0].parameter == 3 && !c[0].hasMaterial && c[0].Parameter(0) == 0 && c[0].Parameter(3) == 1);
+    CHECK(std::fabs(c[0].Parameter(1) - .2f) < 1e-6f && c[1].Parameter(0) == -2 && c[1].material == 0x77);
+    if (!native) return;
+    part.put(list + 12, 99);
+    CHECK(!Loaded(part).valid);
+}
+
 static void breaking() {
     using Stage_ = dtp::UberObjectProp::BreakStage;
     using Damage = UberObjectState::Damage;
@@ -1126,7 +1151,23 @@ static void breaking() {
     }
 }
 
+static void highlights() {
+    const dtp::HighlightSettings settings {100, 300, 10, 30, 0.01f};
+    const cdc::Vector camera {1, 2, 3, 0}, ahead {0, 5, 0, 0};
+    const auto at = [&](float distance, float degrees, bool anyAngle = false) {
+        const float a = degrees * 3.14159265f / 180;
+        const float s = HIGHLIGHT_Strength(settings, camera, ahead, {1 + distance * std::sin(a), 2 + distance * std::cos(a), 3, 0}, anyAngle);
+        CHECK(s >= 0 && s <= 1);
+        return s;
+    };
+    const auto near_ = [](float a, float b) { return std::fabs(a - b) < 1e-3f; };
+    CHECK(at(50, 0) == 1 && near_(at(200, 0), .5f) && !at(300, 0) && !at(1000, 0));
+    CHECK(near_(at(50, 20), .5f) && near_(at(200, 20), .25f) && !at(50, 31) && !at(50, 180) && at(50, 180, true) == 1);
+    CHECK(at(0, 0) == 1); // inside of it
+    CHECK(HIGHLIGHT_Strength(settings, camera, {0, 0, 0, 0}, {1, 52, 3, 0}, false) == 1);
+}
+
 int main() {
-    for (int i = 0; i < 2; ++i) leaves(), hiddenParts(), door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), computers(), newspapers(), motions(), attached(), checkpoints(), startEvents(), settings(), breaking();
+    for (int i = 0; i < 2; ++i) leaves(), hiddenParts(), door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), computers(), newspapers(), motions(), attached(), checkpoints(), startEvents(), settings(), breaking(), looks(), highlights();
     std::puts("states, queries, commands, nesting, transitions, signals, uses, rays and malformed data checked");
 }

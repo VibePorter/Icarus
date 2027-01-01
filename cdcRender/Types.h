@@ -27,6 +27,7 @@ enum PassIndex {
 	kPassIndexNormal = 12,
 	kPassIndexDeferredShading = 13,
 	kPassIndexNonNormalDepth = 14,
+	kPassIndexHighlight = 15,
 	kMaxRenderPasses = 32
 };
 

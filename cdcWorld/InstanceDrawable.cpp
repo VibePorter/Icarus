@@ -224,6 +224,11 @@ void InstanceDrawable::draw(Matrix *matrix, float) { // line 1243
 		} else {
 			PrepareMatrixState(matrix, model, rmi, false); // matrix is only used for 0 bones case
 		}
+		const auto record = [&](RenderModelInstance *instance) {
+			instance->recordDrawables(m_pMatrixState);
+			if (highlight > 0.f)
+				static_cast<PCDX11RenderModelInstance*>(instance)->recordHighlight(m_pMatrixState, highlight);
+		};
 		if (const uint32_t hidden = meshComponent.hiddenGroups) { // the render instance can be shared, so only for this
 			ModelData *mesh = model->renderMesh->getMesh();
 			PersistentPGData *parts = rmi->getPersistentPGData();
@@ -234,14 +239,14 @@ void InstanceDrawable::draw(Matrix *matrix, float) { // line 1243
 				auto *material = parts[i].material;
 				parts[i].hide = before[i] || IsGroupHidden(hidden, mesh->primGroups[i].dword20, material ? material->GetId() : 0);
 			}
-			rmi->recordDrawables(m_pMatrixState);
+			record(rmi);
 			for (uint32_t i = 0; i < count; i++)
 				parts[i].hide = before[i];
 		} else
-			rmi->recordDrawables(m_pMatrixState);
+			record(rmi);
 
 		for (auto& addRMI : m_additionalModelInstances) {
-			addRMI.m_pRMI->recordDrawables(m_pMatrixState);
+			record(addRMI.m_pRMI);
 		}
 	}
 }

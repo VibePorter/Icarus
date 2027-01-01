@@ -123,6 +123,13 @@ struct ObjectBaseData {
 	uint32_t dword124;
 	uint32_t dword128;
 	uint32_t hasDeferredLightMaybe;
+	uint32_t dword130;
+	uint32_t dword134;
+	uint32_t dword138;
+	uint8_t isHighlighted; // 13C, when it can be used. Sections can have their own
+	uint8_t highlightFromAnyAngle; // 13D
+	uint16_t word13E;
+	// TODO: 140 and 144 are groups of parts that do not shine
 #ifdef ICARUS_NATIVE_RESOURCES
 	const dtp::NpcMovement *movement; // converted from TuneDataPtr, null if that is none
 	const dtp::AnimLibrary *animationLibrary; // at +0xC4, null without
@@ -134,7 +141,7 @@ struct ObjectBaseData {
 };
 
 #ifndef ICARUS_NATIVE_RESOURCES
-static_assert(sizeof(ObjectBaseData) == 0x130);
+static_assert(sizeof(ObjectBaseData) == 0x140);
 #endif
 
 }

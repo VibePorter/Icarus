@@ -171,13 +171,15 @@ class Converter {
 		COPY_WORDS(Prop::SectionProp, dword0, numStates, 0, 0x10);
 		out.numTransitions = block.raw(0x14);
 		COPY_WORDS(Prop::SectionProp, initialState, numFlags, 0x1C, 0x24);
-		COPY_WORDS(Prop::SectionProp, modelIndex, pad29, 0x28, 0x48);
+		COPY_WORDS(Prop::SectionProp, modelIndex, pad3C, 0x28, 0x48);
 		out.numScreens = block.raw(0x4C);
 		out.numBreakStages = block.raw(0x50);
 		COPY_WORDS(Prop::SectionProp, healthFlags, pad60, 0x58, 0xB4);
 		out.numMotions = block.raw(0xB4);
 		COPY_WORDS(Prop::SectionProp, padBC, lookAtMarker, 0xBC, 0x120);
-		COPY_WORDS(Prop::SectionProp, pad148, pad148, 0x148, 0x2F0);
+		COPY_WORDS(Prop::SectionProp, pad148, pad148, 0x148, 0x164);
+		out.numLooks = block.raw(0x168);
+		COPY_WORDS(Prop::SectionProp, pad16C, word2EE, 0x16C, 0x2F0);
 		return use(block, 0x120, out.use) && array(block, 0x18, out.numTransitions, 0x40, out.transitions,
 				[&](const Block& entry, Prop::Transition& t) { return transition(entry, t); }) &&
 			array(block, 0x10, out.numStates, 0x34, out.states,
@@ -192,7 +194,11 @@ class Converter {
 				stage = found ? &breaking->stages[index] : nullptr;
 				return found || (!entry.slot(0) && !entry.raw(0));
 			}) &&
-			words(block, 0xB8, out.numMotions, out.motions);
+			words(block, 0xB8, out.numMotions, out.motions) &&
+			array(block, 0x164, out.numLooks, 8, out.looks, [&](const Block& entry, Prop::Look& look) {
+				look.numChanges = entry.raw(4);
+				return words(entry, 0, look.numChanges, look.changes);
+			});
 	}
 
 	bool handler(const Block& block, Prop::Handler& out) {

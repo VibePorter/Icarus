@@ -3,6 +3,7 @@
 #include <memory>
 #include <vector>
 #include "cdcMath/Math.h"
+#include "cdcObjects/Highlight.h"
 #include "cdcObjects/Objects.h"
 #include "cdcObjects/SectionMotion.h"
 #include "cdcObjects/UberObjectState.h"
@@ -34,6 +35,7 @@ struct UberObjectTarget {
 // The section that the player looks at, if it can be used. The direction has a length of one.
 // Retail casts a ray at the collision of everything. This one tests boxes around the models of usable
 // sections, which stay where a door was when closed, and then whether something is in front of them.
+void UBEROBJECT_UpdateHighlights(const dtp::HighlightSettings *settings, cdc::VectorArg position, cdc::VectorArg direction); // none shines without settings
 bool UBEROBJECT_FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target);
 void UBEROBJECT_Use(const UberObjectTarget& target);
 
@@ -76,6 +78,8 @@ class UberObjectComposite : public ObjState, private UberObjectHost {
 	struct WantedObstacle { float scale[3], offset[3]; bool isWanted = false, exists = false; };
 	std::vector<WantedObstacle> obstacles; // of each section
 	void PlaceObstacles();
+	bool ChangeLook(Instance *section, const dtp::UberObjectProp::LookChange& change);
+	std::vector<uint8_t> highlightable; // whether each section can shine, which its steps change
 	void MakeNoise(uint32_t section, const dtp::UberObjectProp::Action& action);
 	uint32_t Setting(uint32_t id) const; // the bits of a number, from the level or the object
 	void EndEffects(uint32_t section); // that others notice
@@ -96,6 +100,9 @@ public:
 	std::vector<std::vector<SectionMotion>> const& GetMotions() { return motions; }
 	void RestoreMotions(std::vector<std::vector<SectionMotion>> const& saved); // of the same object
 	void Process(float seconds);
+	void UpdateHighlights(const dtp::HighlightSettings *settings, cdc::VectorArg position, cdc::VectorArg direction);
+	std::vector<uint8_t> const& GetHighlightable() { return highlightable; }
+	void RestoreHighlightable(std::vector<uint8_t> const& saved); // of the same object
 	bool Hurt(uint32_t sectionId, float amount, uint32_t type, bool byPlayer); // false if that is not one of its sections
 	bool FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target); // if it is closer
 	void Use(uint32_t section, int32_t transition);
