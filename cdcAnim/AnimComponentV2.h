@@ -13,7 +13,7 @@ namespace cdc {
 class AnimFragmentNode;
 class AnimGraphGame;
 class AnimPoseNode;
-class BodyFall;
+class Ragdoll;
 class FaceClock;
 class FacePlayer;
 struct FaceAnimation;
@@ -40,7 +40,7 @@ class AnimComponentV2 {
 	AnimFragmentNode *fixedFragment = nullptr; // null if that is a sum
 	float fixedSpeed = 1.f;
 	std::unique_ptr<FacePlayer> face; // null until it speaks
-	std::unique_ptr<BodyFall> fall; // null while it stands
+	std::unique_ptr<Ragdoll> fall; // null while it stands
 	void Select();
 public:
 	IAnimGraphNode *graphOutput = nullptr; // 0, null as long as there is no animation
@@ -77,7 +77,7 @@ public:
 	void SetPlace(AnimGraphHost::Place place); // of people, for their occupation
 	float ChooseWalk(); // an animation for it. Its speed in units per second, 0 without one
 	void Walk(bool walks);
-	// Falls over from the pose it has and stays there, nothing moves it afterwards
+	// Starts a simulated fall from the current pose and stops the animation graph.
 	void Fall(float x, float y);
 	bool HasFallen() const { return fall != nullptr; }
 	void PlayWithoutGraph(uint16_t animation); // for the inspector, repeats it from now on

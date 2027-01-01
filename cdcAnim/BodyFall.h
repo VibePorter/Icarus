@@ -4,8 +4,7 @@
 
 namespace cdc {
 
-// Someone who falls over: the pose they have tips over at the feet like a plank, until it lies on the
-// floor. This is our own. Retail hands the body to a ragdoll (DX3RagdollData), which does not exist.
+// Previous rigid fall approximation, kept as a standalone reference for tests. People use Ragdoll now.
 class BodyFall {
 	float x, y; // direction
 	float angle = 0.05f, rate = 0.f;

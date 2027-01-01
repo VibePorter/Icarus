@@ -10,7 +10,7 @@
 #include "cdcAnim/AnimPoseNode.h"
 #include "cdcAnim/AnimStateGraph.h"
 #include "cdcAnim/AnimTransition.h"
-#include "cdcAnim/BodyFall.h"
+#include "cdcAnim/Ragdoll.h"
 #include "cdcAnim/FaceFx.h"
 #include "cdcAnim/IAnimGraphNode.h" // for cdc::AnimContextData
 #include "cdcKit/Animation/anitracker.h"
@@ -20,6 +20,7 @@
 #include "cdcWorld/cdcWorldTypes.h" // for dtp::Model*
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Object.h"
+#include <vector>
 #include "game/script/game/AnimConditions.h"
 #include "game/Actor/Occupations.h"
 
@@ -260,7 +261,7 @@ void AnimComponentV2::Walk(bool walks) {
 
 void AnimComponentV2::Fall(float x, float y) {
 	if (!fall)
-		fall = std::make_unique<BodyFall>(x, y);
+		fall = std::make_unique<Ragdoll>(x, y);
 }
 
 void AnimComponentV2::SetSectionAnimation(uint16_t animation, int8_t loop) {
@@ -321,7 +322,14 @@ void AnimComponentV2::BuildSegTransforms() {
 	}
 	if (fall) {
 		const float *feet = matrices[parent0].m[3];
-		fall->Apply(matrices, numSegments, {feet[0], feet[1], feet[2], 0.f});
+		if (fall->NeedsParents()) {
+			std::vector<uint32_t> parents(numSegments);
+			for (uint32_t i = 0; i < numSegments; ++i)
+				parents[i] = modelSegments[i].parent;
+			fall->Apply(matrices, parents.data(), numSegments, {feet[0], feet[1], feet[2], 0.f});
+		} else {
+			fall->Apply(matrices, nullptr, numSegments, {feet[0], feet[1], feet[2], 0.f});
+		}
 	}
 	// HACK for as long as we don't have a proper cloth sim
 	for (int i=numSegments; i<numSegments2; i++) {

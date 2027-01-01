@@ -182,7 +182,7 @@ if(ICARUS_TESTS)
     add_executable(collide_checks collide.cpp ../cdcCollide/Collide.cpp ../cdcCollide/Walk.cpp)
     add_test(NAME collision COMMAND collide_checks)
     # Finding a way, following it, and falling over
-    add_executable(movement_checks movement.cpp ../cdcCollide/NavMesh.cpp ../game/Actor/PathFollower.cpp ../game/Actor/OccupationPlace.cpp ../cdcAnim/BodyFall.cpp ../cdcMath/Math.cpp)
+    add_executable(movement_checks movement.cpp ../cdcCollide/NavMesh.cpp ../game/Actor/PathFollower.cpp ../game/Actor/OccupationPlace.cpp ../cdcAnim/BodyFall.cpp ../cdcAnim/Ragdoll.cpp ../cdcMath/Math.cpp)
     add_test(NAME movement COMMAND movement_checks)
     # The same with people, corpses, convex hulls and moving instances
     add_executable(collision_world_checks collisionworld.cpp ../3rdParty/miniz/miniz.c ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp
@@ -196,7 +196,7 @@ if(ICARUS_TESTS)
     add_executable(anim_checks anim.cpp ../3rdParty/miniz/miniz.c ../cdcResource/AnimationSection.cpp
         ../cdcAnim/AnimConvert.cpp ../cdcAnim/AnimGraph.cpp ../cdcAnim/AnimNodes/AnimAdditiveNode.cpp ../cdcAnim/AnimDecoder.cpp ../cdcAnim/AnimFragment.cpp ../cdcAnim/AnimPipelineNode.cpp
         ../cdcAnim/AnimPose.cpp ../cdcAnim/AnimPoseNode.cpp ../cdcAnim/AnimNodes/AnimFragmentNode.cpp ../cdcAnim/AnimNodes/AnimGraphFragmentNode.cpp
-        ../cdcAnim/AnimComponentV2.cpp ../cdcMath/MathUtil.cpp ../cdcAnim/AnimGraphGame.cpp ../cdcAnim/AnimGraphRun.cpp ../cdcAnim/AnimInterpNode.cpp ../cdcAnim/AnimStateGraph.cpp ../cdcAnim/AnimNodes/AnimMovementNode.cpp ../cdcAnim/AnimNodes/AnimOccupationNode.cpp ../cdcResource/OccupationData.cpp ../cdcAnim/BodyFall.cpp ../game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp ../cdcAnim/FaceFx.cpp ../cdcAnim/AnimNodes/AnimFaceFxNode.cpp ../cdcResource/CharacterData.cpp ../game/Actor/Barks.cpp ../game/Actor/LookAtPlayer.cpp ../cdcKit/Animation/anitracker.cpp
+        ../cdcAnim/AnimComponentV2.cpp ../cdcMath/MathUtil.cpp ../cdcAnim/AnimGraphGame.cpp ../cdcAnim/AnimGraphRun.cpp ../cdcAnim/AnimInterpNode.cpp ../cdcAnim/AnimStateGraph.cpp ../cdcAnim/AnimNodes/AnimMovementNode.cpp ../cdcAnim/AnimNodes/AnimOccupationNode.cpp ../cdcResource/OccupationData.cpp ../cdcAnim/BodyFall.cpp ../cdcAnim/Ragdoll.cpp ../game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp ../cdcAnim/FaceFx.cpp ../cdcAnim/AnimNodes/AnimFaceFxNode.cpp ../cdcResource/CharacterData.cpp ../game/Actor/Barks.cpp ../game/Actor/LookAtPlayer.cpp ../cdcKit/Animation/anitracker.cpp
         ../cdcMath/Math.cpp ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
     # Faces that speak, what they speak, and where both come from
     add_executable(face_checks faces.cpp ../3rdParty/miniz/miniz.c ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp

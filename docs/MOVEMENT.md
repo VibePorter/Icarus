@@ -1,5 +1,15 @@
 # People who move
 
+## Articulated falling (2027-01-01)
+
+Death and knockout now start `cdcAnim/Ragdoll.cpp` from the last animated world pose. Each model segment becomes a joint; fixed time steps apply gravity and the initial fall direction, constrain each parent link to its original length, and keep joints above the floor at the person's feet. Bone matrices follow the solved links, so the torso and limbs can settle separately. A person already below 0.8 m keeps its pose. The old `BodyFall` remains as a testable reference but is no longer used for people.
+
+**Read from retail:** `AnimRagdollNode` updates at 0x4736E0 and constructs the physics pose at 0x473F90. `DX3AnimRagdollDataNode` at 0x76B500 selects a rig from actor state. The shipped actor graphs contain Ragdoll, AnimDrivenRagdoll and DX3RagdollData nodes. This establishes that retail uses a physics rig, but does not supply its numerical constraints to Icarus yet.
+
+**Our approximation:** the gravity, damping, joint distances, directional push and floor contact above. It has no decoded per-actor rig, joint angle limits, body shape or world collision. Joints may overlap and bodies do not slide down stairs. It does not claim to match retail poses or timing. It keeps the existing death and knockout entry point and the current animation when a body begins to fall.
+
+**Checks:** `movement` with a synthetic branching skeleton, lengths, articulated movement, floor contact, a lying body and a bad hierarchy. MSVC 19.44, RelWithDebInfo, Rust off: `python tools/research/build.py tests` passed 50/50 x64 and 52/52 Win32 tests, and 46/46 and 48/48 under AddressSanitizer. Focused `movement|anim` checks passed again after the final change. `python tools/research/build.py game` built x64 and Win32. An installed `det_sarifhq_rail_tutorial` 200-frame x64 scene smoke loaded, drew and unloaded with exit 0; it reported the already missing `pc-w\\base_computer.drm`. The smoke did not kill a person, so the fall is **not yet seen in the game**. Try Kill on a person in the Instance window and watch that the torso and limbs settle, without sinking below the floor or remaining stiff. No console line currently marks the fall; `Movement:` lines report missing navigation meshes or blocked movement, not the physics update.
+
 ## They walk, turn and fall over (2026-12-31)
 
 People (family 0x53) can find a way through a level, walk it, turn on the spot, and fall over when they die or are knocked out. Nothing sends them anywhere yet except buttons in the Instance window ("Walk to me", "Turn to me", "Stop") and one step of sequencer graphs that turns a person to the player. None of it was tried in the game.
@@ -29,7 +39,7 @@ Checked on the 76 installed levels that have a mesh, with the reader itself: all
 * The change between standing and walking takes 0.25 s. Retail mixes seven animations in its SmartMovement node.
 * People wait while the player is within 0.9 m ahead of them. Their height is that of the floor under them.
 * A cinematic, script or graph that moves a person, or an animation other than standing, ends their way.
-* **Falling** (`cdcAnim/BodyFall.cpp`): the pose freezes and tips over at the feet like a plank, backwards if there is room for 1.8 m, else to another side. Someone who is lower than 0.8 m only freezes. Retail has a ragdoll.
+* **Falling:** the direction is chosen backwards if there is room for 1.8 m, else to another side. `cdcAnim/Ragdoll.cpp` animates the joints from their current pose as described above.
 
 ### Missing
 
@@ -37,7 +47,7 @@ Checked on the 76 installed levels that have a mesh, with the reader itself: all
 * People don't avoid each other and walk through closed doors. Meshes of different levels are not joined.
 * Running, walking sideways, with a weapon or alert, and turning with the feet.
 * People who sit or do something else refuse to walk, which the console says.
-* Bodies stay stiff, and don't slide down stairs or slopes. Healing doesn't get anybody up.
+* Bodies have no collision with walls or steps and don't slide down stairs or slopes. Healing doesn't get anybody up.
 
 ### Checks
 

@@ -6,6 +6,7 @@ target_sources(dxhr PRIVATE
 	AnimNodes/AnimMovementNode.cpp
 	AnimNodes/AnimOccupationNode.cpp
 	BodyFall.cpp
+	Ragdoll.cpp
 	AnimGraphGame.cpp
 	AnimGraphRun.cpp
 	AnimInterpNode.cpp

@@ -1,4 +1,5 @@
 #include "cdcAnim/BodyFall.h"
+#include "cdcAnim/Ragdoll.h"
 #include "cdcCollide/NavMesh.h"
 #include "game/Actor/OccupationPlace.h"
 #include "game/Actor/PathFollower.h"
@@ -256,6 +257,47 @@ static void falling() {
     CHECK(bones[1].m[3][0] == 200 && bones[1].m[3][2] == 330);
 }
 
+static void ragdoll() {
+    constexpr uint32_t parents[] {~0u, 0, 1, 1, 0};
+    const Vector feet {0, 0, 300, 0};
+    const Matrix pose[] {at(0,0,310), at(0,0,510), at(0,0,710), at(140,0,500), at(-100,0,400)};
+    Ragdoll body(1,0);
+    Matrix bones[5];
+    std::memcpy(bones, pose, sizeof bones);
+    body.Apply(bones, parents, 5, feet); // capture the animated pose without a time step
+    CHECK(near(bones[2].m[3][2],710));
+    for (int frame=0; frame<90; ++frame) {
+        body.Update(1.f/30.f);
+        std::memcpy(bones, pose, sizeof bones); // the animation system rebuilds this each frame
+        body.Apply(bones, nullptr, 5, feet);
+        for (auto& bone : bones) CHECK(bone.m[3][2] >= 300);
+    }
+    CHECK(bones[1].m[3][0] > 30); // the initial push takes the trunk sideways
+    CHECK(bones[2].m[3][2] < 650); // the torso and head have fallen
+    CHECK(std::fabs(bones[1].m[3][0] - bones[2].m[3][0]) > 50); // joints do not move as one plank
+    for (int i=1; i<5; ++i) {
+        const auto& a=bones[i].m[3]; const auto& b=bones[parents[i]].m[3];
+        const auto& ra=pose[i].m[3]; const auto& rb=pose[parents[i]].m[3];
+        CHECK(near(std::hypot(std::hypot(a[0]-b[0],a[1]-b[1]),a[2]-b[2]),
+                   std::hypot(std::hypot(ra[0]-rb[0],ra[1]-rb[1]),ra[2]-rb[2]), 15));
+        for (int axis=0; axis<3; ++axis) {
+            const float *v=bones[i].m[axis];
+            CHECK(near(v[0]*v[0]+v[1]*v[1]+v[2]*v[2],1,.01f));
+        }
+    }
+    // A body already lying down keeps its pose. Invalid hierarchy and nonfinite time do not move it.
+    Ragdoll low(0,0);
+    Matrix flat[] {at(0,0,310),at(100,0,320)};
+    const uint32_t two[] {~0u,0};
+    low.Apply(flat,two,2,feet); low.Update(1); low.Apply(flat,two,2,feet);
+    CHECK(low.IsSettled() && flat[1].m[3][0] == 100);
+    Ragdoll bad(0,0);
+    Matrix invalid[] {at(0,0,310),at(0,0,710)};
+    const uint32_t cycle[] {~0u,1};
+    bad.Update(NAN); bad.Apply(invalid,cycle,2,feet);
+    CHECK(invalid[1].m[3][2] == 710);
+}
+
 // People at chairs and railings look along the y axis of a marker there
 static void places() {
     constexpr float right = 1.5707964f;
@@ -279,5 +321,6 @@ int main() {
     paths();
     following();
     falling();
+    ragdoll();
     std::puts("movement passed");
 }
