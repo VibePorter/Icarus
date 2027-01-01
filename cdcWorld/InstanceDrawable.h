@@ -20,6 +20,7 @@ public:
 	Instance *m_instance; // 4
 	uint8_t m_currentRenderModel = 0; // 8
 	uint8_t m_currentBaseModel = 0; // 9
+	uint32_t hiddenGroups = 0; // instance+0x228, see cdcRender/DrawGroups.h
 	// uint32_t dwordC;
 	// uint32_t dword10;
 	// uint32_t dword14;

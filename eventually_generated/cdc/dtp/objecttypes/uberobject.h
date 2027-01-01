@@ -24,7 +24,7 @@ struct UberObjectProp {
 	};
 	struct Action {
 		uint32_t kind; // 0
-		uint32_t args[14]; // 4, zero in converted objects if it's a pointer
+		uint32_t args[14]; // 4, zero in converted objects if it's a pointer, apart from step 9, which has the value itself there
 	};
 	struct ConditionalAction {
 		uint8_t wanted; // 0

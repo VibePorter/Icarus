@@ -4,8 +4,10 @@
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Object.h"
 #include "cdcRender/CommonRenderDevice.h"
+#include "cdcRender/DrawGroups.h"
 #include "cdcRender/Culling/BasicPrimitives.h"
 #include "cdcRender/Culling/BasicPrimitives_inlines.h" // for SetFromMinMax
+#include "cdcRender/PCDX11Material.h"
 #include "cdcRender/PCDX11MatrixState.h"
 #include "cdcRender/RenderMesh.h"
 
@@ -222,7 +224,21 @@ void InstanceDrawable::draw(Matrix *matrix, float) { // line 1243
 		} else {
 			PrepareMatrixState(matrix, model, rmi, false); // matrix is only used for 0 bones case
 		}
-		rmi->recordDrawables(m_pMatrixState);
+		if (const uint32_t hidden = meshComponent.hiddenGroups) { // the render instance can be shared, so only for this
+			ModelData *mesh = model->renderMesh->getMesh();
+			PersistentPGData *parts = rmi->getPersistentPGData();
+			const uint32_t count = mesh && parts ? mesh->primGroupCount : 0;
+			std::vector<bool> before(count);
+			for (uint32_t i = 0; i < count; i++) {
+				before[i] = parts[i].hide;
+				auto *material = parts[i].material;
+				parts[i].hide = before[i] || IsGroupHidden(hidden, mesh->primGroups[i].dword20, material ? material->GetId() : 0);
+			}
+			rmi->recordDrawables(m_pMatrixState);
+			for (uint32_t i = 0; i < count; i++)
+				parts[i].hide = before[i];
+		} else
+			rmi->recordDrawables(m_pMatrixState);
 
 		for (auto& addRMI : m_additionalModelInstances) {
 			addRMI.m_pRMI->recordDrawables(m_pMatrixState);

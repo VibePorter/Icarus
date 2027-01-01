@@ -1,3 +1,4 @@
+#include <type_traits>
 #include "UberObjectConvert.h"
 #include "cdcResource/BlockCopy.h"
 
@@ -81,6 +82,26 @@ class Converter {
 		return words(block, 0x38, out.numFlagConditions, out.flagConditions);
 	}
 
+	// Some steps point to their value. That has no place for a native pointer, so it holds the value
+	void action(const Block& block, uint32_t at, Prop::Action& out) {
+		Block value;
+		if (out.kind == 9 && block.address(at + 4) && value.find(record, block.address(at + 4), 1, 4))
+			out.args[0] = value.word(0);
+	}
+
+	template<class T> bool actions(const Block& owner, uint32_t offset, uint32_t count, T *&out) {
+		return array(owner, offset, count, sizeof(T), out, [&](const Block& block, T& element) {
+			copyWords(block, 0, sizeof(T), reinterpret_cast<char*>(&element));
+			if constexpr (std::is_same_v<T, Prop::Action>)
+				action(block, 0, element);
+			else if constexpr (std::is_same_v<T, Prop::ConditionalAction>)
+				action(block, offsetof(T, action), element.action);
+			else if (element.kind == Prop::Command::RunAction)
+				action(block, offsetof(T, action), element.action);
+			return true;
+		});
+	}
+
 	bool state(const Block& block, Prop::State& out, const Prop::SectionProp& section, uintptr_t transitions) {
 		COPY_WORDS(Prop::State, gap0, numTransitions, 0, 0x10);
 		out.numEnterActions = block.raw(0x14);
@@ -94,10 +115,10 @@ class Converter {
 				t = &section.transitions[offset / 0x40];
 				return true;
 			}) &&
-			words(block, 0x18, out.numEnterActions, out.enterActions) &&
-			words(block, 0x20, out.numLeaveActions, out.leaveActions) &&
-			words(block, 0x28, out.numConditionalEnterActions, out.conditionalEnterActions) &&
-			words(block, 0x30, out.numConditionalLeaveActions, out.conditionalLeaveActions);
+			actions(block, 0x18, out.numEnterActions, out.enterActions) &&
+			actions(block, 0x20, out.numLeaveActions, out.leaveActions) &&
+			actions(block, 0x28, out.numConditionalEnterActions, out.conditionalEnterActions) &&
+			actions(block, 0x30, out.numConditionalLeaveActions, out.conditionalLeaveActions);
 	}
 
 	bool use(const Block& block, uint32_t at, Prop::Use& out) {
@@ -137,7 +158,7 @@ class Converter {
 	bool handler(const Block& block, Prop::Handler& out) {
 		COPY_WORDS(Prop::Handler, dword0, numCommands, 0, 8);
 		out.numQueries = block.raw(0xC);
-		return words(block, 8, out.numCommands, out.commands) && queries(block, 0x10, out.numQueries, out.queries);
+		return actions(block, 8, out.numCommands, out.commands) && queries(block, 0x10, out.numQueries, out.queries);
 	}
 
 	bool reaction(const Block& block, Prop::Reaction& out) {

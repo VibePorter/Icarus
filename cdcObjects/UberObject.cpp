@@ -536,6 +536,15 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 		static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->EnableNoDraw();
 		INSTANCE_PlainDeath(section);
 		return true;
+	case 9: { // hides parts, for example the glass of a door that broke
+#ifdef ICARUS_NATIVE_RESOURCES
+		section->GetMeshComponent().hiddenGroups = action.args[0]; // the converter put the value here
+#else
+		if (const auto *hidden = reinterpret_cast<const uint32_t*>(action.args[0]))
+			section->GetMeshComponent().hiddenGroups = *hidden;
+#endif
+		return true;
+	}
 	case 0x1C: // the marker is the upper half of the second one
 		sounds[index].Play(static_cast<dtp::SoundPlex*>(DTPDataSection::getPointer(action.args[0])),
 			int16_t(action.args[1] >> 16), action.args[1] & 1, SoundPlace(index));

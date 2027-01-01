@@ -5,6 +5,7 @@
 #include "cdcObjects/UberObjectConvert.h"
 #include "cdcObjects/UberObjectState.h"
 #include "cdcObjects/UberObjectUse.h"
+#include "cdcRender/DrawGroups.h"
 #include <functional>
 #include <optional>
 #include <string>
@@ -13,7 +14,7 @@
 using Words = std::vector<uint32_t>;
 struct Cond { int32_t section; uint32_t kind, sub, value; };
 struct Query { std::vector<Cond> conditions; bool any = false, invert = false, missing = false; };
-struct Act { uint32_t kind; Words args; };
+struct Act { uint32_t kind; Words args; std::optional<uint32_t> pointsTo = {}; };
 struct If { uint32_t bit; bool wanted; Act act; };
 struct Trans { uint32_t trigger = 0; int32_t target = 0; uint32_t value = 0; std::vector<std::pair<uint32_t, bool>> flags;
     uint32_t options = 0, animation = 0xFFFF; int32_t chance = 0; std::optional<Query> query; std::string message; };
@@ -22,7 +23,7 @@ struct Use { uint32_t kind = 0; float range = 0; uint32_t axis = 0; bool facing 
 struct Screen { uint32_t kind, index; std::optional<uint32_t> description; };
 struct Motion { uint32_t bone, axis; float from, to, speed, acceleration; };
 struct Section { std::vector<State> states; std::vector<Trans> transitions; uint32_t initial = 0; std::vector<char> flags; Use use; std::vector<Screen> screens; std::vector<Motion> motions; int32_t attachedTo = -1; };
-struct Command { int32_t section; uint32_t kind; uint32_t arg = 0; uint32_t value = 0; Words more; };
+struct Command { int32_t section; uint32_t kind; uint32_t arg = 0; uint32_t value = 0; Words more; std::optional<uint32_t> pointsTo = {}; };
 struct Handler { std::vector<Command> commands; std::vector<std::optional<Query>> queries; };
 struct Reaction { uint32_t kind; int32_t section, subject; uint32_t bit = 0, value = 0; bool once = false; uint32_t object = 0; std::vector<std::optional<Query>> queries; };
 struct Object { std::vector<Section> sections; std::vector<Handler> handlers; std::vector<Reaction> reactions; std::vector<Query> queries; Use use; };
@@ -58,9 +59,15 @@ struct Writer {
         part.local(site, at);
         query(at, *q);
     }
+    void pointTo(uint32_t site, const std::optional<uint32_t>& value) {
+        if (!value) return;
+        const auto at = reserve(4);
+        part.local(site, at), part.put(at, *value);
+    }
     void act(uint32_t at, const Act& a) {
         part.put(at, a.kind);
         for (size_t i = 0; i < a.args.size(); ++i) part.put(at + 4 + uint32_t(i) * 4, a.args[i]);
+        pointTo(at + 4, a.pointsTo);
     }
     void use(uint32_t at, const Use& u) {
         part.put(at, u.kind), part.put(at + 4, bits(u.range)), part.put(at + 0x1C, u.axis);
@@ -121,6 +128,7 @@ struct Writer {
             array(at, 4, 8, 0x44, h.commands, [&](uint32_t c, const Command& x) {
                 part.put(c, uint32_t(x.section)), part.put(c + 4, x.kind), part.put(c + 8, x.arg), part.put(c + 0xC, x.value);
                 for (size_t i = 0; i < x.more.size(); ++i) part.put(c + 0xC + uint32_t(i) * 4, x.more[i]);
+                pointTo(c + 0xC, x.pointsTo);
             });
             queries(at + 0xC, h.queries);
         });
@@ -202,6 +210,31 @@ enum : uint32_t { ANIMATE = 1, WAIT = 2, CHANCE = 8 };
 enum : uint32_t { EVENT = 0xC, BROADCAST = 0x10, FLAG = 0x22, REMOVE = 5, PLAIN = 2 };
 
 static Act plain() { return {PLAIN, {}}; }
+
+// Steps that point to what they set, here the groups of parts that are hidden
+static uint32_t pointed(const dtp::UberObjectProp::Action& action) {
+    if (native) return action.args[0];
+    return action.args[0] ? *reinterpret_cast<const uint32_t*>(uintptr_t(action.args[0])) : 0;
+}
+static void hiddenParts() {
+    Object o;
+    Section part;
+    part.states = {{{}, {{9, {}, 5u}, {9, {}}}, {{9, {}, 6u}}, {{0, true, {9, {}, 7u}}}, {{0, true, {9, {}, 8u}}}}};
+    o.sections = {part};
+    o.handlers = {{{{0, 6, 9, 0, {}, 10u}, {0, 4, 9}}, {}}};
+    Loaded loaded(Writer(o).part);
+    CHECK(loaded.valid);
+    const auto& state = loaded.prop->sectionList[0].states[0];
+    CHECK(pointed(state.enterActions[0]) == 5 && pointed(state.enterActions[1]) == 0 && pointed(state.leaveActions[0]) == 6);
+    CHECK(pointed(state.conditionalEnterActions[0].action) == 7 && pointed(state.conditionalLeaveActions[0].action) == 8);
+    CHECK(pointed(loaded.prop->handlers[0].commands[0].action) == 10 && loaded.prop->handlers[0].commands[1].arg == 9);
+
+    using cdc::IsGroupHidden;
+    CHECK(!IsGroupHidden(0, 1, 1) && IsGroupHidden(1, 1, 7) && !IsGroupHidden(1, 2, 1) && IsGroupHidden(2, 2, 1));
+    CHECK(IsGroupHidden(1, 0, 1) && !IsGroupHidden(1, 0, 0)); // without a group the material counts
+    CHECK(IsGroupHidden(0x80000000, 32, 0) && !IsGroupHidden(0x80000000, 33, 0) && !IsGroupHidden(0x7FFFFFFF, 0, 0x1234));
+    CHECK(IsGroupHidden(~0u, 0, 0x1234) && IsGroupHidden(~0u, 99, 0));
+}
 
 // A door: closed (0), open (1), closes after two seconds, and a lock that has to be off
 static void door() {
@@ -935,6 +968,6 @@ static void leaves() {
 }
 
 int main() {
-    for (int i = 0; i < 2; ++i) leaves(), door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), computers(), newspapers(), motions(), attached(), checkpoints(), startEvents();
+    for (int i = 0; i < 2; ++i) leaves(), hiddenParts(), door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), computers(), newspapers(), motions(), attached(), checkpoints(), startEvents();
     std::puts("states, queries, commands, nesting, transitions, signals, uses, rays and malformed data checked");
 }
