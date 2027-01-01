@@ -165,7 +165,8 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 
 	if (dryFireLeft > 0.f && (dryFireLeft -= seconds) <= 0.f)
 		play(dryFireSounds[1]);
-	const auto reserve = [&] { return uint32_t(std::max(player->pickups.Count(pistolAmmo), 0)); };
+	const bool endless = player->endlessAmmunition; // 0x750C10, 0x750CB0
+	const auto reserve = [&] { return endless ? settings->magazine : uint32_t(std::max(player->pickups.Count(pistolAmmo), 0)); };
 	if (weapon.IsReloading()) {
 		for (const Cue& cue : reloadCues)
 			if (reloadTime <= cue.at && cue.at < reloadTime + seconds)
@@ -173,7 +174,8 @@ void WEAPON_Update(float seconds, const WeaponView& view, const WeaponKeys& keys
 		reloadTime += seconds;
 	}
 	if (const uint32_t rounds = weapon.Update(*settings, reserve(), seconds)) {
-		player->pickups.Remove(pistolAmmo, int32_t(rounds));
+		if (!endless)
+			player->pickups.Remove(pistolAmmo, int32_t(rounds));
 		fprintf(stderr, "Weapon: reloaded, %u rounds and %u left\n", weapon.Loaded(), reserve());
 	}
 
@@ -263,6 +265,6 @@ bool WEAPON_GetHud(WeaponHud& hud) {
 	if (!player || !settings || !player->pistol.drawn || !player->pistol.IsLoaded())
 		return false;
 	const Weapon& weapon = player->pistol;
-	hud = {weapon.Loaded(), uint32_t(std::max(player->pickups.Count(pistolAmmo), 0)), weapon.IsReloading(), weapon.Spread(*settings), isShown};
+	hud = {weapon.Loaded(), uint32_t(std::max(player->pickups.Count(pistolAmmo), 0)), weapon.IsReloading(), weapon.Spread(*settings), isShown, player->endlessAmmunition};
 	return true;
 }

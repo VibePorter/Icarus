@@ -130,7 +130,7 @@ struct InstanceType final : NativeScriptType {
 };
 
 enum : uint32_t { USER = 1, INSTANCE, ANCHOR, MODELMARKER, SOUND, CINEMATIC, MUSIC, UBEROBJECT, ACTORSENSOR, GAMEBASE, ACTOR, VOLUME, PLANE, SMART,
-    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, TUTORIAL, COREBASE, SMARTFUNCTION, SMARTREACTION, CONVERSATION, TUTORIALDATA, KILLVOLUME };
+    STICKYBOOL, STICKYINT, STICKYFLOAT, ACTORNPC, CLOCK, TUTORIAL, COREBASE, SMARTFUNCTION, SMARTREACTION, CONVERSATION, TUTORIALDATA, KILLVOLUME, ACTORPLAYER };
 enum : uint32_t { SOUND1, SOUND2, HOSTED, UNKNOWN, ADDED, MOVED, NOTHING, CINEMATIC1, CINEMATIC2, SONG1, SONG2, SILENCE, SENSOR,
     SHARED1, SHARED2, NUMBER, FIXED, OWN, EXPRESSION, NOSMART,
     DONE, STEPS, OTHERSTEPS, HEIGHT, TIMER, TICKER, TALK, LINE, NOTALK, OFFER, NUM_MEMBERS };
@@ -149,6 +149,16 @@ struct ActorNpcType final : NativeScriptType {
     bool InitType(ScriptType* type) override {
         NativeScriptType::InitType(type);
         InitActorNpcMethods(*this);
+        return true;
+    }
+    ScriptObject* CreateObject(ScriptType* type) override { return new NsInstance(type); }
+};
+
+struct ActorPlayerType final : NativeScriptType {
+    ActorPlayerType() : NativeScriptType("game/script/game/game", "actorplayer") {}
+    bool InitType(ScriptType* type) override {
+        NativeScriptType::InitType(type);
+        InitActorPlayerMethods(*this);
         return true;
     }
     ScriptObject* CreateObject(ScriptType* type) override { return new NsInstance(type); }
@@ -247,7 +257,7 @@ static std::vector<Part> scripts() {
     return {b.part, nativeType(TUTORIAL, "tutorial"), nativeType(TUTORIALDATA, "tutorialdata"), nativeType(CONVERSATION, "conversation"), nativeType(SMART, "smartscript"), nativeType(STICKYBOOL, "stickybool"),
         nativeType(STICKYINT, "stickyint"), nativeType(STICKYFLOAT, "stickyfloat"), nativeType(INSTANCE, "instance"), nativeType(ANCHOR, "anchor"), nativeType(MODELMARKER, "modelmarker"), nativeType(SOUND, "sound"),
         nativeType(CINEMATIC, "cinematic"), nativeType(MUSIC, "music"), nativeType(UBEROBJECT, "uberobjectbase"),
-        nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor", 120, 3, INSTANCE), nativeType(ACTORNPC, "actornpc", 31, 1, ACTOR),
+        nativeType(ACTORSENSOR, "actorsensor"), nativeType(GAMEBASE, "gamebase", 61, 4), nativeType(ACTOR, "actor", 120, 3, INSTANCE), nativeType(ACTORNPC, "actornpc", 31, 1, ACTOR), nativeType(ACTORPLAYER, "actorplayer", 61, 1, ACTOR),
         nativeType(CLOCK, "clock", 30, 0, 0, "game/script/core/core"), nativeType(COREBASE, "corebase", 29, 1, 0, "game/script/core/core"),
         nativeType(VOLUME, "triggervolumebase", 21, 2), nativeType(PLANE, "triggerplanebase", 10, 1, VOLUME), nativeType(KILLVOLUME, "volume", 1, 0, VOLUME),
         nativeType(SMARTFUNCTION, "smartfunction", 1), nativeType(SMARTREACTION, nullptr, 1, 0, SMARTFUNCTION)};
@@ -353,6 +363,8 @@ int main() {
     manager.RegisterNativeScriptType(&actorType);
     ActorNpcType actorNpcType;
     manager.RegisterNativeScriptType(&actorNpcType);
+    ActorPlayerType actorPlayerType;
+    manager.RegisterNativeScriptType(&actorPlayerType);
     RegisterGameValues(manager);
     RegisterTriggerVolumes(manager);
     SOUND_Init();
@@ -773,6 +785,29 @@ int main() {
         player.instance = nullptr; // somebody else
         CHECK(act(93, is, 0) == 0);
         player.instance = instance, player.triggersCommentary = false;
+        { // a script takes the pistol out, if there is one
+            NativeAction draw{"Weapon_Draw"};
+            NativeActionInit drawInit{&draw};
+            void* isDraw[3] = {&drawInit};
+            player.pickups = {};
+            CHECK(act(26, isDraw, 0) == 0 && !player.pistol.drawn);
+            player.pickups.Add(1531, 1);
+            CHECK(act(26, isOther, 0) == 0 && act(26, isNone, 0) == 0 && act(26, nullptr, 0) == 0 && !player.pistol.drawn);
+            player.instance = nullptr;
+            CHECK(act(26, isDraw, 0) == 0 && !player.pistol.drawn);
+            player.instance = instance;
+            CHECK(act(26, isDraw, 0) == 1 && player.pistol.drawn && act(26, isDraw, 0) == 1 && player.pistol.drawn);
+
+            auto endless = [&](bool value) {
+                DataValue args[1]{};
+                args[0].int8Value = value;
+                game.type(ACTORPLAYER)->blob->m_functions[43].nativeFunc(self, 1, args, nullptr);
+                return player.endlessAmmunition;
+            };
+            CHECK(endless(true) && !endless(false) && endless(true));
+            player.TakeEquipment();
+            CHECK(!player.endlessAmmunition && !player.pistol.drawn);
+        }
         GCObject* controller = nullptr;
         game.call(ACTOR, 9, self, &controller);
         CHECK(!controller);

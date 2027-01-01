@@ -234,7 +234,7 @@ static void reader() {
     read(false, [](Part& p) { p.put(BASE + 0xA0, 5000); });
     read(false, [](Part& p) { p.put(0x4DC, 2); }); // goes past the end
     read(false, [](Part& p) { p.put(PARTS + 0x10, 9); });
-    read(false, [](Part& p) { p.bytes.resize(OWN); });
+    read(false, [](Part& p) { p.bytes.resize(OWN + 4); }); // not at OWN: on x86 an address outside of the section can be of another resource
 }
 
 static void shakes() {

@@ -53,6 +53,7 @@ void DX3Player::TakeEquipment() {
 	augmentations = {};
 	health = {};
 	pistol = {};
+	endlessAmmunition = false;
 	hasEquipment = false;
 }
 

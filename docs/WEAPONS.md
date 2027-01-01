@@ -1,5 +1,26 @@
 # Weapons
 
+## The ride to the lab takes the pistol out (2027-01-01)
+
+The first level gives the pistol by scripts, decoded from `det_sarifhq_rail_tutorial`. None of this was seen in the game yet.
+
+* The volume around the start (script 7C34) adds pickup 1531 and turns endless ammunition on. So the player has the pistol from the start of New Game, in the pockets.
+* A volume in the cabin of the lift (7C2E) and one in front of it (7C38) call `actor` 26 with action 7810 of `logicactionresource_database`. Its name is `Weapon_Draw`. 7C2E turns endless ammunition on again. Both also choose the input map "tutorialsarifattack" (`actorplayer` 49), which is still skipped.
+
+`actor` 26 (0x830560) performs an action and returns whether it did. Here only `Weapon_Draw` of the player works, with a pistol in the pickups. Any other action is reported and answered with false. Before, the function was missing and stopped both scripts at this call, so what follows it runs now for the first time.
+
+`actorplayer` 43 (0x787AF0) is endless ammunition. Reloading then needs no rounds and takes none (0x750C10, 0x750CB0), but the magazine still has to be reloaded. A checkpoint keeps it, and a new game ends it. The reserve is not shown while it is on.
+
+Not like retail: H takes the pistol out before the ride too. Retail seems to forbid it with one of the 65 values of `actorplayer` 22, which are not known.
+
+### Checks
+
+Windows, MSVC 19.44, RelWithDebInfo, Rust off: the game builds for 64 and 32 bits. All configured tests pass: 49 for 64 bits and 51 for 32 bits, and 45 and 47 with AddressSanitizer. `game_values` has the two script functions.
+
+The 32-bit run found a fault in the test of malformed body parts, not in the reader: its table began exactly behind the section, and 32-bit builds take such an address for another resource. The table is now cut in the middle.
+
+Not run: the game itself and `ICARUS_WEAPON_SMOKE` on Windows, and Linux.
+
 ## Together with keypads and newspapers (2026-12-31)
 
 This work was written on the branch of the macOS build and then moved to `native-resources`. While the camera is at a keypad the arms are not drawn, and the pistol does not shoot while a keypad or a newspaper is used. Neither was tried in the game. The automatic run now gives the control back to the player, as the opening of Sarif HQ takes it.
@@ -172,7 +193,7 @@ Assumed:
 Not from retail:
 
 * The number of rounds in the lower right corner and four lines around the reticle, which show the spread.
-* A level that is loaded directly with `--scene` gives the player a pistol and 40 rounds if its spawn point has none. New Game does not: the first level begins without a pistol.
+* A level that is loaded directly with `--scene` gives the player a pistol and 40 rounds if its spawn point has none. New Game does not: there the scripts of the level give it, see above.
 * The console says what each shot hits.
 
 Missing:

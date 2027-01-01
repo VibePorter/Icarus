@@ -42,6 +42,7 @@ public:
 	PlayerAugmentations augmentations;
 	HealthSystem health; // comes along to other levels
 	Weapon pistol; // the only weapon that works, see Weapon/WeaponUpdate.h
+	bool endlessAmmunition = false; // reloading takes no rounds from the pickups, and works without any
 	bool triggersCommentary = false; // the key went down in this frame
 	bool hasEquipment = false; // of the first spawn point. It stays when the player goes to another level
 

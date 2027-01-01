@@ -32,5 +32,6 @@ struct WeaponHud {
 	bool reloading;
 	float spread; // 1 = from the middle to the upper edge of the picture
 	bool shown; // the arms and the weapon were drawn in the last picture
+	bool endless; // the reserve does not count
 };
 bool WEAPON_GetHud(WeaponHud& hud); // false if no weapon is drawn

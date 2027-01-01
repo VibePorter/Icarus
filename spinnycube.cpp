@@ -2908,6 +2908,7 @@ int spinnyCube(HWND window,
                 // Not the authored HUD: rounds in the lower right corner, and four lines as far apart as shots go
                 const auto* view=ImGui::GetMainViewport();auto* list=ImGui::GetBackgroundDrawList();
                 char text[48];std::snprintf(text,sizeof(text),weapon.reloading?"Reloading  %u / %u":"%u / %u",weapon.loaded,weapon.reserve);
+                if(weapon.endless)std::snprintf(text,sizeof(text),weapon.reloading?"Reloading  %u":"%u",weapon.loaded);
                 list->AddText({view->WorkPos.x+view->WorkSize.x-30-ImGui::CalcTextSize(text).x,view->WorkPos.y+view->WorkSize.y-50},weapon.loaded?IM_COL32(255,200,90,255):IM_COL32(255,90,60,255),text);
                 if(settings.value("ShowReticle")){
                     const ImVec2 middle=view->GetCenter();const float gap=3+weapon.spread*view->Size.y*.5f;

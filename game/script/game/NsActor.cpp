@@ -50,13 +50,36 @@ static void isInAction(void *self, int32_t, DataValue *args, void *result) {
 
 // Inventory. Only the player has one, others would need the items of their object.
 
-static PlayerPickups *pickupsOf(void *self) {
+static DX3Player *playerOf(void *self) { // null for anyone else
 	DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
-	Instance *instance = static_cast<NsInstance*>(static_cast<ScriptObject*>(self))->m_instance;
-	if (player && instance && player->instance == instance)
+	const Instance *instance = static_cast<NsInstance*>(static_cast<ScriptObject*>(self))->m_instance;
+	return player && instance && player->instance == instance ? player : nullptr;
+}
+
+static PlayerPickups *pickupsOf(void *self) {
+	if (DX3Player *player = playerOf(self))
 		return &player->pickups;
 	reportSkipped<"the inventory of an actor other than the player">();
 	return nullptr;
+}
+
+// 0x830560. Performs an action, and says whether it did. Only the player draws a weapon, which is the pistol
+static void perform(void *self, int32_t, DataValue *args, void *result) {
+	const char *name = nameOf(args[0].nativeValue);
+	if (!name || strcmp(name, "Weapon_Draw")) {
+		reportSkipped<"an action of an actor">();
+		return returnBool(result, false);
+	}
+	DX3Player *player = playerOf(self);
+	const bool can = player && player->pickups.Count(1531); // see Weapon/WeaponUpdate.cpp
+	if (can)
+		player->pistol.drawn = true;
+	returnBool(result, can);
+}
+
+static void setEndlessAmmunition(void *self, int32_t, DataValue *args, void*) { // 0x787AF0
+	if (DX3Player *player = playerOf(self))
+		player->endlessAmmunition = args[0].int8Value != 0;
 }
 
 static uint32_t wordOf(const void *value, uint32_t i) {
@@ -128,6 +151,7 @@ static void giveItem(void *self, int32_t, DataValue *args, void*) { // an invent
 void InitActorMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(9, getController);
 	type.InitFunction(25, skipped<"an action of an actor">);
+	type.InitFunction(26, perform);
 	type.InitFunction(63, hasPickup);
 	type.InitFunction(64, addPickup);
 	type.InitFunction(65, removePickup);
@@ -181,7 +205,7 @@ void InitActorPlayerMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(39, skipped<"function 39 of the player">); // 0x7875D0
 	type.InitFunction(40, skipped<"function 40 of the player">); // 0x787610, sets a flag at +0x12F1
 	type.InitFunction(42, isIgnoredByAi);
-	type.InitFunction(43, skipped<"endless ammunition">); // 0x787AF0
+	type.InitFunction(43, setEndlessAmmunition);
 	type.InitFunction(45, skipped<"function 45 of the player">); // 0x787BA0
 	type.InitFunction(46, skipped<"ending some actions of the player">); // 0x787BB0
 	type.InitFunction(49, skipped<"another input map for the player">); // 0x787D60

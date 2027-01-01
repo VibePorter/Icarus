@@ -57,6 +57,7 @@ struct Checkpoint {
 	PlayerAugmentations augmentations;
 	HealthSystem health;
 	Weapon pistol;
+	bool endlessAmmunition;
 	bool hasEquipment;
 	ObjectiveManager::Saved objectives;
 	std::function<void()> restoreSticky;
@@ -90,6 +91,7 @@ std::unique_ptr<Checkpoint> save(DX3Player& player) {
 	to->augmentations = player.augmentations;
 	to->health = player.health;
 	to->pistol = player.pistol;
+	to->endlessAmmunition = player.endlessAmmunition;
 	to->hasEquipment = player.hasEquipment;
 	if (player.objectiveManager)
 		to->objectives = player.objectiveManager->save();
@@ -194,6 +196,7 @@ void CHECKPOINT_RestorePlayer() {
 	player->augmentations = checkpoint->augmentations;
 	player->health = checkpoint->health;
 	player->pistol = checkpoint->pistol;
+	player->endlessAmmunition = checkpoint->endlessAmmunition;
 	player->hasEquipment = checkpoint->hasEquipment;
 	if (player->objectiveManager)
 		player->objectiveManager->restore(checkpoint->objectives);
