@@ -1,5 +1,6 @@
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <unordered_map>
 #include "OccupationPlace.h"
 #include "Occupations.h"
@@ -11,6 +12,7 @@
 #include "cdcResource/DTPTypes.h"
 #include "cdcResource/OccupationData.h"
 #include "cdcResource/SectionRecord.h"
+#include "cdcWorld/GameTracker.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstncG2.h"
 #include "cdcWorld/Object.h"
@@ -31,6 +33,8 @@ struct Anchored {
 	AnimGraphHost::Place arrival {};
 };
 std::unordered_map<uint32_t, Anchored> anchored; // people by id
+struct Current { uint32_t graph; float seconds; }; // those of scripts end by themselves, 0 for others
+std::unordered_map<uint32_t, Current> current; // the same
 
 // Where a person is who is there when the level starts, or who arrives. False if there is no such marker
 bool find(Instance *anchor, uint32_t sectionId, bool arrives, OccupationPlace& place, bool& there) {
@@ -112,6 +116,17 @@ std::shared_ptr<const Occupation> choose(const dtp::NpcOccupations& list, const 
 }
 
 void OCCUPATION_Update() {
+	for (auto it = current.begin(); it != current.end();) {
+		Instance *person = Instance::Find(it->first);
+		const bool isGone = !person || !person->animComponentV2 || person->animComponentV2->HasFallen();
+		float& left = it->second.seconds;
+		const bool isOver = !isGone && left > 0.f && (left -= gameTrackerX.seconds) <= 0.f;
+		++it;
+		if (isGone)
+			current.erase(std::prev(it));
+		else if (isOver)
+			OCCUPATION_End(*person); // erases it
+	}
 	for (auto it = anchored.begin(); it != anchored.end();) {
 		Instance *person = Instance::Find(it->first);
 		Anchored& at = it->second;
@@ -145,6 +160,7 @@ const Object *OCCUPATION_Object(uint32_t number) {
 
 std::shared_ptr<const Occupation> OCCUPATION_Of(const Instance& person, AnimGraphHost::Place& place) {
 	anchored.erase(person.introUniqueID);
+	current.erase(person.introUniqueID);
 	const auto *intro = static_cast<const dtp::IntroDataNpc*>(person.introData);
 	if (!intro || intro->type != dtp::IntroDataNpc::kType || intro->start != dtp::IntroDataNpc::Occupied || !intro->behaviour)
 		return nullptr;
@@ -157,6 +173,8 @@ std::shared_ptr<const Occupation> OCCUPATION_Of(const Instance& person, AnimGrap
 	const dtp::NpcOccupations *list = !atAnchor ? behaviour.here : behaviour.atAnchor ? &behaviour.atAnchor->list : nullptr;
 	const dtp::NpcOccupation *chosen;
 	auto graph = list ? choose(*list, chosen) : nullptr;
+	if (graph)
+		current[person.introUniqueID] = {chosen->graph, 0.f};
 	if (graph && atAnchor) {
 		anchored[person.introUniqueID] = {behaviour.atAnchor->anchor, behaviour.atAnchor->section};
 		place = AnimGraphHost::Place::Away;
@@ -179,11 +197,29 @@ bool OCCUPATION_Begin(Instance& person, const dtp::NpcOccupations& list, const d
 	}
 	seconds = chosen->min + (chosen->max - chosen->min) * AnimGraphRun::Random();
 	person.animComponentV2->SetOccupation(std::move(graph));
+	current[person.introUniqueID] = {chosen->graph, 0.f};
 	return true;
+}
+
+bool OCCUPATION_Begin(Instance& person, uint32_t graph, float seconds) { // 0x6525B0, 0x651010
+	dtp::NpcOccupation entry {};
+	entry.graph = graph, entry.weight = 100, entry.min = entry.max = seconds;
+	dtp::NpcOccupations list {};
+	list.count = 1, list.entries = &entry;
+	if (graph >= 0x18000 || !OCCUPATION_Begin(person, list, nullptr, seconds))
+		return false;
+	current[person.introUniqueID].seconds = seconds;
+	return true;
+}
+
+uint32_t OCCUPATION_Current(const Instance& person) {
+	const auto it = current.find(person.introUniqueID);
+	return it == current.end() ? ~0u : it->second.graph;
 }
 
 void OCCUPATION_End(Instance& person) {
 	anchored.erase(person.introUniqueID);
+	current.erase(person.introUniqueID);
 	if (!person.animComponentV2)
 		return;
 	person.animComponentV2->SetOccupation(nullptr);

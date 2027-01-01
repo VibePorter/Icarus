@@ -11,5 +11,12 @@ struct TriggerVolumeExtraData {
 	uint8_t pad19[3];
 	float halfSize[3]; // 1C
 	float radius; // 28
+	static constexpr unsigned plainSize = 0x2C; // the rest can be missing
+	uint8_t pad2C[0x44 - 0x2C];
+	float playerDamage; // 44, in a second. Of fires, in other scripts these are other things
+	float playerEnergy; // 48
+	float peopleDamage; // 4C
+	unsigned damageType; // 50
+	unsigned unknown54; // also part of the damage
 };
-static_assert(sizeof(TriggerVolumeExtraData) == 0x2C);
+static_assert(sizeof(TriggerVolumeExtraData) == 0x58);

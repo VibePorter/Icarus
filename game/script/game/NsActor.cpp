@@ -6,12 +6,15 @@
 #include "cdcScript/NativeScriptType.h"
 #include "cdcScript/ScriptStorage.h"
 #include "cdcScript/Skipped.h"
+#include "cdcWorld/Instance.h"
+#include "game/AI/EnemyUpdate.h"
 #include "game/Actor/HealthUpdate.h"
 #include "game/Actor/PatrolUpdate.h"
 #include "game/DX3Player.h"
 #include "game/GameState.h"
 #include "game/PlayerState.h"
 #include "game/dtp/objecttypes/globalplayerinfo.h"
+#include "game/dtp/objecttypes/npcintro.h"
 #include "NsActor.h"
 #include "NsController.h"
 
@@ -20,6 +23,8 @@ using namespace cdc;
 extern GlobalPlayerInfo *globalPlayerInfo;
 
 static void returnBool(void *result, bool value) { *static_cast<uint8_t*>(result) = value; }
+
+static NsInstance& scriptOf(void *self) { return *static_cast<NsInstance*>(static_cast<ScriptObject*>(self)); }
 
 static void returnObject(void *result, GCObject *object) { GCAssign<GCObject>(*static_cast<GCObject**>(result), object); }
 
@@ -87,6 +92,24 @@ static void perform(void *self, int32_t, DataValue *args, void *result) {
 		player->weapon.drawn = true;
 	returnBool(result, can);
 }
+
+// 0x782350, the action Weapon_Holster, or a quick one. It says whether there was something to put away
+static void putAway(void *self, int32_t, DataValue*, void *result) {
+	DX3Player *player = playerOf(self);
+	const bool can = player && player->weapon.drawn;
+	if (can)
+		player->weapon.Holster();
+	returnBool(result, can);
+}
+
+static void getFallHeight(void *self, int32_t, DataValue*, void *result) { // 0x77F250. Others don't fall here
+	const DX3Player *player = playerOf(self);
+	const float height = player ? player->fallHeight : 0.f;
+	memcpy(result, &height, 4);
+}
+
+// 0x77EC20, about the use of objects by an actor, which has no such part here. Retail says yes then
+static void isFreeToUse(void*, int32_t, DataValue*, void *result) { returnBool(result, true); }
 
 static void setEndlessAmmunition(void *self, int32_t, DataValue *args, void*) { // 0x787AF0
 	if (DX3Player *player = playerOf(self))
@@ -196,11 +219,16 @@ void InitActorMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(9, getController);
 	type.InitFunction(25, skipped<"an action of an actor">);
 	type.InitFunction(26, perform);
+	type.InitFunction(24, skipped<"function 24 of an actor">); // virtual function 1D, a bool
+	type.InitFunction(28, putAway);
 	type.InitFunction(63, hasPickup);
 	type.InitFunction(64, addPickup);
 	type.InitFunction(65, removePickup);
 	type.InitFunction(66, skipped<"a setting of an NPC">); // 0x830740, of its AI
 	type.InitFunction(68, giveItem);
+	type.InitFunction(70, [](void*, int32_t, DataValue*, void*) {}); // 0x77F000 ends the use of an object, see isFreeToUse
+	type.InitFunction(78, [](void *self, int32_t, DataValue*, void *result) { returnBool(result, scriptOf(self).m_flag10C); });
+	type.InitFunction(79, [](void *self, int32_t, DataValue *args, void*) { scriptOf(self).m_flag10C = args[0].int8Value != 0; }); // 0x77F680
 	type.InitFunction(92, isInActionState);
 	type.InitFunction(93, isInAction);
 	type.InitFunction(101, hasLowHealth);
@@ -217,6 +245,9 @@ void InitActorMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(115, skipped<"the removal of an actor">);
 	type.InitFunction(116, getHitDirection);
 	type.InitFunction(117, getDamageType);
+	type.InitFunction(137, getFallHeight);
+	type.InitFunction(139, skipped<"a stance that a script gives to an actor">); // 0x77F1A0
+	type.InitFunction(146, isFreeToUse);
 }
 
 // "AI/Ignore Player", a setting of the debug menu of retail, which is off by default. 0x7882C0
@@ -365,6 +396,30 @@ void InitActorPlayerMethods(NativeScriptType& type) { // TODO: the others
 	type.InitFunction(60, putWeaponAway);
 }
 
+// Only what the level gave them. Nobody can take it from them yet. 0x785B70
+static void hasItems(void *self, int32_t, DataValue*, void *result) {
+	const Instance *instance = instanceOf(self);
+	const auto *intro = instance && instance->objectFamilyId == 0x53 ? static_cast<const dtp::IntroDataNpc*>(instance->introData) : nullptr;
+	returnBool(result, intro && intro->type == dtp::IntroDataNpc::kType && intro->numItems);
+}
+
+static void getAiState(void *self, int32_t, DataValue*, void *result) { // 0x785720
+	const Instance *instance = instanceOf(self);
+	const uint32_t state = instance ? uint32_t(ENEMY_State(instance->introUniqueID)) : 0;
+	memcpy(result, &state, 4);
+}
+
+static void noticeSomebody(void *self, int32_t, DataValue *args, void*) { // 0x785A20. Only the player is looked for here
+	const Instance *instance = instanceOf(self);
+	uint32_t other;
+	if (!instance || !args[0].nativeValue)
+		return;
+	memcpy(&other, args[0].nativeValue, 4);
+	const DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+	if (player && player->instance && player->instance == Instance::Find(other))
+		ENEMY_Notice(instance->introUniqueID);
+}
+
 void InitActorNpcMethods(NativeScriptType& type) { // TODO: the others, which are mostly up to the AI
 	type.InitFunction(4, setRoute<PatrolSlot::Calm>); // 0x786C40
 	type.InitFunction(5, setRoute<PatrolSlot::CalmedDown>);
@@ -374,7 +429,11 @@ void InitActorNpcMethods(NativeScriptType& type) { // TODO: the others, which ar
 	type.InitFunction(9, setRouteFrom<PatrolSlot::CalmedDown>);
 	type.InitFunction(10, setRouteFrom<PatrolSlot::Alarmed>);
 	type.InitFunction(11, setRouteFrom<PatrolSlot::AlarmedOther>);
+	type.InitFunction(12, getAiState);
+	type.InitFunction(14, skipped<"another faction of an NPC">); // 0x785850
 	type.InitFunction(21, skipped<"an interaction of an NPC">);
+	type.InitFunction(27, noticeSomebody);
 	type.InitFunction(30, skipped<"a setting of an NPC">); // 0x785790, a bool for its AI. Barks are function 30 of controllers
+	type.InitFunction(32, hasItems);
 	type.InitFunction(39, skipped<"function 39 of an NPC">); // 0x831F00
 }

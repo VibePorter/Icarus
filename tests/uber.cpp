@@ -529,6 +529,9 @@ static void malformed() {
         CHECK(!p.sectionList[1].states && p.reactions[0].queries[0]->conditions[0].kind == 1);
         CHECK(!std::memcmp(p.sectionList[0].pad148 + 0x2EC - 0x148, "\xFE\xCA", 2));
         CHECK(p.use.kind == 4 && p.use.range == 2.f && p.use.axis == 3 && p.use.needsFacing && p.use.numPlayerActions == 2 && p.use.playerActions[1] == 7);
+        uint32_t flags; // in this fixture already part of the first section
+        std::memcpy(&flags, &good.bytes[0xBC], 4);
+        CHECK(!native || p.Flags() == flags); // a pointer on x86
         CHECK(p.sectionList[0].use.kind == 6 && !p.sectionList[1].use.kind && !p.sectionList[1].use.playerActions);
     }
     if (!native) return; // the 32-bit engine uses the data as it is

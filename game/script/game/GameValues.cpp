@@ -3,6 +3,7 @@
 #include <new>
 #include "GameValues.h"
 #include "cdcNative/game/NsInstance.h"
+#include "cdcAnim/AnimComponentV2.h"
 #include "cdcAnim/AnimTransition.h"
 #include "cdcScript/NativeInit.h"
 #include "cdcScript/NativeScriptType.h"
@@ -176,7 +177,25 @@ static void instanceReference(void *self, int32_t, DataValue*, void *result) { /
 }
 
 static void instanceSetVisible(void *self, int32_t, DataValue *args, void*) { // 0x4D5670, also for collisions
+	static_cast<NsInstance*>(static_cast<ScriptObject*>(self))->visible = args[0].int8Value != 0;
 	SetInstanceVisible(instanceOf(self), args[0].int8Value != 0);
+}
+
+static void instanceHide(void *self, int32_t, DataValue *args, void*) { // 0x4D5580, the same without function 16 knowing it
+	SetInstanceVisible(instanceOf(self), !args[0].int8Value);
+}
+
+static void instanceIsVisible(void *self, int32_t, DataValue*, void *result) { // 0x5770F0
+	*static_cast<uint8_t*>(result) = static_cast<NsInstance*>(static_cast<ScriptObject*>(self))->visible;
+}
+
+static void instanceFollowNumber(void *self, int32_t, DataValue *args, void*) { // 0x78B430
+	const Instance *instance = instanceOf(self);
+	if (!instance || !instance->animComponentV2 || !args[0].nativeValue)
+		return;
+	uint32_t variable;
+	memcpy(&variable, args[0].nativeValue, 4);
+	instance->animComponentV2->FollowVariable(variable, SMART_Follow(args[1].nativeValue));
 }
 
 void SetInstanceVisible(Instance *instance, bool visible) {
@@ -206,8 +225,11 @@ void InitInstanceMethods(NativeScriptType& type) {
 	type.InitFunction(9, instanceMarkerAnchor);
 	type.InitFunction(10, instanceModelMarkerAnchor);
 	type.InitFunction(11, instanceRemove);
+	type.InitFunction(13, instanceHide);
 	type.InitFunction(15, instanceSetVisible);
+	type.InitFunction(16, instanceIsVisible);
 	type.InitFunction(17, instanceReference);
+	type.InitFunction(55, instanceFollowNumber);
 }
 
 void RegisterGameValues(ScriptManager& manager) {

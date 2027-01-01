@@ -119,6 +119,8 @@ static void augmentation(std::vector<Part>& parts, uint32_t id, const std::vecto
     parts.push_back(part);
 }
 
+void SMART_ReturnFloat(void*, int32_t, DataValue*, void*) {}
+
 int main() {
     GarbageCollector::Create();
     const auto methods = GetPlayerMethods();
@@ -209,6 +211,21 @@ int main() {
         };
         CHECK(same(&inits[0], &inits[0]) && same(&inits[0], &inits[1]) && !same(&inits[0], &inits[2]) && same(nullptr, nullptr) && !same(&inits[0], nullptr));
         CHECK(same(&inits[3], &inits[3]) && !same(&inits[3], &inits[4]));
+        const uint8_t more[] = {7, 200};
+        NativeAction takedown{"takedown", 0, 3, 2, more};
+        NativeActionInit init{&takedown}, empty{};
+        auto is = [&](const NativeActionInit* action, int32_t kind) {
+            uint8_t value[3 * 4 * slotScale]{}, result = 9;
+            std::memcpy(value, &action, sizeof action);
+            DataValue args[1]{};
+            args[0].intValue = kind;
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "action") && method.index == 1) method.function(value, 1, args, &result);
+            CHECK(result <= 1);
+            return result == 1;
+        };
+        CHECK(is(&init, 3) && is(&init, 7) && is(&init, 200) && !is(&init, 2) && !is(&init, 259) && !is(&init, -56));
+        CHECK(!is(&empty, 0) && !is(nullptr, 0));
     }
     { // sound groups: 0 with 1 to 8 in it, and one preset
         std::vector<uint32_t> info(0x40 / 4), groups(9 * 0x9C / 4), defaults{1, 1, 2, 2, 3, 2, 3, 4, 4, 4, 0, 0, 0}, presets(15);
@@ -279,6 +296,21 @@ int main() {
                 if (!std::strcmp(method.type, "conversation") && method.index == 1) method.function(value, 0, nullptr, nullptr);
         }
         CHECK(briefingCalls == "talk501 "); // a line is not implemented, and nothing is done without data
+        for (const NativeConversationInit* init : {&line, &talk, &empty, static_cast<const NativeConversationInit*>(nullptr)}) {
+            uint8_t value[2 * 4 * slotScale]{};
+            uint32_t person = 9;
+            std::memcpy(value, &init, sizeof init);
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "conversation") && method.index == 3) method.function(value, 0, nullptr, &person);
+            CHECK(person == (init == &line ? 501u : 0u));
+        }
+        for (int32_t index : {6, 7}) { // of a level that is not there
+            float number = 9;
+            uint32_t unit = 14;
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "unitref") && method.index == index) method.function(&unit, 0, nullptr, &number);
+            CHECK(number == (index == 7 ? 0.5f : 0.f));
+        }
     }
     run("instanceref", 3, {5});
 

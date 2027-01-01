@@ -69,9 +69,10 @@ bool deferred(const SectionRecord& record, uintptr_t address, NativeIntroExtraDa
 
 bool triggerVolume(const SectionRecord& record, uintptr_t address, NativeIntroExtraData& native) {
 	Block block;
-	if (!block.find(record, address, 1, sizeof(native.trigger)))
+	const uint32_t size = block.find(record, address, 1, sizeof(native.trigger)) ? sizeof(native.trigger) : TriggerVolumeExtraData::plainSize;
+	if (!block.find(record, address, 1, size))
 		return false;
-	copyWords(block, 0, sizeof(native.trigger), reinterpret_cast<char*>(&native.trigger));
+	copyWords(block, 0, size, reinterpret_cast<char*>(&native.trigger));
 	return true;
 }
 

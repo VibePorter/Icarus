@@ -175,9 +175,12 @@ public:
 }
 
 bool convertUberObject(const SectionRecord& record, uintptr_t address, NativeUberObject& native) {
-	Block block, whole;
+	Block block, whole, longer;
 	Converter converter(record, native);
 	return block.find(record, address, 1, 0x38) && converter.object(block, native.prop) &&
+#ifdef ICARUS_NATIVE_RESOURCES // others have no place for it
+		(!longer.find(record, address, 1, 0xC0) || (native.prop.flags = longer.raw(0xBC), true)) &&
+#endif
 		(!whole.find(record, address, 1, 0xAC) || converter.objectUse(whole, native.prop));
 }
 

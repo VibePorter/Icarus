@@ -24,3 +24,45 @@ soundgroup	8	fade reverb to
 soundgroup	9	its own volume
 reverb	1	use this reverb (0x4DF530)
 reverbpreset	1	use this preset of globalsoundinfo (0x4DF540)
+action	1	is it of this kind (5 or the list at 8)
+conversation	3	person of a line (instance id)
+unitref	6	number at 124 of its postprocessing data, 0 without
+unitref	7	number at 128 of its postprocessing data, 0.5 without
+instance	13	hide or show, without function 16 knowing
+instance	16	is it visible
+instance	55	number of the animation graph follows a smartscript
+actor	24	bool for virtual function 1D
+actor	28	put the weapon away (is there one)
+actor	70	end the use of an object
+actor	78	flag of function 79
+actor	79	set flag 10C and send message 65
+actor	137	height of the fall so far
+actor	139	set the stance
+actor	146	is nothing in use
+actornpc	12	state of the AI
+actornpc	14	set the faction
+actornpc	27	notice somebody
+actornpc	31	byte D of the inventory
+actornpc	32	has items
+aicontroller	5	begin an occupation (id of its data, seconds)
+aicontroller	8	the occupation now
+aicontroller	9	is there an occupation
+aicontroller	45	is it this occupation
+triggervolumebase	18	harm somebody inside (per second)
+triggervolumebase	19	another side for somebody inside
+triggervolumebase	20	their own side again
+uberobjectbase	9	neither the object (BC) nor a section (58) has flag 1
+uberobjectbase	14	set number 2D0 of a section
+gamebase	36	message 1C2
+gamebase	37	message 1C3
+gamebase	49	end of the game
+gamebase	57	smartscript with a float
+dlcsystem	0	is the add-on installed
+smartscript	4	set float
+smartscript	8	has a value
+smartscript	18	get float
+video	0	play
+video	2	is it over
+cinematicmanager	0	preload or stop all of its cinematics
+cinematicmanager	1	start or stop all of its cinematics
+cinematicmanager	2	the reverse for those with byte 5

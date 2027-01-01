@@ -122,8 +122,9 @@ int main() {
         for (uint32_t i = 0; i < 2; ++i)
             CHECK(!!convertIntroExtraData(record, reinterpret_cast<uintptr_t>(record.get(i)->base()), families[i]) == valid);
     }
-    for (bool valid : {true, false}) {
-        Part trigger{0, 9, std::vector<char>(valid ? 0x2C : 0x28)};
+    for (uint32_t size : {0x58, 0x54, 0x2C, 0x28}) { // the damage is only there as a whole
+        const bool valid = size >= 0x2C, harms = size == 0x58;
+        Part trigger{0, 9, std::vector<char>(size)};
         trigger.put(0, 0x10), trigger.bytes[0x18] = 1;
         for (uint32_t at = 0x1C; at < trigger.bytes.size(); at += 4) trigger.put(at, 0x3C010000 | at);
         GenericSection generic;
@@ -141,6 +142,9 @@ int main() {
             CHECK(d.shape == TriggerVolumeExtraData::BOX);
             SAME(d, halfSize, 0x1C);
             SAME(d, radius, 0x28);
+            if (harms) SAME(d, playerDamage, 0x44);
+            if (harms) SAME(d, damageType, 0x50);
+            if (!harms && sizeof(void*) == 8) CHECK(!d.playerDamage && !d.peopleDamage && !d.damageType);
         }
     }
     run(fixture(), 4, false); // no conversion for this family

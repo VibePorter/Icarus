@@ -52,6 +52,7 @@ public:
 	void Use(uint32_t section, int32_t transition, uint32_t user); // `user` is the id of an instance
 	const Prop::Use *GetUse(uint32_t section) const; // null if it is not for the player
 
+	const Prop& GetProp() const { return prop; }
 	uint32_t NumQueries() const { return prop.numQueries; }
 	bool HasSection(int32_t section) const { return section >= 0 && section < int32_t(sections.size()) && sections[section].present; }
 	int32_t GetState(uint32_t section) const { return sections[section].state; } // -1 if it's in none

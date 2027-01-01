@@ -46,6 +46,7 @@ public:
 	HealthSystem health; // comes along to other levels
 	EnergySystem energy; // the same
 	AugmentationFailure failure; // not in other levels
+	float fallHeight = 0.f; // so far
 	bool stopsUpdates = false; // a script holds energy and health as they are
 	Weapon weapon; // the one in the hands or put away. Others are not remembered, see Weapon/WeaponUpdate.h
 	uint32_t weaponPickup = 0; // which one it is

@@ -143,6 +143,23 @@ void endOccupation(void *self, int32_t, DataValue*, void*) { // 0x6521D0, 0x6522
 	if (Instance *instance = instanceOf(self))
 		OCCUPATION_End(*instance);
 }
+void beginOccupation(void *self, int32_t, DataValue *args, void*) { // 0x652910
+	Instance *instance = instanceOf(self);
+	if (instance && args[0].nativeValue)
+		OCCUPATION_Begin(*instance, wordOf(args[0].nativeValue, 0), args[1].floatValue);
+}
+void getOccupation(void *self, int32_t, DataValue*, void *result) { // 0x78D880
+	const Instance *instance = instanceOf(self);
+	returnWord(result, instance ? OCCUPATION_Current(*instance) : ~0u);
+}
+void hasOccupation(void *self, int32_t, DataValue*, void *result) { // 0x652100
+	const Instance *instance = instanceOf(self);
+	returnBool(result, instance && OCCUPATION_Current(*instance) != ~0u);
+}
+void isOccupation(void *self, int32_t, DataValue *args, void *result) { // 0x6520D0
+	const Instance *instance = instanceOf(self);
+	returnBool(result, instance && args[0].nativeValue && OCCUPATION_Current(*instance) == wordOf(args[0].nativeValue, 0));
+}
 void notice(void *self, int32_t, DataValue *args, void*) { // 0x78D270. Only the player is looked for here
 	const Instance *instance = instanceOf(self), *other = args[0].nativeValue ? Instance::Find(wordOf(args[0].nativeValue, 0)) : nullptr;
 	if (instance && isPlayer(other))
@@ -178,15 +195,18 @@ void initPlayerController(NativeScriptType& type) {
 	type.InitFunction(9, popHudGroup);
 }
 
-// TODO: 5, 8, 9 and 45 need values of the type occupation. Others are for the plans of the AI of retail, which
-// calls the scripts that use them
+// TODO: the others, which are for the plans of the AI of retail. It calls the scripts that use them
 void initAiController(NativeScriptType& type) {
 	type.InitFunction(1, getState);
 	type.InitFunction(2, endOccupation);
 	type.InitFunction(3, endOccupation);
 	type.InitFunction(4, endOccupation);
+	type.InitFunction(5, beginOccupation);
+	type.InitFunction(8, getOccupation);
+	type.InitFunction(9, hasOccupation);
 	type.InitFunction(12, notice);
 	type.InitFunction(44, skipped<"the time of an occupation">); // 0x78D820
+	type.InitFunction(45, isOccupation);
 	type.InitFunction(50, skipped<"a fact for the plans of an NPC">); // 0x78DA60
 }
 

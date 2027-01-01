@@ -2,6 +2,25 @@
 
 What runs of the game's scripts, and what is missing. The newest section is first. Test counts are those of the day a section was written.
 
+## Most of the last 59 functions of the first level (2027-01-01)
+
+The scripts of the first level now lack 23 native functions. All meanings are read in the code of retail. A 20 s run of the level ended normally on both widths without a malformed value, but it does not show which of these were called.
+
+* Values: `action` 1 (is it of a kind), `conversation` 3, `unitref` 6 and 7, `smartscript` 4, 8 and 18 (floats), `gamebase` 57, `dlcsystem` 0 (the Director's Cut has 1, 2 and 4), and the types `stance`, `occupation`, `animgraphrtvalue` and `upgradedescriptor`.
+* Objects: `instance` 13 and 16 (hidden, visible), 55 (a variable of the animation graph has the value of a smartscript from then on, also when that changes), `uberobjectbase` 9.
+* People: `actor` 28 (puts the weapon away and says whether there was one), 78 and 79, 137 (height of the fall so far), 146, `actornpc` 12, 27 and 32, and `aicontroller` 5, 8, 9 and 45: a script can give a person an occupation for some seconds.
+* `triggervolumebase` 18 harms who is inside. The first level has 28 fires with 5 points per second for the player and 0.5 for others. The energy that a volume takes goes by calls and not by time, as in retail.
+* Skipped and reported: `actor` 24 and 139, `actornpc` 14, `triggervolumebase` 19 and 20, `uberobjectbase` 14, `gamebase` 36, 37 and 49 (end of the game), `trophy` 7.
+
+Still missing, and why:
+
+* `smartbase` 2 and 3, `smartfunction_actor` 2 and four `smartfloat_` types (7): one expression for aiming from cover uses them, and there is no cover.
+* `cinematicmanager` 0 to 2, `video` 0 and 2: only the script of cinematic managers calls them. The level has none.
+* `deadbodybase` 0 and 1, `actornpc` 31: nobody can be searched. The level does place bodies.
+* `projectile` 1 and 6, `defendpoint` 1, `health` 6, `scaleformmovie` 1, `gameglobalsbase` 3, `conversation` 2, `actorplayer` 33.
+
+Tests: natives, gamevalues, health, dtp, intro and uber. All four suites pass (x64 50, Win32 52, with AddressSanitizer 46 and 48).
+
 ## Twenty more native functions (2027-01-01)
 
 The first level now lacks 93 instead of 113 (128 calls). Its scripts no longer stop at `actorplayer` 60 and `npcinteraction` 1, where a play test did.
@@ -230,7 +249,7 @@ The script of the security cameras in Sarif HQ runs (0x2136 in the messages). It
 
 In the survey described below 4,520 of 5,356 functions now have everything they need, 13 more than before. The ones that would help most are scenario 4, 1 and 2, then instance 4.
 
-Gaps: uberobjectbase 4, 9, 10 and 14 are missing. In retail the player may get an actorplayer script some other way than through the spawn point. None was found, so scripts that expect one from the player in Sarif HQ are not checked.
+Gaps: uberobjectbase 4 and 10 are missing. In retail the player may get an actorplayer script some other way than through the spawn point. None was found, so scripts that expect one from the player in Sarif HQ are not checked.
 
 tests/gamevalues.cpp covers anchors at sections, the own object of a sensor and a player without an actor script. Verified on 2026-12-30 with MSVC RelWithDebInfo and Rust off:
 

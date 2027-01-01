@@ -1,4 +1,6 @@
 #pragma once
+#include <functional>
+#include <map>
 #include <memory>
 #include "cdc/dtp/lookat.h"
 #include "cdcAnim/AnimGraphRun.h"
@@ -41,6 +43,7 @@ class AnimComponentV2 {
 	float fixedSpeed = 1.f;
 	std::unique_ptr<FacePlayer> face; // null until it speaks
 	std::unique_ptr<BodyFall> fall; // null while it stands
+	std::map<uint32_t, std::function<float()>> followed; // variables by number
 	void Select();
 public:
 	IAnimGraphNode *graphOutput = nullptr; // 0, null as long as there is no animation
@@ -63,6 +66,8 @@ public:
 	void PrePhysics();
 	// Sends a trigger to the animation graph. Whether that took a transition, 0x45DED0
 	bool TriggerStateTransition(int16_t trigger);
+	// A variable of the graph that has the value of something else from now on. Null ends it, and it is zero again
+	void FollowVariable(uint32_t variable, std::function<float()> value);
 	void SetLook(const AnimLook& look); // for the graph, from now on. Nothing by default
 	// Moves the face like the voice. False if there is no face, or if it already speaks (0x5E8540)
 	bool Speak(std::shared_ptr<const FaceAnimation> animation, std::shared_ptr<FaceClock> clock);

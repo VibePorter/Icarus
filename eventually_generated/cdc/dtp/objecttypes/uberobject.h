@@ -196,6 +196,12 @@ struct UberObjectProp {
 	Query *queries; // 34, for scripts
 	uint8_t pad38[0x84-0x38]; // of the DX3 object from here, others may be shorter
 	Use use; // 84
+#ifdef ICARUS_NATIVE_RESOURCES
+	uint32_t flags = 0; // BC, retail's records are longer than this. See Flags()
+	uint32_t Flags() const { return flags; }
+#else
+	uint32_t Flags() const { return *reinterpret_cast<const uint32_t*>(reinterpret_cast<const char*>(this) + 0xBC); } // only objects of DX3 have it
+#endif
 };
 
 struct TvShow{

@@ -92,6 +92,14 @@ const Entry gameFunctions[] = {
 	{41, constant<false>}, // whether the game is being saved or loaded. There are no saved games yet
 };
 
+// Whether an add-on is installed. The Director's Cut has 1, 2 and 4 (0x633BB0), and 0 stands for none. 0x6ABC50
+void isInstalled(void*, int32_t, DataValue *args, void *result) {
+	const uint32_t number = args[0].int32Value;
+	*static_cast<uint8_t*>(result) = !number || (0b1011u >> ((number - 1) & 31) & 1);
+}
+
+const Entry addOnFunctions[] = {{0, isInstalled}};
+
 // Has functions, but creates no objects. Derived native types do that.
 template<size_t count> class BaseType final : public NativeScriptType {
 	const Entry (&entries)[count];
@@ -114,7 +122,9 @@ public:
 void RegisterNativeFunctions(ScriptManager& manager, std::vector<NativeMethod> gameMethods) {
 	static BaseType core("game/script/core/core", "corebase", coreFunctions);
 	static BaseType game("game/script/game/game", "gamebase", gameFunctions, std::move(gameMethods));
+	static BaseType addOns("game/script/game/game", "dlcsystem", addOnFunctions);
 	manager.RegisterNativeScriptType(&core);
+	manager.RegisterNativeScriptType(&addOns);
 	manager.RegisterNativeScriptType(&game);
 }
 

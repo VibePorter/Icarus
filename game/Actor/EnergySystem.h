@@ -20,6 +20,7 @@ public:
 	bool Use(float amount); // false if there is less than that. 0x65E8E0
 	void Add(float amount, const EnergyValues& values); // 0x65E9B0
 	void Fill(const EnergyValues& values) { energy = values.Maximum(); } // 0x65EA20
+	void Lose(float amount) { if (amount > 0.f) energy = energy > amount ? energy - amount : 0.f; } // it goes on coming back. 0x65E780
 	void Empty() { energy = sinceUse = 0.f; } // 0x65E990
 	void Update(float seconds, const EnergyValues& values); // up to the end of a cell. 0x65EC50
 

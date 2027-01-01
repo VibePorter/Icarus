@@ -2,7 +2,11 @@
 #include <cstdio>
 #include <cstring>
 #include "NativeMethods.h"
+#include "cdc/dtp/unitdata.h"
+#include "cdcWorld/stream.h"
+#include "cdcWorld/StreamUnit.h"
 #include "NsScenario.h"
+#include "NtSmartScript.h"
 #include "cdcNative/game/NsInstance.h"
 #include "cdcResource/DTPTypes.h"
 #include "cdcScript/NativeInit.h"
@@ -164,6 +168,14 @@ static void startConversation(void *value, int32_t, DataValue*, void*) {
 		skipped<"a conversation that a person offers">(value, 0, nullptr, nullptr);
 }
 
+// Whom a line belongs to, nobody if it is a whole conversation. 0x7CC5C0
+static void conversationPerson(void *value, int32_t, DataValue*, void *result) {
+	const NativeConversationInit *init;
+	memcpy(&init, value, sizeof(init));
+	const uint32_t person = init && init->target && init->kind == NativeConversationInit::LINE ? *init->target : 0;
+	memcpy(result, &person, 4);
+}
+
 template<void (*function)(uint32_t)> void onSequencer(void *value, int32_t, DataValue*, void*) { function(idOf(value)); }
 
 template<bool paused> void pauseSequencer(void *value, int32_t, DataValue*, void*) { SEQUENCER_Pause(idOf(value), paused); }
@@ -216,22 +228,44 @@ static void levelGoTo(void*, int32_t, DataValue *args, void*) { changeLevel(args
 
 static void isLoading(void*, int32_t, DataValue*, void *result) { returnBool(result, STREAM_IsLoading()); }
 
+static const NativeAction *dataOfAction(const void *action) {
+	const NativeActionInit *init;
+	memcpy(&init, action, sizeof(init));
+	const NativeAction *data = init ? init->actionDtp : nullptr;
+#ifdef ICARUS_NATIVE_RESOURCES
+	if (init && !data && init->id)
+		data = getDtp<NativeAction>(init->id);
+#endif
+	return data;
+}
+
 // Of two actions of scripts. 0x7C90E0 compares their ids, which are not always kept here. Names are unique as well
 static void actionEquals(void *value, int32_t, DataValue *args, void *result) {
-	const auto nameOf = [](const void *action) -> const char* {
-		const NativeActionInit *init;
-		memcpy(&init, action, sizeof(init));
-		const NativeAction *data = init ? init->actionDtp : nullptr;
-#ifdef ICARUS_NATIVE_RESOURCES
-		if (init && !data && init->id)
-			data = getDtp<NativeAction>(init->id);
-#endif
-		return data ? data->name : nullptr;
-	};
+	const auto nameOf = [](const void *action) { const NativeAction *data = dataOfAction(action); return data ? data->name : nullptr; };
 	if (!args[0].nativeValue)
 		return;
 	const char *a = nameOf(value), *b = nameOf(args[0].nativeValue);
 	returnBool(result, a && b ? !strcmp(a, b) : !memcmp(value, args[0].nativeValue, sizeof(void*))); // else the same record, or none
+}
+
+static void isActionOfKind(void *value, int32_t, DataValue *args, void *result) { // 0x7C9110
+	const NativeAction *action = dataOfAction(value);
+	bool is = action && action->kind == args[0].int32Value;
+	for (uint32_t i = 0; action && !is && i < action->numKinds; i++)
+		is = action->kinds[i] == args[0].int32Value;
+	returnBool(result, is);
+}
+
+// Two numbers of a level, of its picture as far as their neighbours tell. 0x4E0C40, 0x4E0C80
+template<bool second> static void levelNumber(void *value, int32_t, DataValue*, void *result) {
+	uint32_t id;
+	memcpy(&id, value, 4);
+	const StreamUnit *unit = STREAM_GetStreamUnitWithID(uint16_t(id));
+	const dtp::UnitData *data = unit && unit->level ? unit->level->unitData : nullptr;
+	float number = second ? 0.5f : 0.f;
+	if (data && data->postprocessing)
+		memcpy(&number, second ? static_cast<const void*>(&data->postprocessing->float128) : &data->postprocessing->dword124, 4);
+	memcpy(result, &number, 4);
 }
 
 // The value of a sound group is its index, 0x5F22E0. To a value, or by one
@@ -281,10 +315,14 @@ std::vector<NativeMethod> GetGameMethods() {
 		{"gamebase", 33, skipped<"the save for a New Game+">}, // 0x78A6B0
 		{"gamebase", 34, hudShow},
 		{"gamebase", 35, hudHide},
+		{"gamebase", 36, skipped<"function 36 of the game">}, // 0x78A760, sends message 0x1C2
+		{"gamebase", 37, skipped<"function 37 of the game">}, // 0x78A770, sends message 0x1C3
 		{"gamebase", 43, isLoading},
 		{"gamebase", 44, levelStart},
 		{"gamebase", 45, levelEnter},
 		{"gamebase", 46, levelGoTo},
+		{"gamebase", 49, skipped<"the end of the game">}, // 0x78A820
+		{"gamebase", 57, SMART_ReturnFloat},
 	};
 }
 
@@ -326,7 +364,12 @@ std::vector<NativeMethod> GetPlayerMethods() {
 
 		{"conversation", 1, startConversation},
 
+		{"conversation", 3, conversationPerson},
+		{"unitref", 6, levelNumber<false>},
+		{"unitref", 7, levelNumber<true>},
+
 		{"action", 0, actionEquals},
+		{"action", 1, isActionOfKind},
 		{"aimanager", 5, skipped<"a list of people for the AI">},
 		{"aimanager", 6, skipped<"a list of people for the AI">},
 		{"aimanager", 8, skipped<"a list of people for the AI">},
@@ -359,6 +402,7 @@ std::vector<NativeMethod> GetPlayerMethods() {
 		{"soundgroup", 8, fadeGroup<SoundGroups::kReverb, false>},
 		{"soundgroup", 9, groupVolume}, // 0x4E03F0
 		{"trophy", 0, skipped<"a trophy">},
+		{"trophy", 7, skipped<"function 7 of a trophy">}, // 0x7D8610
 		{"reverb", 1, setReverb}, // 0x4DF530
 		{"reverbpreset", 1, setReverbPreset}, // 0x4DF540
 		{"globalparams", 0, skipped<"a change of the global render parameters">},

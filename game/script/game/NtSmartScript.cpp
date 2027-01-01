@@ -18,7 +18,7 @@ namespace {
 // a type and an initial value. Like in retail the current value is inside that resource, so it
 // lasts until all levels that use it are gone. A smartscript can also have a value of its own.
 //
-// Bools, ints and object-backed functions are implemented. Other expressions and values remain missing.
+// Bools, ints, floats and object-backed functions are implemented. Other expressions and values remain missing.
 
 struct SmartValue { // two 4-byte slots each here with 8-byte pointers, 16 bytes in the scripts
 	uint8_t *variable; // null if it has a value of its own
@@ -65,6 +65,10 @@ struct Current {
 	}
 };
 
+bool isPlain(uint32_t type) {
+	return type == NativeSmartInit::EMPTY || type == NativeSmartInit::BOOL || type == NativeSmartInit::INT || type == NativeSmartInit::FLOAT;
+}
+
 void read(SmartValue& smart, uint32_t& type, uint32_t& value) {
 	type = smart.type;
 	value = smart.value;
@@ -72,8 +76,7 @@ void read(SmartValue& smart, uint32_t& type, uint32_t& value) {
 		type = *current.type;
 		memcpy(&value, current.value, 4);
 	}
-	if (type != NativeSmartInit::EMPTY && type != NativeSmartInit::BOOL && type != NativeSmartInit::INT &&
-		type != NativeSmartInit::OBJECT) {
+	if (!isPlain(type) && type != NativeSmartInit::OBJECT) {
 		static bool known = false;
 		if (!known)
 			fprintf(stderr, "Script: a smartscript of type %u is not implemented. It has no value and cannot change, also in other scripts\n", type);
@@ -85,7 +88,7 @@ template<uint32_t wanted> void write(void *self, uint32_t number) {
 	SmartValue& smart = get(self);
 	uint32_t type, value;
 	read(smart, type, value);
-	if (smart.readOnly || (type != NativeSmartInit::EMPTY && type != NativeSmartInit::BOOL && type != NativeSmartInit::INT))
+	if (smart.readOnly || !isPlain(type))
 		return;
 	if (const Current current(smart); current.type) { // it can change to the other type
 		*current.type = wanted;
@@ -144,7 +147,16 @@ void setInt(void *self, int32_t, DataValue *args, void*) { // 0x7D52F0
 	write<NativeSmartInit::INT>(self, args[0].int32Value);
 }
 
-// There is no conversion: false or zero if it has the other type
+void setFloat(void *self, int32_t, DataValue *args, void*) { // 0x7D5220
+	write<NativeSmartInit::FLOAT>(self, args[0].int32Value);
+}
+
+void hasValue(void *self, int32_t, DataValue*, void *result) { // a variable counts as well. 0x83F670
+	const SmartValue& smart = get(self);
+	*static_cast<uint8_t*>(result) = smart.variable || smart.type != NativeSmartInit::EMPTY;
+}
+
+// There is no conversion: false or zero if it has another type
 
 void getBool(void *self, int32_t, DataValue*, void *result) { // 0x7D2E00
 	uint32_t type, value;
@@ -152,10 +164,10 @@ void getBool(void *self, int32_t, DataValue*, void *result) { // 0x7D2E00
 	*static_cast<uint8_t*>(result) = type == NativeSmartInit::BOOL && value;
 }
 
-void getInt(void *self, int32_t, DataValue*, void *result) { // 0x7D3440
+template<uint32_t wanted> void getNumber(void *self, int32_t, DataValue*, void *result) {
 	uint32_t type, value;
 	read(get(self), type, value);
-	if (type != NativeSmartInit::INT)
+	if (type != wanted)
 		value = 0;
 	memcpy(result, &value, 4);
 }
@@ -168,9 +180,12 @@ public:
 		NativeScriptType::InitType(scriptType);
 		InitFunction(1, execute);
 		InitFunction(2, setBool);
+		InitFunction(4, setFloat);
 		InitFunction(5, setInt);
+		InitFunction(8, hasValue);
 		InitFunction(16, getBool);
-		InitFunction(19, getInt);
+		InitFunction(18, getNumber<NativeSmartInit::FLOAT>); // 0x7D3220
+		InitFunction(19, getNumber<NativeSmartInit::INT>); // 0x7D3440
 		return true;
 	}
 
@@ -202,6 +217,37 @@ public:
 
 }
 
+void SMART_ReturnFloat(void*, int32_t, DataValue *args, void *result) { // 0x836AD0
+	get(result) = {nullptr, NativeSmartInit::FLOAT, args[0].int32Value, false, false};
+}
+
+std::function<float()> SMART_Follow(const void *smartscript) {
+	if (!smartscript)
+		return nullptr;
+	SmartValue smart = *static_cast<const SmartValue*>(smartscript);
+	uint32_t type, value, id = 0;
+	read(smart, type, value);
+	if (type == NativeSmartInit::EMPTY || !isPlain(type))
+		return nullptr;
+	if (smart.variable)
+		while (id < 0x18000 && !isLoaded(id, smart.variable))
+			id++;
+	return [smart, id]() mutable {
+		if (smart.variable && (id >= 0x18000 || !isLoaded(id, smart.variable)))
+			return 0.f;
+		uint32_t type, value;
+		read(smart, type, value);
+		float number = 0.f;
+		if (type == NativeSmartInit::FLOAT)
+			memcpy(&number, &value, 4);
+		else if (type == NativeSmartInit::INT)
+			number = float(int32_t(value));
+		else if (type == NativeSmartInit::BOOL)
+			number = value ? 1.f : 0.f;
+		return number;
+	};
+}
+
 static SmartValue gameVariable(uint32_t id) { // 0x7D07F0
 	NativeSmartInit init {};
 #ifdef ICARUS_NATIVE_RESOURCES
@@ -228,7 +274,7 @@ bool GetGameBool(uint32_t id) {
 int32_t GetGameInt(uint32_t id) {
 	SmartValue value = gameVariable(id);
 	int32_t result;
-	getInt(&value, 0, nullptr, &result);
+	getNumber<NativeSmartInit::INT>(&value, 0, nullptr, &result);
 	return result;
 }
 

@@ -101,9 +101,11 @@ static std::vector<Part> fixture() {
     augmentation.put(0x10 + 2 * 0x5C + 4, 1);
     Part upgrade{7, 13, std::vector<char>(0x20)};
     upgrade.put(0, 3500);
-    Part action{7, 14, std::vector<char>(12)}; // starts with its name
-    action.local(0, 4);
-    std::memcpy(&action.bytes[4], "crouch", 7);
+    Part action{7, 14, std::vector<char>(0x1C)}; // starts with its name
+    action.local(0, 0x10);
+    std::memcpy(&action.bytes[0x10], "crouch", 7);
+    action.bytes[5] = 3, action.put(8, 2), action.local(0xC, 0x18);
+    action.bytes[0x18] = 7, action.bytes[0x19] = char(200);
     Part screen{7, 15, std::vector<char>(0x98 + 8)}; // retail's are longer
     screen.local(0, 0x98);
     screen.put(0x94, 9622);
@@ -275,7 +277,8 @@ int main() {
         auto *mail = getDtp<dtp::EMail>(7);
         CHECK(mail && mail->stridx_subject == 33 && mail->stridx_body == 57 && mail->type == 2 && mail->hasReaction == 1 && DTPDataSection::getId(mail->reaction) == 14);
         CHECK(DTPDataSection::getId(mail->picture) == 18 && getDtp<dtp::EMailPicture>(18)->texture == 116);
-        CHECK(!std::strcmp(getDtp<NativeAction>(14)->name, "crouch"));
+        auto *action = getDtp<NativeAction>(14);
+        CHECK(action && !std::strcmp(action->name, "crouch") && action->kind == 3 && action->numKinds == 2 && action->kinds[0] == 7 && action->kinds[1] == 200);
         CHECK(getDtp<dtp::TvProgram>(8)->entries[0].showDtpId == 9);
         auto *scenario = getDtp<dtp::Scenario>(11);
         CHECK(scenario && scenario->scriptTypeId == 77 && scenario->count == 2 && scenario->keepsState == 1);

@@ -262,6 +262,17 @@ class Converter {
 					if (!target.fits(0, 1, 4) || !string(target, 0, text)) return false;
 					action->actionDtp = static_cast<NativeAction*>(allocate(sizeof(NativeAction)));
 					action->actionDtp->name = reinterpret_cast<const char*>(text);
+					View kinds;
+					if (target.fits(0, 1, 0x10)) {
+						action->actionDtp->kind = target.start[5];
+						if (const uint32_t count = target.raw(8)) {
+							if (!find(target.pointer(0xC), kinds) || !kinds.fits(0, count, 1)) return false;
+							auto *copy = static_cast<uint8_t*>(allocate(count));
+							std::memcpy(copy, kinds.start, count);
+							action->actionDtp->numKinds = count;
+							action->actionDtp->kinds = copy;
+						}
+					}
 				}
 			} else if (value.strayPointer(0)) {
 				return false;

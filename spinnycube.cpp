@@ -1916,6 +1916,8 @@ int spinnyCube(HWND window,
 			camera.walk(forward, sideways, sprint, jump, gamePaused?0.f:frameSeconds);
 			if (camera.fell > 0.f && startupUnit && !mainMenuActive && PlayerPair::s_pair)
 				HEALTH_Land(PlayerPair::s_pair->getPlayer()->instance, camera.fell);
+			if (PlayerPair::s_pair)
+				PlayerPair::s_pair->getPlayer()->fallHeight = camera.fallHeight.Now(camera.walker.position.z);
 		} else {
 			camera.forward += speedModifier * forward;
 			camera.sideways += speedModifier * sideways;

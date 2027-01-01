@@ -18,12 +18,15 @@
 #include "cdcWorld/InstanceManager.h"
 #include "cdcWorld/Object.h"
 #include "cdc/dtp/objectbasedata.h"
+#include "cdcWorld/GameTracker.h"
+#include "game/Actor/HealthUpdate.h"
+#include "game/DX3Player.h"
 #include "game/GameState.h"
 
 // Trigger volumes tell their script while something enters, stays in or leaves a box or sphere: the
 // player, instances the script asks for, and on request all objects that are made for triggers.
 //
-// Missing: trigger planes, functions 17 to 20 (effects), that a volume can be removed after its checkpoint and what happens to the player's effects in
+// Missing: trigger planes, functions 17, 19 and 20 (sides of people), that a volume can be removed after its checkpoint and what happens to the player's effects in
 // a volume that gets visible.
 
 using namespace cdc;
@@ -35,7 +38,6 @@ enum TriggerType : int32_t { MOVED = 0, INTRODUCED = 1, TELEPORTED = 2 }; // TOD
 
 class NsTriggerVolume final : public NsInstance {
 public:
-	bool visible = true; // 24, off means that nothing triggers
 	bool forPlayer = true; // 2C, bit 30
 	bool forOthers = false; // bit 29
 	bool ignoresCloaked = false; // bit 31, TODO: nobody can be cloaked yet
@@ -84,11 +86,11 @@ void stopTracking(void *self, int32_t, DataValue *args, void*) {
 	tracked.erase(std::remove(tracked.begin(), tracked.end(), idOf(args)), tracked.end());
 }
 
-template<bool NsTriggerVolume::*flag> void set(void *self, int32_t, DataValue *args, void*) {
+template<auto flag> void set(void *self, int32_t, DataValue *args, void*) {
 	volumeOf(self).*flag = args[0].int8Value;
 }
 
-template<bool NsTriggerVolume::*flag> void get(void *self, int32_t, DataValue*, void *result) {
+template<auto flag> void get(void *self, int32_t, DataValue*, void *result) {
 	*static_cast<uint8_t*>(result) = volumeOf(self).*flag;
 }
 
@@ -113,6 +115,26 @@ bool NsTriggerVolume::contains(
 // Retail waits for up to two seconds since the last save. Checkpoints always do
 void requestCheckpoint(void*, int32_t, DataValue*, void*) { GAME_RequestCheckpoint(); } // 0x78B590
 
+// What a fire does to somebody inside, in each frame that the script asks for it. 0x78B7E0
+void harm(void *self, int32_t, DataValue *args, void*) {
+	const Instance *at = volumeOf(self).m_instance;
+	auto *script = static_cast<NsInstance*>(static_cast<ScriptObject*>(args[0].object));
+	Instance *who = script ? script->m_instance : nullptr;
+	if (!at || !at->introData || at->objectFamilyId != TriggerVolumeExtraData::family || !who)
+		return;
+	DX3Player *player = PlayerPair::s_pair ? PlayerPair::s_pair->getPlayer() : nullptr;
+	if (player && player->instance != who)
+		player = nullptr;
+	if (!player && !HEALTH_Of(who)) // things are not harmed by it
+		return;
+	auto& data = *static_cast<const TriggerVolumeExtraData*>(at->introData);
+	const float damage = (player ? data.playerDamage : data.peopleDamage) * gameTrackerX.seconds;
+	if (damage > 0.001f)
+		HEALTH_Damage(who, damage, data.damageType);
+	if (player && data.playerEnergy > 0.f)
+		player->energy.Lose(data.playerEnergy); // not by the time, like in retail
+}
+
 class NsTriggerVolumeBase_ScriptType final : public NativeScriptType {
 public:
 	NsTriggerVolumeBase_ScriptType() : NativeScriptType("game/script/game/game", "triggervolumebase") {}
@@ -129,6 +151,9 @@ public:
 		InitFunction(8, set<&NsTriggerVolume::ignoresCloaked>);
 		InitFunction(9, get<&NsTriggerVolume::ignoresCloaked>);
 		InitFunction(16, requestCheckpoint);
+		InitFunction(18, harm);
+		InitFunction(19, skipped<"another side for people in a volume">); // 0x78B700
+		InitFunction(20, skipped<"the side of people who leave a volume">); // 0x78B770
 		return true;
 	}
 	ScriptObject *CreateObject(ScriptType *scriptType) override { return new NsTriggerVolume(scriptType); }

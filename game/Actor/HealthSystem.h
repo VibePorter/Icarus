@@ -107,5 +107,6 @@ public:
 		falling = false;
 		return height > 0.f ? height : 0.f;
 	}
+	float Now(float z) const { return falling && top > z ? top - z : 0.f; }
 	void Reset() { falling = false; } // moved by something else
 };

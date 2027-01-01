@@ -148,19 +148,23 @@ void ScriptField::Mark(uint8_t *storage) const {
 
 ScriptStorage::ScriptStorage(ScriptType *type) : size(type->blob->m_instanceSize) {
 	uint32_t skipped = 0;
-	const char *first = nullptr;
+	const char *first = nullptr, *name = "";
 	for (ScriptUniqueDataCursor cursor(type); !cursor.done(); cursor.advance()) {
 		ScriptField field;
 		if (const char *problem = field.Set(*cursor, size)) {
-			if (!skipped++)
+			if (!skipped++) {
 				first = problem;
+				const ScriptType *of = cursor->m_type.type == DataType::NATIVE ? cursor->m_type.GetScriptType() : nullptr;
+				if (of && of->blob && of->blob->m_nativeScriptName)
+					name = of->blob->m_nativeScriptName;
+			}
 		} else {
 			fields.push_back(field);
 		}
 	}
 	if (skipped)
-		fprintf(stderr, "Script %x: %u members cannot be stored yet and stay zero, the first is: %s\n",
-			type->sectionId, skipped, first);
+		fprintf(stderr, "Script %x: %u members cannot be stored yet and stay zero, the first is: %s %s\n",
+			type->sectionId, skipped, first, name);
 }
 
 }

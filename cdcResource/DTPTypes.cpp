@@ -346,7 +346,16 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 }
 
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, NativeAction*) {
-	return convert<NativeAction>(record, address, 4, [&](const auto& block, auto& out, Blocks& storage) {
+	return convert<NativeAction>(record, address, 0x10, [&](const auto& block, auto& out, Blocks& storage) {
+		out.kind = uint8_t(block.start[5]);
+		const uint32_t count = block.word(8);
+		SectionBlock kinds;
+		uintptr_t list;
+		if (count) {
+			if (!block.pointer(0xC, list) || !kinds.find(record, list, count, 1, 1)) return false;
+			out.numKinds = count;
+			out.kinds = reinterpret_cast<const uint8_t*>(kinds.start); // stays with the record
+		}
 		return storage.string(record, block, 0, out.name);
 	});
 }

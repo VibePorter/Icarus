@@ -112,6 +112,8 @@ void AnimComponentV2::Update(float fFrameTime) {
 		return fall->Update(fFrameTime / 30.f);
 	if (face && fFrameTime > 0.f)
 		face->Update(fFrameTime / 30.f);
+	for (auto& [variable, value] : followed)
+		game->run.SetVariable(variable, value());
 	if (game)
 		game->run.Update(fFrameTime, mTimeScale);
 	Select();
@@ -195,6 +197,16 @@ AnimLook AnimLook::Make(const dtp::LookAtRule& rule, VectorArg target, const dtp
 		break;
 	}
 	return look;
+}
+
+void AnimComponentV2::FollowVariable(uint32_t variable, std::function<float()> value) { // 0x45DD60, 0x45DCD0
+	if (!game || variable >= AnimGraphRun::numVariables)
+		return;
+	game->run.SetVariable(variable, value ? value() : 0.f);
+	if (value)
+		followed[variable] = std::move(value);
+	else
+		followed.erase(variable);
 }
 
 void AnimComponentV2::SetLook(const AnimLook& look) {

@@ -224,7 +224,23 @@ static void readers() {
     }
 }
 
+static void fallsAndLosses() {
+    FallHeight fall;
+    CHECK(fall.Now(5) == 0);
+    fall.Update(false, 100);
+    CHECK(fall.Now(30) == 70 && fall.Now(130) == 0);
+    fall.Update(false, 120);
+    CHECK(fall.Now(30) == 90 && fall.Update(true, 20) == 100 && fall.Now(0) == 0);
+    EnergySystem energy;
+    energy.Add(10, {});
+    energy.Lose(4), energy.Lose(-1);
+    CHECK(energy.Get() == 6);
+    energy.Lose(7);
+    CHECK(energy.Get() == 0);
+}
+
 int main() {
+    fallsAndLosses();
     rules();
     energy();
     falling();
