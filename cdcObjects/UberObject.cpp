@@ -478,6 +478,14 @@ bool UBEROBJECT_FindTarget(cdc::VectorArg position, cdc::VectorArg direction, Ub
 	return found;
 }
 
+uint32_t UBEROBJECT_ActionName(const UberObjectTarget& target) { // DTP 86885, by the input at +0x10 of its entries
+	switch (target.input) {
+	case 10: return 13740; // search
+	case 13: case 14: return 13748; // break through
+	default: return 13744; // use
+	}
+}
+
 void UBEROBJECT_Use(const UberObjectTarget& target) {
 	if (auto *composite = UberObjectComposite::Get(Instance::Find(target.object)))
 		composite->Use(target.section, target.transition);
@@ -541,7 +549,8 @@ bool UberObjectComposite::FindTarget(cdc::VectorArg position, cdc::VectorArg dir
 			IsHidden(position, direction, distance) || !ScriptAllowsUse())
 			continue;
 		auto& t = static_cast<dtp::UberObjectProp*>(instance->object->data)->sectionList[i].transitions[transition];
-		target = {uint32_t(instance->introUniqueID), i, transition, t.input, distance};
+		// TODO: objects of type 0x41B can name each section, 0x704940. The first level has none
+		target = {uint32_t(instance->introUniqueID), i, transition, t.input, distance, instance->intro ? instance->intro->stridx_name : uint16_t(0), min, max, matrix};
 		found = true;
 	}
 	return found;

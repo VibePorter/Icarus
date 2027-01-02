@@ -9,6 +9,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <unordered_set>
 #include <variant>
 #include "config.h" // for ENABLE_IMGUI and ENABLE_D3DCOMPILER
@@ -1376,6 +1377,7 @@ int spinnyCube(HWND window,
 	std::unique_ptr<icarus::movie::EngineMenu> hudReticle;
 	std::unique_ptr<icarus::movie::EngineMenu> hudHealth;
 	std::unique_ptr<icarus::movie::EngineMenu> hudSubtitles;
+	std::unique_ptr<icarus::movie::EngineMenu> hudUse;
 	std::unique_ptr<TutorialHud> tutorial; // that a script offers. The game is paused while the player watches it
 	std::unique_ptr<icarus::movie::EngineMenu> keypadMovie; // open while the player uses a keypad or reads
 	std::pair<uint32_t, uint32_t> keypadOwner; // object and section
@@ -1542,7 +1544,7 @@ int spinnyCube(HWND window,
             if(auto* player=PlayerPair::s_pair?PlayerPair::s_pair->getPlayer():nullptr)player->TakeEquipment();
             mouseLook=false;mouseKeyboard->setCursorGrab(false);
 #if ENABLE_IMGUI
-            pauseMovie.reset();objectivesMovie.reset();objectivesFallback=false;hudReticle.reset();hudHealth.reset();hudSubtitles.reset();hudAttempted=false;healthHudReported=false;objectivesOpen=false;objectivesView.reset();
+            pauseMovie.reset();objectivesMovie.reset();objectivesFallback=false;hudReticle.reset();hudHealth.reset();hudSubtitles.reset();hudUse.reset();hudAttempted=false;healthHudReported=false;objectivesOpen=false;objectivesView.reset();
             selectedMission=nullptr;
             movieMenu=std::make_unique<icarus::movie::EngineMenu>();
             if(!movieMenu->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings)){exitCode=1;goto end;}
@@ -2097,6 +2099,10 @@ int spinnyCube(HWND window,
 			std::fprintf(stderr, "No chapter chooser, so no scenarios are started\n");
 			chapter = 0;
 		} }
+#if ENABLE_IMGUI
+		struct UsePrompt { UberObjectTarget target; std::string name, key, action; };
+		std::optional<UsePrompt> usePrompt; // drawn with the rest of the HUD
+#endif
 		{
 			// This replaces the contextual actions of the player, which depend on the camera as well.
 			// TODO: retail has other keys for the other inputs
@@ -2114,19 +2120,14 @@ int spinnyCube(HWND window,
 #if ENABLE_IMGUI
                 if(!GAME_IsHudHidden()&&!GAME_GetFade()&&showsHud(HudPart::UsePrompt)){ // nothing of the HUD over a black picture
                 const auto key=mouseKeyboard->keybinds.keybinds[cdc::Keyboard_Action].keycode[0];
-                char keyName[80]{};
+                const char* name=target.name?localstr_get(target.name):nullptr;const char* action=localstr_get(UBEROBJECT_ActionName(target));
+                auto& prompt=usePrompt.emplace();prompt.target=target;prompt.name=name?name:"";prompt.action=action&&*action?action:"Use";
 #ifdef _WIN32
-                if(key)GetKeyNameTextA(LONG(MapVirtualKeyW(key,MAPVK_VK_TO_VSC)<<16),keyName,sizeof(keyName));
+                if(key)prompt.key=icarus::movie::EngineMenu::nameOfKey(key);
 #else
-                if(key)std::snprintf(keyName,sizeof(keyName),"%s",SDL_GetScancodeName(SDL_Scancode(key)));
+                if(key)prompt.key=SDL_GetScancodeName(SDL_Scancode(key));
 #endif
-                const char* action=localstr_get(13744); // shipped localization entry: Use
-                std::string hint=keyName[0]?"["+std::string(keyName)+"] ":"";hint+=action&&*action?action:"Use";
-                const ImVec2 size=ImGui::CalcTextSize(hint.c_str());auto* list=ImGui::GetForegroundDrawList();
-                ImVec2 point{(viewport.Width-size.x)/2,viewport.Height*.60f};
-                list->AddRectFilled({point.x-10,point.y-6},{point.x+size.x+10,point.y+size.y+6},IM_COL32(0,0,0,210),4);
-                list->AddText(point,IM_COL32(255,200,80,255),hint.c_str());
-                if(menuSmoke&&!std::strcmp(menuSmoke,"prompt")&&menuWorldFrames==20)std::fprintf(stderr,"Prompt smoke: visible '%s' for %x\n",hint.c_str(),target.object);
+                if(menuSmoke&&!std::strcmp(menuSmoke,"prompt")&&menuWorldFrames==20)std::fprintf(stderr,"Prompt smoke: visible '%s' for %x\n",((prompt.key.empty()?"":"["+prompt.key+"] ")+prompt.action).c_str(),target.object);
                 }
 #endif
                 if(inputSystem.IsKeyPressed(cdc::Input_Action))UBEROBJECT_Use(target);
@@ -2999,6 +3000,8 @@ int spinnyCube(HWND window,
                 if(!hudHealth->initialize(renderDevice->getD3DDeviceContext(),false,87489,&settings))hudHealth.reset();
                 hudSubtitles=std::make_unique<icarus::movie::EngineMenu>();
                 if(!hudSubtitles->initialize(renderDevice->getD3DDeviceContext(),false,87504,&settings))hudSubtitles.reset();
+                hudUse=std::make_unique<icarus::movie::EngineMenu>();
+                if(!hudUse->initialize(renderDevice->getD3DDeviceContext(),false,87501,&settings))hudUse.reset();
             }
             if(const auto* health=HEALTH_Of(PlayerPair::s_pair?PlayerPair::s_pair->getPlayer()->instance:nullptr);health&&!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&showsHud(HudPart::Health)){
                 bool movieShown=false;
@@ -3030,6 +3033,28 @@ int spinnyCube(HWND window,
                     for(const ImVec2 way:{ImVec2{1,0},ImVec2{-1,0},ImVec2{0,1},ImVec2{0,-1}})
                         list->AddLine({middle.x+way.x*gap,middle.y+way.y*gap},{middle.x+way.x*(gap+8),middle.y+way.y*(gap+8)},IM_COL32(255,200,90,220),2);
                 }
+            }
+        }
+        if(usePrompt){
+            // The right and upper edge in the picture of what can be used, 0x80D4B0
+            const auto& target=usePrompt->target;
+            double right=-1,top=2;
+            for(unsigned corner=0;corner<8;++corner){
+                const cdc::Vector4 point {corner&1?target.max.x:target.min.x,corner&2?target.max.y:target.min.y,corner&4?target.max.z:target.min.z,1.f};
+                const cdc::Vector4 inView=viewMatrix*(target.matrix*point);
+                if(inView.z<=0)continue; // behind the camera
+                const cdc::Vector4 shown=scene->projectMatrix*inView;
+                if(!(shown.w>0))continue;
+                right=std::max(right,double(shown.x/shown.w+1)/2);top=std::min(top,double(1-shown.y/shown.w)/2);
+            }
+            if(right<0||top>1){right=.5;top=.5;}
+            if(hudUse&&hudUse->setSelection(usePrompt->name,usePrompt->key,usePrompt->action,right,top))hudUse->draw(frameSeconds);
+            if(!hudUse||!hudUse->active()){
+                const std::string hint=(usePrompt->key.empty()?std::string():"["+usePrompt->key+"] ")+usePrompt->action;
+                const auto* view=ImGui::GetMainViewport();const ImVec2 size=ImGui::CalcTextSize(hint.c_str());auto* list=ImGui::GetForegroundDrawList();
+                const ImVec2 point{view->Pos.x+(view->Size.x-size.x)/2,view->Pos.y+view->Size.y*.60f};
+                list->AddRectFilled({point.x-10,point.y-6},{point.x+size.x+10,point.y+size.y+6},IM_COL32(0,0,0,210),4);
+                list->AddText(point,IM_COL32(255,200,80,255),hint.c_str());
             }
         }
         // The keypad or reader that the player uses. The world goes on behind it

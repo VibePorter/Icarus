@@ -59,9 +59,12 @@ public:
     // A picture that a MovieClipLoader finds as img://name. `character` is a free one. Before startup only.
     bool addPicture(const std::string& name,uint16_t character,const Shape&,std::string& error);
     bool setVariable(const std::string&,const MovieValue&,std::string& error);
+    bool getNumber(const std::string&,double& value,std::string& error); // such as _root.clip._width
     bool setArray(const std::string&,const std::vector<MovieValue>&,std::string& error);
     // Install a host-owned object of callable services on a movie object.
     bool bindHostServices(const std::string& receiverPath,const std::string& property,const std::map<std::string,std::string>& services,std::string& error);
+    // What attachMovie of the clip does. Its code runs in the next frame.
+    bool attachClip(const std::string& parentPath,const std::string& linkage,const std::string& name,int depth,std::string& error);
     // Give a script property a reference to an existing display clip.
     bool bindClipReference(const std::string& receiverPath,const std::string& property,const std::string& clipPath,std::string& error);
     bool invoke(const std::string&,const std::vector<MovieValue>&,MovieValue&,StartupReport&);

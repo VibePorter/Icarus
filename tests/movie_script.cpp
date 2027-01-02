@@ -6,6 +6,7 @@
 #include "game/ui/Movie/PauseSession.h"
 #include "game/ui/Movie/ScalingGrid.h"
 #include "game/ui/Movie/ComputerScreens.h"
+#include "game/ui/Movie/SelectionBox.h"
 #include "game/ui/Movie/Tutorial.h"
 #include "movie_actions.h"
 #include <algorithm>
@@ -632,6 +633,127 @@ static void tutorials() {
 	}
 }
 
+// A stand-in for the movie of the selection box. It has nothing on its stage, only parts to attach
+struct Bits {
+	std::vector<uint8_t> bytes;
+	size_t bit = 0;
+	void bits(uint32_t value, unsigned n) {
+		for (unsigned i = n; i; --i, ++bit) {
+			if (bit % 8 == 0) bytes.push_back(0);
+			bytes.back() |= ((value >> (i - 1)) & 1) << (7 - bit % 8);
+		}
+	}
+	void align() { bit = bytes.size() * 8; }
+};
+
+static void selectionBox() {
+	struct Part { uint16_t character; const char *name; int x, y; int scale; };
+	const auto movieWith = [](const std::string &without) {
+		MovieFile movie;
+		movie.version = 8;
+		movie.frameCount = 1;
+		const auto add = [&](uint16_t code, const std::vector<uint8_t> &body, unsigned depth = 0) {
+			movie.tags.push_back({code, movie.bytes.size(), body.size(), depth});
+			movie.bytes.insert(movie.bytes.end(), body.begin(), body.end());
+		};
+		Bits square; // character 1, 5 pixels wide and high
+		square.bytes = {1, 0}; square.align();
+		square.bits(8, 5); for (uint32_t side : {0, 100, 0, 100}) square.bits(side, 8);
+		square.align(); square.bytes.insert(square.bytes.end(), {1, 0, 255, 0, 0, 0}); square.align();
+		square.bits(1, 4); square.bits(0, 4); square.bits(0, 1); square.bits(4, 5); square.bits(1, 1);
+		for (auto delta : {std::pair<int, int>{100, 0}, {0, 100}, {-100, 0}, {0, -100}}) {
+			square.bits(1, 1); square.bits(1, 1); square.bits(6, 4); square.bits(1, 1);
+			square.bits(uint32_t(delta.first), 8); square.bits(uint32_t(delta.second), 8);
+		}
+		square.bits(0, 6);
+		add(2, square.bytes);
+		const auto sprite = [&](uint16_t id, const std::vector<Part> &parts, const Script &code) {
+			std::vector<uint8_t> head;
+			Actions::word(head, id); Actions::word(head, 1);
+			add(39, head);
+			uint16_t depth = 0;
+			for (const auto &part : parts) {
+				if (*part.name && without == part.name) continue;
+				std::vector<uint8_t> body{uint8_t(*part.name ? 0x26 : 6)};
+				Actions::word(body, ++depth); Actions::word(body, part.character);
+				Bits matrix;
+				matrix.bits(1, 1); matrix.bits(24, 5); matrix.bits(uint32_t(part.scale) << 16, 24); matrix.bits(1 << 16, 24);
+				matrix.bits(0, 1); matrix.bits(16, 5); matrix.bits(uint32_t(part.x * 20), 16); matrix.bits(uint32_t(part.y * 20), 16);
+				body.insert(body.end(), matrix.bytes.begin(), matrix.bytes.end());
+				if (*part.name) Actions::text(body, part.name);
+				add(26, body, 1);
+			}
+			if (!code.bytes.empty()) add(12, code.bytes, 1);
+			add(1, {}, 1); add(0, {}, 1);
+		};
+		Script label, body, none; // the class of labels is a package of the movie
+		body.variable("text"); body.trace();
+		label.variable("this"); label.str("SetLocalizedText"); label.function("", {"text"}, body); label.op(0x4f);
+		sprite(2, {{1, "", 0, 0, 1}}, none);
+		sprite(3, {{1, "", 0, 0, 1}}, label);
+		sprite(4, {{2, "text_txt", 0, 0, 1}}, none);
+		sprite(5, {{2, "background_mc", 22, -152, 1}, {2, "outline_mc", 22, -152, 1}, {2, "animation1_mc", 0, 0, 1}, {3, "title_mc", 47, -144, 40}, {2, "techno_mc", 0, 0, 1}}, none);
+		sprite(6, {{2, "icon_mc", 0, 0, 2}, {3, "status_text_mc", 12, 40, 1}, {4, "button_text_mc", 50, 13, 1}, {2, "button_mc", 15, 8, 1}, {2, "progress_bar_mc", 6, 67, 1}}, none);
+		std::vector<uint8_t> exports;
+		Actions::word(exports, 2);
+		Actions::word(exports, 5); Actions::text(exports, "Dialog");
+		Actions::word(exports, 6); Actions::text(exports, "Action");
+		add(56, exports);
+		Script tell, code;
+		tell.variable("_root"); tell.member("Dialog_mc"); tell.member("Action0_mc"); tell.member("button_text_mc"); tell.member("text_txt"); tell.member("htmlText"); tell.trace();
+		code.variable("this"); code.str("tell"); code.function("", {}, tell); code.op(0x4f);
+		add(12, code.bytes);
+		return movie;
+	};
+	std::string error;
+	{
+		MovieRuntime runtime;
+		StartupReport report;
+		SelectionBox box(runtime, report);
+		size_t seen = 0;
+		double value = 0;
+		const auto at = [&](const char *path) {
+			CHECK(runtime.getNumber(std::string("_root.Dialog_mc") + path, value, error));
+			return std::round(value * 100) / 100;
+		};
+		const auto line = [&] {
+			MovieValue ignored;
+			CHECK(runtime.invokeMethod("_root.tell", {}, ignored, report));
+			return take(report, seen);
+		};
+		CHECK(runtime.load(movieWith(""), error));
+		CHECK(!box.show("Door", "E", "Use", 0.5, 0.5, error) && !runtime.getNumber("_root._x", value, error)); // not yet
+		CHECK(runtime.start(report) && box.open(error));
+		CHECK(take(report, seen) == Lines{""});
+		const auto &scene = *runtime.scene();
+		const auto shown = [&](const char *path) { return scene.get(scene.find(path))->placement.visible; };
+		CHECK(!shown("_root.Dialog_mc") && !shown("_root.Dialog_mc.Action0_mc.icon_mc") && !shown("_root.Dialog_mc.Action0_mc.button_mc"));
+		CHECK(box.show("Door", "E", "Use", 0.5, 0.5, error) && shown("_root.Dialog_mc"));
+		CHECK(line() == Lines({"Door", "<font color=\"#CC841B\"><b>E</b></font> Use"}));
+		CHECK(at("._xscale") == 85 && at(".Action0_mc._x") == 47 && at(".Action0_mc._y") == -121);
+		CHECK(at(".Action0_mc.button_text_mc._x") == 5); // where the key would be, without the icon
+		CHECK(at(".background_mc._width") == 252 && at(".background_mc._height") == 111 && at(".outline_mc._width") == 252);
+		CHECK(at(".techno_mc._x") == 278 && at(".animation1_mc._x") == 2 && at(".animation1_mc._y") == -21);
+		CHECK(at("._x") == 640 && at("._y") == 381);
+		// It stays in the picture, and only what changes is sent
+		CHECK(box.show("Door", "E", "Use", 1.5, -1, error) && at("._x") == 900 && at("._y") == 301);
+		CHECK(box.show("Door", "E", "Use", -1, 2, error) && at("._x") == 0 && at("._y") == 621);
+		CHECK(line() == Lines{"<font color=\"#CC841B\"><b>E</b></font> Use"});
+		CHECK(box.show("", "", "<Look> & \"see\"", 0.5, 0.5, error) && line() == Lines({"", "&lt;Look&gt; &amp; \"see\""}));
+		CHECK(!box.show("Door", "E", "Use", std::numeric_limits<double>::quiet_NaN(), 0.5, error));
+		CHECK(!runtime.getNumber("_root.Dialog_mc.nothing", value, error) && !runtime.getNumber("_root.nobody._x", value, error));
+		CHECK(!runtime.attachClip("_root", "Nothing", "other", 2, error) && !runtime.attachClip("_root.nobody", "Dialog", "other", 2, error));
+	}
+	for (const char *without : {"title_mc", "icon_mc", "status_text_mc", "button_mc", "progress_bar_mc", "background_mc"}) {
+		MovieRuntime runtime;
+		StartupReport report;
+		SelectionBox box(runtime, report);
+		CHECK(runtime.load(movieWith(without), error) && runtime.start(report));
+		error.clear();
+		CHECK((!box.open(error) || !box.show("Door", "E", "Use", 0.5, 0.5, error)) && !error.empty());
+	}
+}
+
 int main() {
     persistence();
 	pauseConfirmation();
@@ -651,5 +773,6 @@ int main() {
 	sounds();
 	keyNames();
 	tutorials();
+	selectionBox();
 	std::cout << "movie script checks passed\n";
 }

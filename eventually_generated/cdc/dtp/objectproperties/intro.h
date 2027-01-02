@@ -21,7 +21,8 @@ struct Intro {
 	uint8_t field43;
 	void *extraData1; // 44
 	uint32_t field48;
-	uint32_t field4C;
+	uint16_t stridx_name; // 4C, of an uber object, zero for none. 0x704940
+	uint16_t field4E;
 	uint32_t m_scriptTypeID; // 50
 	uint32_t field54;
 	uint32_t field58_extraData2;

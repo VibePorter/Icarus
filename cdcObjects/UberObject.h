@@ -31,12 +31,16 @@ struct UberObjectTarget {
 	int32_t transition;
 	uint8_t input; // see dtp::UberObjectProp::Transition
 	float distance;
+	uint16_t name; // in the localized strings, zero for none
+	cdc::Vector min, max; // around the section, relative to the matrix
+	cdc::Matrix matrix;
 };
 
 // The section that the player looks at, if it can be used. The direction has a length of one.
 // Retail casts a ray at the collision of everything. This one tests boxes around the models of usable
 // sections, which stay where a door was when closed, and then whether something is in front of them.
 void UBEROBJECT_UpdateHighlights(const dtp::HighlightSettings *settings, cdc::VectorArg position, cdc::VectorArg direction); // none shines without settings
+uint32_t UBEROBJECT_ActionName(const UberObjectTarget& target); // in the localized strings
 bool UBEROBJECT_FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target);
 void UBEROBJECT_Use(const UberObjectTarget& target);
 

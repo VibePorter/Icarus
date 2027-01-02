@@ -2,10 +2,12 @@
 #include "game/ui/Movie/Player.h"
 #include "game/ui/Movie/SettingsStore.h"
 #include "game/ui/Movie/PauseSession.h"
+#include "game/ui/Movie/SelectionBox.h"
 #include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 extern "C" {
 #include "miniz/miniz.h"
 }
@@ -66,6 +68,7 @@ int main(int argc, char **argv) {
 			"  --shot file.png  save the picture at this point\n"
 			"  --tree path      print the clips below a path, such as _root\n"
             "  --catalog text   print localization keys containing text, or matching values\n"
+			"  --use name|key|action|right|top  fill the box of movie 87501, right and top from 0 to 1\n"
 			"  --ebook title|body  open the supplied iReader movie with synthetic text\n";
 		return 2;
 	}
@@ -144,6 +147,13 @@ int main(int argc, char **argv) {
 			wait = 5;
 		} else if (mode == "--wait") wait = unsigned(std::stoul(value));
 		else if(mode=="--catalog") {for(const auto* catalog:{&player.host.globalStrings,&player.host.menuStrings})for(const auto& item:*catalog)if(item.first.find(value)!=std::string::npos||item.second==value)std::cout<<item.first<<" = "<<item.second<<'\n';}
+		else if(mode=="--use") {
+			static SelectionBox box(player.runtime,player.report);static bool opened=false;
+			std::vector<std::string> parts;std::istringstream in(value);for(std::string part;std::getline(in,part,'|');)parts.push_back(part);
+			if(parts.size()!=5)return 2;
+			if((!opened&&!box.open(error))||!box.show(parts[0],parts[1],parts[2],std::stod(parts[3]),std::stod(parts[4]),error))return fail(what);
+			opened=true;
+		}
 		else if(mode=="--ebook") {
 			const auto split=value.find('|');if(split==std::string::npos)return 2;
 			MovieValue ignored;

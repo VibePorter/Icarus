@@ -265,6 +265,7 @@ static void check(Level& level, const char* bytes, const char* thing, bool conve
         SAME(intro, field40, at + 0x40);
         SAME(intro, field43, at + 0x43);
         SAME(intro, field48, at + 0x48);
+        SAME(intro, stridx_name, at + 0x4C);
         if (i < 2) SAME(intro, m_scriptTypeID, at + 0x50);
         SAME(intro, field58_extraData2, at + 0x58);
         SAME(intro, field_60, at + 0x60);
