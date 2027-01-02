@@ -15,6 +15,7 @@ Read, unless it says compared.
 * **Contacts** (0x496DC0, 0x498740, 0x4FABD0): at most 32, grouped by normal and reduced. Friction follows the pressure, and is never more than what stops the body at once.
 * **Pair filtering** (0x4991C0, 0x496D50): broadphase candidates are checked against the joints linked to each body. A direct joint with its collision-enable bit clear blocks the pair. The read did not establish a bind-pose overlap rule. Contact dispatch at 0x4978C0 runs after this filter and uses the smaller surface coefficient.
 * **Too fast for a wall** (0x4F92F0): up to four pushes back, else the body stays where it was.
+* **Lying** (0x76F300, 0x76FB80): who has five bodies on ground flatter than 45 degrees lies, until there are two or fewer. The friction leaves out gravity, so each body also gets a push against the mean normal of that ground that cancels the pull downhill. After 5 seconds the bodies are stopped once and damped fully (1 per unit), after 60 they are put to sleep.
 * **Rest** (0x513480): all bodies slower than the variant says for a second.
 
 ## Ours, or different
@@ -29,7 +30,7 @@ Read, unless it says compared.
 * Steps longer than 0.6 units (a fiftieth of a second) are halved: with five passes the third variant twitched on at 30 frames per second.
 * Who has no body that moved more than 2 units (6 mm) for a second rests too. The second variant allows 0.05 units of speed, which lying limbs without joint limits don't reach.
 * Between rigs there is no friction: with the within-rig friction rows more pairs stayed awake. A second contact point for limbs along each other didn't help either. Continuous collision between rigs, and moving doors and platforms remain open.
-* On steep slopes and on stairs they creep down, on stairs by 3 to 10 cm a second. About half of 40 falls on stairs were still at it after 25 seconds, with or without self-contact. Retail's friction should do the same, as it leaves out gravity.
+* Who lies on the ground: retail counts only contacts of the frame before and includes other people and objects, ours the ground of this step. Retail's clock for calming also runs for the dead who don't lie, in states that were not identified; ours only for who lies.
 * The ragdoll nodes of the graphs are still passed over ([ANIMATION](ANIMATION.md)). Healing gets nobody up.
 * Who has fallen doesn't stop others any more. What retail does was not read.
 
@@ -44,5 +45,7 @@ On both Windows builds, `ICARUS_WEAPON_SMOKE=1 dxhr.exe --scene det_city_sarif` 
 `RagdollAngles` and `RagdollShapeInertia` of the [comparison](COMPARE.md) matched retail again on x64 and x86 across 500,000 results. The new dynamic contact row was checked against the disassembly and synthetic tests. Its numerical comparison is still pending. The inverse-inertia comparison now covers 750,000 results across three seeds, both build widths and both retail precision modes. All finite cases matched within the cancellation bound. Our implementation rejected nonfinite tensors. The deliberate sign error was caught on each seed.
 
 Offline, with the real data of a soldier on a flat floor (five variants, four pushes, 30, 60 and 144 steps per second), all 60 falls came to rest, on average after 4 to 6 seconds. Of 120 pairs (at each other, side by side, onto a sleeper, against a wall) 116 rested within 20 seconds; tiny changes in rounding made that 112. Joints were less than 3 cm apart after the first two seconds, and a pair took about 0.05 ms per frame at 60 frames per second and 0.09 ms at 30.
+
+On stairs (five variants, eight pushes, 60 steps per second) all 40 falls rested within 25 seconds without self-contact and 36 with it; the other four, all of the second variant, lay almost still. Before the rule for who lies, about half were still sliding by 3 to 10 cm a second.
 
 To follow a fall, set `ICARUS_RAGDOLL_TRACE` to a private CSV file; `tools/research/compare/ragdoll_trace.py` compares two of them. `ragdoll_dump.wds` and `retail_ragdoll_log.py` are meant to record one in retail with a debugger, at 0x4734E0. That was never tried.

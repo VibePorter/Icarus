@@ -16,6 +16,9 @@ constexpr float longestStep = .6f; // not from retail: five passes are too few f
 constexpr uint32_t maxPasses = 10; // "Physics/Max TSI iterations"
 constexpr uint32_t maxContacts = 32;
 constexpr float sameContact = 10.f;
+// Of who lies on the ground. 0x76F300, 0xE0E974
+constexpr float flatEnough = .70710677f, calmTime = 5.f * 30.f, giveUpTime = 60.f * 30.f;
+constexpr uint32_t startLying = 5, stopLying = 2;
 constexpr float degree = 0.017453292519943295f;
 // 0x4736E0 opens the limits by 85 degrees and closes them in a time that the graph has, which is a guess here
 constexpr float opened = 1.4835298641951802f, closing = 15.f;
@@ -381,7 +384,8 @@ void RagdollSimulation::Prepare(float time, const RagdollGround& ground) { // 0x
 		inverse[i] = RotateRagdollInertia(parts[i].inverseInertia, bodies[i].orientation);
 		masses[i] = {1.f / parts[i].mass, inverse[i]};
 		external[i][2] = -gravity;
-		DampRagdollBody(bodies[i], time, linearDamping, angularDamping);
+		const bool calm = lyingTime >= calmTime;
+		DampRagdollBody(bodies[i], time, calm ? 1.f : linearDamping, calm ? 1.f : angularDamping);
 	}
 
 	auto& [rows, goals] = own;
@@ -401,6 +405,8 @@ void RagdollSimulation::Prepare(float time, const RagdollGround& ground) { // 0x
 	made.clear();
 	touches.resize(count);
 
+	RagdollVector up {}; // sum of the normals of ground that isn't steep
+	uint32_t touching = 0; // bodies on it
 	std::vector<CollideContactPoint> contacts;
 	std::array<RagdollTerrainManifold, maxContacts> manifolds;
 	for (uint32_t i = 0; i < count; i++) {
@@ -428,6 +434,13 @@ void RagdollSimulation::Prepare(float time, const RagdollGround& ground) { // 0x
 			std::nth_element(contacts.begin(), contacts.begin() + maxContacts, contacts.end(), [](const auto& a, const auto& b) { return a.separation < b.separation; });
 			contacts.resize(maxContacts);
 		}
+		bool onGround = false;
+		for (const CollideContactPoint& contact : contacts)
+			if (contact.normal.z > flatEnough) { // 0x76FB80
+				up = plus(up, {contact.normal.x, contact.normal.y, contact.normal.z});
+				onGround = true;
+			}
+		touching += onGround;
 		const uint32_t groups = ReduceRagdollTerrainContacts(contacts, manifolds);
 		for (uint32_t g = 0; g < groups; g++) { // 0x498740, 0x4FABD0
 			const RagdollTerrainManifold& manifold = manifolds[g];
@@ -478,7 +491,7 @@ void RagdollSimulation::Prepare(float time, const RagdollGround& ground) { // 0x
 			float budget = part.mass * part.friction * gravity;
 			if (pressure > 0.f)
 				budget = std::min(budget * 4.f, part.friction * pressure);
-			// No more than what stops it now. That leaves out gravity, so that people creep down steep slopes
+			// No more than what stops it now. That leaves out gravity, which Lie makes up for
 			material.tangentialForceBudget = std::min(budget, std::sqrt(fastest) * part.mass / time);
 			if (speed > slideSpeed) {
 				material.disableTangents = true;
@@ -509,6 +522,8 @@ void RagdollSimulation::Prepare(float time, const RagdollGround& ground) { // 0x
 		}
 	}
 
+	Lie(time, up, touching);
+
 	nextPairTouches.clear();
 	if (selfContacts != SelfContacts::Disabled)
 		for (uint32_t second = 1; second < count; ++second)
@@ -520,6 +535,26 @@ void RagdollSimulation::Prepare(float time, const RagdollGround& ground) { // 0x
 					AddPairRows(own, {id, second * maxBodies + first, &parts[first], &parts[second], &bodies[first], &bodies[second],
 						int32_t(first), int32_t(second), contact}, selfContacts == SelfContacts::Friction, pairTouches, nextPairTouches);
 			}
+}
+
+// Keeps who lies on a slope or on stairs from sliding down, and calms them after a while. 0x76F300
+void RagdollSimulation::Lie(float time, const RagdollVector& up, uint32_t numTouching) {
+	if (numTouching >= startLying)
+		lying = true;
+	else if (numTouching <= stopLying)
+		lying = false;
+	if (!lying) {
+		lyingTime = 0.f;
+		return;
+	}
+	if (up[2] > 0.f)
+		for (uint32_t i = 0; i < NumBodies(); i++)
+			for (uint32_t k = 0; k < 2; k++)
+				external[i][k] -= gravity * up[k] / up[2];
+	if (lyingTime < calmTime && lyingTime + time >= calmTime)
+		for (RagdollImpulseBody& body : bodies)
+			body.motion = {};
+	lyingTime += time;
 }
 
 void RagdollSimulation::SolveIsland(float time, std::span<const StepEntry> entries, std::span<const uint32_t> island, uint32_t which, std::span<const Hit> hits) {
@@ -583,7 +618,7 @@ void RagdollSimulation::SolveIsland(float time, std::span<const StepEntry> entri
 			if (touch.key / (maxBodies * maxBodies) == sim.id)
 				sim.otherTouches.push_back(touch);
 		sim.Finish(time, {all.rows.data() + firstRow[i], sim.own.rows.size()}, {solved.data() + firstBody[i], sim.NumBodies()});
-		rests = rests && sim.sleeps && std::max(sim.quiet, sim.steady) >= quietTime;
+		rests = rests && sim.sleeps && (std::max(sim.quiet, sim.steady) >= quietTime || sim.lyingTime >= giveUpTime);
 	}
 	for (uint32_t i = which; i < entries.size() && rests; ++i)
 		if (island[i] == which)
@@ -653,7 +688,8 @@ void RagdollSimulation::Sleep() {
 void RagdollSimulation::Wake() {
 	jolted = jolted || asleep;
 	asleep = false;
-	quiet = steady = 0.f;
+	quiet = steady = lyingTime = 0.f;
+	lying = false;
 }
 
 void RagdollSimulation::Integrate(uint32_t index, float time) { // 0x4F92F0, 0x513AA0

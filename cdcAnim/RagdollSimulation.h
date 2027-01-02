@@ -82,7 +82,9 @@ private:
 	float sleepLinear = 0.f, sleepAngular = 0.f, quiet = 0.f, steady = 0.f, age = 0.f;
 	std::array<RagdollVector, maxBodies> restedAt {}; // where the bodies were when `steady` started
 	uint32_t passes = 5;
+	float lyingTime = 0.f;
 	bool sleeps = true, asleep = false, placesBones = false;
+	bool lying = false; // on ground that isn't steep
 	bool jolted = false; // woken up since the last step, and wakes who it touches
 	uint32_t id = 0; // never zero, and of this rig only
 	SelfContacts selfContacts = SelfContacts::Disabled;
@@ -107,6 +109,7 @@ private:
 	std::vector<Contact> made; // with the ground
 
 	void Prepare(float time, const RagdollGround& ground);
+	void Lie(float time, const RagdollVector& up, uint32_t numTouching);
 	static void FindHits(float time, std::span<const StepEntry> entries, std::vector<Hit>& hits);
 	static void SolveIsland(float time, std::span<const StepEntry> entries, std::span<const uint32_t> island, uint32_t which, std::span<const Hit> hits);
 	static void AddPairRows(StepRows& to, const PairContact& pair, bool slides, std::span<const PairTouch> before, std::vector<PairTouch>& after);

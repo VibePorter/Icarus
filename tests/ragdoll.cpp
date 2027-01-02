@@ -224,10 +224,10 @@ void falls() {
 	slope.floor(-3000, 3000, 3000 * .1f, -3000 * .1f);
 	const Fallen down = drop(rig, slope.ground(), 1 / 60.f);
 	CHECK(down.settled && down.bones[1].m[3][2] > -.1f * down.bones[1].m[3][0] - 15);
-	World steep; // they creep there, like in retail, but don't slide off
+	World steep; // what they lie with holds them there
 	steep.floor(-6000, 6000, 6000 * .364f, -6000 * .364f);
-	const Fallen creeps = drop(rig, steep.ground(), 1 / 60.f);
-	CHECK(creeps.bones[1].m[3][2] > -.364f * creeps.bones[1].m[3][0] - 15 && creeps.bones[1].m[3][0] < 5 * meter);
+	const Fallen lies = drop(rig, steep.ground(), 1 / 60.f);
+	CHECK(lies.settled && lies.bones[1].m[3][2] > -.364f * lies.bones[1].m[3][0] - 15 && lies.bones[1].m[3][0] < 5 * meter);
 
 	World stairs;
 	for (int i = 0; i < 12; i++) {
@@ -237,7 +237,7 @@ void falls() {
 	}
 	stairs.floor(12 * 90 - 60, 6000, -12 * 55, -12 * 55);
 	const Fallen stumbled = drop(rig, stairs.ground(), 1 / 60.f);
-	CHECK(stumbled.lowest > -12 * 55 - 15 && stumbled.bones[1].m[3][0] < 1100 + 2 * meter); // they creep on stairs too, and only some come to rest
+	CHECK(stumbled.settled && stumbled.lowest > -12 * 55 - 15 && stumbled.bones[1].m[3][0] < 1100 + 2 * meter);
 
 	// From high up through nothing but one thin face
 	const Fallen deep = drop(rig, flat.ground(), 1 / 30.f, {0, 0, 20 * meter});
