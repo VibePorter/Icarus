@@ -9,6 +9,8 @@
 // Missing: instances without a drawn model, and the settings of single level meshes, which scripts and
 // streaming change in retail. People never crouch or die here, so their bodies stay as they are.
 
+class Instance;
+
 struct CollisionQuery {
 	enum Purpose : uint8_t { SIGHT, BEAM, MOVEMENT };
 	Purpose purpose = SIGHT;
@@ -43,6 +45,9 @@ struct CollisionBodyGeometry {
 };
 void COLLISION_BodyGeometry(cdc::VectorArg min, cdc::VectorArg max,
     const CollisionQuery& query, CollisionBodyGeometry& out); // MOVEMENT queries only
+
+// The box around all shapes of an instance that stop bodies, turned like its model. False if there are none
+bool COLLISION_Box(const Instance& instance, cdc::CollideShape& box);
 
 // The shapes of instances are placed again at the next question. Call when they have moved.
 void COLLISION_InstancesMoved();

@@ -323,7 +323,42 @@ static void aims() {
     CHECK(shots == 1 && frames > 4 && frames < 9);
 }
 
+// Round a crate, which may be turned, tipped over or upside down
+static void around() {
+    const CoverTuning tuning;
+    for (int pose = 0; pose < 4; pose++) {
+        const float s = std::sqrt(0.5f);
+        cdc::CollideShape box {};
+        box.center = {1000, 2000, 150, 0};
+        box.axes[0] = {s, s, 0, 0}, box.axes[1] = {-s, s, 0, 0}, box.axes[2] = {0, 0, 1, 0};
+        if (pose == 1) box.axes[1] = {s, -s, 0, 0}, box.axes[2] = {0, 0, -1, 0};
+        if (pose == 2) std::swap(box.axes[0], box.axes[2]);
+        if (pose == 3) box.axes[0] = {0, 0, -1, 0}, box.axes[1] = {s, s, 0, 0}, box.axes[2] = {-s, s, 0, 0};
+        for (float& half : box.half) half = 150;
+        CoverLine crate;
+        CHECK(COVER_Around(box, crate) && crate.points.size() == 5);
+        CHECK(near(crate.points[4], crate.points[0].x, crate.points[0].y, 0));
+        for (uint32_t i = 0; i < 4; i++) {
+            const Vector a = crate.points[i], b = crate.points[i + 1], n = crate.Normal(i);
+            const Vector middle {(a.x + b.x) / 2, (a.y + b.y) / 2, 0, 0};
+            CHECK(std::fabs(a.z) < 0.01f && near(middle, 1000 + n.x * 150, 2000 + n.y * 150, 0)); // the free side is outside
+            const CoverRun run = COVER_Run({crate}, 0, int32_t(i), middle, tuning);
+            CHECK(std::fabs(run.Width() - 300) < 0.1f);
+            // Each side is found from its front, and both corners lead round it
+            const Vector feet {middle.x + n.x * tuning.wall, middle.y + n.y * tuning.wall, 0, 0};
+            const CoverView view {feet, {feet.x, feet.y, 591, 0}, {-n.x, -n.y, 0, 0}};
+            const CoverSpot spot = COVER_Find({crate}, view, {}, tuning);
+            CHECK(spot && spot.segment == int32_t(i));
+            CHECK(COVER_Corner({crate}, run, view, true, tuning, {}).segment == int32_t((i + 1) % 4));
+            CHECK(COVER_Corner({crate}, run, view, false, tuning, {}).segment == int32_t((i + 3) % 4));
+        }
+        box.center.y = std::numeric_limits<float>::quiet_NaN();
+        CHECK(!COVER_Around(box, crate) && crate.points.empty());
+    }
+}
+
 void coverChecks() {
+    around();
     aims();
     moves();
     runs();

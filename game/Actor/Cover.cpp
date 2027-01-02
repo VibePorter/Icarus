@@ -55,6 +55,29 @@ bool COVER_Line(const dtp::Markup& markup, CoverLine& out) {
 	return true;
 }
 
+bool COVER_Around(const cdc::CollideShape& box, CoverLine& out) {
+	out.points.clear();
+	uint32_t up = 2;
+	for (uint32_t k = 0; k < 2; k++)
+		if (std::fabs(box.axes[k].z) > std::fabs(box.axes[up].z))
+			up = k;
+	const Vector &a = box.axes[(up + 1) % 3], &b = box.axes[(up + 2) % 3], &c = box.axes[up];
+	const float x = box.half[(up + 1) % 3], y = box.half[(up + 2) % 3], z = c.z > 0.f ? -box.half[up] : box.half[up];
+	const float side = a.x * b.y - a.y * b.x < 0.f ? -1.f : 1.f; // against the clock, seen from above
+	constexpr float corners[5][2] {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}};
+	for (const float (&corner)[2] : corners) {
+		const float s = x * corner[0], t = y * corner[1] * side;
+		const Vector at {box.center.x + a.x * s + b.x * t + c.x * z, box.center.y + a.y * s + b.y * t + c.y * z,
+			box.center.z + a.z * s + b.z * t + c.z * z, 0.f};
+		if (!std::isfinite(at.x + at.y + at.z)) {
+			out.points.clear();
+			return false;
+		}
+		out.points.push_back(at);
+	}
+	return true;
+}
+
 Vector COVER_Place(VectorArg point, VectorArg a, VectorArg b, VectorArg normal, float end, float offset, bool onLine, float still) {
 	const Vector way = minus(b, a);
 	const float size = length(way);

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 #include <vector>
 #include "CollisionData.h"
@@ -245,6 +246,54 @@ void gather(VectorArg min, VectorArg max, bool trackOwners = false) {
 	}
 }
 
+}
+
+bool COLLISION_Box(const Instance& instance, CollideShape& box) {
+	const auto& all = shapes();
+	const auto group = std::find_if(all.begin(), all.end(), [&](const Group& g) { return g.instance == uint32_t(instance.introUniqueID); });
+	const Matrix *matrices = instance.transformComponent.m_matrix;
+	if (group == all.end() || !group->stops || !matrices)
+		return false;
+	float low[3], high[3];
+	bool found = false;
+	for (uint32_t i = group->first; i < group->last; i++) {
+		const Placed& p = placed[i];
+		if (!p.blocks[CollisionQuery::MOVEMENT] || p.segment == CollisionHit::noSegment)
+			continue;
+		if (!found) {
+			constexpr float position[3] {}, straight[] = {0, 0, 0, 1};
+			float scale[3];
+			if (!place(matrices[p.segment], position, straight, box, scale))
+				return false;
+			std::fill_n(low, 3, std::numeric_limits<float>::max());
+			std::fill_n(high, 3, -std::numeric_limits<float>::max());
+			found = true;
+		}
+		for (uint32_t k = 0; k < 3; k++) {
+			const Vector& axis = box.axes[k];
+			const auto along = [&](const Vector& v) { return v.x * axis.x + v.y * axis.y + v.z * axis.z; };
+			const auto add = [&](const Vector& v, float around) {
+				low[k] = std::min(low[k], along(v) - along(box.center) - around);
+				high[k] = std::max(high[k], along(v) - along(box.center) + around);
+			};
+			if (!p.numFaces) {
+				float around = p.shape.radius;
+				for (uint32_t j = 0; j < 3; j++)
+					around += p.shape.half[j] * std::fabs(along(p.shape.axes[j]));
+				add(p.shape.center, around);
+			}
+			for (uint32_t j = 0; j < p.numFaces; j++)
+				for (const Vector& v : placedFaces[p.firstFace + j].vertices)
+					add(v, 0.f);
+		}
+	}
+	for (uint32_t k = 0; found && k < 3; k++) {
+		for (uint32_t j = 0; j < 3; j++)
+			box.center.vec128[j] += box.axes[k].vec128[j] * (low[k] + high[k]) * 0.5f;
+		box.half[k] = (high[k] - low[k]) * 0.5f;
+	}
+	box.radius = 0.f;
+	return found;
 }
 
 void COLLISION_BodyGeometry(VectorArg min, VectorArg max,

@@ -11,6 +11,9 @@ class HitParticles {
 public:
 	static constexpr size_t most = 1024, mostEmitters = 64; // then new ones are left out
 
+	explicit HitParticles(size_t particleLimit = most, size_t emitterLimit = mostEmitters)
+		: particleLimit(particleLimit), emitterLimit(emitterLimit) {}
+
 	struct Look {
 		float width, height; // height along the path
 		float color[4]; // red, green, blue, alpha. 1 is normal
@@ -40,6 +43,7 @@ public:
 	// At an object, whose id is not 0. They come from the marker, or from that of the kind if it is 0
 	void Start(const dtp::ParticleKind& kind, uint32_t owner, int16_t marker, const Random& random, const Places& places);
 	void EndEmitters(uint32_t owner, int16_t id); // -1 for all. What is in the air stays. 0x57FFF0
+	void RemoveOwner(uint32_t owner); // when an instance is removed
 	void RemoveGroup(uint8_t group); // of any object. 0x5904F0
 	void Update(float seconds, const Random& random, const Places& places = {});
 	void Forget(const dtp::ParticleKind *first, size_t count); // before they are unloaded
@@ -65,9 +69,10 @@ private:
 	void Begin(Emitter emitter, const Random& random, const Places& places);
 	void Emit(const Emitter& from, const Origin& origin, const Random& random);
 
+	size_t particleLimit, emitterLimit;
 	std::vector<Particle> particles;
 	std::vector<Emitter> emitters;
 };
 
 // Shows them, while a scene is recorded. False if a material is missing. In HitParticlesDraw.cpp
-bool PARTICLES_Draw(const HitParticles& particles, const cdc::Matrix& view, const cdc::Vector& eyes);
+bool PARTICLES_Draw(const HitParticles& particles, const cdc::Matrix& view, const cdc::Vector& eyes, bool batchByMaterial = false);

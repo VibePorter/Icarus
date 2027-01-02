@@ -1,8 +1,13 @@
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <random>
 #include <set>
+#include <vector>
 #include "ObjectParticles.h"
+#include "StartupEffects.h"
+#include "cdcWorld/Object.h"
 #include "cdcResource/DTPTypes.h"
 #include "cdcMath/MatrixInlines.h"
 #include "cdcWorld/GameTracker.h"
@@ -19,10 +24,15 @@ using namespace cdc;
 namespace {
 
 struct File { const dtp::ParticleKind *kinds; uint32_t count; };
+struct StartupEffect { uint32_t owner, file; float frame; };
+std::vector<StartupEffect> startupEffects;
 HitParticles particles;
+HitParticles sceneryParticles(8192, 2048);
+bool reportedScenery = false;
 LightList lights;
 EffectLightModel lightModels[LightList::most];
 std::map<uint32_t, File> files; // those in use, by id
+std::set<std::pair<uint32_t, uint32_t>> missingMaterials;
 
 float random01() {
 	static std::minstd_rand generator{std::random_device{}()};
@@ -69,31 +79,65 @@ void forgetUnloaded() {
 			continue;
 		}
 		particles.Forget(it->second.kinds, it->second.count);
+		sceneryParticles.Forget(it->second.kinds, it->second.count);
 		it = files.erase(it);
 	}
 }
 
 }
 
-void OBJECTPARTICLES_Start(uint32_t instance, uint32_t file, uint32_t index, int16_t marker) {
-	forgetUnloaded();
+void OBJECTPARTICLES_StartInstance(const Instance& instance) {
+	const auto& object = *instance.object;
+	const auto address = reinterpret_cast<uintptr_t>(object.punsigned4);
+	if (!address || address % alignof(uint16_t))
+		return;
+#ifdef ICARUS_NATIVE_RESOURCES
+	const size_t bytes = object.startupEventBytes;
+#else
+	const auto events = DTPDataSection::getId(address);
+	const size_t bytes = DTPDataSection::getPointer(events) == object.punsigned4
+		? DTPDataSection::getSize(events) : 0;
+#endif
+	VisitStartupEffects(object.punsigned4, bytes, [&](uint32_t reference) {
+		const uint32_t id = DTPDataSection::getId(reference);
+		startupEffects.push_back({uint32_t(instance.introUniqueID), id, 0.f});
+	});
+}
+
+void OBJECTPARTICLES_RemoveInstance(uint32_t instance) {
+	std::erase_if(startupEffects, [=](const auto& effect) { return effect.owner == instance; });
+	particles.RemoveOwner(instance);
+	sceneryParticles.RemoveOwner(instance);
+}
+
+static void startParticles(HitParticles& pool, uint32_t instance, uint32_t file, uint32_t index, int16_t marker) {
 	const auto *kinds = getDtp<dtp::ParticleKinds>(file);
 	if (!kinds || index >= kinds->numKinds) {
 		fprintf(stderr, "Effect: particles %x of file %x are not loaded\n", index, file);
 		return;
 	}
 	files[file] = {kinds->kinds, kinds->numKinds};
-	particles.Start(kinds->kinds[index], instance, marker, random01, place);
+	const auto& kind = kinds->kinds[index];
+	if (!kind.material && missingMaterials.emplace(file, index).second)
+		fprintf(stderr, "Effect: particle kind %u in file %x has no material\n", index, file);
+	pool.Start(kind, instance, marker, random01, place);
+}
+
+void OBJECTPARTICLES_Start(uint32_t instance, uint32_t file, uint32_t index, int16_t marker) {
+	forgetUnloaded();
+	startParticles(particles, instance, file, index, marker);
 }
 
 void OBJECTPARTICLES_EndEmitters(uint32_t instance, int16_t id) {
 	forgetUnloaded();
 	particles.EndEmitters(instance, id);
+	sceneryParticles.EndEmitters(instance, id);
 }
 
 void OBJECTPARTICLES_RemoveGroup(uint8_t group) {
 	forgetUnloaded();
 	particles.RemoveGroup(group);
+	sceneryParticles.RemoveGroup(group); // of any object, whatever started them
 }
 
 void OBJECTPARTICLES_StartLight(uint32_t instance, uint32_t data, float seconds) {
@@ -109,22 +153,42 @@ void OBJECTPARTICLES_StartLight(uint32_t instance, uint32_t data, float seconds)
 void OBJECTPARTICLES_Update(float seconds) {
 	lights.Update(gameTrackerX.Milliseconds(), [](uint32_t owner) { return !Instance::Find(owner); });
 	forgetUnloaded();
+	std::erase_if(startupEffects, [&](StartupEffect& running) {
+		const auto *effect = getDtp<dtp::HitEffect>(running.file);
+		if (!effect) {
+			fprintf(stderr, "Effect: startup effect %x on instance %x is not loaded\n", running.file, running.owner);
+			return true;
+		}
+		const float from = running.frame;
+		running.frame += seconds * 30.f;
+		return !effect->Play(from, running.frame, [&](const dtp::HitEffect::Part& part) {
+			if (part.What() == dtp::HitEffect::Part::Effect && part.Type() == dtp::HitEffect::Particles)
+				startParticles(sceneryParticles, running.owner, DTPDataSection::getId(effect->file), uint16_t(part.Half(1)), part.Half(2));
+		});
+	});
 	particles.Update(seconds, random01, place);
+	sceneryParticles.Update(seconds, random01, place);
 }
 
 void OBJECTPARTICLES_Draw(const Matrix& view, const Vector& eyes) {
 	forgetUnloaded();
 	drawLights();
-	static bool reported = false;
-	if (!PARTICLES_Draw(particles, view, eyes) && !reported) {
-		reported = true;
-		fprintf(stderr, "Effect: the material of some particles is missing\n");
+	PARTICLES_Draw(particles, view, eyes);
+	PARTICLES_Draw(sceneryParticles, view, eyes, true);
+	if (!reportedScenery && !sceneryParticles.All().empty() && std::getenv("ICARUS_SCENE_SMOKE")) {
+		reportedScenery = true;
+		fprintf(stderr, "Scene smoke: scenery particle draw reached with %zu live particles\n",
+		        sceneryParticles.All().size());
 	}
 }
 
 void OBJECTPARTICLES_LeaveLevel() {
+	startupEffects.clear();
 	particles.Clear();
+	sceneryParticles.Clear();
+	reportedScenery = false;
 	files.clear();
+	missingMaterials.clear();
 	lights.Clear();
 	for (auto& model : lightModels)
 		model.Release();

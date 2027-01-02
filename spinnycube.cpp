@@ -2543,7 +2543,7 @@ int spinnyCube(HWND window,
 			g_scene->RenderWithoutCellTracing(renderViewport);
 		if (!smoke && !editorMode && startupUnit && !mainMenuActive && !CINEMATIC_GetView() && !GAME_IsPlayerHidden())
 			WEAPON_Draw(fromPlayer ? aimMatrix : viewMatrix, calmEyes, fromPlayer);
-		if (!smoke && !editorMode && startupUnit && !mainMenuActive)
+		if ((!smoke || std::getenv("ICARUS_SCENE_EFFECTS")) && !editorMode && startupUnit && !mainMenuActive)
 			OBJECTPARTICLES_Draw(viewMatrix, eyes);
 
 		{
@@ -4003,6 +4003,7 @@ int spinnyCube(HWND window,
 			reportSceneResources(*renderDevice, "loaded", smokeLoads + 1);
 			recycleRMI.clear();
 			renderTerrainInstances.clear();
+			OBJECTPARTICLES_LeaveLevel();
 			SEQUENCER_Destroy();
 			SCENARIO_Destroy();
 			STREAM_DumpUnit(startupUnit, false);

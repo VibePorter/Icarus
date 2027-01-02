@@ -58,6 +58,7 @@ struct Object {
 	uint32_t dword88;
 #ifdef ICARUS_NATIVE_RESOURCES
 	dtp::ModularHuman *modularHuman;
+	uint32_t startupEventBytes;
 #endif
 };
 

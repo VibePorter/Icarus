@@ -5,8 +5,8 @@ Issue [#4](https://github.com/VibePorter/Icarus/issues/4). The parts, in order:
 1. Lines from the level, and which one somebody would take: done, see below
 2. The player enters cover, moves along it and leaves it: done, see below. Round corners and to other cover: done, see below. Missing: the camera over the shoulder
 3. Aiming from behind cover: done for the first person view, see below. Missing: blind fire, grenades, and the 7 native functions, which need the code that evaluates their expression
-4. Doorways (step 0x32 of uber objects, 0x6F34D0)
-5. People choose and use cover: done for hostile people in a fight, see below. Missing: crouching, the animations, cover while they search
+4. Doorways (step 0x32 of uber objects): not cover, and nothing here would use them yet, see below
+5. People choose and use cover: done for hostile people in a fight, see below. Missing: the animations, cover while they search
 
 ## The player in cover (2027-01-02)
 
@@ -116,7 +116,19 @@ The free side is on the right, going along the line. If the matrix mirrors the l
 
 On x64 `cdcWorld/LevelConvert.cpp` converts the list. A malformed one says so, and the level loads without cover.
 
-Objects can have markups of their own too (0x7015C0). Those are missing.
+### Objects with a line of their own (2027-01-02)
+
+Objects that physics move (family 0x20) say in their settings at +0x20 whether one can hide at them (0x6FED10, 0x7015C0). Retail puts a closed line around the foot of the box around their collision shapes, with the free side outside (0x6FFFA0). In the first level these are three metal crates, each 1 m wide, and nothing else. `COLLISION_Box` and `COVER_Around` do it here. The line follows the crate, also when it is turned or tipped over. Read, not compared.
+
+Missing: the kind with +0x21, whose line turns with whoever comes near (0x700E20), and sections of uber objects, which need bit 1 at +0x38 and the same two bytes at +0x150. The first level has neither. People do not use these lines, as retail gives them the places of the level.
+
+Checks: `around` in `tests/cover.cpp` and `boxes` in `tests/collisionworld.cpp`. Nobody has seen it in the game.
+
+### Doorways are not cover (2027-01-02)
+
+Read in retail. Step 0x32 puts a sphere around a marker of the section (+0x100, radius +0x104; 0x707470), step 0x33 removes it, and levels can have boxes for the same purpose (ADMD +0xC8 and +0xCC, none in the first level). 26 doors, vents and stalls of the first level use the step.
+
+Only the planner of people asks for them (0x6F34D0), as the facts `InNoLingerVolume` and `WillBeInNoLingerVolume`. Among the 113 goals and 375 actions of the game two refer to them: the action `FirePanic`, which by comparison with other conditions must not start there, and the goal `Cower` names the second one in a field whose meaning is not known. Neither exists here. So the step stays skipped until people can panic. Who takes cover, and where, never depends on it.
 
 ### Which one is taken
 

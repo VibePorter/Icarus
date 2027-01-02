@@ -1,5 +1,7 @@
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include "HitParticles.h"
 #include "cdcMath/MatrixInlines.h"
 #include "cdcMath/VectorInlines.h"
@@ -19,8 +21,14 @@ float length(const Axis& a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z
 
 }
 
-bool PARTICLES_Draw(const HitParticles& particles, const Matrix& view, const Vector& eyes) {
+bool PARTICLES_Draw(const HitParticles& particles, const Matrix& view, const Vector& eyes, bool batchByMaterial) {
 	bool complete = true;
+	std::map<IMaterial*, std::vector<RenderVertexShadedDiffuse>> batches;
+	const auto draw = [](IMaterial *material, RenderVertexShadedDiffuse *vertices, uint32_t quads) {
+		MaterialInstanceParams params {};
+		g_renderDevice->DrawPrimitiveShadedDiffuse(&identity4x4, material, vertices, quads,
+			POLYFLAG_QUADLIST | POLYFLAG_DOUBLESIDED, 0.f, &params, 0x52CB);
+	};
 	const Axis screenRight {view.m[0][0], view.m[1][0], view.m[2][0]}, screenUp {view.m[0][1], view.m[1][1], view.m[2][1]};
 	for (const HitParticles::Particle& particle : particles.All()) {
 		const ParticleKind& kind = *particle.kind;
@@ -68,8 +76,18 @@ bool PARTICLES_Draw(const HitParticles& particles, const Matrix& view, const Vec
 			vertex.vU = (tileU + corners[i][0] + .5f) / columns;
 			vertex.vV = (tileV + .5f - corners[i][1]) / rows;
 		}
-		MaterialInstanceParams params {};
-		g_renderDevice->DrawPrimitiveShadedDiffuse(&identity4x4, kind.material, vertices, 1, POLYFLAG_QUADLIST | POLYFLAG_DOUBLESIDED, 0.f, &params, 0x52CB);
+		if (batchByMaterial) {
+			auto& batch = batches[kind.material];
+			batch.insert(batch.end(), vertices, vertices + 4);
+		} else {
+			draw(kind.material, vertices, 1);
+		}
+	}
+	// The DX11 renderer's shared quad index buffer addresses at most 1,000 quads.
+	for (auto& [material, batch] : batches) {
+		constexpr size_t maxVertices = 1000 * 4;
+		for (size_t offset = 0; offset < batch.size(); offset += maxVertices)
+			draw(material, batch.data() + offset, uint32_t(std::min(maxVertices, batch.size() - offset) / 4));
 	}
 	return complete;
 }

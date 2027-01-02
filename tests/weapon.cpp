@@ -16,6 +16,7 @@
 #include "game/Weapon/WeaponMotion.h"
 #include "game/dtp/camerashake.h"
 #include "game/dtp/hiteffect.h"
+#include "game/StartupEffects.h"
 #include "game/dtp/objecttypes/globaldatabase.h"
 #include "game/dtp/weaponsettings.h"
 #include <cmath>
@@ -559,6 +560,19 @@ static void objectParticles() {
     CHECK(p.All().size() == 2);
     exists = true;
 
+    // Teardown removes attached particles even if the owner ID is immediately reused.
+    p.Clear();
+    k.emitFrames = 0, k.attached = marker(0);
+    p.Start(k, 9, 0, middle, places);
+    k.attached = marker(none);
+    p.Start(k, 9, 0, middle, places);
+    p.RemoveOwner(9);
+    p.RemoveOwner(0); // zero marks particles that are already in world space
+    CHECK(p.All().size() == 1 && p.All()[0].owner == 0);
+    p.Clear();
+    p.Start(k, 8, 0, middle, places);
+    p.Start(k, 8, 0, middle, places);
+
     // Before the file is unloaded
     dtp::ParticleKind two[2] {k, k};
     two[1].emitFrames = -1;
@@ -586,7 +600,25 @@ static void lights() {
     CHECK(list.All().size() == LightList::most && list.All()[0].owner == 2);
 }
 
+static void startupEffects() {
+    const uint16_t events[] {
+        0x2001, 0, 2, 0, 0x32, 0, 11, 0, // a different event
+        0x2011, 0, 1, 0, 0x32, 0, 12, 0, // filtered variant
+        0x2001, 0, 1, 0, 0x32, 0, 13, 1,
+        0xFFFF, 0,
+        0x2001, 0, 1, 0, 0x32, 0, 14, 0,
+    };
+    std::vector<uint32_t> started;
+    const auto start = [&](uint32_t id) { started.push_back(id); };
+    VisitStartupEffects(events, sizeof(events), start);
+    CHECK(started.size() == 1 && started[0] == 0x1000D);
+    started.clear();
+    VisitStartupEffects(events, 23 * sizeof(uint16_t), start);
+    CHECK(started.empty());
+}
+
 int main() {
+    startupEffects();
     lights();
     particles();
     objectParticles();
