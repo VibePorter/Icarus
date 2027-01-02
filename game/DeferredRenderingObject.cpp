@@ -6,7 +6,7 @@
 #include "cdcRender/CommonScene.h"
 #include "cdcRender/CommonRenderDevice.h"
 #include "cdcRender/Culling/BasicPrimitives_inlines.h"
-#include "cdcRender/PCDX11RenderModelInstance.h"
+#include "cdcRender/CommonRenderModelInstance.h"
 #include "cdcSys/Assert.h"
 #include "cdcMath/MatrixInlines.h"
 #include "cdcWorld/GameTracker.h"
@@ -435,7 +435,7 @@ void DeferredRenderingObject::Drawable::draw(cdc::Matrix *matrix, float arg) {
 			matrixCopy = matrixCopy * LIGHT_Matrix(LIGHT_Rotation(*rotations, state.rotation.playback.value_or(own.rotation), now - state.rotation.start));
 
 	auto modelIndex = m_instance->GetMeshComponent().GetCurrentRenderModelIndex();
-	auto *rmi = static_cast<cdc::PCDX11RenderModelInstance*>(m_renderModelInstances[modelIndex]);
+	auto *rmi = static_cast<cdc::CommonRenderModelInstance*>(m_renderModelInstances[modelIndex]);
 
 	if (deferredExtraData->lightRatherThanCorona)
 		rmi->baseMask = 0x2000; // deferred lighting

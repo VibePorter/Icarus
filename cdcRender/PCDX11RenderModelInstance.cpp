@@ -23,7 +23,7 @@ void PCDX11RenderModelInstance::recordDrawables(IMatrixState *matrixState) {
 	if (mesh->vsSelect == -1)
 		return; // HACK
 	uint32_t tab0index = 0;
-	PoseData *poseData = static_cast<PCDX11MatrixState*>(matrixState)->poseData;
+	PoseData *poseData = matrixState->getPose();
 
 	cdc::CommonScene *scene = PCDX11RenderExternalResource::renderDevice->getScene();
 	Matrix m = scene->getViewMatrix() * *(Matrix*)poseData->getMatrix(0);
@@ -72,7 +72,7 @@ void PCDX11RenderModelInstance::recordDrawables(IMatrixState *matrixState) {
 			NonPersistentPGData *tab0ext16 = &this->tab0Ext16[tab0index];
 			PersistentPGData *tab0ext128 = &this->tab0Ext128[tab0index];
 
-			auto *material = tab0ext128->material; // SetMaterial can have changed it
+			auto *material = static_cast<PCDX11Material*>(tab0ext128->material); // SetMaterial can have changed it
 			if (tab0ext128->hide || !material)
 				continue;
 

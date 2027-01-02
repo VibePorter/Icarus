@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <memory>
 #include "cdcRender/CommonRenderModelInstance.h"
-#include "cdcRender/PCDX11MatrixState.h"
+#include "cdcRender/IMatrixState.h"
 
 namespace cdc { class RenderMesh; struct Matrix; }
 struct EffectLight;

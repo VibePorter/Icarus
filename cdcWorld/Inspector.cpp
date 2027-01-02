@@ -6,7 +6,7 @@
 #include "cdcLocale/localstr.h"
 #include "cdcRender/CommonMaterial.h"
 #include "cdcRender/MaterialData.h"
-#include "cdcRender/surfaces/PCDX11Texture.h"
+#include "cdcRender/surfaces/TextureMap.h"
 #include "cdcResource/DTPTypes.h"
 #include "cdcResource/ResolveSection.h"
 #include "cdcScene/SceneEntity.h"
@@ -164,8 +164,7 @@ void buildUI(UIActions& uiact, DeferredRenderingExtraData *extra) {
 	// texture
 	for (uint32_t i=0; i<4; i++) {
 		if (auto *tex = extra->texture[i]) {
-			auto *srv = static_cast<cdc::PCDX11Texture*>(tex)->createShaderResourceView2();
-			ImGui::Image(srv, ImVec2(64, 64));
+			ImGui::Image(tex->getDebugImage(), ImVec2(64, 64));
 			ImGui::SameLine();
 		}
 	}
@@ -294,8 +293,7 @@ void buildUI(UIActions& uiact, LensFlareAndCoronaExtraData *extra) {
 	// texture
 	for (uint32_t i=0; i<4; i++) {
 		if (auto *tex = extra->texture[i]) {
-			auto *srv = static_cast<cdc::PCDX11Texture*>(tex)->createShaderResourceView2();
-			ImGui::Image(srv, ImVec2(64, 64));
+			ImGui::Image(tex->getDebugImage(), ImVec2(64, 64));
 			ImGui::SameLine();
 		}
 	}
@@ -431,13 +429,12 @@ void buildUI(UIActions& uiact, Instance *instance) {
 	if (instance->objectFamilyId == 0x54) {
 		if (ImGui::CollapsingHeader("Planar Smoke", ImGuiTreeNodeFlags_DefaultOpen)) {
 			ImGui::Text("Last I checked object family 54 had no members. Report if you see this.");
-			// auto *textures = (cdc::PCDX11Texture**)instance->objectData;
+			// auto *textures = (cdc::TextureMap**)instance->objectData;
 			// for (auto i=0u; i<17; i++) {
 			// 	if (i%4)
 			// 		ImGui::SameLine();
 			// 	auto *tex = textures[i];
-			// 	auto *srv = static_cast<cdc::PCDX11Texture*>(tex)->createShaderResourceView2();
-			// 	ImGui::Image(srv, ImVec2(64, 64));
+			// 	ImGui::Image(tex->getDebugImage(), ImVec2(64, 64));
 			// }
 		}
 	}

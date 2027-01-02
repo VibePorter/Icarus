@@ -23,6 +23,9 @@ public:
 	virtual NonPersistentPGData *getNonPersistentPGData() = 0; // 78
 	virtual void recordDrawables(IMatrixState*) = 0; // 84
 	virtual CommonRenderDevice *GetRenderDevicePtr() = 0; // 94
+
+	// our own addition
+	virtual void recordHighlight(IMatrixState*, float strength) = 0; // once more, only into the mask of the outlines
 };
 
 }

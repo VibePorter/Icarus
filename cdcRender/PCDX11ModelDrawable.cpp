@@ -64,7 +64,7 @@ void PCDX11ModelDrawable::drawDepth(uint32_t funcSetIndex, IRenderDrawable *draw
 	thisModel->setMatrices(stateManager, prevModel, mesh->flags.hasBones);
 
 	PersistentPGData *mt0x128 = thisModel->tab0Ext128;
-	PCDX11StreamDecl *streamDecl = mt0x128->material->SetupDepthPass(
+	PCDX11StreamDecl *streamDecl = static_cast<PCDX11Material*>(mt0x128->material)->SetupDepthPass(
 		&mt0x128->sub10,
 		thisModel->ext ? (void*)thisModel->ext->instanceParams : nullptr,
 		mesh->vsSelect,
@@ -89,7 +89,7 @@ void PCDX11ModelDrawable::drawShadow(uint32_t funcSetIndex, IRenderDrawable *dra
 
 	/*auto *lightManager = static_cast<PCDX11LightManager*>(renderDevice->lightManager84);
 	PersistentPGData *mt0x128 = thisModel->tab0Ext128;
-	PCDX11StreamDecl *streamDecl = mt0x128->material->SetupShadowPass(
+	PCDX11StreamDecl *streamDecl = static_cast<PCDX11Material*>(mt0x128->material)->SetupShadowPass(
 		&mt0x128->sub10,
 		thisModel->ext ? (void*)thisModel->ext->instanceParams : nullptr,
 		(*(char**)lightManager->ptr434)[276],
@@ -114,14 +114,14 @@ void PCDX11ModelDrawable::drawAlphaBloom(uint32_t funcSetIndex, IRenderDrawable 
 	thisModel->setMatrices(stateManager, prevModel, mesh->flags.hasBones);
 
 	PersistentPGData *mt0x128 = thisModel->tab0Ext128;
-	PCDX11StreamDecl *streamDecl = mt0x128->material->SetupBloomPass(
+	PCDX11StreamDecl *streamDecl = static_cast<PCDX11Material*>(mt0x128->material)->SetupBloomPass(
 		&mt0x128->sub10,
 		(void*)thisModel->ext->instanceParams,
 		mesh->vsSelect,
 		(VertexDecl*)thisModel->meshSub->format,
 		(uint8_t)thisModel->flags34,
 		0.0f);
-	bool renderTwice = (mt0x128->material->materialBlob->dword18 >> 11) & 1;
+	bool renderTwice = (static_cast<PCDX11Material*>(mt0x128->material)->materialBlob->dword18 >> 11) & 1;
 
 	thisModel->draw(renderDevice, stateManager, streamDecl, renderTwice);
 }
@@ -137,7 +137,7 @@ void PCDX11ModelDrawable::drawComposite(uint32_t funcSetIndex, IRenderDrawable *
 	thisModel->setMatrices(stateManager, prevModel, mesh->flags.hasBones);
 
 	PersistentPGData *mt0x128 = thisModel->tab0Ext128;
-	PCDX11StreamDecl *streamDecl = mt0x128->material->SetupSinglePass(
+	PCDX11StreamDecl *streamDecl = static_cast<PCDX11Material*>(mt0x128->material)->SetupSinglePass(
 		&mt0x128->sub10,
 		thisModel->ext ? (void*)thisModel->ext->instanceParams : nullptr,
 		thisModel->lightConstantBufferData,
@@ -169,7 +169,7 @@ void PCDX11ModelDrawable::drawTranslucent(uint32_t funcSetIndex, IRenderDrawable
 	thisModel->setMatrices(stateManager, prevModel, mesh->flags.hasBones);
 
 	PersistentPGData *mt0x128 = thisModel->tab0Ext128;
-	PCDX11StreamDecl *streamDecl = mt0x128->material->SetupSinglePass(
+	PCDX11StreamDecl *streamDecl = static_cast<PCDX11Material*>(mt0x128->material)->SetupSinglePass(
 		&mt0x128->sub10,
 		thisModel->ext ? (void*)thisModel->ext->instanceParams : nullptr,
 		thisModel->lightConstantBufferData,
@@ -179,7 +179,7 @@ void PCDX11ModelDrawable::drawTranslucent(uint32_t funcSetIndex, IRenderDrawable
 		1,
 		thisModel->opacity,
 		thisModel->float30);
-	bool renderTwice = (mt0x128->material->materialBlob->dword18 >> 11) & 1;
+	bool renderTwice = (static_cast<PCDX11Material*>(mt0x128->material)->materialBlob->dword18 >> 11) & 1;
 
 	if (!thisModel->isUnlit())
 		thisModel->buildAndAssignLightBuffer(renderDevice, stateManager);
@@ -198,7 +198,7 @@ void PCDX11ModelDrawable::drawNormal(uint32_t funcSetIndex, IRenderDrawable *dra
 	thisModel->setMatrices(stateManager, prevModel, mesh->flags.hasBones);
 
 	PersistentPGData *mt0x128 = thisModel->tab0Ext128;
-	PCDX11StreamDecl *streamDecl = mt0x128->material->SetupNormalMapPass(
+	PCDX11StreamDecl *streamDecl = static_cast<PCDX11Material*>(mt0x128->material)->SetupNormalMapPass(
 		&mt0x128->sub10,
 		thisModel->ext ? (void*)thisModel->ext->instanceParams : nullptr,
 		mesh->vsSelect,

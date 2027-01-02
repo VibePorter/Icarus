@@ -1,7 +1,7 @@
 #include "gamewindow.h"
 #include "config.h"
 #include "imgui/imgui.h"
-#include "cdcRender/PCDX11RenderDevice.h"
+#include "cdcRender/CommonRenderDevice.h"
 
 using namespace cdc;
 
@@ -49,7 +49,7 @@ LRESULT CALLBACK RealWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPar
 		RECT rect;
 		GetClientRect(hwnd, &rect);
 		if (g_renderDevice)
-			static_cast<PCDX11RenderDevice*>(g_renderDevice)->handleResize(rect.right, rect.bottom);
+			g_renderDevice->handleResize(rect.right, rect.bottom);
 		// TODO
 		break;
 	}

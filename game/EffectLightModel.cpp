@@ -34,7 +34,7 @@ bool EffectLightModel::Draw(const EffectLight& light, const Matrix& at, const Li
 	instance->SetMaterial(~0u, light.material);
 	Matrix matrix = at;
 	hackCalcInstanceParams(const_cast<EffectLight*>(&light), &matrix, instance->accessInstanceData()->instanceParams, color);
-	*reinterpret_cast<Matrix*>(static_cast<PCDX11MatrixState*>(state.get())->poseData->getMatrix(0)) = matrix;
+	*reinterpret_cast<Matrix*>(state->getPose()->getMatrix(0)) = matrix;
 	model->recordDrawables(state.get());
 	return true;
 }

@@ -7,6 +7,7 @@ class TextureMap : public RenderResource {
 public:
 	virtual uint32_t getWidth() = 0;
 	virtual uint32_t getHeight() = 0;
+	virtual void *getDebugImage() = 0; // for ImGui::Image. Our own addition
 	// virtual void method_20() = 0;
 	// virtual void method_24() = 0;
 	// virtual void method_28() = 0;

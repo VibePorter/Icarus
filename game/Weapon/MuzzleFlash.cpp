@@ -10,7 +10,7 @@
 #include "cdcRender/CommonMaterial.h"
 #include "cdcRender/CommonRenderDevice.h"
 #include "cdcRender/CommonRenderModelInstance.h"
-#include "cdcRender/PCDX11MatrixState.h"
+#include "cdcRender/IMatrixState.h"
 #include "cdcRender/RenderMesh.h"
 #include "cdcResource/DTPTypes.h"
 #include "cdcResource/ResolveSection.h"

@@ -6,20 +6,6 @@ namespace cdc {
 
 class PCDX11RenderDevice;
 
-struct PoseData {
-    uint32_t numMatrices;
-    uint32_t padding[3];
-    float data[];
-
-    inline float *getMatrix(uint32_t index) {
-        return &data[16 * index];
-    }
-
-    inline float *getVector(uint32_t index) {
-        return &data[16 * numMatrices + 4 * index];
-    }
-};
-
 class PCDX11MatrixState :
     public IMatrixState,
     public PCDX11RenderExternalResource
@@ -38,6 +24,7 @@ public:
     {}
 
     void resize(uint32_t) override;
+    PoseData *getPose() override { return poseData; }
 };
 
 }

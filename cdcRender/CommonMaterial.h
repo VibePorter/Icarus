@@ -25,6 +25,7 @@ public:
 	uint32_t GetFadeBlendMode() const; // 52
 	void InitInstanceData(MaterialInstanceData*, TextureMap**); // 116
 	void SetRenderPasses(); // 199
+	bool UsesInstanceTexture(uint32_t type) const; // from 1, see MaterialTexRef::fallbackIndex
 };
 
 }

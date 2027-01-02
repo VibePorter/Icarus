@@ -183,6 +183,7 @@ public:
 	virtual void *captureRenderLists() = 0;
 	virtual void revisitRenderLists(void*) = 0;
 	virtual void freeRenderLists(void*) = 0;
+	virtual void handleResize(int32_t width, int32_t height) = 0;
 
 	void DrawIndexedPrimitive(
 		Matrix     *toWorld,

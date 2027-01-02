@@ -10,9 +10,7 @@
 #include "cdcLocale/localstr.h"
 #include "cdcRender/BuiltinResources.h"
 #include "cdcRender/IPCDeviceManager.h"
-#include "cdcRender/PCDX11DeviceManager.h"
-#include "cdcRender/PCDX11RenderDevice.h"
-#include "cdcRender/renderdevice.h"
+#include "cdcRender/Renderer.h"
 #include "cdcWorld/RenderLayer.h"
 #include "cdcResource/Specialisation.h"
 
@@ -47,19 +45,9 @@ bool createDeviceManager() {
 	hasMMX = true; // TODO
 
 	haveDX9Device = false; // TODO
-	haveDX11Device = createPCDX11DeviceManager() != nullptr;
+	haveDX11Device = CreateDeviceManager() != nullptr;
 
 	return haveDX9Device || haveDX11Device;
-}
-
-IPCDeviceManager *deviceManager9 = nullptr;
-
-IPCDeviceManager *getDeviceManager() {
-	if (g_CurrentRenderer == RENDERER_DX9)
-		return deviceManager9;
-	if (g_CurrentRenderer == RENDERER_DX11)
-		return deviceManager;
-	return nullptr;
 }
 
 bool showSetup() {
@@ -68,7 +56,7 @@ bool showSetup() {
 }
 
 bool showSetupIfNecessary(uint32_t unknown, uint32_t showSetupOrConfig) {
-	if (getDeviceManager()->isConfigAcceptable(&g_displayConfig)) {
+	if (GetDeviceManager()->isConfigAcceptable(&g_displayConfig)) {
 		if (showSetupOrConfig == 0) {
 			// registrySetTopmostAndForceFeedback();
 			return true;
@@ -134,7 +122,7 @@ int WinMain2(HINSTANCE hInstance, LPSTR lpCmdLine) {
 		// TODO: Failed to initialize Direct3D with current settings
 	}
 
-	*deviceManager->getDisplayConfig() = g_displayConfig; // HACK
+	*GetDeviceManager()->getDisplayConfig() = g_displayConfig; // HACK
 
 	{
 		FileSystem *fs = getDefaultFileSystem();

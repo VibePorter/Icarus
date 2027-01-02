@@ -54,6 +54,7 @@ public:
 
 	uint32_t getWidth() override;
 	uint32_t getHeight() override;
+	void *getDebugImage() override { return createShaderResourceView2(); }
 	// void method_20() override;
 	// void method_24() override;
 	// void method_28() override;

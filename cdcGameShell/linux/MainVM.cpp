@@ -5,8 +5,7 @@
 #include "../../game/Main.h"
 #include "cdcRender/BuiltinResources.h"
 #include "cdcRender/IPCDeviceManager.h"
-#include "cdcRender/PCDX11DeviceManager.h"
-#include "cdcRender/PCDX11RenderDevice.h"
+#include "cdcRender/Renderer.h"
 #include "cdcFile/ArchiveFileSystem.h"
 #include "cdcFile/FileHelpers.h"
 #include "cdcLocale/localstr.h"
@@ -64,7 +63,7 @@ int main(int argc, char** argv) {
 	}
 	localstr_reload(); // HACK
 
-	auto deviceManager = createPCDX11DeviceManager();
+	auto deviceManager = CreateDeviceManager();
 	if (!createWindow())
 		return 1;
 	cdc::DisplayConfig *displayConfig = deviceManager->getDisplayConfig();
@@ -78,7 +77,7 @@ int main(int argc, char** argv) {
 	displayConfig->antiAliasing = 0;
 	displayConfig->sampleCount = 1;
 	displayConfig->sampleQuality = 0;
-	g_renderDevice = createPCDX11RenderDevice(hwnd1, windowWidth, windowHeight, 0);
+	CreateRenderDevice(hwnd1, windowWidth, windowHeight);
 
 	{
 		FileSystem *fs = getDefaultFileSystem();

@@ -14,7 +14,7 @@
 #include "cdcKit/Animation/anitracker.h"
 #include "cdcRender/CommonRenderDevice.h"
 #include "cdcRender/CommonRenderModelInstance.h"
-#include "cdcRender/PCDX11MatrixState.h"
+#include "cdcRender/IMatrixState.h"
 #include "cdcRender/RenderMesh.h"
 #include "cdcWorld/CalcSkeleton.h"
 #include "cdcWorld/cdcWorldTypes.h"
@@ -151,7 +151,7 @@ public:
 	void Draw(uint32_t group) {
 		const uint32_t count = instance->GetRenderMesh()->getBoneCount();
 		state->resize(count);
-		auto *first = reinterpret_cast<Matrix*>(static_cast<PCDX11MatrixState*>(state.get())->poseData->getMatrix(0));
+		auto *first = reinterpret_cast<Matrix*>(state->getPose()->getMatrix(0));
 		*first = matrices[1];
 		if (count)
 			CalcSkeletonMatrices(model, &matrices[1], count, state.get());

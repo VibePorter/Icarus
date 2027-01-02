@@ -65,7 +65,6 @@ public:
 	void setupSinglePassOpaque(PCDX11RenderDevice*, MaterialInstanceData*, uint32_t) const;
 	void setupSinglePassTranslucent(PCDX11RenderDevice*, MaterialInstanceData*, uint32_t, float) const;
 	static void invalidate();
-	bool UsesInstanceTexture(uint32_t type) const; // from 1, see MaterialTexRef::fallbackIndex
 
 	PCDX11StreamDecl *SetupDepthPass(
 		MaterialInstanceData*,

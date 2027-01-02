@@ -3,7 +3,7 @@
 #include "cdcObjects/SectionPlace.h"
 #include "cdcObjects/UberObject.h"
 #include "cdcRender/CommonRenderModelInstance.h"
-#include "cdcRender/PCDX11Material.h"
+#include "cdcRender/CommonMaterial.h"
 #include "cdcRender/PCDX11RenderDevice.h"
 #include "cdcRender/RenderMesh.h"
 #include "cdcRender/surfaces/PCDX11Texture.h"

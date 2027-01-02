@@ -3,7 +3,7 @@
 #include "cdcRender/CommonMaterial.h"
 #include "cdcRender/CommonRenderDevice.h"
 #include "cdcRender/CommonScene.h"
-#include "cdcRender/PCDX11RenderModelInstance.h"
+#include "cdcRender/CommonRenderModelInstance.h"
 #include "cdcWorld/Instance.h"
 #include "Billboard.h"
 #include "LensFlareAndCoronaID.h"
@@ -172,7 +172,7 @@ void LensFlareAndCoronaID::draw(cdc::Matrix *matrix, float arg) {
 	if (!flareExtraData)
 		return;
 	auto modelIndex = m_instance->GetMeshComponent().GetCurrentRenderModelIndex();
-	auto *rmi = static_cast<cdc::PCDX11RenderModelInstance*>(m_renderModelInstances[modelIndex]);
+	auto *rmi = static_cast<cdc::CommonRenderModelInstance*>(m_renderModelInstances[modelIndex]);
 
 	if (flareExtraData->material)
 		rmi->SetMaterial(~0u, static_cast<cdc::CommonMaterial*>(flareExtraData->material));

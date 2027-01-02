@@ -213,17 +213,6 @@ void PCDX11Material::setupPixelResources(
 	}
 }
 
-bool PCDX11Material::UsesInstanceTexture(uint32_t type) const {
-	for (auto *pass : materialBlob->subMat4C) {
-		if (!pass || !pass->psTextureRef)
-			continue;
-		for (uint32_t i = pass->psRefIndexBeginB; i < uint32_t(pass->psRefIndexBeginB) + pass->psRefIndexCountB; i++)
-			if ((pass->psTextureRef[i].fallbackIndex & 0x1F) == type)
-				return true;
-	}
-	return false;
-}
-
 void PCDX11Material::setupDepthBias(MaterialInstanceData *matInstance) const {
 	float depthBias = 0.0f;
 	float slopeScaledDepthBias = 0.0f;

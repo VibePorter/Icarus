@@ -1,7 +1,7 @@
 #include <cstring>
 #include "CalcSkeleton.h"
 #include "cdcMath/MatrixInlines.h"
-#include "cdcRender/PCDX11MatrixState.h"
+#include "cdcRender/IMatrixState.h"
 #include "cdcWorld/cdcWorldTypes.h"
 
 namespace cdc {
@@ -17,7 +17,7 @@ void CalcSkeletonMatrices(dtp::Model *model, Matrix *src, uint32_t matrixCount, 
 	// numSegments counts from root
 	// lesserCount counts from root
 
-	auto *poseData = static_cast<cdc::PCDX11MatrixState*>(dst)->poseData;
+	auto *poseData = dst->getPose();
 	auto *pMatrix = reinterpret_cast<cdc::Matrix*>(poseData->getMatrix(0));
 
 	Segment *segments = model->GetSegmentList();

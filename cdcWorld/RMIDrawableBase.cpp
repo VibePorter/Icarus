@@ -4,7 +4,7 @@
 #include "cdcRender/CommonRenderDevice.h"
 #include "cdcRender/RenderMesh.h"
 #include "cdcRender/RenderModelInstance.h"
-#include "cdcRender/PCDX11MatrixState.h"
+#include "cdcRender/IMatrixState.h"
 
 RMIDrawableBase::RMIDrawableBase(cdc::RenderMesh *model) {
 	rmi = cdc::g_renderDevice->createRenderModelInstance(model);
@@ -32,7 +32,7 @@ void RMIDrawableBase::GetBoundingVolume(cdc::BasicCullingVolume *volume) {
 void RMIDrawableBase::draw(cdc::Matrix *matrix, float) {
 	if (true) { // matrixState->isValid()) {
 		matrixState->resize(0);
-		auto *poseData = static_cast<cdc::PCDX11MatrixState*>(matrixState)->poseData;
+		auto *poseData = matrixState->getPose();
 		auto *pMatrix = reinterpret_cast<cdc::Matrix*>(poseData->getMatrix(0));
 		float *pVector = poseData->getVector(0);
 		*pMatrix = *matrix;

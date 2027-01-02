@@ -1,6 +1,6 @@
 #include "RenderLayer.h"
-#include "cdcRender/PCDX11RenderDevice.h"
-#include "cdcRender/renderdevice.h"
+#include "cdcRender/CommonRenderDevice.h"
+#include "cdcRender/Renderer.h"
 
 using namespace cdc;
 
@@ -18,10 +18,7 @@ void Create(HWND hwnd) {
 	g_height = rect.bottom;
 #endif
 
-	if (g_CurrentRenderer == RENDERER_DX9)
-		; // createPCRenderDevice(hwnd, g_width, g_height, 0);
-	if (g_CurrentRenderer == RENDERER_DX11)
-		createPCDX11RenderDevice(hwnd, g_width, g_height, 0);
+	CreateRenderDevice(hwnd, g_width, g_height);
 	// TODO: ShaderUsageDX11.bin
 }
 

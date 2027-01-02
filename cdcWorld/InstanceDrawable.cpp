@@ -7,12 +7,11 @@
 #include "cdcRender/DrawGroups.h"
 #include "cdcRender/Culling/BasicPrimitives.h"
 #include "cdcRender/Culling/BasicPrimitives_inlines.h" // for SetFromMinMax
-#include "cdcRender/PCDX11Material.h"
-#include "cdcRender/PCDX11MatrixState.h"
+#include "cdcRender/IMatrixState.h"
 #include "cdcRender/RenderMesh.h"
 
-#include "cdcRender/PCDX11RenderDevice.h" // HACK
-#include "cdcRender/PCDX11RenderModelInstance.h" // HACK
+#include "cdcRender/CommonMaterial.h"
+#include "cdcRender/CommonRenderModelInstance.h"
 #include "game/DeferredRenderingObject.h" // HACK
 
 namespace cdc {
@@ -201,7 +200,7 @@ void InstanceDrawable::draw(Matrix *matrix, float) { // line 1243
 
 	if (model && rmi) {
 		if (dynamic_cast<DeferredRenderingObject::Drawable*>(this)) { // HACK
-			auto *scene = static_cast<PCDX11RenderModelInstance*>(rmi)->renderDevice->getScene();
+			auto *scene = rmi->GetRenderDevicePtr()->getScene();
 			Matrix project = scene->projectMatrix;
 			project.m[0][2] *= 0.00001;
 			project.m[1][2] *= 0.00001;
@@ -227,7 +226,7 @@ void InstanceDrawable::draw(Matrix *matrix, float) { // line 1243
 		const auto record = [&](RenderModelInstance *instance) {
 			instance->recordDrawables(m_pMatrixState);
 			if (highlight > 0.f)
-				static_cast<PCDX11RenderModelInstance*>(instance)->recordHighlight(m_pMatrixState, highlight);
+				instance->recordHighlight(m_pMatrixState, highlight);
 		};
 		if (const uint32_t hidden = meshComponent.hiddenGroups) { // the render instance can be shared, so only for this
 			ModelData *mesh = model->renderMesh->getMesh();
@@ -283,12 +282,12 @@ void InstanceDrawable::PrepareMatrixState(Matrix *matrix, dtp::Model *model, Ren
 		m_pMatrixState->resize(boneCount);
 		if (boneCount) {
 			auto *inMatrices = m_instance->GetTransformComponent().m_matrix;
-			auto *poseData = static_cast<cdc::PCDX11MatrixState*>(m_pMatrixState)->poseData;
+			auto *poseData = m_pMatrixState->getPose();
 			auto *outMatrices = reinterpret_cast<cdc::Matrix*>(poseData->getMatrix(0));
 			outMatrices[0] = inMatrices[0];
 			CalcSkeletonMatrices(model, inMatrices, boneCount, m_pMatrixState);
 		} else {
-			auto *poseData = static_cast<cdc::PCDX11MatrixState*>(m_pMatrixState)->poseData;
+			auto *poseData = m_pMatrixState->getPose();
 			auto *pMatrix = reinterpret_cast<cdc::Matrix*>(poseData->getMatrix(0));
 			*pMatrix = *matrix;
 		}
