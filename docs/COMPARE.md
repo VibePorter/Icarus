@@ -22,7 +22,11 @@ Run all functions again after changing one of them.
 
 ## Waiting for a comparison
 
-`PATROL_StopAt` (0x798020): what a person does at a node of a route. `SoundRooms::Nearest` (0x495AE0): where a way for sound passes a portal. `COVER_Find` (0x679650): the best line. `COVER_Corner` (0x694760, 0x6928D0) and `COVER_Swap` (0x694380): scores and places of other cover. New calculations that were only read in retail go here, with their addresses.
+`PATROL_StopAt` (0x798020): what a person does at a node of a route. `SoundRooms::Nearest` (0x495AE0): where a way for sound passes a portal. `COVER_Find` (0x679650): the best line. `COVER_Corner` (0x694760, 0x6928D0) and `COVER_Swap` (0x694380): scores and places of other cover. `COVER_Choose` (0x6EA360), `COVER_IsStillGood` (0x6EA1D0), `COVERPOINT_StandAt` (0x6E9010) and `COVER_IsFriendBetween` (0x78C860): cover of people. New calculations that were only read in retail go here, with their addresses.
+
+## Places for people in cover (2027-01-02)
+
+`COVERPOINT_Faces` (0x6E95C0), `COVERPOINT_CanShoot` (0x6E9970) and `COVERPOINT_ShootFrom` (0x6E9A60): 20000 inputs each for x64 and Win32, one seed, and 5000 each with the x87 in 24-bit mode. Random flags and directions. A mistake put in on purpose was noticed. All are the same, except for a few at the limit of rounding. Two differences were found and fixed: a threat exactly at the place counts as faced, and there is a place to shoot from even if the threat is behind. The callers rule that out first.
 
 ## Which cover is taken (2027-01-02)
 

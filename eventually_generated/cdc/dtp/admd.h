@@ -7,6 +7,7 @@ class UnitBlobSignal;
 namespace dtp {
 
 struct IMFRef;
+struct CoverPoint;
 struct Markup;
 struct WaypointSet;
 struct sfxmarker;
@@ -57,8 +58,11 @@ struct ADMD {
 	uint32_t numIMFRefs;
 	IMFRef *imfrefs;
 	uint32_t dwordAC;
+	uint32_t unknownB0[22];
+	uint32_t numCoverPoints; // 108
+	const CoverPoint *coverPoints; // 10C, see game/dtp/coverpoint.h
 };
 
-static_assert(sizeof(void*) != 4 || sizeof(ADMD) == 0xB0);
+static_assert(sizeof(void*) != 4 || sizeof(ADMD) == 0x110);
 
 }

@@ -6,7 +6,7 @@ Issue [#4](https://github.com/VibePorter/Icarus/issues/4). The parts, in order:
 2. The player enters cover, moves along it and leaves it: done, see below. Round corners and to other cover: done, see below. Missing: the camera over the shoulder
 3. Aiming from behind cover: done for the first person view, see below. Missing: blind fire, grenades, and the 7 native functions, which need the code that evaluates their expression
 4. Doorways (step 0x32 of uber objects, 0x6F34D0)
-5. People choose and use cover
+5. People choose and use cover: done for hostile people in a fight, see below. Missing: crouching, the animations, cover while they search
 
 ## The player in cover (2027-01-02)
 
@@ -27,6 +27,31 @@ Simplified or ours:
 * The view stays in first person. Retail shows the player from outside.
 
 Synthetic tests: `tests/cover.cpp` and `sliding()` in `tests/collide.cpp`. The joining code in `CoverUpdate.cpp` and `spinnycube.cpp` has no test, and nobody has seen any of this in the game. Look for: the prompt at walls and boxes, being drawn to the wall, stopping before its end, and crouching behind low ones.
+
+## People in cover (2027-01-02)
+
+Hostile people with a weapon that works run to cover once they fight. Behind a high corner they hide for 1.5 s, step out, shoot a burst and go back. They look for other cover if theirs no longer faces the player, a friend gets in the way or nothing can be hit from it. Without cover they shoot from where they stand, as before.
+
+* `game/AI/CoverChoice`: which place is taken, and when they step out. Knows nothing of the engine.
+* `game/AI/EnemyUpdate` (`useCover`): joins it to the level. The console says `Enemy 502b: takes cover 7.3 m away`, `gives up their cover` and `leaves their cover`.
+* `dtp::CoverPoint` (ADMD +0x108 and +0x10C): the places. All 726 levels that were found have room for the two fields, and 62 have such places. The player uses lines instead. Levels with malformed ones load without them.
+
+From retail. The first point was compared, see [COMPARE](COMPARE.md), the others were only read:
+
+* A place faces up to 45 degrees to each side (0x6E95C0). One shoots over it or at the side where the threat is (0x6E9970), with the weapon 0.66 m to the side and 0.6 m ahead (0x6E9A60).
+* Where one stands behind it (0x6E9010).
+* The choice (0x6EA360, 0x79D070): the 50 nearest within the longest way of that person (60 m for soldiers), at a distance at which the weapon works, 3 m or more from the player, 1.5 m from other people's cover, no friend in the line of fire, no way that passes the threat within 5 m, and something to hit from there. Who is in cover only changes to a place that is no further from the best distance of the weapon (16.5 m for the rifle).
+* When they stay (0x6EA1D0).
+
+Ours, or missing:
+
+* **People cannot crouch.** Retail has animations for it (Cover_Hide and others) that were not found in the data of soldiers; none of their movement sets crouches. Only 43 of the 355 places of the first level hide somebody who stands. At the others people stand behind the cover, visible above it, and shoot over it.
+* The times for hiding and stepping out, giving up a place after two times without a shot, and looking again every 2 s.
+* They do not shoot while they run. The running animation has no weapon.
+* Retail never offers a place again that was left because of danger until the threat is 5 m away. We do not remember those.
+* Which object must be 3 m away was not identified, we assume the player.
+
+Checks: `coverGeometry`, `coverFriends`, `coverChoice` and `coverFight` in `tests/enemies.cpp`, `coverPoints` in `tests/level.cpp`. The joining code has none. How long a search takes in the game was not measured. **Nobody has seen it in the game.** Look for: soldiers who run to cover once they are hostile, do not stand in each other's line of fire, step out at high corners and back, and move if the player flanks them.
 
 ## Aiming from cover (2027-01-02)
 

@@ -212,7 +212,7 @@ if(ICARUS_TESTS)
     add_executable(weapon_checks weapon.cpp ../game/Weapon/Weapon.cpp ../game/Weapon/WeaponMotion.cpp ../game/Weapon/ArmsMovement.cpp ../game/Weapon/EyeMovement.cpp ../game/Weapon/BulletMarks.cpp ../game/Weapon/CameraShakes.cpp ../game/Weapon/HitParticles.cpp ../cdcAnim/PoseMatrices.cpp ../cdcMath/Math.cpp ../cdcMath/MathUtil.cpp ../game/Actor/BodyParts.cpp ../game/Actor/HealthSystem.cpp $<TARGET_OBJECTS:libdeflate> ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
     # What hostile people see and when they notice it
-    add_executable(enemy_checks enemies.cpp ../game/AI/Awareness.cpp ../game/AI/BurstFire.cpp ../game/Weapon/Weapon.cpp ../cdcMath/Math.cpp ../cdcMath/MathUtil.cpp ../game/Actor/BodyParts.cpp ../game/Actor/HealthSystem.cpp $<TARGET_OBJECTS:libdeflate> ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
+    add_executable(enemy_checks enemies.cpp ../game/AI/Awareness.cpp ../game/AI/BurstFire.cpp ../game/AI/CoverChoice.cpp ../game/Weapon/Weapon.cpp ../cdcMath/Math.cpp ../cdcMath/MathUtil.cpp ../game/Actor/BodyParts.cpp ../game/Actor/HealthSystem.cpp $<TARGET_OBJECTS:libdeflate> ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
         ../cdcSound/StreamSegments.cpp ../game/Actor/Barks.cpp ../cdcResource/GenericSection.cpp)
     # Sequencer graphs from serialized data, run with a stand-in for the game
     add_executable(sequencer_checks sequencer.cpp $<TARGET_OBJECTS:libdeflate> ../cdcResource/SequencerData.cpp ../game/Sequencer.cpp

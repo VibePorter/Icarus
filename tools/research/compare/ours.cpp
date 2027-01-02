@@ -28,6 +28,7 @@ void runLightColor(const uint32_t*, uint32_t*);
 void runSoundDistance(const uint32_t*, uint32_t*);
 void runHighlight(const uint32_t*, uint32_t*);
 void runCoverRate(const uint32_t*, uint32_t*);
+void runCoverPoint(const uint32_t*, uint32_t*);
 void runLightRotation(const uint32_t*, uint32_t*);
 #ifdef _M_IX86
 // A few instructions of our own on the real processor, to check the emulator: cdecl, arguments 1 and 2 are a double, 3 the result
@@ -48,7 +49,7 @@ static void runCode(const uint32_t*, uint32_t*) { std::abort(); }
 int main() {
 	_setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 	SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
-	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation, runSoundDistance, runHighlight, runCoverRate};
+	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation, runSoundDistance, runHighlight, runCoverRate, runCoverPoint};
 	for (uint32_t head[4]; std::fread(head, 4, 4, stdin) == 4;) {
 		std::vector<uint32_t> in(size_t(head[1]) * head[2]), out(size_t(head[1]) * head[3]);
 		if (head[0] >= std::size(all) || std::fread(in.data(), 4, in.size(), stdin) != in.size())
@@ -219,6 +220,24 @@ void runCoverRate(const uint32_t *in, uint32_t *out) { // number of points, feet
 	out[0] = uint32_t(spot.segment);
 	out[1] = spot ? as<uint32_t>(spot.score) : 0;
 	out[2] = spot ? as<uint32_t>(spot.distance) : 0;
+}
+
+#elif PART == 13
+#include "game/AI/CoverChoice.cpp"
+void runCoverPoint(const uint32_t *in, uint32_t *out) { // flags, yaw of where it faces, its place, the threat
+	dtp::CoverPoint point {};
+	const float x = float(std::cos(double(as<float>(in[1])))), y = float(std::sin(double(as<float>(in[1]))));
+	point.right[0] = y, point.right[1] = -x, point.facing[0] = x, point.facing[1] = y, point.up[2] = 1.f;
+	for (int i = 0; i < 3; i++)
+		point.position[i] = as<float>(in[2 + i]);
+	point.flags = in[0];
+	const cdc::Vector threat {as<float>(in[5]), as<float>(in[6]), as<float>(in[7]), 0.f};
+	cdc::Vector place {};
+	out[0] = COVERPOINT_Faces(point, threat);
+	out[1] = COVERPOINT_CanShoot(point, threat);
+	out[2] = COVERPOINT_ShootFrom(point, threat, place);
+	for (int i = 0; i < 3; i++)
+		out[3 + i] = out[2] ? as<uint32_t>(place.vec128[i]) : 0;
 }
 
 #elif PART == 10

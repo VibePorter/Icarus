@@ -498,4 +498,29 @@ class CoverRate(Function):
     @staticmethod
     def same(a,b,c): return a[0]==b[0] and (a[0]>>31==1 or close(a[1],b[1],0,1e-4) and close(a[2],b[2],1e-5,1e-2))
 
-ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate,LightColor,LightRotation,SoundDistance,HighlightStrength,CoverRate)
+class CoverPointPlace(Function):
+    """Three __cdecl functions of (const CoverPoint*, const Vector* threat): whether it faces the threat, whether one can shoot from it, and
+    bool(..., Vector* place) where the weapon is then. The axes of the point are made up, but perpendicular as those of the levels are"""
+    name='COVERPOINT'; address=0x6E9A60; ours=18; source='game/AI/CoverChoice.cpp'; borderline=True
+    runs=(0x6e95c0,0x6e9970,0x6e9700,0x6e9a60,0x4cf140,0x4cf1b0,0x479240,0x4c7d70)+ROOT
+    globals=ROOT_GLOBALS
+    kinds='i'+'f'*7; labels=['flags','yaw','x','y','z','threat x','threat y','threat z']
+    results=('faces','can shoot','has a place','place x','place y','place z'); result_kinds='iiifff'; fixed=(0,)
+    allowed='place 0.02. Otherwise only where a change of the input in its last digits changes retail too'
+    breaks=('standing = 410.865f','standing = 400.f')
+    @staticmethod
+    def case(r):
+        yaw=r.uniform(-math.pi,math.pi); a=yaw+r.choice((r.gauss(0,.9),r.uniform(-math.pi,math.pi))); l=r.choice((r.uniform(100,1500),r.uniform(1000,15000)))
+        p=[r.uniform(-20000,20000),r.uniform(-20000,20000),r.uniform(-2000,2000)]
+        return [r.randrange(64)]+[w(x) for x in (yaw,*p,p[0]+l*math.cos(a),p[1]+l*math.sin(a),p[2]+r.choice((0.,r.uniform(-900,900))))]
+    @staticmethod
+    def retail(m,c):
+        yaw=f(c[1]); x,y=math.cos(yaw),math.sin(yaw)
+        point=m.new('point',0x70,{0x10:struct.pack('<16f',y,-x,0,0,x,y,0,0,0,0,1,0,f(c[2]),f(c[3]),f(c[4]),1),0x50:raw(c[:1]),0x58:bytes(4)})
+        threat=m.new('threat',16,{0:raw(c[5:8]+[0])}); place=m.new('place',16)
+        faces=m.call(0x6e95c0,[point,threat])&255; can=m.call(0x6e9970,[point,threat])&255; has=m.call(0x6e9a60,[point,threat,place])&255
+        return [faces,can,has]+([m.u32(place+4*i) for i in range(3)] if has else [0,0,0])
+    @staticmethod
+    def same(a,b,c): return a[:3]==b[:3] and all(close(x,y,0,2e-2) for x,y in zip(a[3:],b[3:]))
+
+ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate,LightColor,LightRotation,SoundDistance,HighlightStrength,CoverRate,CoverPointPlace)

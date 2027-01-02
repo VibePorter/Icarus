@@ -312,8 +312,8 @@ AnimGraphChoice MovementStanding(const dtp::NpcMovement& movement, uint32_t aiSt
 }
 
 // 0x740250, 0x73EBF0. The modes 0 to 2 have the same set in all people that were looked at, 3 runs.
-AnimGraphChoice MovementWalking(const dtp::NpcMovement& movement, uint32_t aiState, float random) {
-	const dtp::MovementSet *set = chooseSet(movement, 0, aiState);
+AnimGraphChoice MovementWalking(const dtp::NpcMovement& movement, uint32_t aiState, float random, bool runs) {
+	const dtp::MovementSet *set = chooseSet(movement, runs ? 3 : 0, aiState);
 	const dtp::MovementAnim *anim = nullptr;
 	if (set && set->loops && set->numLoops && set->loopKind == dtp::MovementSet::Weighted) {
 		auto *loops = static_cast<const dtp::MovementLoop*>(set->loops);

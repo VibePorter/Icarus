@@ -21,7 +21,7 @@
 
 // What is ours, not retail's: how a path is found and followed, and all of falling over. Missing:
 // * people do not avoid each other, and walk through closed doors
-// * the animations for starting, stopping and turning, and all ways to move but calm walking
+// * the animations for starting, stopping and turning, and all ways to move but calm walking and running
 // * links between levels, and what the mesh says about doors, ladders and cover
 
 using namespace cdc;
@@ -129,7 +129,7 @@ Mover& start(Instance *instance) {
 
 }
 
-bool MOVEMENT_WalkTo(Instance *instance, VectorArg target) {
+bool MOVEMENT_WalkTo(Instance *instance, VectorArg target, bool runs) {
 	if (!canMove(instance))
 		return false;
 	std::vector<Vector> path;
@@ -137,12 +137,22 @@ bool MOVEMENT_WalkTo(Instance *instance, VectorArg target) {
 		fprintf(stderr, "Movement: person %x finds no way\n", instance->introUniqueID);
 		return false;
 	}
-	const float speed = instance->animComponentV2->ChooseWalk();
+	float speed = runs ? instance->animComponentV2->ChooseWalk(true) : 0.f;
+	if (!(speed > 0.f))
+		speed = instance->animComponentV2->ChooseWalk();
 	if (!(speed > 0.f)) {
 		fprintf(stderr, "Movement: person %x has no animation for walking\n", instance->introUniqueID);
 		return false;
 	}
 	start(instance).follower.Walk(std::move(path), speed);
+	return true;
+}
+
+bool MOVEMENT_FindWay(VectorArg from, VectorArg to, std::vector<Vector>& path) {
+	path.clear();
+	if (!findPath(from, to, path))
+		return false;
+	path.insert(path.begin(), {from.x, from.y, from.z, 0.f});
 	return true;
 }
 

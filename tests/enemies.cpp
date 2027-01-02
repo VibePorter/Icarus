@@ -4,6 +4,7 @@
 #include "cdcResource/GenericSection.h"
 #include "game/AI/Awareness.h"
 #include "game/AI/BurstFire.h"
+#include "game/AI/CoverChoice.h"
 #include "game/Weapon/WeaponKinds.h"
 #include "game/dtp/weaponsettings.h"
 #include <cmath>
@@ -272,7 +273,158 @@ static void stepReader() {
     read(false, 0, [](Part& p) { p.bytes.resize(SIZE - 4); });
 }
 
+using Point = dtp::CoverPoint;
+// At a place, facing -y as the threat is there. Right is -x then
+static Point coverAt(float x, float y, uint32_t flags) {
+    Point p {};
+    p.right[0] = -1, p.facing[1] = -1, p.up[2] = 1, p.position[0] = x, p.position[1] = y, p.flags = flags | Point::Usable;
+    return p;
+}
+static bool isNear(const Vector& a, float x, float y, float z) { return std::fabs(a.x - x) < .01f && std::fabs(a.y - y) < .01f && std::fabs(a.z - z) < .01f; }
+
+static void coverGeometry() {
+    const Point over = coverAt(0, 0, Point::Over), leftOnly = coverAt(0, 0, Point::Left), low = coverAt(0, 0, Point::LowRight);
+    CHECK(COVERPOINT_Faces(over, {0, -1000, 0, 0}) && COVERPOINT_Faces(over, {999, -1000, 0, 0}) && !COVERPOINT_Faces(over, {1002, -1000, 0, 0}));
+    CHECK(!COVERPOINT_Faces(over, {0, 1000, 0, 0}) && COVERPOINT_Faces(over, {0, 0, 0, 0}) && !COVERPOINT_Faces(over, {0, -1000, 1002, 0})); // high up
+    // +x is at the left
+    CHECK(COVERPOINT_CanShoot(leftOnly, {10, -1000, 0, 0}) && !COVERPOINT_CanShoot(leftOnly, {-10, -1000, 0, 0}) && !COVERPOINT_CanShoot(leftOnly, {10, 1000, 0, 0}));
+    CHECK(COVERPOINT_CanShoot(low, {-10, -1000, 0, 0}) && !COVERPOINT_CanShoot(low, {10, -1000, 0, 0}));
+    CHECK(COVERPOINT_CanShoot(over, {10, -1000, 0, 0}) && COVERPOINT_CanShoot(coverAt(0, 0, Point::Left | Point::LowRight), {-10, -1000, 0, 0}));
+    CHECK(!COVERPOINT_CanShoot(coverAt(0, 0, 0), {0, -1000, 0, 0}));
+    Vector at;
+    CHECK(COVERPOINT_ShootFrom(over, {300, -1000, 0, 0}, at) && isNear(at, 0, 0, 410.865f));
+    CHECK(COVERPOINT_ShootFrom(leftOnly, {1000, -1896.3f, 0, 0}, at) && isNear(at, 308.593f, -189.63f, 410.865f));
+    CHECK(COVERPOINT_ShootFrom(low, {-1000, -1896.3f, 100, 0}, at) && isNear(at, -308.593f, -189.63f, 294.445f));
+    CHECK(!COVERPOINT_ShootFrom(leftOnly, {-1000, -1000, 0, 0}, at) && !COVERPOINT_ShootFrom(leftOnly, {1000, 0, 0, 0}, at));
+    // Where they stand
+    const Vector threat {1000, -1000, 0, 0}, behind {0, 1000, 0, 0};
+    CHECK(isNear(COVERPOINT_StandAt(leftOnly, behind, threat), 158.025f, 0, 0) && isNear(COVERPOINT_StandAt(low, behind, threat), -158.025f, 0, 0));
+    CHECK(isNear(COVERPOINT_StandAt(over, behind, threat), 0, 0, 0));
+    const Point both = coverAt(0, 0, Point::Left | Point::Right);
+    CHECK(isNear(COVERPOINT_StandAt(both, {0, -1000, 0, 0}, {-1500, -1000, 0, 0}), -158.025f, 0, 0)); // comes from the front, the threat is right
+    CHECK(isNear(COVERPOINT_StandAt(both, {0, -1000, 0, 0}, {1500, -1000, 0, 0}), 158.025f, 0, 0));
+    CHECK(isNear(COVERPOINT_StandAt(coverAt(0, 0, Point::Left | Point::Over), behind, threat), 0, 0, 0));
+}
+
+static void coverFriends() {
+    const Vector threat {0, -20 * metre, metre, 0};
+    auto between = [&](Vector one) { return COVER_IsFriendBetween({0, 0, 0, 0}, threat, {one}, .05f); };
+    CHECK(between({0, -10 * metre, 0, 0}) && !between({metre, -10 * metre, 0, 0}) && between({.4f * metre, -10 * metre, 0, 0}));
+    CHECK(!between({0, -21 * metre, 0, 0}) && !between({0, 5 * metre, 0, 0}) && !COVER_IsFriendBetween({0, 0, 0, 0}, threat, {}, .05f));
+    CHECK(between({.4f * metre, -.6f * metre, 0, 0}) && !between({.6f * metre, -.3f * metre, 0, 0})); // right in front
+}
+
+static void coverChoice() {
+    const Vector self {0, 0, 0, 0}, threat {0, -20 * metre, 0, 0};
+    std::vector<Point> all;
+    CoverSearch search;
+    auto reset = [&] {
+        all.clear();
+        search = {};
+        search.self = self, search.threat = threat;
+        search.nearest = 3 * metre, search.farthest = 60 * metre, search.bandNear = 3 * metre, search.bandFar = 30 * metre;
+        search.way = 60 * metre, search.keepAway = 5 * metre, search.spacing = 1.5f * metre;
+        search.findWay = [](VectorArg from, VectorArg to, std::vector<Vector>& path) { path = {from, to}; return true; };
+        search.isFriendBetween = [](VectorArg) { return false; };
+        search.isClear = [](VectorArg, Vector&) { return true; };
+    };
+    auto add = [&](float x, float y, uint32_t flags = Point::Over) { all.push_back(coverAt(x * metre, y * metre, flags)); };
+    auto choose = [&] { // the index, -1 without one
+        std::vector<const Point*> points {nullptr};
+        for (const Point& p : all) points.push_back(&p);
+        const Point* best = COVER_Choose(search, points);
+        return best ? int(best - all.data()) : -1;
+    };
+    reset();
+    CHECK(choose() == -1);
+    add(5, -1), add(2, -1), add(3, 0);
+    CHECK(choose() == 1); // the nearest
+    search.taken = {&all[1]};
+    CHECK(choose() == 0); // the one at 3 m is too close to the taken one
+    search.taken.clear(), search.failed = {&all[1]};
+    CHECK(choose() == 2);
+    search.failed.clear(), all[1].state = 1;
+    CHECK(choose() == 2);
+    all[1].state = 0, all[1].flags &= ~Point::Usable;
+    CHECK(choose() == 2);
+    all[1].flags = Point::Usable;
+    CHECK(choose() == 2);
+    // The wrong side or direction
+    reset(), add(1, 0, Point::Left), add(4, 0, Point::Right), add(6, 0);
+    CHECK(choose() == 1); // the threat is at the right of both
+    all[1].facing[1] = 1;
+    CHECK(choose() == 2);
+    // Distances to the threat
+    reset(), add(0, -18), add(0, -2);
+    CHECK(choose() == 1);
+    reset(), add(0, 41);
+    CHECK(choose() == -1);
+    reset(), add(0, -1), search.way = .5f * metre;
+    CHECK(choose() == -1);
+    // A friend in the way, and nothing to walk on
+    reset(), add(1, 0), add(3, 0);
+    search.isFriendBetween = [](VectorArg place) { return place.x < 2 * metre; };
+    CHECK(choose() == 1);
+    search.findWay = [](VectorArg, VectorArg, std::vector<Vector>&) { return false; };
+    CHECK(choose() == -1);
+    // Something in the way of the shot. Close to the threat it does not count
+    reset(), add(1, 0), add(3, 0);
+    search.isClear = [&](VectorArg from, Vector& hit) { hit = {from.x, -metre, 0, 0}; return from.x > 2 * metre; };
+    CHECK(choose() == 1);
+    search.isClear = [&](VectorArg, Vector& hit) { hit = {metre, -19 * metre, 0, 0}; return false; };
+    CHECK(choose() == 0);
+    // Not past the threat: after the first bad way only what lies away from it is left
+    reset(), add(4, -14), add(6, -2), add(0, 20);
+    search.findWay = [&](VectorArg from, VectorArg to, std::vector<Vector>& path) { path = {from, to}; if (to.y < -metre) path.insert(path.begin() + 1, threat); return true; };
+    CHECK(choose() == 2);
+    all.erase(all.begin() + 2), add(0, 20), search.findWay = [&](VectorArg from, VectorArg to, std::vector<Vector>& path) { path = {from, threat, to}; return true; };
+    CHECK(choose() == -1);
+    // Who has one only takes another that is not further from the best distance, here 16.5 m
+    reset(), add(0, -3), add(1, 0), add(1, -3.5f);
+    search.current = &all[0];
+    CHECK(choose() == 2 && COVER_IsStillGood(search));
+    all.pop_back();
+    CHECK(choose() == 0); // stays
+    search.threat = {0, 20 * metre, 0, 0}; // flanked
+    CHECK(choose() == -1 && !COVER_IsStillGood(search));
+    search.threat = {0, -34 * metre, 0, 0}; // too far away
+    CHECK(!COVER_IsStillGood(search));
+    // Only the 50 nearest are tried
+    reset();
+    for (int i = 0; i < 50; ++i) add(2 + i * .01f, 0, Point::Left); // +x: the threat is at their right
+    add(5, 0);
+    CHECK(choose() == -1);
+    all.erase(all.begin());
+    CHECK(choose() == 49);
+}
+
+static void coverFight() {
+    using Step = CoverFight::Step;
+    using Order = CoverFight::Order;
+    CoverFight f;
+    CHECK(f.Update(false, true, false, 1) == Order::Nothing && f.Now() == Step::None);
+    f.Take();
+    CHECK(f.Update(true, false, false, 9) == Order::Nothing && f.Now() == Step::Going);
+    CHECK(f.Update(false, true, false, .1f) == Order::Nothing && f.Now() == Step::Hidden);
+    CHECK(f.Update(false, true, false, 1) == Order::Nothing && f.Update(false, true, false, .6f) == Order::GoOut);
+    CHECK(f.Update(true, false, false, 1) == Order::Nothing && f.Update(false, true, false, .1f) == Order::Nothing && f.Now() == Step::Out);
+    CHECK(f.Update(false, true, true, 9) == Order::Nothing && f.Update(false, true, false, .4f) == Order::Nothing && f.Update(false, true, false, .2f) == Order::GoBack);
+    CHECK(f.Now() == Step::Going);
+    for (int i = 0; i < CoverFight::mostMisses; ++i) { // no shot
+        CHECK(f.Update(false, true, false, .1f) == Order::Nothing && f.Update(false, true, false, 2) == Order::GoOut && f.Update(false, true, false, .1f) == Order::Nothing);
+        CHECK(f.Update(false, true, false, 2.9f) == Order::Nothing);
+        CHECK(f.Update(false, true, false, .2f) == (i + 1 < CoverFight::mostMisses ? Order::GoBack : Order::GiveUp));
+    }
+    CHECK(f.Now() == Step::None);
+    f.Take();
+    CHECK(f.Update(false, false, false, .1f) == Order::GiveUp && f.Now() == Step::None); // did not get there
+}
+
 int main() {
+    coverGeometry();
+    coverFriends();
+    coverChoice();
+    coverFight();
     sight();
     curves();
     states();

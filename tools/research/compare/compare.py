@@ -21,8 +21,8 @@ def build(name,arch,first=None): # `first`: a folder whose files are used instea
         r=subprocess.run([shutil.which(a[0],path=path),*map(str,a[1:])],env=e,cwd=d,capture_output=True,text=True,errors='replace')
         if r.returncode: raise SystemExit('The build of our side failed:\n'+'\n'.join(l for l in (r.stdout+r.stderr).splitlines() if 'error' in l)[:3000])
     with ThreadPoolExecutor(8) as p:
-        list(p.map(lambda k:run('cl','/nologo','/c','/std:c++20','/O2','/EHsc','/MT','/DNOMINMAX','/DPART=%d'%k,*('/I%s'%i for i in inc),'/Fopart%d.obj'%k,HERE/'ours.cpp'),range(13)))
-    run('link','/nologo','/OUT:ours.exe','/FORCE:UNRESOLVED','/INCREMENTAL:NO',*('part%d.obj'%k for k in range(13)))
+        list(p.map(lambda k:run('cl','/nologo','/c','/std:c++20','/O2','/EHsc','/MT','/DNOMINMAX','/DPART=%d'%k,*('/I%s'%i for i in inc),'/Fopart%d.obj'%k,HERE/'ours.cpp'),range(14)))
+    run('link','/nologo','/OUT:ours.exe','/FORCE:UNRESOLVED','/INCREMENTAL:NO',*('part%d.obj'%k for k in range(14)))
     return d/'ours.exe'
 class Ours:
     def __init__(s,exe): s.p=subprocess.Popen([str(exe)],stdin=subprocess.PIPE,stdout=subprocess.PIPE)

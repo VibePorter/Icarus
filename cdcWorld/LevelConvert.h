@@ -7,6 +7,7 @@
 #include "StreamUnit.h"
 #include "stream.h"
 #include "WaypointConvert.h"
+#include "game/dtp/coverpoint.h"
 #include "game/dtp/markup.h"
 #include "cdc/dtp/objectproperties/imfref.h"
 #include "cdc/dtp/postprocessing.h"

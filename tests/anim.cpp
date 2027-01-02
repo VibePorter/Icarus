@@ -629,6 +629,9 @@ static void checks() {
             CHECK(MovementWalking(*m, 0, 1).animation == 22 && MovementWalking(*m, 0, 0).list == 1);
             CHECK(MovementWalking(*m, 3, 0).animation == -1 && MovementStanding(*m, 0).animation == 32); // the other set has none
         });
+        Part runs = p; // only the other set is for running, and has no loops
+        runs.put(SETS + 0x40, 0), runs.put(SETS + 0x44, 1), runs.local(SETS + 0x48, VALUES);
+        check(runs, [](const dtp::NpcMovement* m) { CHECK(m && MovementWalking(*m, 7, 0).animation == 21 && MovementWalking(*m, 7, 0, true).animation == -1); });
         Part directions = p;
         unlink(directions, set + 0x70);
         directions.put(set + 0x68, 1), directions.local(set + 0x70, at + 32);

@@ -208,7 +208,7 @@ What is asked, and what answers it here:
 
 | Question | Answer | Why |
 |---|---|---|
-| Movement mode, criterion +0x40 (0x77E420) | 0 | The pointer is null until the movement system first runs |
+| Movement mode, criterion +0x40 (0x77E420) | 0, and 3 for running to cover | The pointer is null until the movement system first runs |
 | Weapon in use, criterion +0x4C (0x73F310) | 0 | NPCs hold nothing here |
 | AI state, criterion +0x58 and condition 0xB (0x7857B0, 0x83EF90) | 0 | There is no AI. Retail starts some in state 2 or 9 (0x637FD0), which is not read |
 | Animation variables 0x68 and 0x19, conditions 3 and 4 (0x46549E, 0x4654E1) | unset, so 0 | Nothing walks or acts here (0x45D770) |

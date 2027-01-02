@@ -16,7 +16,7 @@ using dtp::UnitData;
 using PostProcessing = UnitData::PostProcessing;
 using Block = SectionBlock;
 
-constexpr uint32_t levelBytes = 0x54, terrainBytes = 0x24, portalBytes = 0x100, admdBytes = 0xB0, introBytes = 0x70,
+constexpr uint32_t levelBytes = 0x54, terrainBytes = 0x24, portalBytes = 0x100, admdBytes = 0x110, introBytes = 0x70,
 	meshBytes = 0x44, instanceStride = 0x80, instanceBytes = 0x7A, imfRefBytes = 0x90, overrideBytes = 8, unitDataBytes = 0x154, postprocessingBytes = 0x15C, markupBytes = 0x54;
 constexpr uint32_t playerObject = 0x12, playerIntroType = 0x40B; // see STREAM_LevelLoadAndInit
 
@@ -300,6 +300,13 @@ struct Converter {
 		out.waypointSets = native.waypoints.sets.data();
 		out.numIMFRefs = block.raw(0xA4);
 		out.dwordAC = block.word(0xAC);
+		COPY_WORDS(ADMD, unknownB0, unknownB0, 0xB0, 0x108);
+		out.numCoverPoints = block.raw(0x108);
+		if (!plain(block, 0x10C, out.numCoverPoints, sizeof(dtp::CoverPoint), 0, out.coverPoints)) { // people stay out of cover without them
+			fprintf(stderr, "Level: malformed cover points\n");
+			out.numCoverPoints = 0;
+			out.coverPoints = nullptr;
+		}
 
 		if (!forEach(record, block, 0x18, out.numObjects, introBytes, [&](const Block& item, uint32_t) {
 			return intro(item, native.intros.emplace_back());

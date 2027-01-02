@@ -81,7 +81,7 @@ public:
 	bool ShowsMovement() const;
 	void SetPlace(AnimGraphHost::Place place); // of people, for their occupation
 	void SetOccupation(std::shared_ptr<const Occupation> occupation); // of people, null for none
-	float ChooseWalk(); // an animation for it. Its speed in units per second, 0 without one
+	float ChooseWalk(bool runs = false); // an animation for it. Its speed in units per second, 0 without one
 	void Walk(bool walks);
 	// Falls over from the pose it has and stays there, nothing moves it afterwards
 	void Fall(float x, float y);

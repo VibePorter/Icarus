@@ -256,12 +256,12 @@ bool AnimComponentV2::ShowsMovement() const {
 	return game && game->run.movementStep == game->run.step;
 }
 
-float AnimComponentV2::ChooseWalk() {
+float AnimComponentV2::ChooseWalk(bool runs) {
 	const Object *object = instance->object;
 	const dtp::NpcMovement *movement = game && object && object->dtpData ? AnimGraph_Movement(*object->dtpData) : nullptr;
 	if (!movement)
 		return 0.f;
-	const AnimGraphChoice choice = MovementWalking(*movement, actorAiState, AnimGraphRun::Random());
+	const AnimGraphChoice choice = MovementWalking(*movement, actorAiState, AnimGraphRun::Random(), runs);
 	const dtp::AnimEntry *entry = game->run.Entry({choice.animation, choice.list});
 	const int32_t i = entry && entry->animID ? ANITRACKER_FindAnimation(entry->animID) : -1;
 	const float speed = i != -1 && aniTracker[i].animationData ? AnimFragment_Speed(*aniTracker[i].animationData, model) : 0.f;
