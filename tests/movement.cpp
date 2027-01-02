@@ -1,8 +1,13 @@
 #include "cdcAnim/BodyFall.h"
 #include "cdcAnim/Ragdoll.h"
+#include "cdcAnim/RagdollImpulse.h"
+#include "cdcAnim/RagdollContacts.h"
+#include "cdcAnim/RagdollStep.h"
+#include "cdcAnim/RagdollInitialize.h"
 #include "cdcCollide/NavMesh.h"
 #include "game/Actor/OccupationPlace.h"
 #include "game/Actor/PathFollower.h"
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -258,6 +263,51 @@ static void falling() {
 }
 
 static void ragdoll() {
+    // The retail island solver (0x512D00) accumulates and clamps impulses.
+    const auto identityRotation = RagdollQuaternionFromRows({1,0,0,0,1,0,0,0,1});
+    CHECK(near(identityRotation[0],0) && near(identityRotation[3],1));
+    const auto halfTurn = RagdollQuaternionFromRows({1,0,0,0,-1,0,0,0,-1});
+    CHECK(near(std::fabs(halfTurn[0]),1) && near(halfTurn[3],0));
+    std::array<float,4> orientation {0,0,0,1};
+    IntegrateRagdollOrientation(orientation,{0,0,2},1.f);
+    CHECK(near(orientation[2],std::sqrt(0.5f)) && near(orientation[3],std::sqrt(0.5f)));
+    const auto rotated = RotateRagdollVector(orientation,{1,0,0});
+    CHECK(near(rotated[0],0) && near(rotated[1],1));
+    RagdollImpulseBody integrated;
+    integrated.motion[0] = 4.f;
+    integrated.motion[6] = 2.f;
+    IntegrateRagdollBody(integrated,1.f);
+    CHECK(near(integrated.position[0],4) && near(integrated.orientation[2],std::sqrt(0.5f)));
+    DampRagdollBody(integrated,0.5f,1.f,4.f);
+    CHECK(near(integrated.motion[0],2) && near(integrated.motion[6],0));
+    RagdollImpulseRow anchors[3] {};
+    BuildRagdollAnchorRows(anchors,0,1,{0.f,2.f,3.f},{0.f,-4.f,5.f});
+    CHECK(near(anchors[0].jacobianFirst[0],-1) && near(anchors[0].jacobianSecond[0],1));
+    CHECK(near(anchors[0].jacobianFirst[5],-3) && near(anchors[0].jacobianFirst[6],2));
+    CHECK(near(anchors[0].jacobianSecond[5],5) && near(anchors[0].jacobianSecond[6],4));
+    RagdollImpulseRow contact;
+    BuildRagdollContactRow(contact,1,{1.f,0.f,0.f},{0.f,0.f,1.f});
+    CHECK(contact.first == -1 && contact.second == 1 && near(contact.jacobianSecond[2],1));
+    CHECK(near(contact.jacobianSecond[5],-1));
+    RagdollImpulseRow angular;
+    BuildRagdollAngularRow(angular,0,1,{0.f,1.f,0.f});
+    CHECK(near(angular.jacobianFirst[5],-1) && near(angular.jacobianSecond[5],1));
+    RagdollImpulseBody impulseBodies[2] {};
+    RagdollImpulseRow impulseRow;
+    impulseRow.first = 0;
+    impulseRow.second = 1;
+    impulseRow.jacobianFirst[0] = -1.f;
+    impulseRow.jacobianSecond[0] = 1.f;
+    impulseRow.bias = 8.f;
+    impulseRow.lower = 0.f;
+    impulseRow.upper = 3.f;
+    RagdollImpulseMass impulseMasses[2] {};
+    impulseMasses[0].inverseMass = impulseMasses[1].inverseMass = 1.f;
+    PrepareRagdollImpulseRow(impulseRow, impulseMasses, 1.f, 0.f);
+    CHECK(near(impulseRow.inverseEffectiveMass,0.5f));
+    SolveRagdollImpulseRows(impulseBodies, std::span<RagdollImpulseRow>(&impulseRow,1), 4);
+    CHECK(near(impulseRow.impulse,3) && near(impulseBodies[0].motion[0],-3) &&
+          near(impulseBodies[1].motion[0],3));
     constexpr uint32_t parents[] {~0u, 0, 1, 1, 0};
     const Vector feet {0, 0, 300, 0};
     const Matrix pose[] {at(0,0,310), at(0,0,510), at(0,0,710), at(140,0,500), at(-100,0,400)};
@@ -285,6 +335,42 @@ static void ragdoll() {
             CHECK(near(v[0]*v[0]+v[1]*v[1]+v[2]*v[2],1,.01f));
         }
     }
+    RagdollVariant authored;
+    authored.bodies = {{0,0,0,-1},{1,1,1,0},{3,3,3,1}};
+    Ragdoll mapped(1,0,&authored);
+    std::memcpy(bones,pose,sizeof bones);
+    mapped.Apply(bones,parents,5,feet);
+    for (int frame=0; frame<45; ++frame) {
+        mapped.Update(1.f/30.f);
+        std::memcpy(bones,pose,sizeof bones);
+        mapped.Apply(bones,nullptr,5,feet);
+    }
+    CHECK(bones[1].m[3][2] < 510 && bones[2].m[3][2] != 710);
+    CHECK(near(std::hypot(std::hypot(bones[2].m[3][0]-bones[1].m[3][0],bones[2].m[3][1]-bones[1].m[3][1]),
+                          bones[2].m[3][2]-bones[1].m[3][2]),200,1)); // an unsimulated head follows its authored parent body
+    // Endpoint offsets belong to the shared character pose, even when the
+    // endpoint bone has its own rotation (retail 0x510300/0x5112A0).
+    RagdollVariant offsetRig;
+    offsetRig.bodies = {{0,0,0,-1},{1,1,1,0}};
+    offsetRig.bodies[1].startOffset = {80,0,0,0};
+    offsetRig.bodies[1].endOffset = {80,0,0,0};
+    Matrix turned[5];
+    std::memcpy(turned,pose,sizeof turned);
+    turned[1].m[0][0]=0; turned[1].m[0][1]=1;
+    turned[1].m[1][0]=-1; turned[1].m[1][1]=0;
+    Ragdoll offsetBody(0,0,&offsetRig);
+    offsetBody.Apply(turned,parents,5,feet);
+    std::FILE *trace = std::tmpfile();
+    CHECK(trace != nullptr);
+    offsetBody.WriteTrace(trace,1,turned,5);
+    std::rewind(trace);
+    char row[512];
+    CHECK(std::fgets(row,sizeof row,trace) != nullptr);
+    CHECK(std::fgets(row,sizeof row,trace) != nullptr);
+    float centerX=0,centerY=0;
+    CHECK(std::sscanf(row,"%*u,%*u,%*u,%*llu,%*f,%*u,%*u,%f,%f",&centerX,&centerY)==2);
+    CHECK(near(centerX,80) && near(centerY,0));
+    std::fclose(trace);
     // A body already lying down keeps its pose. Invalid hierarchy and nonfinite time do not move it.
     Ragdoll low(0,0);
     Matrix flat[] {at(0,0,310),at(100,0,320)};
@@ -315,7 +401,249 @@ static void places() {
     check({0, 0, 0, 0}, .5f, {0, 0, 0, {-100, -190, 0}, {0, 0, 0}}, -100 * std::cos(.5f) + 190 * std::sin(.5f), -100 * std::sin(.5f) - 190 * std::cos(.5f), 0, -std::sin(.5f), std::cos(.5f));
 }
 
+static void animatedHistory() {
+    RagdollPoseHistory history;
+    Matrix m {};
+    m.m[0][0]=m.m[1][1]=m.m[2][2]=m.m[3][3]=1.f;
+    CHECK(history.Record(std::span<const Matrix>(&m,1)) && !history.HasPrevious());
+    history.Advance(.02f);
+    m.m[3][0]=10.f;
+    CHECK(history.Record(std::span<const Matrix>(&m,1)) && history.HasPrevious());
+    CHECK(history.Previous()[0].m[3][0] == 0.f && history.IntervalSeconds() == .02f);
+    m.m[3][0]=11.f;
+    CHECK(history.Record(std::span<const Matrix>(&m,1)) && history.HasPrevious());
+    CHECK(history.Previous()[0].m[3][0] == 0.f && history.Current()[0].m[3][0] == 11.f);
+    Ragdoll fall(1.f,0.f);
+    fall.SetAnimatedHistory(history);
+    history.Clear();
+    CHECK(fall.InitialAnimatedHistory().HasPrevious());
+    CHECK(fall.InitialAnimatedHistory().Current()[0].m[3][0] == 11.f);
+}
+
+static void shapeFrames() {
+    std::array<float,4> q {};
+    CHECK(RagdollShapeOrientation(false,{0,0,1},q));
+    CHECK(near(RotateRagdollVector(q,{0,0,1})[2],1.f));
+    CHECK(RagdollShapeOrientation(false,{1,0,0},q));
+    CHECK(near(RotateRagdollVector(q,{0,0,1})[0],1.f));
+    CHECK(RagdollShapeOrientation(false,{0,0,-1},q));
+    CHECK(near(RotateRagdollVector(q,{0,0,1})[2],-1.f));
+    CHECK(RagdollShapeOrientation(true,{1,0,0},q));
+    CHECK(near(q[3],1.f));
+    CHECK(RagdollShapeOrientation(true,{0,0,1},q));
+    CHECK(near(RotateRagdollVector(q,{1,0,0})[2],1.f));
+    const auto previous=q;
+    CHECK(!RagdollShapeOrientation(true,{0,1,0},q) && q == previous);
+}
+
+static void bindTranslationSums() {
+    const std::array<std::array<float,3>,3> translations {{{10,0,0},{0,20,0},{0,0,30}}};
+    std::array<int32_t,3> parents {-1,0,1};
+    std::array<std::array<float,3>,3> summed {};
+    CHECK(AccumulateRagdollBindTranslations(translations,parents,summed));
+    CHECK((summed[2] == std::array<float,3>{10,20,30}));
+    const auto previous = summed;
+    parents[0] = 2;
+    CHECK(!AccumulateRagdollBindTranslations(translations,parents,summed));
+    CHECK(summed == previous);
+    parents = {-1,0,4};
+    CHECK(!AccumulateRagdollBindTranslations(translations,parents,summed));
+    CHECK(summed == previous);
+}
+
+static void initialBodyPlacement() {
+    RagdollBodyPlacement placed;
+    CHECK(PlaceRagdollBody({12,0,0},{16,0,0},{2,0,0},{100,200,300},{0,0,0,1},placed));
+    CHECK(near(placed.centerOffset[0],4.f) && near(placed.body.position[0],104.f));
+    const float h = std::sqrt(.5f);
+    CHECK(PlaceRagdollBody({12,0,0},{16,0,0},{2,0,0},{100,200,300},{0,0,h,h},placed));
+    CHECK(near(placed.body.position[0],100.f) && near(placed.body.position[1],204.f));
+    const auto previous = placed;
+    CHECK(!PlaceRagdollBody({12,0,0},{16,0,0},{2,0,0},{100,200,300},{0,0,0,0},placed));
+    CHECK(placed.body.position == previous.body.position);
+    CHECK(PlaceRagdollBody({12,0,0},{12,0,0},{2,0,0},{100,200,300},{0,0,0,1},placed));
+    CHECK(near(placed.body.position[0],102.f));
+}
+
+static void animatedAngularVelocity() {
+    const auto endpoint = RagdollInitialEndpointAngularVelocity(
+        {0,-1,0},{0,1,0},{-1,0,0},{1,0,0},1.f/30.f);
+    CHECK(near(endpoint[0],0.f) && near(endpoint[1],0.f) && near(endpoint[2],2.f));
+    const auto faster = RagdollInitialEndpointAngularVelocity(
+        {0,-1,0},{0,1,0},{-1,0,0},{1,0,0},1.f/60.f);
+    CHECK(near(faster[2],4.f));
+    const auto reversed = RagdollInitialEndpointAngularVelocity(
+        {-1,0,0},{1,0,0},{0,-1,0},{0,1,0},1.f/30.f);
+    CHECK(near(reversed[2],-2.f));
+    CHECK(RagdollInitialEndpointAngularVelocity({},{},{},{},1.f) == (std::array<float,3>{}));
+    const float h = std::sqrt(.5f);
+    const auto bone = RagdollInitialBoneAngularVelocity({0,0,h,h},{0,0,0,1});
+    CHECK(near(bone[2],1.57079632679f,.00001f));
+    const auto sameRotation = RagdollInitialBoneAngularVelocity({0,0,-h,-h},{0,0,0,1});
+    CHECK(near(sameRotation[2],bone[2],.00001f));
+    const auto undo = RagdollInitialBoneAngularVelocity({0,0,0,1},{0,0,h,h});
+    CHECK(near(undo[2],-bone[2],.00001f));
+    CHECK(RagdollInitialBoneAngularVelocity({0,0,h,h},{0,0,0,1},false) == (std::array<float,3>{}));
+}
+
+static void animatedInitialVelocity() {
+    auto velocity = RagdollInitialLinearVelocity({3,6,9},{9,12,15},{0,0,0},{0,0,0},1.f/30.f);
+    CHECK(near(velocity[0],6.f) && near(velocity[1],9.f) && near(velocity[2],12.f));
+    velocity = RagdollInitialLinearVelocity({3,6,9},{9,12,15},{0,0,0},{0,0,0},1.f/60.f);
+    CHECK(near(velocity[0],12.f));
+    velocity = RagdollInitialLinearVelocity({3,6,9},{9,12,15},{0,0,0},{0,0,0},0.f);
+    CHECK(velocity == (std::array<float,3>{}));
+    velocity = RagdollInitialLinearVelocity({3,6,9},{9,12,15},{0,0,0},{0,0,0},1.f,false);
+    CHECK(velocity == (std::array<float,3>{}));
+}
+
+static void retailStepPolicy() {
+    RagdollStepState secondsState;
+    auto secondsBatch = PrepareRagdollStepsFromSeconds(secondsState,1.f/60.f);
+    CHECK(secondsBatch.count == 1 && near(secondsBatch.duration[0],.5f));
+    secondsBatch = PrepareRagdollStepsFromSeconds(secondsState,.1f);
+    CHECK(secondsBatch.count == 2 && secondsBatch.duration[0] == 1.f && secondsBatch.duration[1] == 1.f);
+    RagdollStepState state;
+    auto batch = PrepareRagdollSteps(state,.5f);
+    CHECK(batch.count == 1 && batch.duration[0] == .5f && !batch.preserveForces[0]);
+    batch = PrepareRagdollSteps(state,3.f);
+    CHECK(state.halfSteps && batch.count == 2);
+    CHECK(batch.duration[0] == 1.f && batch.duration[1] == 1.f);
+    CHECK(batch.preserveForces[0] && !batch.preserveForces[1]);
+    for (int i=0; i<89; ++i) batch = PrepareRagdollSteps(state,1.f);
+    CHECK(state.halfSteps && state.quietTime == 89.f && batch.count == 2);
+    batch = PrepareRagdollSteps(state,1.f);
+    CHECK(!state.halfSteps && state.quietTime == 90.f && batch.count == 1);
+    batch = PrepareRagdollSteps(state,1.1538461446762085f);
+    CHECK(batch.count == 1);
+    batch = PrepareRagdollSteps(state,-1.f);
+    CHECK(batch.count == 0 && state.quietTime == 90.f && !state.halfSteps);
+}
+
+static void terrainReduction() {
+    std::array<CollideContactPoint,6> points {};
+    const std::array<Vector,6> positions {{{-2,0,0,0},{2,0,0,0},{0,-3,0,0},
+                                          {0,3,0,0},{0,0,-1,0},{0,0,0,0}}};
+    for (size_t i=0; i<points.size(); ++i) points[i] = {positions[i],{0,0,1,0},i==4 ? -2.f : -1.f,0};
+    std::array<RagdollTerrainManifold,6> manifolds {};
+    CHECK(ReduceRagdollTerrainContacts(points,manifolds) == 1);
+    CHECK(manifolds[0].count == 5 && manifolds[0].pointWeight == .2f);
+    CHECK(manifolds[0].points[4].separation == -2.f);
+    points[5].normal = {1,0,0,0};
+    CHECK(ReduceRagdollTerrainContacts(points,manifolds) == 2);
+    CHECK(manifolds[0].count == 5 && manifolds[1].count == 1);
+    points[5].normal = {};
+    CHECK(ReduceRagdollTerrainContacts(points,manifolds) == 0);
+}
+
+static void ragdollTerrainRows() {
+    std::array<RagdollTerrainPoint,2> points {{{{-2,0,0},-3.f,-4.f},{{2,0,0},1.f,0.f}}};
+    RagdollTerrainMaterial material;
+    material.restitution = .5f;
+    material.restitutionThreshold = 2.f;
+    material.contactAllowance = 1.f;
+    material.tangentialForceBudget = 10.f;
+    std::array<RagdollPreparedTerrainRow,5> rows {};
+    CHECK(BuildRagdollTerrainRows(0,{0,0,1},{0,0,1},points,material,rows) == 5);
+    CHECK(rows[0].error == -2.f && rows[0].targetSpeed == 2.f);
+    CHECK(rows[1].error == 0.f && rows[1].targetSpeed == 0.f);
+    CHECK(rows[0].row.lower == 0.f && rows[0].row.upper > 1.e30f);
+    CHECK(rows[2].row.lower == -10.f && rows[3].row.upper == 10.f);
+    CHECK(rows[4].row.lower == -10.f && rows[4].row.upper == 10.f);
+    CHECK(rows[4].row.jacobianSecond[6] == 1.f);
+    material.disableTangents = true;
+    CHECK(BuildRagdollTerrainRows(0,{0,0,1},{0,0,1},points,material,rows) == 3);
+    material.tangentialForceBudget = 0.f;
+    CHECK(BuildRagdollTerrainRows(0,{0,0,1},{0,0,1},points,material,rows) == 2);
+    CHECK(BuildRagdollTerrainRows(0,{0,0,1},{0,0,1},{},material,rows) == 0);
+    rows[0].error = 123.f;
+    CHECK(BuildRagdollTerrainRows(0,{0,0,1},{0,0,1},points,material,
+          std::span<RagdollPreparedTerrainRow>(rows.data(),1)) == 0);
+    CHECK(rows[0].error == 123.f);
+}
+
+static void ragdollAccelerationBias() {
+    std::array<RagdollImpulseBody,1> velocity {}, solved {};
+    std::array<std::array<float,8>,1> acceleration {};
+    velocity[0].motion[0] = 4.f;
+    acceleration[0][0] = 2.f;
+    RagdollImpulseRow row;
+    BuildRagdollContactRow(row,0,{0,0,0},{1,0,0});
+    CHECK(PrepareRagdollRowBias(row,velocity,acceleration,.5f,-1.f,0.f,.25f));
+    CHECK(row.bias == -9.5f);
+    const float prior = row.bias;
+    CHECK(!PrepareRagdollRowBias(row,velocity,acceleration,0.f,0.f,0.f,0.f));
+    CHECK(row.bias == prior);
+    solved[0].motion[0] = -3.f;
+    ApplyRagdollSolvedAcceleration(velocity[0],acceleration[0],solved[0],.5f);
+    CHECK(velocity[0].motion[0] == 3.5f);
+}
+
+static void ragdollAngularLimits() {
+    RagdollAxisSettings axis;
+    RagdollAxisTerms terms;
+    CHECK(!RagdollAngularTerms(axis,terms));
+    axis.limited = true;
+    axis.minimum = -1.f; axis.maximum = 1.f;
+    CHECK(RagdollLimitStop(-1.f,-1.f,1.f) == RagdollAxisStop::Lower);
+    CHECK(RagdollLimitStop(1.f,-1.f,1.f) == RagdollAxisStop::Upper);
+    CHECK(RagdollLimitStop(0.f,-1.f,1.f) == RagdollAxisStop::Interior);
+    axis.position = -2.f; axis.stop = RagdollAxisStop::Lower;
+    CHECK(RagdollAngularTerms(axis,terms));
+    CHECK(terms.error == -1.f && terms.lower == 0.f && terms.upper > 1.e30f);
+    axis.position = 2.f; axis.stop = RagdollAxisStop::Upper;
+    CHECK(RagdollAngularTerms(axis,terms));
+    CHECK(terms.error == 1.f && terms.lower < -1.e30f && terms.upper == 0.f);
+    axis.motor = true; axis.maximumForce = 10.f;
+    axis.targetSpeed = -2.f;
+    CHECK(RagdollAngularTerms(axis,terms));
+    CHECK(terms.firstTorque == 10.f && terms.upper == 0.f);
+    axis.position = -2.f; axis.targetSpeed = 2.f;
+    CHECK(RagdollAngularTerms(axis,terms));
+    CHECK(terms.firstTorque == -10.f && terms.lower == 0.f);
+    axis.position = 0.f;
+    CHECK(RagdollAngularTerms(axis,terms));
+    CHECK(terms.error == 0.f && terms.targetSpeed == 2.f &&
+          terms.lower == -10.f && terms.upper == 10.f);
+    axis.predictive = true; axis.predictionTime = .75f;
+    CHECK(RagdollAngularTerms(axis,terms));
+    CHECK(terms.error == -1.f && terms.targetSpeed == 0.f);
+}
+
+static void ragdollInertia() {
+    std::array<float,9> shape {};
+    CHECK(cdc::RagdollShapeInertia(true,12.f,2.f,2.f,3.f,shape));
+    CHECK(shape[0] == 52.f && shape[4] == 40.f && shape[8] == 20.f);
+    const auto box = shape;
+    CHECK(!cdc::RagdollShapeInertia(false,0.f,1.f,1.f,0.f,shape));
+    CHECK(shape == box);
+    CHECK(cdc::RagdollShapeInertia(false,10.f,0.f,2.f,0.f,shape));
+    CHECK(std::fabs(shape[0]-16.f) < .0001f);
+    CHECK(std::fabs(shape[8]-16.f) < .0001f);
+    const auto rotated = cdc::RotateRagdollInertia(box,{0.f,0.f,0.f,1.f});
+    CHECK(rotated == box);
+    std::array<float, 9> inverse {};
+    CHECK(cdc::InvertRagdollInertia({2,0,0,0,4,0,0,0,8}, inverse));
+    CHECK(inverse[0] == .5f && inverse[4] == .25f && inverse[8] == .125f);
+    const auto previous = inverse;
+    CHECK(!cdc::InvertRagdollInertia({}, inverse));
+    CHECK(inverse == previous);
+    CHECK(!cdc::InvertRagdollInertia({-1,0,0,0,1,0,0,0,1}, inverse));
+}
+
 int main() {
+    animatedHistory();
+    shapeFrames();
+    bindTranslationSums();
+    initialBodyPlacement();
+    animatedAngularVelocity();
+    animatedInitialVelocity();
+    retailStepPolicy();
+    terrainReduction();
+    ragdollTerrainRows();
+    ragdollAccelerationBias();
+    ragdollAngularLimits();
+    ragdollInertia();
     places();
     reading();
     paths();

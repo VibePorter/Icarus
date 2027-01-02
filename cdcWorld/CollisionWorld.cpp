@@ -245,6 +245,31 @@ void gather(VectorArg min, VectorArg max, bool trackOwners = false) {
 
 }
 
+void COLLISION_BodyGeometry(VectorArg min, VectorArg max,
+    const CollisionQuery& query, CollisionBodyGeometry& out) {
+    out.triangles.clear();
+    out.shapes.clear();
+    if (query.purpose != CollisionQuery::MOVEMENT) return;
+    for (size_t axis=0; axis<3; ++axis)
+        if (!std::isfinite(min.vec128[axis]) || !std::isfinite(max.vec128[axis]) ||
+            min.vec128[axis] > max.vec128[axis]) return;
+    // gather() retains the movement-query filters and ownership of placed faces.
+    gather(min,max,true);
+    auto ignored = [&](uint32_t instance) {
+        return instance != 0 && query.ignored &&
+            std::find(query.ignored,query.ignored+query.numIgnored,instance) !=
+                query.ignored+query.numIgnored;
+    };
+    out.triangles.reserve(triangles.size());
+    out.shapes.reserve(capsules.size());
+    for (size_t i=0; i<triangles.size(); ++i)
+        if (!ignored(triangleSources[i].instance))
+            out.triangles.push_back({triangles[i],triangleSources[i].instance,triangleSources[i].segment});
+    for (size_t i=0; i<capsules.size(); ++i)
+        if (!ignored(capsuleSources[i].instance))
+            out.shapes.push_back({capsules[i],capsuleSources[i].instance,capsuleSources[i].segment});
+}
+
 void COLLISION_InstancesMoved() { upToDate = false; }
 
 bool COLLISION_Line(VectorArg from, VectorArg to, const CollisionQuery& query, CollisionHit& hit) {

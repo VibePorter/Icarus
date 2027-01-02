@@ -1,0 +1,1 @@
+.printf "RAG_BEGIN %p %d\n", @ebx, poi(@ebx+0x28); .for (r $t0=0; @$t0<poi(@ebx+0x28); r $t0=@$t0+1) { dd (poi(@ebx+0x30)+(@$t0*0x30)) L0xc }; .printf "RAG_END\n"; g

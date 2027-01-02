@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include "cdcAnim/FaceFx.h"
+#include "cdcAnim/RagdollRig.h"
 #include "game/Actor/Barks.h"
 #include "game/Actor/BodyParts.h"
 #include "game/Actor/HealthSystem.h"
@@ -20,6 +21,7 @@ struct CharacterData {
 	BodyParts body; // of a person
 	SightData sight; // of a person
 	StepNoise steps; // of the player
+	RagdollRig ragdoll; // authored rigid bodies of a person
 };
 
 // From the base data of an object, which has a face at +0xB8. True without one, false if it is malformed
@@ -36,5 +38,8 @@ bool readBodyParts(const SectionRecord& record, uintptr_t base, uintptr_t tuneDa
 bool readSight(const SectionRecord& record, uintptr_t tuneData, SightData& out);
 // From the tune data. True and silent if that is not of the player
 bool readSteps(const SectionRecord& record, uintptr_t tuneData, StepNoise& out);
+// The resource that contains the tune data begins with the rig table (+0x5C count, +0x60 pointer).
+// True and empty if it is not present; false for malformed rig data.
+bool readRagdollRig(const SectionRecord& record, uintptr_t tuneData, RagdollRig& out);
 
 }

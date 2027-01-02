@@ -34,7 +34,7 @@ void tell(Instance *instance, HealthSystem::Result result) {
 	else // TODO: scripts and graphs hear of it, and others see it
 		fprintf(stderr, "Health: person %x %s\n", instance->introUniqueID, died ? "died" : "was knocked out");
 	if (!playerOf(instance))
-		MOVEMENT_Fall(instance);
+		MOVEMENT_Fall(instance, !died);
 }
 
 }

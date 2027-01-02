@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include "RagdollPoseHistory.h"
 #include "cdc/dtp/lookat.h"
 #include "cdcAnim/AnimGraphRun.h"
 #include "cdcAnim/AnimPose.h"
@@ -41,6 +42,7 @@ class AnimComponentV2 {
 	float fixedSpeed = 1.f;
 	std::unique_ptr<FacePlayer> face; // null until it speaks
 	std::unique_ptr<Ragdoll> fall; // null while it stands
+	RagdollPoseHistory animatedHistory; // owned poses, captured before ragdoll output
 	void Select();
 public:
 	IAnimGraphNode *graphOutput = nullptr; // 0, null as long as there is no animation
@@ -78,7 +80,7 @@ public:
 	float ChooseWalk(); // an animation for it. Its speed in units per second, 0 without one
 	void Walk(bool walks);
 	// Starts a simulated fall from the current pose and stops the animation graph.
-	void Fall(float x, float y);
+	void Fall(float x, float y, bool knockedOut = false);
 	bool HasFallen() const { return fall != nullptr; }
 	void PlayWithoutGraph(uint16_t animation); // for the inspector, repeats it from now on
 	void BuildSegTransformForRoot(Matrix&, Matrix&);

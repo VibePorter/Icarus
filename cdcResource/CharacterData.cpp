@@ -152,6 +152,90 @@ bool readSteps(const SectionRecord& record, uintptr_t tuneData, StepNoise& out) 
 	return true;
 }
 
+bool readRagdollRig(const SectionRecord& record, uintptr_t tuneData, RagdollRig& out) { // 0x4722A0, 0x511910, 0x5112A0
+	out = {};
+	SharedBlock head;
+	if (!head.open(record, tuneData, 1, 8) || head.raw(0) >> 16 != 0x53 || (head.raw(4) & 0xFFFF) != 0xB00B)
+		return true;
+	const auto location = record.locate(tuneData);
+	if (!location) return true; // an external x86 resource cannot be checked here
+	const auto *entry = location->record->get(location->section);
+	const uintptr_t resource = reinterpret_cast<uintptr_t>(entry ? entry->base() : nullptr);
+	if (!resource || entry->size < 0x64) return true;
+	SharedBlock root, variants, bodies, tune;
+	if (!root.open(*location->record, resource, 1, 0x64)) return false;
+	const uint32_t count = root.raw(0x5C);
+	if (!count) return true;
+	uintptr_t table;
+	if (count > 16 || !root.follow(0x60, table) || !table || !variants.open(*location->record, table, count, 0x5C))
+		return false;
+	RagdollRig read;
+	if (!tune.open(*location->record, tuneData, 1, 0x3C8)) return false;
+	for (uint32_t i = 0; i < read.choices.size(); ++i)
+		read.choices[i] = tune.raw(0x3A4 + i * 4);
+	read.variants.reserve(count);
+	for (uint32_t variant = 0; variant < count; ++variant) {
+		const uint32_t at = variant * 0x5C;
+		const uint32_t numBodies = variants.raw(at + 0x38);
+		uintptr_t data;
+		if (numBodies > 24 || !variants.follow(at + 0x34, data) ||
+			(numBodies && (!data || !bodies.open(*location->record, data, numBodies, 0x84))))
+			return false;
+		RagdollVariant selected;
+		std::memcpy(&selected.massScale, variants.start + at + 4, 4);
+		std::memcpy(&selected.radiusScale, variants.start + at + 0xC, 4);
+		std::memcpy(&selected.inertiaScale, variants.start + at + 0x2C, 4);
+		std::memcpy(&selected.angularDamping, variants.start + at + 0x20, 4);
+		std::memcpy(&selected.linearDamping, variants.start + at + 0x24, 4);
+		if (!std::isfinite(selected.massScale) || !std::isfinite(selected.radiusScale) ||
+		    !std::isfinite(selected.inertiaScale) || !std::isfinite(selected.angularDamping) ||
+		    !std::isfinite(selected.linearDamping)) return false;
+		selected.bodies.reserve(numBodies);
+		for (uint32_t i = 0; i < numBodies; ++i) {
+			const uint32_t boneAt = i * 0x84;
+			const auto shortAt = [&](uint32_t offset) { int16_t v; std::memcpy(&v, bodies.start + boneAt + offset, 2); return v; };
+			const int16_t bone = shortAt(4), start = shortAt(6), end = shortAt(0x14);
+			const int32_t parent = static_cast<int32_t>(bodies.raw(boneAt + 0x24));
+			RagdollBody body;
+			if (bone < 0 || bone >= 512 || start >= 512 || end >= 512 || parent < -1 || parent >= int32_t(i))
+				return false;
+			body.bone = uint16_t(bone);
+			body.startBone = uint16_t(start >= 0 ? start : bone);
+			body.endBone = uint16_t(end >= 0 ? end : bone);
+			body.parent = parent;
+			std::memcpy(&body.startOffset, bodies.start + boneAt + 8, 12);
+			std::memcpy(&body.endOffset, bodies.start + boneAt + 0x18, 12);
+			std::memcpy(&body.mass, bodies.start + boneAt + 0x28, 4);
+			std::memcpy(&body.radius, bodies.start + boneAt + 0x2C, 4);
+			body.box = uint8_t(bodies.start[boneAt + 0x30]);
+			std::memcpy(&body.secondRadius, bodies.start + boneAt + 0x34, 4);
+			std::memcpy(&body.bodyParameter38, bodies.start + boneAt + 0x38, 4);
+			std::memcpy(&body.bodyParameter3C, bodies.start + boneAt + 0x3C, 4);
+			body.joint = bodies.raw(boneAt + 0x40);
+			std::memcpy(&body.jointOffset, bodies.start + boneAt + 0x44, 12);
+			std::memcpy(&body.jointAxisA, bodies.start + boneAt + 0x50, 12);
+			std::memcpy(&body.jointAxisB, bodies.start + boneAt + 0x5C, 12);
+			std::memcpy(body.angles.data(), bodies.start + boneAt + 0x68, 5 * 4);
+			std::memcpy(&body.jointAxisParameter, bodies.start + boneAt + 0x7C, 4);
+			body.flags80 = bodies.raw(boneAt + 0x80);
+			if (body.joint > 4) return false;
+			for (float value : {body.startOffset.x, body.startOffset.y, body.startOffset.z,
+			                    body.endOffset.x, body.endOffset.y, body.endOffset.z,
+			                    body.jointOffset.x, body.jointOffset.y, body.jointOffset.z,
+			                    body.jointAxisA.x, body.jointAxisA.y, body.jointAxisA.z,
+			                    body.jointAxisB.x, body.jointAxisB.y, body.jointAxisB.z,
+			                    body.mass, body.radius, body.secondRadius, body.bodyParameter38, body.bodyParameter3C,
+			                    body.jointAxisParameter,
+			                    body.angles[0], body.angles[1], body.angles[2], body.angles[3], body.angles[4]})
+				if (!std::isfinite(value)) return false;
+			selected.bodies.push_back(body);
+		}
+		read.variants.push_back(std::move(selected));
+	}
+	out = std::move(read);
+	return true;
+}
+
 namespace {
 
 struct BarkReader {

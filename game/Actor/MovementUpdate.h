@@ -14,7 +14,7 @@ void MOVEMENT_Stop(Instance *instance);
 bool MOVEMENT_IsFree(const Instance *instance); // could walk now: stands or walks, and is well
 bool MOVEMENT_IsBusy(const Instance *instance);
 
-void MOVEMENT_Fall(Instance *instance); // for good
+void MOVEMENT_Fall(Instance *instance, bool knockedOut = false); // for good
 
 // Once per frame, before the animations go on. The feet are those of the player, who is waited for
 void MOVEMENT_Update(bool hasPlayer, cdc::VectorArg feet, float seconds);

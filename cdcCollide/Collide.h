@@ -25,7 +25,21 @@ struct CollideShape {
 
 struct CollideTriangle {
 	Vector vertices[3];
+	// Owned metadata: no pointer into a streamed collision resource.
+	// 0x493410 selects capsule edge tests using bits 3..5 of the face flags.
+	uint8_t flags = 0x38; // synthetic triangles enable all three edges
+	uint8_t surface = 0;
 };
+
+struct CollideContactPoint {
+    Vector position {}, normal {};
+    float separation = 0.f;
+    uint8_t surface = 0;
+};
+// Retail 0x493410 / 0x493BF0: capsule segment against one terrain face.
+// Outputs at most two points; degenerate segments use the sphere path.
+uint32_t CollideCapsuleSegmentContacts(VectorArg start, VectorArg end, float radius,
+    const CollideTriangle& face, bool oneSided, CollideContactPoint *out, uint32_t capacity);
 
 // An upright capsule, which stands on its position
 struct CollideBody {

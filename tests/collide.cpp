@@ -115,11 +115,14 @@ static void lines() {
     hit = {};
     CHECK(!CollideLine(w, origin, {104, 1, 2, 0}, {96, 1, 2, 0}, 1, hit));
     CHECK(CollideLine(w, origin, {4104, -499, 62, 0}, {4096, -499, 62, 0}, 1, hit) && near(hit.fraction, 0.5f) && near(hit.normal, {1, 0, 0, 0}));
+    m.faces[0].flags = 0x18;
+    m.faces[0].surface = 7;
     std::vector<CollideTriangle> found;
     CollideGather(w, origin, {90, -10, -10, 0}, {110, 10, 10, 0}, 1, found);
     CHECK(found.empty());
     CollideGather(w, origin, {4090, -510, 50, 0}, {4110, -490, 70, 0}, 1, found);
     CHECK(found.size() == 2 && near(found[0].vertices[0], {4100, -510, 50, 0}));
+    CHECK(found[0].flags == 0x18 && found[0].surface == 7);
     w.flags = 2;                                                              // not supported
     CHECK(!line(w, {104, 1, 2, 0}, {96, 1, 2, 0}).face);
 
@@ -718,7 +721,29 @@ static void walking() {
     }
 }
 
+static void capsuleContacts() {
+    CollideTriangle face {{{-10,-10,0,0},{10,-10,0,0},{0,10,0,0}},0x38,9};
+    CollideContactPoint points[2];
+    CHECK(CollideCapsuleSegmentContacts({-1,0,.5f,0},{1,0,.5f,0},1.f,face,true,points,2) == 2);
+    CHECK(near(points[0].normal,{0,0,1,0}) && near(points[0].separation,-.5f));
+    CHECK(points[0].surface == 9 && near(points[0].position.z,-.5f));
+    CHECK(CollideCapsuleSegmentContacts({-1,0,-.5f,0},{1,0,-.5f,0},1.f,face,true,points,2) == 0);
+    CHECK(CollideCapsuleSegmentContacts({-1,0,2,0},{1,0,2,0},1.f,face,true,points,2) == 0);
+    CHECK(CollideCapsuleSegmentContacts({0,0,.5f,0},{0,0,.5f,0},1.f,face,true,points,2) == 1);
+    CHECK(near(points[0].position.z,0.f) && near(points[0].separation,-.5f));
+    CHECK(CollideCapsuleSegmentContacts({0,0,-.5f,0},{0,0,-.5f,0},1.f,face,false,points,2) == 1);
+    CHECK(near(points[0].separation,-.5f));
+    CHECK(CollideCapsuleSegmentContacts({0,0,1,0},{0,0,1,0},1.f,face,true,points,2) == 0);
+    CHECK(CollideCapsuleSegmentContacts({-1,0,.5f,0},{1,0,.5f,0},1.f,face,true,points,1) == 1);
+    CHECK(CollideCapsuleSegmentContacts({0,0,.5f,0},{0,0,.5f,0},1.f,face,true,nullptr,2) == 0);
+    face.flags = 0;
+    CHECK(CollideCapsuleSegmentContacts({0,-10.5f,.25f,0},{0,-10.5f,.25f,0},1.f,face,true,points,2) == 0);
+    face.flags = 8;
+    CHECK(CollideCapsuleSegmentContacts({0,-10.5f,.25f,0},{0,-10.5f,.25f,0},1.f,face,true,points,2) == 1);
+}
+
 int main() {
+    capsuleContacts();
     lines();
     trees();
     shapes();

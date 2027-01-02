@@ -169,7 +169,7 @@ bool MOVEMENT_IsBusy(const Instance *instance) {
 	return instance && movers.count(instance->introUniqueID);
 }
 
-void MOVEMENT_Fall(Instance *instance) {
+void MOVEMENT_Fall(Instance *instance, bool knockedOut) {
 	if (!instance || !instance->animComponentV2)
 		return;
 	MOVEMENT_Stop(instance);
@@ -187,7 +187,7 @@ void MOVEMENT_Fall(Instance *instance) {
 			break;
 		}
 	}
-	instance->animComponentV2->Fall(chosen.x, chosen.y);
+	instance->animComponentV2->Fall(chosen.x, chosen.y, knockedOut);
 }
 
 void MOVEMENT_Update(bool hasPlayer, VectorArg feet, float seconds) {

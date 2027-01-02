@@ -20,6 +20,7 @@
 #include "cdcWorld/cdcWorldTypes.h" // for dtp::Model*
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Object.h"
+#include <cstdlib>
 #include <vector>
 #include "game/script/game/AnimConditions.h"
 #include "game/Actor/Occupations.h"
@@ -46,6 +47,7 @@ AnimComponentV2::~AnimComponentV2() {
 void AnimComponentV2::Init(dtp::Model *model) {
 	// TODO
 	this->model = model;
+	animatedHistory.Clear();
 
 	if (true) { // HACK
 		Object *object = instance->object;
@@ -111,6 +113,8 @@ void AnimComponentV2::Update(float fFrameTime) {
 		fFrameTime = 1/30.f  * 30; // TODO
 	if (fall)
 		return fall->Update(fFrameTime / 30.f);
+	if (instance->objectFamilyId == 0x53)
+		animatedHistory.Advance(fFrameTime / 30.f);
 	if (face && fFrameTime > 0.f)
 		face->Update(fFrameTime / 30.f);
 	if (game)
@@ -259,9 +263,15 @@ void AnimComponentV2::Walk(bool walks) {
 		game->walks = walks;
 }
 
-void AnimComponentV2::Fall(float x, float y) {
-	if (!fall)
-		fall = std::make_unique<Ragdoll>(x, y);
+void AnimComponentV2::Fall(float x, float y, bool knockedOut) {
+	if (!fall) {
+		const CharacterData *character = instance && instance->object ? instance->object->character : nullptr;
+		const RagdollVariant *rig = character ? character->ragdoll.DefaultVariant(knockedOut, Ragdoll::ActiveCount() + 1) : nullptr;
+		const uint32_t variant = rig ? uint32_t(rig - character->ragdoll.variants.data()) : 0;
+		fall = std::make_unique<Ragdoll>(x, y, rig, variant);
+		fall->SetAnimatedHistory(animatedHistory);
+		animatedHistory.Clear();
+	}
 }
 
 void AnimComponentV2::SetSectionAnimation(uint16_t animation, int8_t loop) {
@@ -320,6 +330,8 @@ void AnimComponentV2::BuildSegTransforms() {
 		matrices[i].m[3][2] = animSegments[i].trans.z;
 		matrices[i] = matrices[modelSegments[i].parent] * matrices[i];
 	}
+	if (!fall && instance->objectFamilyId == 0x53)
+		animatedHistory.Record(std::span<const Matrix>(matrices,numSegments));
 	if (fall) {
 		const float *feet = matrices[parent0].m[3];
 		if (fall->NeedsParents()) {
@@ -330,6 +342,17 @@ void AnimComponentV2::BuildSegTransforms() {
 		} else {
 			fall->Apply(matrices, nullptr, numSegments, {feet[0], feet[1], feet[2], 0.f});
 		}
+		static std::FILE *trace = []() -> std::FILE* {
+			const char *path = std::getenv("ICARUS_RAGDOLL_TRACE");
+			if (!path || !*path) return nullptr;
+			std::FILE *file = std::fopen(path, "w");
+			if (file)
+				std::fputs("instance,authored,variant,sample,seconds,body,bone,center_x,center_y,center_z,"
+				           "bone_xx,bone_xy,bone_xz,bone_yx,bone_yy,bone_yz,bone_zx,bone_zy,bone_zz,"
+				           "bone_px,bone_py,bone_pz\n", file);
+			return file;
+		}();
+		if (trace) fall->WriteTrace(trace, instance->introUniqueID, matrices, numSegments);
 	}
 	// HACK for as long as we don't have a proper cloth sim
 	for (int i=numSegments; i<numSegments2; i++) {

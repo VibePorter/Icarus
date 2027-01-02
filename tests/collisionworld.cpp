@@ -302,6 +302,21 @@ static void floorOwners() {
     CHECK(COLLISION_Floor({3 * meter, 0, 200, 0}, 300, hit) && hit.instance == rounded.id() && hit.segment == 1);
     hit = {};
     CHECK(!COLLISION_Floor({6 * meter, 0, 200, 0}, 300, hit) && hit.instance == 0);
+    CollisionBodyGeometry geometry;
+    COLLISION_BodyGeometry({-meter,-meter,-meter,0},{4*meter,meter,meter,0},
+                           {CollisionQuery::MOVEMENT},geometry);
+    CHECK(!geometry.triangles.empty() && !geometry.shapes.empty());
+    for (const auto& triangle : geometry.triangles) CHECK(triangle.instance == platform.id());
+    for (const auto& shape : geometry.shapes) CHECK(shape.instance == rounded.id());
+    const auto saved = geometry.triangles.front().face.vertices[0];
+    const uint32_t ignored = platform.id();
+    CollisionBodyGeometry excluded;
+    COLLISION_BodyGeometry({-meter,-meter,-meter,0},{4*meter,meter,meter,0},
+                           {CollisionQuery::MOVEMENT,&ignored,1},excluded);
+    CHECK(excluded.triangles.empty() && !excluded.shapes.empty());
+    CHECK(geometry.triangles.front().face.vertices[0].x == saved.x);
+    COLLISION_BodyGeometry({1,1,1,0},{-1,-1,-1,0},{CollisionQuery::MOVEMENT},excluded);
+    CHECK(excluded.triangles.empty() && excluded.shapes.empty());
 }
 
 static void hulls() {

@@ -32,6 +32,18 @@ cdc::Vector COLLISION_Move(const cdc::CollideBody& body, cdc::VectorArg from, cd
 bool COLLISION_Floor(cdc::VectorArg from, float depth, CollisionHit& hit);
 bool COLLISION_Fits(const cdc::CollideBody& body, cdc::VectorArg at);
 
+// Owned geometry for an independently rotating physics body. The caller keeps
+// these arrays across narrowphase; the next world query cannot invalidate them.
+// This is an adapter to Icarus's scene, not retail's broadphase implementation.
+struct CollisionBodyGeometry {
+    struct Triangle { cdc::CollideTriangle face; uint32_t instance, segment; };
+    struct Shape { cdc::CollideShape shape; uint32_t instance, segment; };
+    std::vector<Triangle> triangles;
+    std::vector<Shape> shapes;
+};
+void COLLISION_BodyGeometry(cdc::VectorArg min, cdc::VectorArg max,
+    const CollisionQuery& query, CollisionBodyGeometry& out); // MOVEMENT queries only
+
 // The shapes of instances are placed again at the next question. Call when they have moved.
 void COLLISION_InstancesMoved();
 

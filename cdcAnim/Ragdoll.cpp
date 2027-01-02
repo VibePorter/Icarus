@@ -1,6 +1,8 @@
 #include "Ragdoll.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <mutex>
 
 namespace cdc {
 namespace {
@@ -8,11 +10,19 @@ constexpr float step = 1.f / 120.f;
 constexpr float gravity = 3100.f; // game units are approximately 316 per metre
 constexpr float radius = 12.f;
 constexpr uint32_t maxJoints = 512;
+std::atomic_uint activeRagdolls {0};
 
 bool finite(VectorArg p) {
 	return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
 }
 Vector point(const Matrix& m) { return {m.m[3][0], m.m[3][1], m.m[3][2], 0.f}; }
+Vector offsetPoint(const Matrix& bone, const Matrix& character, VectorArg offset) {
+	// 0x510300/0x5112A0 add endpoint offsets to accumulated pose translations
+	// before the shared character transform, not in each endpoint bone's basis.
+	return {bone.m[3][0] + character.m[0][0]*offset.x + character.m[1][0]*offset.y + character.m[2][0]*offset.z,
+	        bone.m[3][1] + character.m[0][1]*offset.x + character.m[1][1]*offset.y + character.m[2][1]*offset.z,
+	        bone.m[3][2] + character.m[0][2]*offset.x + character.m[1][2]*offset.y + character.m[2][2]*offset.z, 0.f};
+}
 float length(VectorArg v) { return std::sqrt(v.x*v.x + v.y*v.y + v.z*v.z); }
 Vector cross(VectorArg a, VectorArg b) {
 	return {a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x, 0.f};
@@ -30,21 +40,34 @@ Vector align(VectorArg value, VectorArg from, VectorArg to) {
 	if (s < 0.0001f) { // opposite directions: choose an axis at right angles
 		axis = cross(u, std::fabs(u.z) < 0.9f ? Vector{0,0,1,0} : Vector{0,1,0,0});
 		s = length(axis);
+		axis = axis * (1.f/s);
+		return axis*(2.f*dot(axis,value))+-value;
 	}
 	axis = axis * (1.f/s);
 	return value*c + cross(axis,value)*s + axis*(dot(axis,value)*(1.f-c));
 }
 }
 
-Ragdoll::Ragdoll(float x, float y) {
+Ragdoll::Ragdoll(float x, float y, const RagdollVariant *rig, uint32_t variant) : variantIndex(variant) {
 	const float n = std::hypot(x,y);
 	directionX = n > 0.f ? x/n : 1.f;
 	directionY = n > 0.f ? y/n : 0.f;
+	if (rig) {
+		rigBodies = rig->bodies;
+		if (std::isfinite(rig->radiusScale) && rig->radiusScale > 0.f)
+			radiusScale = rig->radiusScale;
+	}
+	activeRagdolls.fetch_add(1, std::memory_order_relaxed);
 }
 
+Ragdoll::~Ragdoll() { activeRagdolls.fetch_sub(1, std::memory_order_relaxed); }
+uint32_t Ragdoll::ActiveCount() { return activeRagdolls.load(std::memory_order_relaxed); }
+
 void Ragdoll::Update(float seconds) {
-	if (std::isfinite(seconds) && seconds > 0.f)
+	if (std::isfinite(seconds) && seconds > 0.f) {
+		elapsed += seconds;
 		pending = std::min(pending + seconds, 0.1f);
+	}
 }
 
 void Ragdoll::Apply(Matrix *matrices, const uint32_t *parents, uint32_t count, VectorArg feet) {
@@ -60,23 +83,41 @@ void Ragdoll::Apply(Matrix *matrices, const uint32_t *parents, uint32_t count, V
 		low = highest - feet.z < 253.f;
 		floorZ = feet.z;
 		if (low) return;
-		joints.reserve(count);
-		for (uint32_t i=0; i<count; ++i) {
-			const Vector p = point(matrices[i]);
-			const int32_t parent = parents[i] == uint32_t(-1) ? -1 : int32_t(parents[i]);
+		bool mapped = !rigBodies.empty();
+		for (uint32_t i=0; mapped && i<rigBodies.size(); ++i)
+			mapped = rigBodies[i].bone < count && rigBodies[i].startBone < count &&
+			         rigBodies[i].endBone < count && rigBodies[i].parent < int32_t(i) && rigBodies[i].parent >= -1;
+		authored = mapped;
+		const uint32_t total = mapped ? uint32_t(rigBodies.size()) : count;
+		joints.reserve(total);
+		owners.assign(count,-1);
+		for (uint32_t i=0; i<total; ++i) {
+			const uint32_t bone = mapped ? rigBodies[i].bone : i;
+			const RagdollBody *body = mapped ? &rigBodies[i] : nullptr;
+			const Vector p = body ? (offsetPoint(matrices[body->startBone], matrices[0], body->startOffset) +
+			                          offsetPoint(matrices[body->endBone], matrices[0], body->endOffset)) * 0.5f : point(matrices[bone]);
+			if (!finite(p)) { joints.clear(); owners.clear(); return; }
+			const int32_t parent = mapped ? rigBodies[i].parent : parents[i] == uint32_t(-1) ? -1 : int32_t(parents[i]);
 			const float height = std::max(0.f,p.z-floorZ);
 			const Vector push {directionX*height*0.003f, directionY*height*0.003f, 0.f, 0.f};
-			joints.push_back({p,p+-push,p,parent,parent < 0 ? 0.f : length(p+-joints[parent].rest)});
+			const float inverseMass = body && body->mass > 0.001f ? 1.f / body->mass : 1.f;
+			const float contactRadius = body && body->radius > 0.f ?
+				std::clamp(std::max(body->radius, body->box ? body->secondRadius : 0.f) * radiusScale, 1.f, 316.f) : radius;
+			joints.push_back({p,p+-push,p,parent,parent < 0 ? 0.f : length(p+-joints[parent].rest),bone,
+			                  inverseMass,contactRadius});
+			owners[bone] = int32_t(i);
 		}
+		for (uint32_t i=0; i<count; ++i)
+			if (owners[i] < 0 && parents[i] != uint32_t(-1)) owners[i] = owners[parents[i]];
 	}
-	if (joints.size() != count) return;
+	if (owners.size() != count) return;
 	// Verlet integration with fixed steps and distance constraints. Both loops have fixed bounds.
 	while (pending >= step) {
 		for (Joint& j : joints) {
 			const Vector velocity = (j.position+-j.previous)*0.985f;
 			j.previous = j.position;
 			j.position += velocity + Vector{0,0,-gravity*step*step,0};
-			j.position.z = std::max(j.position.z, floorZ+radius);
+			j.position.z = std::max(j.position.z, floorZ+j.contactRadius);
 		}
 		for (int pass=0; pass<6; ++pass) {
 			for (size_t i=1; i<joints.size(); ++i) {
@@ -86,30 +127,53 @@ void Ragdoll::Apply(Matrix *matrices, const uint32_t *parents, uint32_t count, V
 				const Vector delta = j.position+-p.position;
 				const float d = length(delta);
 				if (d < 0.001f) continue;
-				const Vector correction = delta*((d-j.length)/(2.f*d));
-				j.position += -correction;
-				p.position += correction;
-				j.position.z = std::max(j.position.z,floorZ+radius);
-				p.position.z = std::max(p.position.z,floorZ+radius);
+				const float sum = j.inverseMass + p.inverseMass;
+				const Vector correction = delta*((d-j.length)/(d*sum));
+				j.position += -correction*j.inverseMass;
+				p.position += correction*p.inverseMass;
+				j.position.z = std::max(j.position.z,floorZ+j.contactRadius);
+				p.position.z = std::max(p.position.z,floorZ+p.contactRadius);
 			}
 		}
 		pending -= step;
 	}
 	// Align each segment to its parent link. Leaves inherit the parent's turn.
 	for (uint32_t i=0; i<count; ++i) {
-		const Joint& j = joints[i];
-		const int32_t link = j.parent >= 0 ? int32_t(i) : -1;
-		const Vector from = link >= 0 ? j.rest+-joints[j.parent].rest : Vector{0,0,1,0};
-		const Vector to = link >= 0 ? j.position+-joints[j.parent].position : from;
+		if (owners[i] < 0) continue;
+		const Joint& j = joints[owners[i]];
+		const Vector from = j.parent >= 0 ? j.rest+-joints[j.parent].rest : Vector{0,0,1,0};
+		const Vector to = j.parent >= 0 ? j.position+-joints[j.parent].position : from;
+		const Vector offset = point(matrices[i])+-j.rest;
+		const Vector place = j.position+align(offset,from,to);
 		for (int axis=0; axis<3; ++axis) {
 			const Vector v {matrices[i].m[axis][0],matrices[i].m[axis][1],matrices[i].m[axis][2],0};
 			const Vector r = align(v,from,to);
 			matrices[i].m[axis][0]=r.x; matrices[i].m[axis][1]=r.y; matrices[i].m[axis][2]=r.z;
 		}
-		matrices[i].m[3][0]=j.position.x;
-		matrices[i].m[3][1]=j.position.y;
-		matrices[i].m[3][2]=j.position.z;
+		matrices[i].m[3][0]=place.x;
+		matrices[i].m[3][1]=place.y;
+		matrices[i].m[3][2]=place.z;
 	}
+}
+
+void Ragdoll::WriteTrace(std::FILE *file, uint32_t instanceId, const Matrix *matrices, uint32_t count) {
+	if (!file || !matrices || joints.empty()) return;
+	static std::mutex traceLock;
+	std::lock_guard<std::mutex> guard(traceLock);
+	for (uint32_t i = 0; i < joints.size(); ++i) {
+		const Joint& j = joints[i];
+		if (j.bone >= count) continue;
+		const Matrix& m = matrices[j.bone];
+		std::fprintf(file, "%u,%u,%u,%llu,%.9g,%u,%u,%.9g,%.9g,%.9g",
+			instanceId, authored ? 1u : 0u, variantIndex,
+			static_cast<unsigned long long>(sample), elapsed, i, j.bone,
+			j.position.x, j.position.y, j.position.z);
+		for (int row = 0; row < 4; ++row)
+			for (int column = 0; column < 3; ++column)
+				std::fprintf(file, ",%.9g", m.m[row][column]);
+		std::fputc('\n', file);
+	}
+	++sample;
 }
 
 bool Ragdoll::IsSettled() const {

@@ -337,6 +337,112 @@ bool CollideLine(const CollideShape& shape, VectorArg from, VectorArg to, Collid
 	return true;
 }
 
+uint32_t CollideCapsuleSegmentContacts(VectorArg start, VectorArg end, float radius,
+    const CollideTriangle& face, bool oneSided, CollideContactPoint *out, uint32_t capacity) {
+    constexpr float retailSmall = 1.1920928955078125e-7f; // 0xA8DE74
+    if (!out || !capacity || !std::isfinite(radius) || radius <= 0.f) return 0;
+    for (const Vector* point : {&start,&end,&face.vertices[0],&face.vertices[1],&face.vertices[2]})
+        for (size_t axis=0; axis<3; ++axis)
+            if (!std::isfinite(point->vec128[axis])) return 0;
+    const bool sphere = dot(sub(end,start),sub(end,start)) <= retailSmall;
+    // Retail expands the triangle slightly about its centroid before contact tests.
+    const Vector correction = mul(add(add(face.vertices[0],face.vertices[1]),face.vertices[2]),
+                                  3.973643288190942e-6f);
+    Vector v[3];
+    for (size_t i=0; i<3; ++i) v[i] = sub(mul(face.vertices[i],1.000011920928955f),correction);
+    Vector n = cross(sub(v[1],v[0]),sub(v[2],v[0]));
+    const float square = dot(n,n);
+    if (!std::isfinite(square) || square <= retailSmall) return 0;
+    n = mul(n,1.f/std::sqrt(square));
+    if (sphere) { // 0x493BF0: closest triangle region with authored edge eligibility
+        const float side = dot(sub(start,v[0]),n);
+        if ((oneSided && side < 0.f) || std::fabs(side) >= radius) return 0;
+        const Vector ab = sub(v[1],v[0]), ac = sub(v[2],v[0]);
+        const Vector ap = sub(start,v[0]), bp = sub(start,v[1]), cp = sub(start,v[2]);
+        const float d1 = dot(ab,ap), d2 = dot(ac,ap), d3 = dot(ab,bp), d4 = dot(ac,bp);
+        const float d5 = dot(ab,cp), d6 = dot(ac,cp);
+        const float vc = d1*d4-d3*d2, vb = d5*d2-d1*d6, va = d3*d6-d5*d4;
+        Vector nearest;
+        uint8_t eligible = 0;
+        bool onFace = false;
+        if (d1 <= 0.f && d2 <= 0.f) { nearest = v[0]; eligible = 0x28; }
+        else if (d3 >= 0.f && d4 <= d3) { nearest = v[1]; eligible = 0x18; }
+        else if (vc <= 0.f && d1 >= 0.f && d3 <= 0.f) {
+            nearest = add(v[0],mul(ab,d1/(d1-d3))); eligible = 8;
+        } else if (d6 >= 0.f && d5 <= d6) { nearest = v[2]; eligible = 0x30; }
+        else if (vb <= 0.f && d2 >= 0.f && d6 <= 0.f) {
+            nearest = add(v[0],mul(ac,d2/(d2-d6))); eligible = 0x20;
+        } else if (va <= 0.f && d4-d3 >= 0.f && d5-d6 >= 0.f) {
+            nearest = add(v[1],mul(sub(v[2],v[1]),(d4-d3)/((d4-d3)+(d5-d6)))); eligible = 0x10;
+        } else {
+            const float inverse = 1.f/(va+vb+vc);
+            nearest = add(add(v[0],mul(ab,vb*inverse)),mul(ac,vc*inverse));
+            onFace = true;
+        }
+        if (!onFace && !(face.flags & eligible)) return 0;
+        const Vector difference = sub(start,nearest);
+        const float distanceSquare = dot(difference,difference);
+        if (distanceSquare > radius*radius) return 0;
+        const float distance = std::sqrt(distanceSquare);
+        const Vector direction = onFace || distanceSquare <= retailSmall ? n : mul(difference,1.f/distance);
+        out[0] = {nearest,direction,onFace ? std::fabs(side)-radius : distance-radius,face.surface};
+        return 1;
+    }
+    const float a = dot(sub(start,v[0]),n), b = dot(sub(end,v[0]),n);
+    if (oneSided && dot(sub(mul(add(start,end),.5f),v[0]),n) < 0.f) return 0;
+    for (size_t axis=0; axis<3; ++axis) {
+        const float low = std::min({v[0].vec128[axis],v[1].vec128[axis],v[2].vec128[axis]});
+        const float high = std::max({v[0].vec128[axis],v[1].vec128[axis],v[2].vec128[axis]});
+        if (std::min(start.vec128[axis],end.vec128[axis])-radius > high ||
+            low > std::max(start.vec128[axis],end.vec128[axis])+radius) return 0;
+    }
+    if ((!oneSided && a+radius < 0.f && b+radius < 0.f) ||
+        (a-radius > 0.f && b-radius > 0.f)) return 0;
+    auto inside = [&](VectorArg point) {
+        for (size_t i=0; i<3; ++i)
+            if (!(dot(cross(sub(v[(i+1)%3],v[i]),sub(point,v[i])),n) > 0.f)) return false;
+        return true;
+    };
+    const bool firstInside = inside(start), secondInside = inside(end);
+    uint32_t count = 0;
+    auto emit = [&](VectorArg position, VectorArg normal, float separation) {
+        out[count++] = {position,normal,separation,face.surface};
+    };
+    if (firstInside && a-radius < 0.f) emit(sub(start,mul(n,radius)),n,a-radius);
+    if (count < capacity && secondInside && b-radius < 0.f)
+        emit(sub(end,mul(n,radius)),n,b-radius);
+    if (count == capacity || (firstInside && secondInside)) return count;
+    // Retail 0x4955A0: closest points of an enabled triangle edge and the capsule axis.
+    auto closest = [&](VectorArg edgeStart, VectorArg edgeEnd, Vector& edge, Vector& capsule) {
+        const Vector u = sub(edgeEnd,edgeStart), w = sub(edgeStart,start), d = sub(end,start);
+        const float uu = dot(u,u), dd = dot(d,d), ud = dot(u,d), uw = dot(u,w), dw = dot(d,w);
+        float t = 0.f, q = 0.f;
+        if (uu <= retailSmall || dd <= retailSmall) {
+            if (uu >= retailSmall) t = clamp01(-uw/uu);
+            else if (dd >= retailSmall) q = clamp01(dw/dd);
+        } else {
+            const float determinant = dd*uu-ud*ud;
+            if (determinant > retailSmall) t = clamp01((ud*dw-uw*dd)/determinant);
+            q = (ud*t+dw)/dd;
+            if (q < 0.f) { q = 0.f; t = clamp01(-uw/uu); }
+            else if (q > 1.f) { q = 1.f; t = clamp01((ud-uw)/uu); }
+        }
+        edge = add(edgeStart,mul(u,t)); capsule = add(start,mul(d,q));
+    };
+    for (uint32_t i=0; i<3 && count<2 && count<capacity; ++i) {
+        if (!(face.flags & (8u<<i))) continue;
+        Vector edge, capsule;
+        closest(v[i],v[(i+1)%3],edge,capsule);
+        Vector direction = sub(capsule,edge);
+        const float distanceSquare = dot(direction,direction);
+        if (distanceSquare > radius*radius) continue;
+        const float distance = std::sqrt(distanceSquare);
+        direction = distanceSquare < retailSmall ? n : mul(direction,1.f/distance);
+        emit(sub(capsule,mul(direction,radius)),direction,distance-radius);
+    }
+    return count;
+}
+
 void CollideGather(const CollisionMeshInstance& instance, VectorArg origin, VectorArg min, VectorArg max, uint8_t mask, std::vector<CollideTriangle>& out) {
 	if (!instance.mesh || (instance.flags & 2))
 		return;
@@ -363,7 +469,8 @@ void CollideGather(const CollisionMeshInstance& instance, VectorArg origin, Vect
 					b[j] = std::max({v[0].vec128[j], v[1].vec128[j], v[2].vec128[j]});
 				}
 				if (overlaps(a, b))
-					out.push_back({{add(v[0], position), add(v[1], position), add(v[2], position)}});
+					out.push_back({{add(v[0], position), add(v[1], position), add(v[2], position)},
+					mesh.faces[i].flags, mesh.faces[i].surface});
 			}
 		});
 }

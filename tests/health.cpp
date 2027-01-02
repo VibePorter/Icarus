@@ -116,6 +116,68 @@ static void factors() {
 }
 
 static int malformed;
+static void rigReader() {
+    constexpr uint32_t TUNE=0x400, VARIANTS=0x100, BODY0=0x200, BODY1=0x320, SIZE=0x800;
+    auto fixture = [=] {
+        Part p{0, 1, std::vector<char>(SIZE)};
+        p.put(TUNE,0x53u<<16), p.put(TUNE+4,0xB00B);
+        p.put(0x5C,2), p.local(0x60,VARIANTS);
+        p.local(VARIANTS+0x34,BODY0), p.put(VARIANTS+0x38,2);
+        p.local(VARIANTS+0x5C+0x34,BODY1), p.put(VARIANTS+0x5C+0x38,1);
+        p.put(VARIANTS+4,0x42AA0000), p.put(VARIANTS+0xC,0x3FA00000);
+        p.put(VARIANTS+0x2C,0x40000000);
+        p.put(TUNE+0x3A4+2*4,1);
+        p.put(TUNE+0x3A4+5*4,2), p.put(TUNE+0x3A4+6*4,1);
+        p.put(TUNE+0x3A4+7*4,3), p.put(TUNE+0x3A4+8*4,0);
+        p.put(BODY0+4,1u | (0xFFFFu<<16)), p.put(BODY0+0x14,0xFFFF), p.put(BODY0+0x24,~0u);
+        p.put(BODY0+0x84+4,12u | (14u<<16)), p.put(BODY0+0x84+0x14,13), p.put(BODY0+0x84+0x24,0);
+        p.put(BODY0+0x84+0x28,0x40400000), p.put(BODY0+0x84+0x2C,0x41200000);
+        p.put(BODY0+0x84+0x34,0x40A00000), p.put(BODY0+0x84+0x40,2);
+        p.put(BODY0+0x84+0x38,0x3F800000), p.put(BODY0+0x84+0x3C,0x3F000000);
+        p.put(BODY0+0x84+0x80,1);
+        p.put(BODY0+0x84+0x44,0x40800000), p.put(BODY0+0x84+0x50,0x3F800000);
+        p.put(BODY0+0x84+0x68,0xC1F00000), p.put(BODY0+0x84+0x6C,0x41F00000);
+        p.put(BODY1+4,7u | (0xFFFFu<<16)), p.put(BODY1+0x14,0xFFFF), p.put(BODY1+0x24,~0u);
+        float offset = 11.5f;
+        std::memcpy(&p.bytes[BODY0+0x84+8], &offset, 4);
+        return p;
+    };
+    auto check = [&](Part p, bool valid, bool hasRig = true) {
+        GenericSection generic;
+        ResolveSection* handlers[16] = {&generic};
+        auto file = build({p});
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        SectionRecord record;
+        CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        const uintptr_t start = reinterpret_cast<uintptr_t>(record.get(0)->base());
+        RagdollRig rig;
+        CHECK(readRagdollRig(record,start+TUNE,rig)==valid);
+        if (hasRig) {
+            CHECK(rig.variants.size()==2 && rig.variants[0].bodies.size()==2 && rig.variants[1].bodies.size()==1);
+            const auto& body=rig.variants[0].bodies[1];
+            CHECK(body.bone==12 && body.startBone==14 && body.endBone==13 && body.parent==0 && body.startOffset.x==11.5f);
+            CHECK(body.mass==3.f && body.radius==10.f && body.secondRadius==5.f && body.joint==2);
+            CHECK(body.bodyParameter38==1.f && body.bodyParameter3C==0.5f && body.flags80==1);
+            CHECK(body.jointOffset.x==4.f && body.jointAxisA.x==1.f);
+            CHECK(body.angles[0]==-30.f && body.angles[1]==30.f);
+            CHECK(rig.variants[0].massScale==85.f && rig.variants[0].radiusScale==1.25f && rig.choices[2]==1);
+            CHECK(rig.variants[0].inertiaScale==2.f);
+            CHECK(rig.DefaultVariant(true)==&rig.variants[1] && rig.DefaultVariant(false)==&rig.variants[0]);
+            CHECK(rig.DefaultVariant(false,2)==&rig.variants[1] && rig.DefaultVariant(false,3)==&rig.variants[0]);
+        } else CHECK(rig.variants.empty());
+    };
+    check(fixture(),true);
+    auto p=fixture(); p.put(0x5C,0); check(p,true,false);
+    p=fixture(); p.put(0x5C,17); check(p,false,false);
+    p=fixture(); p.put(VARIANTS+0x38,25); check(p,false,false);
+    p=fixture(); p.put(BODY0+0x84+0x24,1); check(p,false,false);
+    p=fixture(); p.put(BODY0+0x84+4,513); check(p,false,false);
+    p=fixture(); p.put(BODY0+0x84+8,0x7F800000); check(p,false,false);
+    p=fixture(); p.put(BODY0+0x84+0x40,5); check(p,false,false);
+    p=fixture(); p.put(BODY0+0x84+0x68,0x7F800000); check(p,false,false);
+    p=fixture(); p.put(BODY0+0x84+0x50,0x7F800000); check(p,false,false);
+}
 static void readers() {
     static constexpr uint32_t AT = 0x2A0, BASE = 0x360, TABLE = 0x390, SIZE = TABLE + 27 * 4;
     auto read = [&](bool valid, const std::function<void(Part&)>& change, const std::function<void(const HealthData&)>& expect = {}, uint32_t tuneAt = 0) {
@@ -180,6 +242,7 @@ static void readers() {
 }
 
 int main() {
+    rigReader();
     rules();
     falling();
     people();

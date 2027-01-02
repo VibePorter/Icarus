@@ -26,11 +26,23 @@ Nothing at the moment. New calculations that were only read in retail go here, w
 
 ## Ragdoll scope (2027-01-01)
 
+Current work follows the Ghidra export without a runtime capture. `0x510300` sums endpoint pose translations, `0x5112A0` adds the authored offsets, `0x5107B0` creates bodies and joints, `0x4733F0` collects per-body position and orientation, and `0x4730A0` reconstructs the model pose. The user requested no further builds until the ragdoll behavior is restored; the endpoint-offset correction and its synthetic test have not passed a build.
+
 The function comparator has no ragdoll case. Its existing `logarithm` case was run from the `ragdoll-physics` worktree with `-n 1000 --no-proof`: 1000/1000 x64 and Win32 results matched at 53-bit x87 precision, and 250/250 per width at 24-bit precision. That checks the tool, **not the ragdoll**.
 
-Retail's `AnimRagdollNode::vf5` (0x4736E0) creates a `RagdollComponent` through 0x511910. The latter uses 1–24 authored rigid bodies, each with a 0x84-byte record, and 0x5112A0 creates their physics bodies. `vf6` (0x473F90) reads those bodies and the world, then writes an animation pose; `vf30` (0x472840) mixes the pose into the graph. Icarus's `Ragdoll` uses every model segment and its own distance constraints. No retail function has the same inputs and output as that solver, so comparing an isolated function would not establish equivalent falling.
+Retail's `AnimRagdollNode::vf5` (0x4736E0) creates a `RagdollComponent` through 0x511910. The latter uses 1–24 authored rigid bodies, each with a 0x84-byte record, and 0x5112A0 creates their physics bodies. `vf6` (0x473F90) reads those bodies and the world, then writes an animation pose; `vf30` (0x472840) mixes the pose into the graph. Icarus now reads the authored body map, dimensions, masses, joint frames, joint modes and angular values, but its solver remains its own. Its health path selects ordinary death, knockout and active-count rig choices from the resource; scene-specific branches remain missing. No retail function has the same inputs and output as the solver, so comparing an isolated function would not establish equivalent falling.
 
-To compare the fall, first decode the authored rig and collision shapes, implement their use, then drive the same initial pose, rig, impulse, world geometry and time steps in retail and Icarus and compare each body transform over time. The current emulator deliberately stops on calls and state that a case has not described; it cannot run the full physics world as a single function. A live game check is also needed for the final pose and contacts. Until these are done, the fall is **not compared with retail**.
+The retail body records expose capsule and box dimensions and joint kinds 1–4, but the constraint implementation, collision response and timing still need decoding. The current emulator deliberately stops on calls and state that a case has not described; it cannot run the full physics world as a single function. A live game check is also needed for the final pose and contacts. Until these are done, the fall is **not compared with retail**.
+
+For a future trajectory comparison, `0x4733F0` copies each rigid body's position and orientation into a 0x30-byte record. At `0x4734E0`, before the epilogue, `EBX` is the animation node, `EBX+0x28` is the count and `EBX+0x30` points to those records. The first eight floats of each record are position and orientation. The following WinDbg commands attach a script to that address; put the log in the private research workspace and replace `<absolute-repo-path>` with the checkout path. The syntax follows [Microsoft's breakpoint](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/methods-of-controlling-breakpoints), [script file](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/-----------------------a---run-script-file-) and [`.for`](https://learn.microsoft.com/en-us/windows-hardware/drivers/debuggercmds/-for) documentation.
+
+```text
+.logopen C:\private-research\ragdoll-retail.txt
+bp DXHRDC+0x734e0 "$$>< <absolute-repo-path>\tools\research\compare\ragdoll_dump.wds"
+g
+```
+
+After the fall, break and close the log with `.logclose`. `tools/research/compare/retail_ragdoll_log.py` converts the marked dump to CSV. Set `ICARUS_RAGDOLL_TRACE` to a private CSV path for the Icarus body centers. `tools/research/compare/ragdoll_trace.py` compares centers by sample and body. A comparison is meaningful only after confirming the initial pose, variant, impulse, geometry and time steps match; the retail dump records update order but not elapsed time. Icarus does not have independent body rotation yet, so the two orientation traces cannot be compared. These capture tools are newly written and **have not been run** under the current no-verification instruction.
 
 ## Four functions for enemies and weapons (2027-01-01)
 
@@ -79,3 +91,21 @@ Differences that stay:
 Not checked: the callers of these functions, which were only read (that 0x4665A0 turns the signs around was also seen in the emulator), what FMOD does with the times, and anything in the running game. The DX9 setting was read in the code, not followed to where the device is created.
 
 Checks: MSVC 2022, RelWithDebInfo, Rust off. All configured tests pass: 49 for x64, 51 for Win32, and 45 and 47 with AddressSanitizer. The game builds for both widths. Linux was not run.
+
+Pending ragdoll comparisons (not executed under the no-run constraint): `RagdollShapeInertia` against 0x50A440/0x50A570, `InvertRagdollInertia` against 0x4F8730, and tensor rotation against the 0x512AF0 matrix chain. Include minimum-dimension boundaries and non-diagonal inertia; portable nonfinite rejection is intentional and must be separated from retail valid-input comparisons.
+
+Additional pending ragdoll comparisons: angular scalar preparation against 0x501CC0 (including exact stop equality, motor direction and predictive activation), stop classification from 0x507930, timestep residual against 0x512650 and acceleration writeback against 0x513480. New fixtures are authored but unrun.
+
+Pending terrain row comparisons: 0x50EA40 tangent basis and the static-terrain branch of 0x4FA450, including one versus multiple points, friction-disabled flags, restitution threshold equality and signed separation allowance. Current fixtures are unrun; material preparation and actual collision manifolds are outside this helper.
+
+Pending terrain geometry comparisons: `CollideCapsuleSegmentContacts` against 0x493410/0x493BF0/0x4932E0 (face interiors, sphere regions, exact tangency, edge flags, degenerate axes and nearly parallel closest segments), and `ReduceRagdollTerrainContacts` against 0x496DC0 and 0x498740 reduction. In particular, verify the sphere region rewrite's floating-point boundaries. Static source review is not a retail comparison.
+
+Pending step-policy comparison: `PrepareRagdollSteps` against MultibodyClient::vf7 (0x4C7EF0), preserving the mode and quiet-time state across a sequence and observing both world-step calls. Inputs must use retail time units; do not compare seconds directly. New fixture is unrun.
+
+Pending initialization comparison: `RagdollInitialLinearVelocity` against 0x510360 with distinct endpoint motion, missing pose histories, endpoint fallback indices and 30-based time conversion. Nonpositive/nonfinite timestep rejection is a portable-boundary decision. New fixtures are unrun.
+
+Pending angular initialization comparison: both 0x510440 branches, covering noncommuting quaternion products, quaternion-sign equivalence, endpoint cross-product sign, timestep scaling only in the distinct-endpoint branch, and strict per-component near-zero thresholds. New fixtures are unrun.
+
+Pending bind/placement comparisons: `AccumulateRagdollBindTranslations` against 0x510300, preserving child-to-root float addition order, and `PlaceRagdollBody` against the 0x5112A0 setup/tail sequence with differing body and endpoint bone orientations. Include nonzero authored start/end offsets and zero endpoint length. Fixtures are authored but unrun.
+
+Pending shape-frame comparison: `RagdollShapeOrientation` against 0x5107B0's capsule/box branches, including near-antiparallel capsule directions and box directions approaching the model-y singularity. Pose-history ownership needs synthetic and engine integration checks rather than an isolated retail numerical comparison. New fixtures are unrun.
