@@ -2,6 +2,7 @@
 #include "Player.h"
 #include "PauseSession.h"
 #include "ComputerScreens.h"
+#include "SelectionBox.h"
 #include <d3d11.h>
 #include <array>
 #include <functional>
@@ -32,6 +33,7 @@ class EngineMenu {
     std::string error;
     bool ready=false,overlay=false,modal=false,healthHud=false,healthInitialized=false,subtitleHud=false,keypad=false,newspaper=false,ebook=false,login=false,computer=false,mailbox=false;
     TypedPassword password;
+    std::unique_ptr<SelectionBox> selection;
     std::string subtitle;
     double subtitleQuiet=1; // seconds since the last one was taken away
     std::array<double,3> lastHealth{};
@@ -56,6 +58,8 @@ public:
     bool setHealth(double base,double extra,double maxExtra);
     bool setEnergy(unsigned fullCells,double inCell,unsigned cells,double perCell); // 0x7E6960
     bool setSubtitle(const std::string&); // empty for none. The movie fades and sizes them
+    // The box at what the player can use, `right` and `top` are its edges in the window from 0 to 1. Draw it only then
+    bool setSelection(const std::string& name,const std::string& key,const std::string& action,double right,double top);
     // Read-only diagnostics for the opt-in two-mission input smoke check.
     std::string missionDetailText();
     std::vector<std::string> missionRowTitles(); // top to bottom

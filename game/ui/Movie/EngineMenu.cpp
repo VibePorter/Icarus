@@ -142,6 +142,10 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
     }
     // It makes its list of lines in the first frame
     if(subtitleHud)for(unsigned frame=0;frame<2;++frame)if(!player.advance(1./30,error)){std::fprintf(stderr,"Subtitles startup: %s\n",error.c_str());return false;}
+    if(overlayMovie==87501){
+        selection=std::make_unique<SelectionBox>(player.runtime,player.report);
+        if(!selection->open(error)){std::fprintf(stderr,"Selection box startup: %s\n",error.c_str());return false;}
+    }
     if(overlayMovie==87479){
         // The movie attaches its list and details panel in the first frame and connects
         // them itself. Missions sent before that are lost.
@@ -352,6 +356,14 @@ bool EngineMenu::setSubtitle(const std::string& text){
         player.runtime.invokeMethod("_root.MainSubtitles_mc.AddLine",{MovieValue(text)},ignored,player.report);
     if(!called){error=player.report.status;std::fprintf(stderr,"Subtitles: %s\n",error.c_str());ready=false;return false;}
     subtitle=text;subtitleQuiet=0;
+    return true;
+}
+bool EngineMenu::setSelection(const std::string& name,const std::string& key,const std::string& action,double right,double top){
+    if(!ready||!selection)return false;
+    const auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);
+    if(!selection->show(name,key,action,(right*viewport->Size.x-place.x)/place.width,(top*viewport->Size.y-place.y)/place.height,error)){
+        std::fprintf(stderr,"Selection box: %s\n",error.c_str());ready=false;return false;
+    }
     return true;
 }
 bool EngineMenu::capturePreview(const std::string& path,std::string& captureError){

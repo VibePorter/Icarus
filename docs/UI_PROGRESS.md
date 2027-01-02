@@ -1046,3 +1046,35 @@ Synthetic tests: `movie_script`, `movie_runtime`, `movie_display`, `dtp_layout`,
 `game_values`, `video_container`. CTest: 48/48 x64 and 50/50 Win32 (MSVC 19.44,
 RelWithDebInfo, Ninja, Rust off), AddressSanitizer 44/44 and 46/46. Not run: the
 game.
+
+## The box for using things (2027-01-02)
+
+What the player can use gets the box of retail, movie 87501, in place of a text
+of Dear ImGui. That text only remains for when the movie fails to load or run.
+
+The stage of the movie is empty. `SelectionBox` (`game/ui/Movie`) attaches the
+parts and arranges them, as `ScaleformSelectionBoxComplete` does: 0x737890 creates
+it, 0x738C30 fills it, 0x736D40 finds its size from the texts, and 0x80D690 places
+it at the right and upper edge of the target and keeps it in the picture.
+`MovieRuntime::attachClip` and `getNumber` are new for it.
+
+* The name is the word at +0x4C of the placed object (`Intro::stridx_name`,
+  0x704940). In the first level 91 of its 134 uber objects have one. The others
+  get a box without a name here; what retail shows for them is not checked.
+* The action depends on the input of the transition: use, search or break
+  through, from the list of contextual actions in DTP 86885.
+* The edges are those of the box around the section, which stays where a closed
+  door was.
+
+Gaps, all only read in retail's code:
+
+* The rows with icons: too heavy, health of what can break, loot or empty, and the
+  security level of locks.
+* Names that come from the object's own record (0x7773E0) or belong to one section
+  (objects of type 0x41B). The first level has neither.
+* Objects with a place of their own for the box (+0x148 of their data).
+* Retail turns the box by 15 degrees. The player has no perspective.
+* The prompts for cover are still text. Retail has movie 87495 for them.
+
+Checked: `movie_script` with a synthetic movie, and the real movie in `movie_menu`
+(`--movie 87501 --use "name|key|action|right|top"`). Nobody has seen it in the game.

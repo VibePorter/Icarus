@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(IcarusMovieTools LANGUAGES C CXX)
 add_subdirectory(../3rdParty/libdeflate libdeflate)
-add_library(icarus_movie STATIC ../game/ui/Movie/MovieFile.cpp ../game/ui/Movie/Requirements.cpp ../game/ui/Movie/DisplayList.cpp ../game/ui/Movie/Scene.cpp ../game/ui/Movie/ScalingGrid.cpp ../game/ui/Movie/Text.cpp ../game/ui/Movie/Tessellation.cpp ../game/ui/Movie/RasterPreview.cpp ../game/ui/Movie/Assets.cpp ../game/ui/Movie/Startup.cpp ../game/ui/Movie/SettingsStore.cpp ../game/ui/Movie/Player.cpp ../game/ui/Movie/NewsReader.cpp ../game/ui/Movie/Tutorial.cpp ../3rdParty/miniz/miniz.c $<TARGET_OBJECTS:libdeflate>)
+add_library(icarus_movie STATIC ../game/ui/Movie/MovieFile.cpp ../game/ui/Movie/Requirements.cpp ../game/ui/Movie/DisplayList.cpp ../game/ui/Movie/Scene.cpp ../game/ui/Movie/ScalingGrid.cpp ../game/ui/Movie/Text.cpp ../game/ui/Movie/Tessellation.cpp ../game/ui/Movie/RasterPreview.cpp ../game/ui/Movie/Assets.cpp ../game/ui/Movie/Startup.cpp ../game/ui/Movie/SettingsStore.cpp ../game/ui/Movie/Player.cpp ../game/ui/Movie/NewsReader.cpp ../game/ui/Movie/Tutorial.cpp ../game/ui/Movie/SelectionBox.cpp ../3rdParty/miniz/miniz.c $<TARGET_OBJECTS:libdeflate>)
 target_include_directories(icarus_movie PUBLIC .. PRIVATE ../3rdParty)
 target_compile_features(icarus_movie PUBLIC cxx_std_17)
 if(MSVC)

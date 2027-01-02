@@ -86,7 +86,7 @@ tests/gamevalues.cpp covers shapes, events, counts, copies, scripts that change 
 
 The player can use uber objects: look at one from close by and press the action key (E). Doors open with their animation. Behavior follows the 32-bit DXHRDC.exe unless noted.
 
-* Trigger 0x13 works. UBEROBJECT_FindTarget (cdcObjects/UberObject.cpp) casts a ray from the camera against the boxes of the sections, checks range, facing side, flags and the script (uberobjectbase 19), and UBEROBJECT_Use runs uberobjectbase 18 and the transition. Reactions now name the user. spinnycube.cpp shows "[E]" in the middle of the screen while there is a target.
+* Trigger 0x13 works. UBEROBJECT_FindTarget (cdcObjects/UberObject.cpp) casts a ray from the camera against the boxes of the sections, checks range, facing side, flags and the script (uberobjectbase 19), and UBEROBJECT_Use runs uberobjectbase 18 and the transition. Reactions now name the user. A box with the name and the key shows at the target, see [UI_PROGRESS](UI_PROGRESS.md).
 * The data for this is UberObjectProp::Use, one for the object and one for each section, also converted on x64.
 * Sections play the animations of their transitions, and actions 2 (once) and 3 (repeat) work. A section with such animations holds its first frame until then, where it used to repeat it all the time.
 * gamebase 41 (is the game being saved or loaded) returns false, because that does not exist here. actorplayer 44 says whether a [briefing](SCRIPTS.md#briefings-2026-12-31) is running. Each door asks for both before it can be used.
