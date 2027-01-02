@@ -5,13 +5,15 @@
 #include "cdcCollide/Walk.h"
 #include "cdcWorld/CollisionWorld.h"
 #include "cdcWorld/Instance.h"
+#include "cdcWorld/InstanceManager.h"
 #include "cdcWorld/stream.h"
 #include "cdcWorld/StreamUnit.h"
 #include "game/DX3Player.h"
+#include "game/dtp/physicsobject.h"
 
 using namespace cdc;
 
-// From the levels that are loaded now. The ids stay the same
+// From the levels and objects that are loaded now. The ids stay the same
 static void gather(std::vector<CoverLine>& lines) {
 	size_t used = 0;
 	for (const StreamUnit& unit : StreamTracker) {
@@ -25,6 +27,17 @@ static void gather(std::vector<CoverLine>& lines) {
 				continue;
 			lines[used++].id = uint32_t(unit.StreamUnitID) << 16 | (i & 0xFFFF);
 		}
+	}
+	// Crates and the like, which bring their own line
+	for (const Instance *instance : InstanceManager::s_instances) {
+		const auto *data = instance->objectFamilyId == dtp::PhysicsObject::Family ? static_cast<const dtp::PhysicsObject*>(instance->objectData) : nullptr;
+		CollideShape box;
+		if (!data || !data->isCover || !COLLISION_Box(*instance, box))
+			continue;
+		if (used == lines.size())
+			lines.emplace_back();
+		if (COVER_Around(box, lines[used]))
+			lines[used++].id = 1u << 31 | uint32_t(instance->introUniqueID); // those of levels are smaller
 	}
 	lines.resize(used);
 }

@@ -132,7 +132,7 @@ Gaps. Skipped triggers, commands and actions are reported once per kind on stder
 * 0x36 lets sound through the room of a door or shuts it (0x70C4C0), at once or over the time of an animation. Checkpoints keep it. See [AUDIO](AUDIO.md#sound-through-doors).
 * 0x3F says whether a section can shine, see below. 0x3D and 0x43 change materials, textures and shader parameters, 0x43 a whole list of the section (SectionProp + 0x164, 0x70A540). 0x52 makes the body of a section anew (0x708C90): here only the obstacle for people moves to where it is now. Sections that physics would move are still reported.
 * 0x19 starts an effect, such as water, smoke or sparks. See [Effects of objects](#effects-of-objects).
-* Still skipped in the opening level: some parts of effects (see there), hacking (0x2A, 0x46, 0x4C, 0x5B), places that count as doorways for cover (0x32), the helicopter (0x39), and 0x07 and 0x08, whose purpose is unknown. Its objects do not use 0x3E or 0x40 to 0x42.
+* Still skipped in the opening level: some parts of effects (see there), hacking (0x2A, 0x46, 0x4C, 0x5B), places where people should not stop in panic (0x32, see [COVER](COVER.md)), the helicopter (0x39), and 0x07 and 0x08, whose purpose is unknown. Its objects do not use 0x3E or 0x40 to 0x42.
 * The message table of the object is not used.
 * Outputs to objects that are not loaded are lost and reported. Retail delivers them later.
 * Limit that retail does not have: 100 nested changes with a transition. For states that lead to each other at once retail has a limit of 10, which is kept.

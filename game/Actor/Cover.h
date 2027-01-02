@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <functional>
 #include <vector>
+#include "cdcCollide/Collide.h"
 #include "cdcMath/Math.h"
 #include "game/dtp/markup.h"
 
@@ -36,6 +37,9 @@ struct CoverLine {
 
 // Puts the points into the world. False if the markup is for something else, or has no line. 0x614A40
 bool COVER_Line(const dtp::Markup& markup, CoverLine& out);
+
+// The line around the foot of an object, from the box around it. Its free side is outside. 0x6FFFA0
+bool COVER_Around(const cdc::CollideShape& box, CoverLine& out);
 
 // The nearest place to `point` between `a` and `b` that keeps `end` from both, then `offset` along `normal`.
 // At the height of the point, or `onLine` at that of the line. `point` itself if that is `still`. 0x675590

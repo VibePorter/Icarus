@@ -262,6 +262,30 @@ static void people() {
     }
 }
 
+// What a line for cover goes round
+static void boxes() {
+    Thing crate(0x20);
+    HBox parts[] = {box(200, 400, 300), box(1000, 1000, 1000, 4)}; // the second one stops nobody
+    HSphere knob {{0x1100, 0}, 0, 50, {0, 0, 300}};
+    crate.info.numBoxes = 2, crate.info.boxes = parts;
+    crate.info.numSpheres = 1, crate.info.spheres = &knob;
+    crate.turn(0.5f);
+    crate.move(1000, 2000, 30);
+    CollideShape out;
+    CHECK(COLLISION_Box(*crate.instance, out));
+    CHECK(is(out.half[0], 100) && is(out.half[1], 200) && is(out.half[2], 175));
+    CHECK(is(out.center.x, 1000) && is(out.center.y, 2000) && is(out.center.z, 205));
+    CHECK(is(out.axes[0].x, std::cos(0.5f)) && is(out.axes[0].y, std::sin(0.5f)) && out.radius == 0);
+    crate.hide(true);
+    CHECK(!COLLISION_Box(*crate.instance, out));
+    crate.hide(false);
+    crate.data.dword0 = 0x40;
+    COLLISION_InstancesMoved();
+    CHECK(!COLLISION_Box(*crate.instance, out));
+    Thing person(0x53); // the upright body belongs to no segment
+    CHECK(!COLLISION_Box(*person.instance, out));
+}
+
 static void corpses() {
     Writer w;
     const auto solid = w.add({0x40C, 0, 0, 1}), soft = w.add({0x40C, 0, 0, 0xFFFFFF00}), other = w.add({0x40D, 0, 0, 1}), end = w.add({0x40C, 0, 0});
@@ -511,6 +535,7 @@ static void moving() {
 int main() {
     GarbageCollector::Create();
     people();
+    boxes();
     corpses();
     floorOwners();
     hulls();
