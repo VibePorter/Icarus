@@ -1,0 +1,7 @@
+file(GLOB sources CONFIGURE_DEPENDS ir/*.cpp ir/passes/*.cpp util/*.cpp dxbc/*.cpp spirv/*.cpp)
+add_library(dxbc-spirv STATIC ${sources})
+target_compile_features(dxbc-spirv PUBLIC cxx_std_20)
+target_compile_definitions(dxbc-spirv PUBLIC DXBC_SPV_ENABLE_SM5 DXBC_SPV_ENABLE_SPIRV NOMINMAX)
+if(MSVC)
+	target_compile_options(dxbc-spirv PRIVATE /bigobj /w)
+endif()
