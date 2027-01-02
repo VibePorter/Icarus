@@ -141,6 +141,7 @@ static std::vector<Part> fixture() {
     Part tutorial{7, 20, std::vector<char>(0xC)};
     tutorial.put(0, 96), tutorial.put(4, 19);
     Part settings{7, 35, std::vector<char>(0x310)};
+    settings.put(0x70, 0x42700000), settings.put(0x74, 0x40A00000), settings.put(0x80, 0x3FC00000); // 60, 5, 1.5
     settings.put(0x2E4, 40), settings.put(0x2E8, 0x42C80000); // 100
     settings.put(0x1D4, 2), settings.local(0x1D8, 0x300), settings.put(0x300, 11), settings.put(0x304, 18); // noises
     settings.put(0x280, 2), settings.local(0x284, 0x2F0); // curves, two share their points
@@ -154,7 +155,8 @@ static std::vector<Part> fixture() {
     weapon.put(0x3C + 4 * 0x20 + 0x14, 0x3F000000); // 0.5
     weapon.put(0xDC, 5);
     weapon.put(0x540, 0x42C80000); // 100
-    weapon.put(0xF8, 0x41700000); // 15
+    weapon.put(0xFC, 0x41700000); // 15
+    weapon.put(0x100, 0x40000000), weapon.put(0x544, 0x40400000), weapon.put(0x548, 0x41F00000), weapon.put(0x54C, 0x40400000); // 2, 3, 30, 3
     weapon.local(0x3D0, 0x6F0); // not used
     weapon.put(0x504, 0x3F000000); // 0.5
     weapon.put(0x568, 1);
@@ -276,9 +278,11 @@ int main() {
         auto *weapon = getDtp<dtp::WeaponSettings>(30);
         CHECK(weapon && weapon->flags == 3 && weapon->magazine == 10 && weapon->spreadMax == 8 && weapon->interval == .5f && weapon->damageType == 1 && weapon->damage == 12);
         CHECK(weapon->numBursts == 5 && weapon->bursts[1].shotsMax == 15 && weapon->bursts[4].pauseMax == .5f && weapon->rangePeople == 100 && weapon->noise == 15);
+        CHECK(weapon->noiseSilenced == 2 && weapon->nearestPeople == 3 && weapon->bandFar == 30 && weapon->bandNear == 3);
         CHECK(weapon->numMarks == 2 && weapon->marks[0].surface == 7 && weapon->marks[0].picture == 6 && weapon->marks[1].picture == -1 && weapon->marks[1].size == 20);
         auto *settings = getDtp<dtp::NpcSettings>(35);
         CHECK(settings && settings->chanceNear == 40 && settings->nearDistance == 100 && !settings->threatFull.count && settings->disturbancePartly.count == 2);
+        CHECK(settings->coverWay == 60 && settings->coverKeepAway == 5 && settings->coverSpacing == 1.5f);
         CHECK(settings->numIgnoredNoises == 2 && settings->ignoredNoises[0] == 11 && settings->ignoredNoises[1] == 18);
         CHECK(settings->disturbancePartly.points[0].seconds == .5f && settings->disturbancePartly.points[1].metres == 10 && settings->threatPartly.points[0].seconds == 2);
         auto *colors = getDtp<dtp::LightColors>(36);

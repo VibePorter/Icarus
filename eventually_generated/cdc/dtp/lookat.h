@@ -44,7 +44,13 @@ struct ReactionCurve {
 // Of a kind of person, an own DTP section in behaviorarchetype_database. Full and partly is how well
 // they see it: retail only sees things fully that are no people
 struct NpcSettings {
-	uint8_t unknown0[0x1D4];
+	uint8_t unknown0[0x70];
+	// In units. How people choose cover, 0x79D070 and 0x79C6F0
+	float coverWay; // 70, the longest way there
+	float coverKeepAway; // 74, from the threat, on that way
+	uint8_t unknown78[8];
+	float coverSpacing; // 80, between two people
+	uint8_t unknown84[0x1D4-0x84];
 	uint32_t numIgnoredNoises; // 1D4, 0x790090
 	const uint32_t *ignoredNoises; // 1D8, kinds
 	uint8_t unknown1DC[0x268-0x1DC];
@@ -64,6 +70,6 @@ struct NpcSettings {
 
 static_assert(sizeof(void*) != 4 || sizeof(LookAtRule) == 0x24);
 static_assert(sizeof(LookAtTuning) == 0x28);
-static_assert(sizeof(void*) != 4 || (offsetof(NpcSettings, ignoredNoises) == 0x1D8 && offsetof(NpcSettings, threatPartly) == 0x2B0 && offsetof(NpcSettings, nearDistance) == 0x2E8 && sizeof(NpcSettings) == 0x2EC));
+static_assert(sizeof(void*) != 4 || (offsetof(NpcSettings, ignoredNoises) == 0x1D8 && offsetof(NpcSettings, threatPartly) == 0x2B0 && offsetof(NpcSettings, coverSpacing) == 0x80 && offsetof(NpcSettings, nearDistance) == 0x2E8 && sizeof(NpcSettings) == 0x2EC));
 
 }
