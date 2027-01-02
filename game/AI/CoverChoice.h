@@ -12,6 +12,8 @@
 bool COVERPOINT_Faces(const dtp::CoverPoint& point, cdc::VectorArg threat);
 // One can shoot there over the cover or at one of its sides. 0x6E9970
 bool COVERPOINT_CanShoot(const dtp::CoverPoint& point, cdc::VectorArg threat);
+// It is too low to hide somebody who stands
+bool COVERPOINT_IsLow(const dtp::CoverPoint& point);
 // Where the weapon is then, for a threat that it faces. False if there is no such place. 0x6E9A60
 bool COVERPOINT_ShootFrom(const dtp::CoverPoint& point, cdc::VectorArg threat, cdc::Vector& place);
 // Where somebody who comes from `self` stands behind it. 0x6E9010
@@ -46,15 +48,15 @@ bool COVER_IsStillGood(const CoverSearch& search);
 // Hides and comes out to shoot. All of this is ours: retail has animations and goals for it
 class CoverFight {
 public:
-	static constexpr float hide = 1.5f; // seconds
+	static constexpr float hide = 1.5f, hideLow = 2.5f; // seconds. The second one has the time to get down in it
 	static constexpr float outAfterShot = 0.5f, outWithoutShot = 3.f;
 	static constexpr int mostMisses = 2; // times out without a shot, then the place is no good
 	enum class Step : uint8_t { None, Going, Hidden, GoingOut, Out };
 	enum class Order : uint8_t { Nothing, GoOut, GoBack, GiveUp };
 
-	void Take() { *this = {}; step = Step::Going; }
+	void Take(float hides = hide) { *this = {}; step = Step::Going, hidden = hides; }
 	void Leave() { *this = {}; }
-	// `walks` is whether they are on their way, `isThere` whether they are where they were sent,
+	// `walks` is whether they are on their way or still standing up, `isThere` whether they are where they were sent,
 	// `isFiring` whether a burst goes on
 	Order Update(bool walks, bool isThere, bool isFiring, float seconds);
 	Step Now() const { return step; }
@@ -62,6 +64,7 @@ public:
 private:
 	Step step = Step::None;
 	float time = 0.f; // in this step
+	float hidden = hide;
 	bool fired = false;
 	int misses = 0;
 };

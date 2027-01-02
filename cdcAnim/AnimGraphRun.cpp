@@ -12,6 +12,7 @@
 #include "AnimStateGraph.h"
 #include "AnimNodes/AnimFaceFxNode.h"
 #include "AnimNodes/AnimGraphFragmentNode.h"
+#include "AnimNodes/AnimCrouchNode.h"
 #include "AnimNodes/AnimMovementNode.h"
 #include "AnimNodes/AnimOccupationNode.h"
 #include "cdc/dtp/animation.h"
@@ -206,11 +207,12 @@ const dtp::AnimEntry *AnimGraphRun::Entry(const AnimAnswer& answer) const {
 	if (answer.animation < 0)
 		return nullptr;
 	const uint32_t number = answer.animation;
+	const Object *object = answer.object ? host.Loaded(answer.object) : component.instance->object;
 	if (answer.list == 1) {
-		const dtp::AnimLibrary *library = AnimGraph_Library(data);
+		const dtp::ObjectBaseData *owner = !answer.object ? &data : object ? object->dtpData : nullptr;
+		const dtp::AnimLibrary *library = owner ? AnimGraph_Library(*owner) : nullptr;
 		return library && library->animations && number < library->count ? library->animations + number : nullptr;
 	}
-	const Object *object = answer.object ? host.Loaded(answer.object) : component.instance->object;
 	return object && object->animations && int64_t(number) < int64_t(object->numAnims) ? object->animations + number : nullptr;
 }
 
@@ -450,7 +452,7 @@ IAnimGraphNode *AnimGraphRun::Standing() {
 		standing = Add(std::make_unique<AnimStandingNode>(&component, pose, movement));
 	}
 	standing = Add(std::make_unique<AnimOccupationNode>(*this, standing));
-	return Add(std::make_unique<AnimMovementNode>(*this, standing));
+	return Add(std::make_unique<AnimCrouchNode>(*this, Add(std::make_unique<AnimMovementNode>(*this, standing))));
 }
 
 }

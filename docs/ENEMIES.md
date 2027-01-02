@@ -135,7 +135,7 @@ Each step can be tested by itself: synthetic tests first, then a look in the fir
 2. **Hearing and shots.** Written, see above. Look: run behind a soldier, then crouch, then shoot. Next: silencers, and impacts.
 3. **Shooting back.** Written, see above. Look: soldiers shoot in bursts, the health drops, nobody shoots through walls. Next: the weapon in their hands, its flash and the animations.
 4. **Being hit.** Half written: a hit makes that person hostile. Still to do: friends nearby are warned. Read how far such a warning goes.
-5. **Moving in a fight.** Cover is written, see [COVER](COVER.md). Look: soldiers run to cover, those behind high corners step out to shoot. Next: crouching, the fighting animations, walking closer.
+5. **Moving in a fight.** Cover is written, see [COVER](COVER.md). Look: soldiers run to cover, those behind high corners step out to shoot, the others crouch and stand up. Next: the fighting animations, walking closer.
 6. **Goals.** Only once more than about six behaviors exist, replace our fixed rules by the planner and the goals of the data.
 7. **Others.** People who become hostile by what the player does, restricted zones, alarms, cameras and turrets.
 

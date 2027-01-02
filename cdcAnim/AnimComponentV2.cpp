@@ -6,6 +6,7 @@
 #include "cdc/dtp/animation.h"
 #include "cdc/dtp/npcmovement.h"
 #include "cdcAnim/AnimNodes/AnimAdditiveNode.h"
+#include "cdcAnim/AnimNodes/AnimCrouchNode.h"
 #include "cdcAnim/AnimNodes/AnimFragmentNode.h"
 #include "cdcAnim/AnimPoseNode.h"
 #include "cdcAnim/AnimStateGraph.h"
@@ -279,6 +280,19 @@ void AnimComponentV2::Walk(bool walks) {
 	if (game)
 		game->walks = walks;
 }
+
+bool AnimComponentV2::CanCrouch(uint32_t weaponObject) const {
+	const dtp::AnimEntry *entry = game && weaponObject ? game->run.Entry({AnimCrouchNode::hideAnimation, 1, 1, weaponObject}) : nullptr;
+	const int32_t i = entry && entry->animID ? ANITRACKER_FindAnimation(entry->animID) : -1;
+	return i != -1 && aniTracker[i].animationData;
+}
+
+void AnimComponentV2::Crouch(uint32_t weaponObject) {
+	if (game)
+		game->crouchWeapon = weaponObject;
+}
+
+float AnimComponentV2::Crouched() const { return game ? game->run.crouched : 0.f; }
 
 void AnimComponentV2::Fall(float x, float y, bool knockedOut) {
 	if (!fall) {

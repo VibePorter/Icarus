@@ -761,6 +761,87 @@ static void walks() {
     CHECK(run.movementStep == run.step);
 }
 
+// Hiding behind low cover, with the library of another object
+static void crouches() {
+    Clip stand(FIRST, 10, 10), walk(FIRST + 1, 10, 20), down(FIRST + 20, 10, 60), low(FIRST + 21, 10, 110), other(FIRST + 22, 10, 210);
+    Pipeline pipe({node(AnimGraphNode::NodeTypeEnum_AnimNode, "dtp\\animnodes\\SmartMovement.dtp")}, {{0, 0, OUT, 0}});
+    States g;
+    g.add(PIPE, &pipe.graph), g.play(3);
+    g.edge(0, 1, 1), g.edge(1, 0, 2);
+    std::vector<dtp::AnimEntry> list(39), few(38);
+    list[37].animID = FIRST + 20, list[38].animID = FIRST + 21;
+    dtp::AnimLibrary library {}, small {};
+    library.animations = list.data(), library.count = 39;
+    small.animations = few.data(), small.count = 38;
+    const auto with = [](dtp::ObjectBaseData& data, const dtp::AnimLibrary& its) {
+#ifdef ICARUS_NATIVE_RESOURCES
+        data.animationLibrary = &its;
+#else
+        data.animationsC4 = reinterpret_cast<decltype(data.animationsC4)>(const_cast<dtp::AnimLibrary*>(&its));
+#endif
+    };
+    dtp::ObjectBaseData data {}, smallData {};
+    with(data, library), with(smallData, small);
+    struct Person : Host {
+        uint32_t weapon = 0;
+        Object weapons[3] {}; // the last one has no library
+        bool walks = false, isLoaded = true;
+        uint32_t Crouching() override { return weapon; }
+        const Object* Loaded(uint32_t object) override { return isLoaded && object >= 7 && object < 10 ? weapons + object - 7 : nullptr; }
+        bool Walking(AnimAnswer& out) override { out = {1, 0, 1}; return walks; }
+    } host;
+    host.weapons[0].dtpData = &data, host.weapons[1].dtpData = &smallData;
+    host.standing = {0, 0, 1};
+    World w(g.finish());
+    AnimComponentV2 component(w.instance);
+    component.model = &w.model;
+    AnimGraphRun run(component, w.data, host);
+    run.character = true;
+    run.Start();
+    AnimPose pose;
+    auto x = [&] { run.Capture(*run.root, pose); return pose.buffer->segments[1].trans.x; };
+    run.Update(1, 1);
+    CHECK(near(x(), 10) && run.crouched == 0);
+    for (uint32_t bad : {1u, 8u, 9u}) { // not loaded, too short, without one
+        host.weapon = bad;
+        run.Update(5, 1);
+        CHECK(near(x(), 10) && run.crouched == 0);
+        host.weapon = 0;
+        run.Update(1, 1);
+    }
+    host.weapon = 7;
+    run.Update(1, 1);
+    CHECK(run.crouched > 0 && run.crouched < 1 && x() > 10 && x() < 60);
+    run.Update(4, 1);
+    CHECK(run.crouched == 1 && near(x(), 60)); // on the way down
+    CHECK(run.movementStep == run.step);
+    for (int i = 0; i < 40; ++i) run.Update(1, 1);
+    CHECK(run.crouched == 1 && near(x(), 110)); // stays there
+    host.weapon = 0;
+    run.Update(6, 1);
+    CHECK(near(run.crouched, .5f) && near(x(), 60)); // half up, from the pose at the bottom
+    run.Update(7, 1);
+    CHECK(run.crouched == 0 && near(x(), 10));
+    host.weapon = 7, host.walks = true;
+    run.Update(5, 1);
+    CHECK(run.crouched == 1 && near(x(), 60)); // from the start again
+    host.weapon = 0;
+    run.Update(13, 1);
+    CHECK(run.crouched == 0 && near(x(), 20));
+    host.weapon = 7;
+    for (int i = 0; i < 20; ++i) run.Update(1, 1);
+    CHECK(near(x(), 110));
+    down.free(), low.free(); // the weapon is unloaded
+    host.isLoaded = false;
+    run.Update(1, 1);
+    CHECK(run.crouched == 0 && near(x(), 20));
+    CHECK(run.Trigger(1));
+    run.Update(1, 1);
+    CHECK(run.Trigger(2));
+    run.Update(1, 1);
+    CHECK(run.crouched == 0);
+}
+
 // How fast an animation of 1 s moves the root bone, for each kind of channel
 static void speeds() {
     World w(nullptr);
@@ -1654,8 +1735,8 @@ static void occupationData() {
 static void checks() {
     occupationData();
     // The first round makes the reports, which stay
-    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, occupations, speeds, games, unloading, looks, faces, lips, component}) test();
-    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, occupations, speeds, games, unloading, looks, faces, lips, component}) balanced(test);
+    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, crouches, occupations, speeds, games, unloading, looks, faces, lips, component}) test();
+    for (auto test : {starts, conditions, triggers, blends, pipelines, walks, crouches, occupations, speeds, games, unloading, looks, faces, lips, component}) balanced(test);
     std::printf("animation graphs ran\n");
 }
 }

@@ -29,7 +29,7 @@ struct AnimAnswer {
 	int32_t animation = -1; // none if negative
 	uint32_t list = 0; // 1 for the library of the object, else its own animations
 	int8_t loop = -1; // 0 or 1, else the node decides
-	uint32_t object = 0; // number of another one whose own animations they are, 0 for none
+	uint32_t object = 0; // number of another one that has the animations or the library, 0 for none
 };
 
 // The game behind a graph
@@ -51,6 +51,7 @@ public:
 	virtual Place AtPlace() { return Place::Arrived; }
 	virtual const Object *Loaded(uint32_t object) { return nullptr; } // see AnimAnswer
 	virtual bool Walking(AnimAnswer& answer) { return false; } // whether they walk now, and with what
+	virtual uint32_t Crouching() { return 0; } // number of the weapon that somebody hides with behind low cover, 0 if they stand
 };
 
 // A pipeline that is running, and the wires that its inputs lead to
@@ -96,6 +97,7 @@ public:
 	AnimStateGraph *root = nullptr; // null if the object has no usable graph
 	bool character = false; // see AnimPose::KeepBindOffsets
 	uint32_t step = 0; // of Update. Nodes with several outputs go on once in each
+	float crouched = 0.f; // how far a character is down behind low cover, 0 to 1
 	uint32_t movementStep = ~0u; // the last one in which the movement of a character was shown
 
 	void Capture(IAnimGraphNode& node, AnimPose& pose); // the pose of a node

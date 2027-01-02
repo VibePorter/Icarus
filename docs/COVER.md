@@ -30,7 +30,7 @@ Synthetic tests: `tests/cover.cpp` and `sliding()` in `tests/collide.cpp`. The j
 
 ## People in cover (2027-01-02)
 
-Hostile people with a weapon that works run to cover once they fight. Behind a high corner they hide for 1.5 s, step out, shoot a burst and go back. They look for other cover if theirs no longer faces the player, a friend gets in the way or nothing can be hit from it. Without cover they shoot from where they stand, as before.
+Hostile people with a weapon that works run to cover once they fight. Behind a high corner they hide for 1.5 s, step out, shoot a burst and go back. Behind low cover they crouch for 2.5 s instead, which includes the way down, and stand up to shoot over it, or walk out at its side if it is too high for that. They look for other cover if theirs no longer faces the player, a friend gets in the way or nothing can be hit from it. Without cover they shoot from where they stand, as before.
 
 * `game/AI/CoverChoice`: which place is taken, and when they step out. Knows nothing of the engine.
 * `game/AI/EnemyUpdate` (`useCover`): joins it to the level. The console says `Enemy 502b: takes cover 7.3 m away`, `gives up their cover` and `leaves their cover`.
@@ -45,13 +45,30 @@ From retail. The first point was compared, see [COMPARE](COMPARE.md), the others
 
 Ours, or missing:
 
-* **People cannot crouch.** Retail has animations for it (Cover_Hide and others) that were not found in the data of soldiers; none of their movement sets crouches. Only 43 of the 355 places of the first level hide somebody who stands. At the others people stand behind the cover, visible above it, and shoot over it.
+* **Crouching** (2027-01-02, see below): retail does it with layers of animations and can mirror the pose. Here there is one pose, which looks the same at both sides, and people stand up fully to shoot; retail also has poses for aiming while crouched.
 * The times for hiding and stepping out, giving up a place after two times without a shot, and looking again every 2 s.
 * They do not shoot while they run. The running animation has no weapon.
 * Retail never offers a place again that was left because of danger until the threat is 5 m away. We do not remember those.
 * Which object must be 3 m away was not identified, we assume the player.
 
 Checks: `coverGeometry`, `coverFriends`, `coverChoice` and `coverFight` in `tests/enemies.cpp`, `coverPoints` in `tests/level.cpp`. The joining code has none. How long a search takes in the game was not measured. **Nobody has seen it in the game.** Look for: soldiers who run to cover once they are hostile, do not stand in each other's line of fire, step out at high corners and back, and move if the player flanks them.
+
+## Crouching behind low cover (2027-01-02)
+
+Of the 355 places of the first level 310 are too low for somebody who stands: 153 to shoot over, 157 with a low side only. 43 are high, and two have no way to shoot and are never taken.
+
+Read in the data and the code of retail, nothing was compared:
+
+* Actions with names (Cover_Enter_ToHide, Cover_Hide_NPC and so on) are in a database of their own. They send triggers to the graph of the person (0x657430), and a hosted graph of the person has the states for hiding and aiming in cover.
+* Its poses come from the **weapon**: a node (InstanceHosted, 0x768710) runs a graph of the weapon object on the person. So the animations are in the library of the weapon object (base data +0xC4), not in the files of the person.
+* All `weapon_*_npc` objects that have these graphs use the same numbers in their library: 38 is hiding crouched, 39 hiding upright with the back to the wall, 37 the way down, 20 to 26, 14 and 15 aiming crouched.
+* While hiding, people are turned to the cover like for aiming, and the pose itself puts their side and back to it (0x6E9530).
+
+Here `AnimCrouchNode` plays 37 and then 38 over the usual way to stand and walk, with `AnimAnswer::object` for the library of the weapon. That object is loaded anyway, for its sound. The blends (0.15 s down, 0.4 s up) are ours. People do not shoot until they are up. If the animations are not loaded, they stand behind the cover as before, and the console says `too low to hide`.
+
+Missing: the upright pose against the wall (39), the mirrored pose for the other side, aiming crouched, and layers for the weapon and breathing. What stops other bodies stays upright, as in retail (0x77C030); shots follow the pose.
+
+Checks: `crouches` in `tests/anim_graphs.h`, `coverFight` and `coverGeometry` in `tests/enemies.cpp`. **Nobody has seen it in the game.** Look for: soldiers who go down behind low cover with their back or side to it, hands that hold a weapon nobody sees, nobody who stays down for good, and nobody who shoots before they are up.
 
 ## Aiming from cover (2027-01-02)
 

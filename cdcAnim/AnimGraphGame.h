@@ -19,6 +19,7 @@ public:
 	AnimGraphChoice standing; // of people
 	AnimAnswer walk; // of people, what they walk with
 	bool walks = false; // whether they do now
+	uint32_t crouchWeapon = 0; // of people, see Crouching
 	std::shared_ptr<const Occupation> occupation; // of people, null without
 	Place place = Place::Arrived; // for that, see OCCUPATION_Update
 	AnimGraphRun run;
@@ -33,6 +34,7 @@ public:
 	Place AtPlace() override { return place; }
 	const Object *Loaded(uint32_t object) override;
 	bool Walking(AnimAnswer& answer) override { answer = walk; return walks && walk.animation >= 0; }
+	uint32_t Crouching() override { return crouchWeapon; }
 };
 
 }

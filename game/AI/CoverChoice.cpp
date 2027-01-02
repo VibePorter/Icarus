@@ -99,6 +99,8 @@ bool COVERPOINT_CanShoot(const CoverPoint& point, VectorArg threat) {
 	return ((point.flags & right) && side >= 0.f) || ((point.flags & left) && side <= 0.f);
 }
 
+bool COVERPOINT_IsLow(const CoverPoint& point) { return !(point.flags & (CoverPoint::Left | CoverPoint::Right)) || (point.flags & over); }
+
 bool COVERPOINT_ShootFrom(const CoverPoint& point, VectorArg threat, Vector& place) {
 	constexpr float aside = 208.593f, ahead = 189.63f, standing = 410.865f, crouched = 284.445f;
 	const Vector to = minus(threat, placeOf(point)), r = axis(point.right), f = axis(point.facing), u = axis(point.up);
@@ -253,7 +255,7 @@ CoverFight::Order CoverFight::Update(bool walks, bool isThere, bool isFiring, fl
 		return Order::GiveUp;
 	}
 	if (step == Step::Hidden) {
-		if (time < hide)
+		if (time < hidden)
 			return Order::Nothing;
 		next(Step::GoingOut);
 		return Order::GoOut;

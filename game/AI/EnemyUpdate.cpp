@@ -63,7 +63,8 @@ struct Enemy {
 	CoverFight fight;
 	const dtp::CoverPoint *cover = nullptr; // taken, of a loaded level
 	Vector stand {}, out {}; // behind it, and where they shoot
-	bool hides = false; // standing behind it is enough to be out of sight
+	bool hides = false; // can be out of sight there
+	uint32_t crouches = 0; // to hide, with the animations of this weapon object. 0 if standing is enough, or not possible
 	float coverWait = 0.f; // until they look for one again
 	std::vector<const dtp::CoverPoint*> failed;
 };
@@ -258,19 +259,30 @@ void leaveCover(Enemy& enemy) {
 	enemy.fight.Leave();
 }
 
+// Over low cover they shoot from where they hide
+Vector outOf(const dtp::CoverPoint& point, VectorArg otherwise, VectorArg threat) {
+	Vector from;
+	if ((point.flags & dtp::CoverPoint::Over) || !COVERPOINT_ShootFrom(point, threat, from))
+		return otherwise;
+	return {from.x, from.y, point.position[2], 0.f};
+}
+
+bool isDown(const Enemy& enemy) { return enemy.cover && enemy.crouches && enemy.fight.Now() == CoverFight::Step::Hidden; }
+
 bool takeCover(Instance& person, Enemy& enemy, const dtp::CoverPoint& point, VectorArg threat) {
 	enemy.stand = COVERPOINT_StandAt(point, person.position, threat);
-	enemy.hides = (point.flags & (dtp::CoverPoint::Left | dtp::CoverPoint::Right)) && !(point.flags & dtp::CoverPoint::Over);
-	enemy.out = enemy.stand;
-	if (Vector from; enemy.hides && COVERPOINT_ShootFrom(point, threat, from))
-		enemy.out = {from.x, from.y, point.position[2], 0.f};
+	const bool isLow = COVERPOINT_IsLow(point);
+	const uint32_t object = isLow && enemy.weapon ? objectIdByName(enemy.weapon->object) : 0;
+	enemy.crouches = object && person.animComponentV2->CanCrouch(object) ? object : 0;
+	enemy.hides = !isLow || enemy.crouches;
+	enemy.out = enemy.hides ? outOf(point, enemy.stand, threat) : enemy.stand;
 	if (!MOVEMENT_WalkTo(&person, enemy.stand, true))
 		return false;
 	enemy.cover = &point;
-	enemy.fight.Take();
+	enemy.fight.Take(enemy.crouches ? CoverFight::hideLow : CoverFight::hide);
 	const Vector way = enemy.stand + -person.position;
 	fprintf(stderr, "Enemy %x: takes cover %.1f m away%s\n", person.introUniqueID, std::sqrt(way.x * way.x + way.y * way.y + way.z * way.z) / walkMetre,
-		enemy.hides ? "" : ", too low to hide");
+		!enemy.hides ? ", too low to hide" : enemy.crouches ? ", crouches there" : "");
 	return true;
 }
 
@@ -289,14 +301,18 @@ void useCover(Instance& person, Instance *player, bool target, Enemy& enemy, con
 	const Vector threat = enemy.mind.lastSeen;
 	if (enemy.cover && (enemy.hides || enemy.fight.Now() == CoverFight::Step::Going)) {
 		const Vector goal = enemy.fight.Now() == CoverFight::Step::GoingOut ? enemy.out : enemy.stand, left = goal + -person.position;
-		switch (enemy.fight.Update(MOVEMENT_IsBusy(&person), std::hypot(left.x, left.y) <= arrived, enemy.fire.IsFiring(), seconds)) {
+		const auto isOnSpot = [&] { return enemy.out.x == enemy.stand.x && enemy.out.y == enemy.stand.y; };
+		const bool rises = enemy.fight.Now() == CoverFight::Step::GoingOut && person.animComponentV2->Crouched() > 0.f;
+		switch (enemy.fight.Update(MOVEMENT_IsBusy(&person) || rises, std::hypot(left.x, left.y) <= arrived, enemy.fire.IsFiring(), seconds)) {
 		case CoverFight::Order::GoOut:
-			if (Vector from; COVERPOINT_Faces(*enemy.cover, threat) && COVERPOINT_ShootFrom(*enemy.cover, threat, from)) // they may have moved
-				enemy.out = {from.x, from.y, enemy.cover->position[2], 0.f};
-			MOVEMENT_WalkTo(&person, enemy.out);
+			if (COVERPOINT_Faces(*enemy.cover, threat)) // they may have moved
+				enemy.out = outOf(*enemy.cover, enemy.out, threat);
+			if (!isOnSpot())
+				MOVEMENT_WalkTo(&person, enemy.out);
 			break;
 		case CoverFight::Order::GoBack:
-			MOVEMENT_WalkTo(&person, enemy.stand);
+			if (!isOnSpot())
+				MOVEMENT_WalkTo(&person, enemy.stand);
 			break;
 		case CoverFight::Order::GiveUp:
 			fprintf(stderr, "Enemy %x: gives up their cover\n", person.introUniqueID);
@@ -306,6 +322,11 @@ void useCover(Instance& person, Instance *player, bool target, Enemy& enemy, con
 		default:
 			break;
 		}
+	}
+	if (isDown(enemy) && !MOVEMENT_IsBusy(&person)) { // their back is to the wall only if they face it
+		const Vector wall {enemy.cover->facing[0], enemy.cover->facing[1], 0.f, 0.f};
+		if (std::fabs(std::remainder(PathFollower::YawTo(wall * walkMetre, person.rotation.z) - person.rotation.z, 2.f * pi)) > 0.1f)
+			MOVEMENT_TurnTo(&person, person.position + wall * walkMetre);
 	}
 	enemy.coverWait -= seconds;
 	if (!looked || enemy.coverWait > 0.f)
@@ -371,7 +392,8 @@ void attack(const Instance& person, Instance *player, bool target, Enemy& enemy,
 	const float aside = std::remainder(PathFollower::YawTo(to, person.rotation.z) - person.rotation.z, 2.f * pi);
 	const bool may = target && enemy.mind.state == AiState::Hostile && enemy.sees && enemy.isFree && !GAME_IsPlayerLocked() &&
 		to.x * to.x + to.y * to.y + to.z * to.z <= settings->rangePeople * settings->rangePeople &&
-		std::fabs(aside) <= aimTolerance && !(enemy.hides && enemy.fight.Now() == CoverFight::Step::Hidden) && MOVEMENT_IsFree(&person) && !MOVEMENT_IsBusy(&person);
+		std::fabs(aside) <= aimTolerance && !(enemy.hides && enemy.fight.Now() == CoverFight::Step::Hidden) &&
+		person.animComponentV2->Crouched() <= 0.f && MOVEMENT_IsFree(&person) && !MOVEMENT_IsBusy(&person);
 	const uint32_t shots = enemy.fire.Update(*settings, burstRow, may, enemy.weapon->reloadSeconds, seconds, random01);
 	for (uint32_t i = 0; i < shots; i++)
 		shoot(person, *player, *settings, from, feet, eyes);
@@ -465,6 +487,7 @@ void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed,
 			disturb(what);
 		if (!enemy.mind.Wait(seconds)) {
 			useCover(*person, player, target, enemy, *settings, eyes + -feet, false, seconds);
+			person->animComponentV2->Crouch(isDown(enemy) ? enemy.crouches : 0);
 			attack(*person, player, target, enemy, from, feet, eyes, seconds);
 			continue;
 		}
@@ -474,13 +497,15 @@ void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed,
 		const bool changed = enemy.mind.Look(seen, feet, distance, *settings);
 		if (changed)
 			fprintf(stderr, "Enemy %x: %s, %.1f m away\n", person->introUniqueID, AiStateName(enemy.mind.state), distance / walkMetre);
-		act(*person, enemy.mind, changed);
+		if (changed || !isDown(enemy))
+			act(*person, enemy.mind, changed);
 		if (!seen)
 			hear(steps, "steps");
 		for (auto& [object, one] : lasting)
 			if (!one.noticed.count(person->introUniqueID) && disturb(one.what))
 				one.noticed.insert(person->introUniqueID);
 		useCover(*person, player, target, enemy, *settings, eyes + -feet, true, seconds);
+		person->animComponentV2->Crouch(isDown(enemy) ? enemy.crouches : 0);
 		enemy.sees = seen;
 		enemy.isFree = seen && !isFriendBetween(*person, *player, from, feet + (eyes + -feet) * 0.75f);
 		attack(*person, player, target, enemy, from, feet, eyes, seconds);

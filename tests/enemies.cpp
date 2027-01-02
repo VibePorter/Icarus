@@ -291,6 +291,7 @@ static void coverGeometry() {
     CHECK(COVERPOINT_CanShoot(low, {-10, -1000, 0, 0}) && !COVERPOINT_CanShoot(low, {10, -1000, 0, 0}));
     CHECK(COVERPOINT_CanShoot(over, {10, -1000, 0, 0}) && COVERPOINT_CanShoot(coverAt(0, 0, Point::Left | Point::LowRight), {-10, -1000, 0, 0}));
     CHECK(!COVERPOINT_CanShoot(coverAt(0, 0, 0), {0, -1000, 0, 0}));
+    CHECK(COVERPOINT_IsLow(over) && COVERPOINT_IsLow(low) && !COVERPOINT_IsLow(leftOnly) && COVERPOINT_IsLow(coverAt(0, 0, Point::Left | Point::Over)));
     Vector at;
     CHECK(COVERPOINT_ShootFrom(over, {300, -1000, 0, 0}, at) && isNear(at, 0, 0, 410.865f));
     CHECK(COVERPOINT_ShootFrom(leftOnly, {1000, -1896.3f, 0, 0}, at) && isNear(at, 308.593f, -189.63f, 410.865f));
@@ -418,6 +419,15 @@ static void coverFight() {
     CHECK(f.Now() == Step::None);
     f.Take();
     CHECK(f.Update(false, false, false, .1f) == Order::GiveUp && f.Now() == Step::None); // did not get there
+    f.Take(CoverFight::hideLow); // crouched, each time
+    for (int i = 0; i < 2; ++i) {
+        CHECK(f.Update(false, true, false, .1f) == Order::Nothing && f.Update(false, true, false, 2.4f) == Order::Nothing && f.Now() == Step::Hidden);
+        CHECK(f.Update(false, true, false, .2f) == Order::GoOut && f.Update(true, true, false, .5f) == Order::Nothing && f.Now() == Step::GoingOut); // stands up
+        CHECK(f.Update(false, true, false, .1f) == Order::Nothing && f.Now() == Step::Out);
+        CHECK(f.Update(false, true, true, 1) == Order::Nothing && f.Update(false, true, false, .6f) == Order::GoBack);
+    }
+    f.Take();
+    CHECK(f.Update(false, true, false, .1f) == Order::Nothing && f.Update(false, true, false, 1.6f) == Order::GoOut); // standing again
 }
 
 int main() {

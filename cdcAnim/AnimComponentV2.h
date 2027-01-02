@@ -85,6 +85,10 @@ public:
 	void SetOccupation(std::shared_ptr<const Occupation> occupation); // of people, null for none
 	float ChooseWalk(bool runs = false); // an animation for it. Its speed in units per second, 0 without one
 	void Walk(bool walks);
+	// Of people: hide behind low cover with the animations of a weapon, 0 to stand up again
+	bool CanCrouch(uint32_t weaponObject) const; // whether they are loaded
+	void Crouch(uint32_t weaponObject);
+	float Crouched() const; // 0 for upright, 1 for down
 	// Starts a simulated fall from the current pose and stops the animation graph.
 	void Fall(float x, float y, bool knockedOut = false);
 	bool HasFallen() const { return fall != nullptr; }
