@@ -52,8 +52,7 @@ public:
 	PCDX11RenderTerrain(PCDX11RenderDevice *renderDevice, uint32_t size);
 	~PCDX11RenderTerrain();
 
-	// With a frustum the parts outside of it are left out
-	void hackDraw(CommonRenderTerrainInstance*, Matrix*, const CullingFrustum* = nullptr);
+	void recordDrawables(CommonRenderTerrainInstance*, Matrix*, const CullingFrustum*) override;
 	void BuildDrawables(PCDX11TerrainState *terrainState, const CullingFrustum *frustum = nullptr);
 	void ProcessSinglePassList(
 		PCDX11RenderTerrain::RenderChunk *beginChunk,

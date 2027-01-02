@@ -110,18 +110,17 @@
 #include "cdcRender/Culling/Primitives.h"
 #include "cdcRender/Culling/Primitives_inlines.h"
 #include "cdcRender/Culling/BasicPrimitives_inlines.h"
-#include "cdcRender/drawables/PCDX11FXAADrawable.h"
 #include "cdcRender/CommonRenderTerrainInstance.h"
 #include "cdcRender/IPCDeviceManager.h"
 #include "cdcRender/IRenderPassCallback.h"
 #include "cdcRender/PCDX11DeviceManager.h"
 #include "cdcRender/PCDX11ImmediateDraw.h"
 #include "cdcRender/PCDX11Material.h" // for CommonMaterial to PCDX11Material cast
-#include "cdcRender/PCDX11MatrixState.h"
+#include "cdcRender/IMatrixState.h"
 #include "cdcRender/PCDX11RenderContext.h"
 #include "cdcRender/PCDX11RenderDevice.h"
 #include "cdcRender/PCDX11RenderModel.h"
-#include "cdcRender/PCDX11RenderModelInstance.h"
+#include "cdcRender/CommonRenderModelInstance.h"
 #include "cdcRender/PCDX11RenderTerrain.h"
 #include "cdcRender/PCDX11Scene.h"
 #include "cdcRender/PCDX11StateManager.h"
@@ -259,21 +258,6 @@ public:
 
 	void draw(uint32_t funcSetIndex, IRenderDrawable *other) override;
 	uint32_t compare(uint32_t funcSetIndex, IRenderDrawable *other) override { /*TODO*/ return 0; };
-};
-
-class SpinnyCubePass : public cdc::IRenderPassCallback {
-public:
-	D3D11_VIEWPORT *viewport;
-	ID3D11BlendState1 *keepAlphaBlend;
-
-	bool pre(
-		cdc::CommonRenderDevice *renderDevice,
-		uint32_t passId,
-		uint32_t drawableCount,
-		uint32_t priorPassesBitfield) override;
-	void post(
-		cdc::CommonRenderDevice *renderDevice,
-		uint32_t passId) override;
 };
 
 #if ENABLE_IMGUI
@@ -904,6 +888,13 @@ static bool reportSceneFrame(ID3D11Device *device, ID3D11DeviceContext *context,
 	return success;
 }
 
+// Of all instances that share the mesh. Nothing happens before it is loaded
+static void setMaterials(cdc::RenderMesh *mesh, cdc::IMaterial *material) {
+	cdc::PersistentPGData *parts = mesh->getTab0Ext128();
+	for (uint32_t i = 0; parts && i < mesh->getMesh()->primGroupCount; i++)
+		parts[i].material = static_cast<cdc::CommonMaterial*>(material);
+}
+
 static void reportSceneResources(const cdc::PCDX11RenderDevice& renderDevice, const char *phase, unsigned pass) {
 	std::fprintf(stderr, "Scene smoke %s %u: DRM cache %zu, instances %zu", phase, pass,
 		cdc::ResolveObject::cachedCount(), InstanceManager::s_instances.size());
@@ -946,36 +937,11 @@ int spinnyCube(HWND window,
 
 	///////////////////////////////////////////////////////////////////////////////////////////////
 
-	ID3D11Device1* device;
-
-	baseDevice->QueryInterface(__uuidof(ID3D11Device1), reinterpret_cast<void**>(&device));
-
-	ID3D11DeviceContext1* deviceContext;
-
-	baseDeviceContext->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void**>(&deviceContext));
-
-	///////////////////////////////////////////////////////////////////////////////////////////////
-
-	cdc::PCDX11RenderContext *renderContext = renderDevice->getRenderContextAny();
-	renderContext->internalCreate();
-
-	///////////////////////////////////////////////////////////////////////////////////////////////
-
-	D3D11_TEXTURE2D_DESC depthBufferDesc;
-	renderContext->frameBuffer->GetDesc(&depthBufferDesc); // base on framebuffer properties
-
-	{
-		cdc::PCDX11RenderTarget& cdcRenderTarget = *renderContext->renderTarget2C;
-		cdc::PCDX11DepthBuffer& cdcDepthBuffer = *renderContext->depthBuffer;
-		cdcDepthBuffer.renderTexture.sampleCount = depthBufferDesc.SampleDesc.Count;
-		cdcDepthBuffer.renderTexture.sampleQuality = depthBufferDesc.SampleDesc.Quality;
-
-		cdcRenderTarget.getRenderTexture11()->createRenderTargetView();
-		cdcDepthBuffer.renderTexture.createDepthStencilView();
-
-		// do not keep the cdcRenderTarget and cdcDepthBuffer references around
-		// these objects get destroyed on window resize
+	if (!renderDevice->startFrames()) {
+		std::fprintf(stderr, "The renderer can't draw into this window\n");
+		return 1;
 	}
+	cdc::PCDX11RenderContext *renderContext = renderDevice->getRenderContextAny(); // for the captures and the display adjustment
 
 	///////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -993,28 +959,6 @@ int spinnyCube(HWND window,
 #endif
 
 	///////////////////////////////////////////////////////////////////////////////////////////////
-
-	ID3D11BlendState1* keepAlphaBlend = NULL;
-
-	D3D11_BLEND_DESC1 BlendState;
-	memset(&BlendState, 0, sizeof(D3D11_BLEND_DESC1));
-	BlendState.AlphaToCoverageEnable = false;
-	BlendState.IndependentBlendEnable = false;
-	BlendState.RenderTarget[0].BlendEnable = true;
-	BlendState.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
-	BlendState.RenderTarget[0].DestBlend = D3D11_BLEND_ZERO;
-	BlendState.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-	BlendState.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO; // ignore shader
-	BlendState.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE; // keep RT value
-	BlendState.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-	BlendState.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-	device->CreateBlendState1(&BlendState, &keepAlphaBlend);
-
-	///////////////////////////////////////////////////////////////////////////////////////////////
-
-	cdc::PCDX11StateManager stateManager(deviceContext, device);
-	stateManager.internalCreate();
-	cdc::deviceManager->stateManager = &stateManager; // hack
 
 	auto bottleIndex = cdc::objectIdByName("alc_beer_bottle_a");
 	cdc::requestObjectNormal(bottleIndex);
@@ -1198,11 +1142,12 @@ int spinnyCube(HWND window,
 
 	///////////////////////////////////////////////////////////////////////////////////////////////
 
-	D3D11_VIEWPORT viewport = { 0.0f, 0.0f, static_cast<float>(depthBufferDesc.Width), static_cast<float>(depthBufferDesc.Height), 0.0f, 1.0f };
+	float screenWidth = static_cast<float>(renderDevice->getContextWidth());
+	float screenHeight = static_cast<float>(renderDevice->getContextHeight());
 
 	///////////////////////////////////////////////////////////////////////////////////////////////
 
-	float w = viewport.Width / viewport.Height; // width (aspect ratio)
+	float w = screenWidth / screenHeight; // width (aspect ratio)
 	float h = 1.0f;                             // height
 	float n = 40.0f;                            // near
 	float f = 100000.0f;                        // far
@@ -1886,13 +1831,9 @@ int spinnyCube(HWND window,
 #endif
 #endif
 
-		// cubePass.viewport ->
-		viewport = {
-			0.0f, 0.0f,
-			static_cast<float>(renderContext->width),
-			static_cast<float>(renderContext->height),
-			0.0f, 1.0f };
-		float w = viewport.Width / viewport.Height; // width (aspect ratio)
+		screenWidth = static_cast<float>(renderDevice->getContextWidth());
+		screenHeight = static_cast<float>(renderDevice->getContextHeight());
+		float w = screenWidth / screenHeight; // width (aspect ratio)
 		renderViewport.aspect = w;
         renderViewport.fov=settings.verticalFov(w);
 
@@ -2148,7 +2089,7 @@ int spinnyCube(HWND window,
                 const char* text=camera.cover.CanEnter()?localstr_get(13346):corner&&swap?localstr_get(13741):localstr_get(corner?13742:13743);
                 const std::string hint=(name[0]?"["+std::string(name)+"] ":"")+(text&&*text?text:camera.cover.CanEnter()?"Take Cover":corner?"Round Corner":"Swap Cover");
                 const ImVec2 size=ImGui::CalcTextSize(hint.c_str());auto* list=ImGui::GetForegroundDrawList();
-                const ImVec2 point{(viewport.Width-size.x)/2,viewport.Height*.60f};
+                const ImVec2 point{(screenWidth-size.x)/2,screenHeight*.60f};
                 list->AddRectFilled({point.x-10,point.y-6},{point.x+size.x+10,point.y+size.y+6},IM_COL32(0,0,0,210),4);
                 list->AddText(point,IM_COL32(255,200,80,255),hint.c_str());
             }
@@ -2214,12 +2155,10 @@ int spinnyCube(HWND window,
 		COLLISION_InstancesMoved();
 		SceneLayer::Update(); // this will create SceneEntities for Instances that don't have any yet
 
-		cdc::PCDX11RenderTarget *tempRenderTarget = nullptr;
+		cdc::CommonRenderTarget *tempRenderTarget = nullptr;
 
 		if (dc->antiAliasing > 0 && !pointlessCopy) {
-			tempRenderTarget = static_cast<cdc::PCDX11RenderTarget*>(renderDevice->dx11_createRenderTarget(
-				100, 100, DXGI_FORMAT_B8G8R8A8_UNORM, 0x18, cdc::kTextureClass2D));
-			tempRenderTarget->getRenderTexture11()->createRenderTargetView();
+			tempRenderTarget = renderDevice->createFrameTarget(/*srgb=*/ false);
 		}
 
 		// Everything above depends on where the player looks, only what is seen and heard on the cinematic
@@ -2258,8 +2197,8 @@ int spinnyCube(HWND window,
 		cdc::OrthonormalInverse3x4(&renderViewport.viewMatrix, viewMatrix);
 		auto *scene = renderDevice->createSubScene( // CommonScene::CommonScene creates the projectMatrix
 			&renderViewport,
-			tempRenderTarget ? tempRenderTarget : renderContext->renderTarget2C,
-			renderContext->depthBuffer,
+			tempRenderTarget ? tempRenderTarget : renderDevice->getScreenTarget(),
+			renderDevice->getScreenDepth(),
 			nullptr,
 			nullptr);
 		scene->viewMatrix = viewMatrix;
@@ -2273,9 +2212,9 @@ int spinnyCube(HWND window,
 
 		cdc::Matrix bottleWorldMatrix = bottleTranslate * bottleScale;
 
-		cdc::PCDX11MatrixState lightMatrixState(renderDevice);
-		lightMatrixState.resize(1);
-		auto *lightWorldMatrix = reinterpret_cast<cdc::Matrix*>(lightMatrixState.poseData->getMatrix(0));
+		std::unique_ptr<cdc::IMatrixState> lightMatrixState(renderDevice->createMatrixState());
+		lightMatrixState->resize(1);
+		auto *lightWorldMatrix = reinterpret_cast<cdc::Matrix*>(lightMatrixState->getPose()->getMatrix(0));
 		*lightWorldMatrix = lightScaleTranslate;
 
 		// add drawables to the scene
@@ -2284,16 +2223,16 @@ int spinnyCube(HWND window,
 		float lightAccumulation[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // alpha determines which objects get the outline for interactables
 
 		renderDevice->clearRenderTarget(2, /*mask=*/ 0x2000, 0.0f, lightAccumulation, 1.0f, 0); // deferred shading buffer
-		static_cast<cdc::PCDX11RenderModelInstance*>(lightRenderModelInstance)->baseMask = 0x2000; // deferred lighting
-		lightRenderModelInstance->recordDrawables(&lightMatrixState);
-		// static_cast<cdc::PCDX11RenderModelInstance*>(bottleRenderModelInstance)->baseMask = 0x1002; // normals & composite
+		static_cast<cdc::CommonRenderModelInstance*>(lightRenderModelInstance)->baseMask = 0x2000; // deferred lighting
+		lightRenderModelInstance->recordDrawables(lightMatrixState.get());
+		// static_cast<cdc::CommonRenderModelInstance*>(bottleRenderModelInstance)->baseMask = 0x1002; // normals & composite
 		// bottleRenderModelInstance->recordDrawables(&bottleMatrixState);
 
-		static_cast<cdc::PCDX11RenderModelInstance*>(rmiDrawable.rmi)->baseMask = 0x1002; // normals & composite
+		static_cast<cdc::CommonRenderModelInstance*>(rmiDrawable.rmi)->baseMask = 0x1002; // normals & composite
 
 		std::vector<std::unique_ptr<RMIDrawableBase>> recycleRMI;
 
-		auto putObject = [&](cdc::PCDX11RenderModel *renderModel, cdc::Matrix& instanceMatrix, uint32_t objFamily, void *extraData) {
+		auto putObject = [&](cdc::RenderMesh *renderModel, cdc::Matrix& instanceMatrix, uint32_t objFamily, void *extraData) {
 			RMIDrawableBase *selectedRmiDrawable = &rmiDrawable;
 			if (renderModel) {
 				// printf("%p %s\n", renderModel, typeid(*(cdc::RenderMesh*)renderModel).name());
@@ -2305,15 +2244,13 @@ int spinnyCube(HWND window,
 					if (objFamily == 0x50) {
 						auto *deferredExtraData = (DeferredRenderingExtraData*)extraData;
 						// patch all materials (even though this render model is shared between instances)
-						for (uint32_t i = 0; i < renderModel->numPrimGroups; i++)
-							renderModel->tab0Ext128Byte[i].material = static_cast<cdc::PCDX11Material*>(deferredExtraData->material);
+						setMaterials(renderModel, deferredExtraData->material);
 
 					} else if (objFamily == 0x5b) {
 						auto *lensFlareExtraData = (LensFlareAndCoronaExtraData*)extraData;
 						// patch all materials (even though this render model is shared between instances)
 						if (lensFlareExtraData->material)
-							for (uint32_t i = 0; i < renderModel->numPrimGroups; i++)
-								renderModel->tab0Ext128Byte[i].material = static_cast<cdc::PCDX11Material*>(lensFlareExtraData->material);
+							setMaterials(renderModel, lensFlareExtraData->material);
 					}
 				}
 
@@ -2453,7 +2390,7 @@ int spinnyCube(HWND window,
 				if (objProp && objProp->id == 0xb00b)
 					objFamily = objProp->family;
 
-				auto *renderModel = (cdc::PCDX11RenderModel*)object->models[0]->renderMesh;
+				auto *renderModel = object->models[0]->renderMesh;
 				void *extraData = STREAM_GetIntroExtraData(&intro, objFamily);
 				if (!extraData && (objFamily == 0x50 || objFamily == 0x5b))
 					continue; // these can't be drawn without
@@ -2499,7 +2436,7 @@ int spinnyCube(HWND window,
 						//printf("%p ", im);
 						cdc::RenderMesh *model = im->pRenderModel;
 						//printf("%p\n", model);
-						const bool drawn = putObject(static_cast<cdc::PCDX11RenderModel*>(model), ref.m_transform, 0, nullptr);
+						const bool drawn = putObject(model, ref.m_transform, 0, nullptr);
 						if (&unit == startupUnit && model && drawn) ++sceneryDrawn;
 					}
 				}
@@ -2626,7 +2563,7 @@ int spinnyCube(HWND window,
 						"[render terrain]",
 						{.renderTerrain=renderTerrain}
 					});
-				static_cast<cdc::PCDX11RenderTerrain*>(renderTerrain)->hackDraw(rti, &instanceMatrix, cullParts && useFrustumCulling ? &cullingFrustum : nullptr);
+				renderTerrain->recordDrawables(rti, &instanceMatrix, cullParts && useFrustumCulling ? &cullingFrustum : nullptr);
 			}
 		};
 
@@ -2674,7 +2611,7 @@ int spinnyCube(HWND window,
 				if (cell->renderMesh && drawCellBoxes) {
 					auto *cellRMIDrawable = new RMIDrawableBase(cell->renderMesh);
 					recycleRMI.emplace_back(cellRMIDrawable);
-					auto *rmi = static_cast<cdc::PCDX11RenderModelInstance*>(cellRMIDrawable->rmi);
+					auto *rmi = static_cast<cdc::CommonRenderModelInstance*>(cellRMIDrawable->rmi);
 					rmi->baseMask = 0x1002; // normals & composite
 					rmi->accessInstanceData()->instanceParams[0] = { // assign a distinguishable color for this cell
 						halton[i].x,
@@ -2687,7 +2624,7 @@ int spinnyCube(HWND window,
 			}
 		}
 
-		static_cast<cdc::PCDX11Scene*>(scene)->debugShowTempBuffer = showTempBuffer;
+		scene->debugShowTempBuffer = showTempBuffer;
 
 		renderDevice->finishScene();
 
@@ -2727,15 +2664,15 @@ int spinnyCube(HWND window,
 		PPManager::s_instance->run(
 			scene->renderTarget, // renderDevice->getSceneRenderTarget(),
 			nullptr, // particle RT
-			renderContext->renderTarget2C,
+			renderDevice->getScreenTarget(),
 			scene->depthBuffer, // renderDevice->getSceneDepthBuffer(),
 			&renderViewport
 		);
 
 		auto imguiScene = renderDevice->createSubScene(
 			&renderViewport,
-			renderContext->renderTarget2C,
-			renderContext->depthBuffer,
+			renderDevice->getScreenTarget(),
+			renderDevice->getScreenDepth(),
 			nullptr,
 			nullptr);
 		if (!smoke)
@@ -4044,7 +3981,7 @@ int spinnyCube(HWND window,
 
 		///////////////////////////////////////////////////////////////////////////////////////////
 
-		renderContext->present();
+		renderDevice->present();
 
 		for (auto unit: removeInstancesAfterRender)
 			STREAM_RemoveInstancesWithIDInInstanceList(unit, /*DoSave=*/false);

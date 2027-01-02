@@ -1,5 +1,6 @@
 #pragma once
 #include <d3d11.h>
+#include <memory>
 #include "CommonRenderDevice.h"
 #include "PCDX11InternalResource.h"
 #include "PCDX11StreamDeclCache.h"
@@ -21,6 +22,7 @@ class PCDX11RenderContext;
 class PCDX11RenderTexture;
 class PCDX11SimpleDynamicVertexBuffer;
 class PCDX11SimpleStaticVertexBuffer;
+class PCDX11StateManager;
 class PCDX11StaticPool;
 class PCDX11Texture;
 struct PCDX11LightManagerData;
@@ -69,6 +71,7 @@ public:
 	RenderList *renderList_first = nullptr; // 10D00
 	RenderList *renderList_last = nullptr; // 10D04
 	RenderList *renderList_override = nullptr; // own addition
+	std::unique_ptr<PCDX11StateManager> ownStateManager; // own addition, the device manager borrows it
 
 	PCDX11Pool *m_pDynamicVertexPool = nullptr; // 10D08
 	PCDX11Pool *m_pDynamicIndexPool = nullptr; // 10D0C
@@ -201,6 +204,10 @@ public:
 	void *captureRenderLists() override;
 	void revisitRenderLists(void*) override;
 	void freeRenderLists(void*) override;
+	bool startFrames() override;
+	CommonRenderTarget *getScreenTarget() override;
+	CommonDepthBuffer *getScreenDepth() override;
+	bool present() override;
 	CommonRenderTarget *createFrameTarget(bool srgb) override;
 	void prepareTarget(CommonRenderTarget*) override;
 	void recordBlur(TextureMap*, CommonRenderTarget*, uint32_t passMask, bool horizontal, bool weighted) override;
@@ -237,7 +244,7 @@ public:
 	PCDX11RenderTarget *GetDefaultRenderTarget(bool isFlush);
 	PCDX11DepthBuffer *GetDefaultDepthBuffer(bool isFlush);
 	PCDX11IndexBuffer *GetQuadsIndexBuffer() { return m_pQuadsIndexBuffer; }
-	void recordDrawable(IRenderDrawable *drawable, uint32_t mask, bool addToNextScene);
+	void recordDrawable(IRenderDrawable *drawable, uint32_t mask, bool addToNextScene) override;
 	void clearRenderTargetNow(char mode, float *color, float depth, uint32_t stencil);
 	void setTexture(uint32_t slot, PCDX11BaseTexture *tex, uint32_t filter, float unknown);
 	void drawRenderListsInternal(void *arg);

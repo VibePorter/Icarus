@@ -68,6 +68,7 @@ public:
 	// uint32_t dword2A4;
 	// uint32_t dword2A8;
 	// uint32_t dword2AC;
+	int debugShowTempBuffer = -1; // index into globalState.tex14, own addition
 	Matrix viewMatrix; // 2B0
 	Matrix projectMatrix; // 2F0
 	// Matrix mat330;

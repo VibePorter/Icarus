@@ -17,6 +17,7 @@ struct TestTerrain final : IRenderTerrain {
     void resConstruct() override { CHECK(false); }
     Node* GetNodes() override { return const_cast<Node*>(converted.nodes); }
     uint32_t NumNodes() override { return converted.header->numNodes; }
+    void recordDrawables(CommonRenderTerrainInstance*, Matrix*, const CullingFrustum*) override { CHECK(false); }
     bool resConstructResolved(const SectionRecord& record, uint32_t section) override {
         original.reset(new char[size]);
         std::memcpy(original.get(), bytes.get(), size);

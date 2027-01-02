@@ -27,7 +27,7 @@ The RHI is written in C++ like the engine. The Vulkan test program in `rust/crat
 1. **The engine stops naming DX11.** Outside of `cdcRender` nobody casts to `PCDX11` classes or includes their headers, and the renderer is created in one place. The game draws as before.
    1. Done: poses, model instances, materials, window and creation in `cdcWorld`, `game` and `cdcGameShell`. `cdcRender/Renderer.cpp` is the one place that creates a renderer. `game/Main.cpp` still hands the DX11 device to `spinnycube.cpp`, and goes with it
    2. Done: `postprocessing`. It asks for its targets, blur and antialiasing through `CommonRenderDevice`
-   3. `spinnycube.cpp`: the frame first, the debug windows last
+   3. `spinnycube.cpp`. Done: starting, recording and showing a frame. Left: the debug windows, the captures for smoke runs and the test objects at the start
    4. Movies, device screens, HUD and video share `ID3D11` images. They get a neutral reference to an image, with a rule for how long it lives
 2. **Shaders for Vulkan.** The shaders of the game are compiled for DX11 (DXBC), and Vulkan needs SPIR-V. This comes first because nothing of the game can be drawn without it. To settle: an existing translator or our own, its license, and whether it runs at load time. Translated shaders come from the game, so they stay out of the repository.
 3. **The RHI with its Vulkan backend**: device, window, buffers, images, states, passes, and a triangle with a shader of our own. Its calls are chosen when the second renderer needs them, not ahead of that.

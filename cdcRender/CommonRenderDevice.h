@@ -184,6 +184,11 @@ public:
 	virtual void revisitRenderLists(void*) = 0;
 	virtual void freeRenderLists(void*) = 0;
 	virtual void handleResize(int32_t width, int32_t height) = 0;
+	virtual bool startFrames() = 0; // once, with the window. False if nothing can be shown in it
+	virtual CommonRenderTarget *getScreenTarget() = 0; // what the window shows. New after each resize
+	virtual CommonDepthBuffer *getScreenDepth() = 0;
+	virtual bool present() = 0;
+	virtual void recordDrawable(IRenderDrawable *drawable, uint32_t mask, bool addToNextScene) = 0;
 	// For postprocessing. 8 bits per channel, as large as the scene, gone after this frame
 	virtual CommonRenderTarget *createFrameTarget(bool srgb) = 0;
 	virtual void prepareTarget(CommonRenderTarget*) = 0; // has to exist before a scene is recorded that uses it

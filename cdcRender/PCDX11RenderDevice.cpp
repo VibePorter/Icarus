@@ -623,6 +623,9 @@ PCDX11RenderDevice::~PCDX11RenderDevice() {
 	internalRelease();
 
 	delete renderContext_10CEC;
+
+	if (ownStateManager && deviceManager->stateManager == ownStateManager.get())
+		deviceManager->stateManager = nullptr;
 	delete static_cast<PCDX11LightManager*>(lightManager);
 }
 
@@ -1574,6 +1577,38 @@ void PCDX11RenderDevice::fastBlur(
 	}
 }
 
+
+bool PCDX11RenderDevice::startFrames() {
+	PCDX11RenderContext *renderContext = getRenderContextAny();
+	if (!renderContext->internalCreate() || !renderContext->frameBuffer)
+		return false;
+
+	D3D11_TEXTURE2D_DESC desc;
+	renderContext->frameBuffer->GetDesc(&desc); // the depth buffer has to match it
+	// both are replaced when the window is resized
+	PCDX11RenderTexture& depth = renderContext->depthBuffer->renderTexture;
+	depth.sampleCount = desc.SampleDesc.Count;
+	depth.sampleQuality = desc.SampleDesc.Quality;
+	renderContext->renderTarget2C->getRenderTexture11()->createRenderTargetView();
+	depth.createDepthStencilView();
+
+	ownStateManager = std::make_unique<PCDX11StateManager>(deviceManager->getD3DDeviceContext(), deviceManager->getD3DDevice());
+	ownStateManager->internalCreate();
+	deviceManager->stateManager = ownStateManager.get(); // hack
+	return true;
+}
+
+CommonRenderTarget *PCDX11RenderDevice::getScreenTarget() {
+	return getRenderContextAny()->renderTarget2C;
+}
+
+CommonDepthBuffer *PCDX11RenderDevice::getScreenDepth() {
+	return getRenderContextAny()->depthBuffer;
+}
+
+bool PCDX11RenderDevice::present() {
+	return getRenderContextAny()->present();
+}
 
 CommonRenderTarget *PCDX11RenderDevice::createFrameTarget(bool srgb) {
 	auto *target = dx11_createRenderTarget(

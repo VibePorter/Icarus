@@ -42,7 +42,7 @@ PCDX11RenderTerrain::~PCDX11RenderTerrain() {
 	}
 }
 
-void PCDX11RenderTerrain::hackDraw(CommonRenderTerrainInstance *instance, Matrix *matrix, const CullingFrustum *frustum) {
+void PCDX11RenderTerrain::recordDrawables(CommonRenderTerrainInstance *instance, Matrix *matrix, const CullingFrustum *frustum) {
 	auto *terrainState = new (renderDevice, 0) PCDX11TerrainState;
 
 	terrainState->renderTerrain = this;

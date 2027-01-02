@@ -359,10 +359,12 @@ static void drawObject(RenderMesh* mesh, PCDX11RenderTarget* target, PCDX11Depth
 
 int main() {
     createDevice();
-    // The game creates this one itself, see spinnyCube.
-    PCDX11StateManager stateManager(deviceManager->getD3DDeviceContext(), deviceManager->getD3DDevice());
-    stateManager.internalCreate();
-    deviceManager->stateManager = &stateManager;
+    // Everything up to the first frame as in the game, only that nobody sees the window.
+    CommonRenderDevice* general = device;
+    CHECK(general->startFrames() && general->getScreenTarget() && general->getScreenDepth());
+    CHECK(general->getScreenTarget()->getWidth() == WIDTH && general->getScreenTarget()->getHeight() == HEIGHT);
+    CHECK(general->present());
+    PCDX11StateManager& stateManager = *deviceManager->getStateManager();
 
     // The neutral topology must bind the matching DX11 topology, including
     // transitions after a cached binding.
@@ -431,6 +433,9 @@ int main() {
         handlers.checkEmpty();
     }
 #endif
+    general->handleResize(WIDTH * 2, HEIGHT);
+    CHECK(general->getContextWidth() == WIDTH * 2 && general->getScreenTarget()->getWidth() == WIDTH * 2 && general->getScreenDepth());
+    CHECK(general->present());
     CHECK(deviceManager->getD3DDevice()->GetDeviceRemovedReason() == S_OK);
     uint32_t hash = 2166136261u;
     for (uint32_t pixel : image) hash = (hash ^ pixel) * 16777619u;
