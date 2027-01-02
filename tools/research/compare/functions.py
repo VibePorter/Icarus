@@ -1,7 +1,7 @@
 # One description per function: address, arguments, memory, input ranges and allowed difference. See README.md.
 # A case is a list of 32-bit words, which both sides get. `kinds` says what each is: f float, i number. Results are words too.
 import math,struct
-from retail import Stub,Stop,Hang
+from retail import Stub,Stop,Hang,STACK
 def w(f): # float -> word
     try: return struct.unpack('<I',struct.pack('<f',f))[0]
     except OverflowError: return 0x7F800000 if f>0 else 0xFF800000
@@ -523,4 +523,59 @@ class CoverPointPlace(Function):
     @staticmethod
     def same(a,b,c): return a[:3]==b[:3] and all(close(x,y,0,2e-2) for x,y in zip(a[3:],b[3:]))
 
-ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate,LightColor,LightRotation,SoundDistance,HighlightStrength,CoverRate,CoverPointPlace)
+class RagdollAngles(Function):
+    """float __fastcall(const Joint*) three times, for hinges and both angles of joints with two axes, and void __thiscall(Joint*, int) for cones, which
+    leaves the cosine at +E0 and the angle at +F0. The bodies have their orientation at +90. The arctangent of the C runtime is that of Python"""
+    name='RagdollAngles'; address=0x5076F0; ours=19; source='cdcAnim/RagdollJoint.h'
+    runs=(0x4fe1f0,0x4fe660,0x4fe7a0,0x5076f0,0x4cecb0,0x4ce860)
+    X,Y=STACK+0x100,STACK+0x108
+    globals={0xa3444a:b'\xDD\x1D'+struct.pack('<I',X)+b'\xDD\x1D'+struct.pack('<I',Y)} # takes x and y off the x87, then the stub
+    stubs={0xa34456:Stub(0,0,lambda m,a:math.atan2(*(struct.unpack('<d',m.u.mem_read(i,8))[0] for i in (RagdollAngles.Y,RagdollAngles.X))),True)}
+    kinds='f'*26; labels=['parent '+a for a in 'xyzw']+['child '+a for a in 'xyzw']+[a+b+c for a in('parent','child') for b in(' 1 ',' 2 ',' 3 ') for c in 'xyz']
+    results=('hinge','first','second','cosine','twist'); result_kinds='fffff'
+    allowed='1e-5, for angles around the circle and divided by the length of what they are the angle of'
+    breaks=('std::atan2(-RagdollDot(p[0], c[1]), RagdollDot(p[0], c[0]))','std::atan2(RagdollDot(p[0], c[1]), RagdollDot(p[0], c[0]))')
+    @staticmethod
+    def turn(r):
+        q=[r.gauss(0,1) for _ in range(4)]; l=math.sqrt(sum(x*x for x in q)); return [x/l for x in q]
+    @staticmethod
+    def frame(q):
+        x,y,z,s=q; return [1-2*(y*y+z*z),2*(x*y+z*s),2*(x*z-y*s), 2*(x*y-z*s),1-2*(x*x+z*z),2*(y*z+x*s), 2*(x*z+y*s),2*(y*z-x*s),1-2*(x*x+y*y)]
+    @staticmethod
+    def case(r):
+        t=RagdollAngles.turn; return [w(x) for x in t(r)+t(r)+RagdollAngles.frame(t(r))+RagdollAngles.frame(t(r))]
+    @staticmethod
+    def retail(m,c):
+        one=w(0.); axes=b''.join(raw(c[8+3*i:11+3*i]+[one]) for i in range(6)); body=lambda label,q:m.new(label,0xA0,{0x90:raw(q)})
+        joint=m.new('joint',0x180,{0x20:axes,0xd8:struct.pack('<f',-2.),0xe8:struct.pack('<2f',-9.,9.),0x15c:struct.pack('<2I',body('parent',c[:4]),body('child',c[4:8]))})
+        out=[w(m.call(a,[],this=joint,real=True)) for a in(0x4fe1f0,0x4fe660,0x4fe7a0)]; m.call(0x5076f0,[0],this=joint,pops=4) # the argument is not used
+        return out+words(m.read(joint+0xe0,4))+words(m.read(joint+0xf0,4))
+    @staticmethod
+    def same(a,b,c):
+        x=[f(i) for i in c]
+        def rotate(q,v): u=q[:3]; k=lambda a,b:[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]; t=[2*i for i in k(u,v)]; n=k(u,t); return [v[i]+q[3]*t[i]+n[i] for i in range(3)]
+        p=[rotate(x[:4],x[8+3*i:11+3*i]) for i in range(3)]; d=[rotate(x[4:8],x[17+3*i:20+3*i]) for i in range(3)]; dot=lambda a,b:sum(i*j for i,j in zip(a,b))
+        sizes=[math.hypot(dot(*i),dot(*j)) for i,j in (((p[1],d[0]),(p[0],d[0])),((p[0],d[2]),(p[2],d[2])),((p[1],d[0]),(p[1],d[1])),((p[0],d[1]),(p[0],d[0])))]
+        near=lambda i,l:abs(math.remainder(f(a[i])-f(b[i]),2*math.pi))*l<=1e-5
+        return all(near(i,l) for i,l in zip((0,1,2,4),sizes)) and close(a[3],b[3],0,1e-5)
+
+class RagdollMass(Function):
+    """void __thiscall of a box (float mass, const float sizes[3]) and of a capsule (float mass, float radius, float length). Write the mass and
+    the inertia as a 4x4 matrix at +20"""
+    name='RagdollShapeInertia'; address=0x50A570; ours=20; source='cdcAnim/RagdollImpulse.h'
+    runs=(0x50a440,0x50a570,0x45d5f0); globals={0xe637d0:struct.pack('<16f',*(float(i%5==0) for i in range(16)))}
+    kinds='i'+'f'*4; labels=['box','mass','length','radius','second radius']; results=('x','y','z'); result_kinds='fff'; fixed=(0,)
+    allowed='1e-5 of the value'
+    breaks=('const float offset = length*.5f + .375f*radius;','const float offset = length*.5f;')
+    @staticmethod
+    def case(r): return [r.randrange(2)]+[w(10**r.uniform(-2,3)) for _ in range(4)]
+    @staticmethod
+    def retail(m,c):
+        mass=m.new('mass properties',0x60)
+        if c[0]: m.call(0x50a440,[c[1],m.new('sizes',16,{0:struct.pack('<3f',f(c[2]),2*f(c[3]),2*f(c[4]))})],this=mass,pops=8)
+        else: m.call(0x50a570,[c[1],c[3],c[2]],this=mass,pops=12)
+        return [words(m.read(mass+a,4))[0] for a in(0x20,0x34,0x48)]
+    @staticmethod
+    def same(a,b,c): return all(close(x,y,1e-5) for x,y in zip(a,b))
+
+ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate,LightColor,LightRotation,SoundDistance,HighlightStrength,CoverRate,CoverPointPlace,RagdollAngles,RagdollMass)

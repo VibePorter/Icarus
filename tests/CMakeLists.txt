@@ -188,8 +188,11 @@ if(ICARUS_TESTS)
     # Colors and rotations of lights over time
     add_executable(light_checks lights.cpp ../game/LightAnimation.cpp ../game/PackedVector.cpp ../cdcMath/Math.cpp)
     add_test(NAME light_animations COMMAND light_checks)
-    add_executable(movement_checks movement.cpp cover.cpp ../game/Actor/Cover.cpp ../cdcCollide/NavMesh.cpp ../game/Actor/Patrol.cpp ../game/Actor/PathFollower.cpp ../game/Actor/OccupationPlace.cpp ../cdcAnim/BodyFall.cpp ../cdcAnim/Ragdoll.cpp ../cdcMath/Math.cpp)
+    add_executable(movement_checks movement.cpp cover.cpp ../game/Actor/Cover.cpp ../cdcCollide/NavMesh.cpp ../game/Actor/Patrol.cpp ../game/Actor/PathFollower.cpp ../game/Actor/OccupationPlace.cpp ../cdcAnim/BodyFall.cpp ../cdcAnim/Ragdoll.cpp ../cdcAnim/RagdollSimulation.cpp ../cdcCollide/Collide.cpp ../cdcMath/Math.cpp)
     add_test(NAME movement COMMAND movement_checks)
+    add_executable(ragdoll_checks ragdoll.cpp ../cdcAnim/Ragdoll.cpp ../cdcAnim/RagdollSimulation.cpp ../cdcCollide/Collide.cpp ../cdcMath/Math.cpp)
+    add_test(NAME ragdoll COMMAND ragdoll_checks)
+    set_tests_properties(ragdoll PROPERTIES TIMEOUT 60)
     # The same with people, corpses, convex hulls and moving instances
     add_executable(collision_world_checks collisionworld.cpp $<TARGET_OBJECTS:libdeflate> ../cdcWorld/CollisionWorld.cpp ../cdcWorld/CollisionData.cpp
         ../cdcCollide/Collide.cpp ../cdcCollide/Walk.cpp ../cdcMath/Math.cpp ../cdcScript/GarbageCollector.cpp ../cdcScript/GCObject.cpp
@@ -202,7 +205,7 @@ if(ICARUS_TESTS)
     add_executable(anim_checks anim.cpp $<TARGET_OBJECTS:libdeflate> ../cdcResource/AnimationSection.cpp
         ../cdcAnim/AnimConvert.cpp ../cdcAnim/AnimGraph.cpp ../cdcAnim/AnimNodes/AnimAdditiveNode.cpp ../cdcAnim/AnimDecoder.cpp ../cdcAnim/AnimFragment.cpp ../cdcAnim/AnimPipelineNode.cpp
         ../cdcAnim/AnimPose.cpp ../cdcAnim/AnimPoseNode.cpp ../cdcAnim/AnimNodes/AnimFragmentNode.cpp ../cdcAnim/AnimNodes/AnimGraphFragmentNode.cpp
-        ../cdcAnim/AnimComponentV2.cpp ../cdcMath/MathUtil.cpp ../cdcAnim/AnimGraphGame.cpp ../cdcAnim/AnimGraphRun.cpp ../cdcAnim/AnimInterpNode.cpp ../cdcAnim/AnimStateGraph.cpp ../cdcAnim/AnimNodes/AnimMovementNode.cpp ../cdcAnim/AnimNodes/AnimOccupationNode.cpp ../cdcResource/OccupationData.cpp ../cdcAnim/BodyFall.cpp ../cdcAnim/Ragdoll.cpp ../game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp ../cdcAnim/FaceFx.cpp ../cdcAnim/AnimNodes/AnimFaceFxNode.cpp ../cdcResource/CharacterData.cpp ../game/Actor/Barks.cpp ../game/Actor/LookAtPlayer.cpp ../cdcKit/Animation/anitracker.cpp
+        ../cdcAnim/AnimComponentV2.cpp ../cdcMath/MathUtil.cpp ../cdcAnim/AnimGraphGame.cpp ../cdcAnim/AnimGraphRun.cpp ../cdcAnim/AnimInterpNode.cpp ../cdcAnim/AnimStateGraph.cpp ../cdcAnim/AnimNodes/AnimMovementNode.cpp ../cdcAnim/AnimNodes/AnimOccupationNode.cpp ../cdcResource/OccupationData.cpp ../cdcAnim/BodyFall.cpp ../cdcAnim/Ragdoll.cpp ../cdcAnim/RagdollSimulation.cpp ../cdcCollide/Collide.cpp ../game/Animation/AnimNodes/AnimAdditiveLookAtNode.cpp ../cdcAnim/FaceFx.cpp ../cdcAnim/AnimNodes/AnimFaceFxNode.cpp ../cdcResource/CharacterData.cpp ../game/Actor/Barks.cpp ../game/Actor/LookAtPlayer.cpp ../cdcKit/Animation/anitracker.cpp
         ../cdcMath/Math.cpp ../cdcSys/Assert.cpp ../cdcResource/GenericSection.cpp)
     # Faces that speak, what they speak, and where both come from
     add_executable(face_checks faces.cpp $<TARGET_OBJECTS:libdeflate> ../cdcAnim/FaceFx.cpp ../cdcResource/CharacterData.cpp
@@ -280,7 +283,7 @@ if(ICARUS_TESTS)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${fmod}/fmodex.dll" "$<TARGET_FILE_DIR:audio_fmod>")
         list(APPEND audio_targets audio_fmod)
     endif()
-    foreach(target process_checks light_checks collide_checks movement_checks collision_world_checks native_checks value_checks face_checks health_checks weapon_checks enemy_checks sequencer_checks conversation_checks cinematic_checks screen_checks subtitle_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
+    foreach(target process_checks light_checks collide_checks movement_checks ragdoll_checks collision_world_checks native_checks value_checks face_checks health_checks weapon_checks enemy_checks sequencer_checks conversation_checks cinematic_checks screen_checks subtitle_checks uber_checks script_checks script_exec gc_checks anim_checks intro_checks scene_checks sound_checks level_checks global_checks ${audio_targets})
         target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/backend_config" .. ../3rdParty ../eventually_generated)
         target_compile_features(${target} PRIVATE cxx_std_17)
         if(CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -291,6 +294,7 @@ if(ICARUS_TESTS)
     target_compile_features(anim_checks PRIVATE cxx_std_20)
     target_compile_features(native_checks PRIVATE cxx_std_20)
     target_compile_features(movement_checks PRIVATE cxx_std_20)
+    target_compile_features(ragdoll_checks PRIVATE cxx_std_20)
     target_compile_features(weapon_checks PRIVATE cxx_std_20)
     target_compile_features(enemy_checks PRIVATE cxx_std_20)
     target_compile_features(sequencer_checks PRIVATE cxx_std_20)

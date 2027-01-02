@@ -5,15 +5,13 @@
 #include "cdcMath/Math.h"
 #include "RagdollRig.h"
 #include "RagdollPoseHistory.h"
+#include "RagdollSimulation.h"
 
 namespace cdc {
 
-// An independently simulated set of joints, initialized from the last animated pose.
-// When the character has authored rig data, only its body bones are simulated;
-// other model segments follow their nearest simulated ancestor.
-// This is an Icarus approximation of the physics rig used by retail (AnimRagdollNode,
-// 0x4736e0/0x473f90); mass and collision dimensions are decoded, but its
-// joint limits, body rotations and world contacts are not simulated yet.
+// The fall of a character, from its last animated pose on. With a complete rig in its data, rigid bodies
+// move the bones that have one (AnimRagdollNode, 0x4736E0, 0x473F90) and the rest keep their last pose.
+// Without one there is only a rough fall of points onto a flat floor, which is not from retail.
 class Ragdoll {
 	struct Joint {
 		Vector position, previous, rest;
@@ -23,9 +21,17 @@ class Ragdoll {
 		float inverseMass = 1.f;
 		float contactRadius = 12.f;
 	};
+	struct Bone { // against its parent, as in the last animated pose
+		int32_t parent = -1, body = -1;
+		RagdollVector offset {};
+		std::array<float,4> rotation {0.f,0.f,0.f,1.f};
+	};
+	std::unique_ptr<RagdollSimulation> simulation;
+	std::vector<Bone> bones;
+	RagdollGround ground;
+	RagdollVariant variant;
 	std::vector<Joint> joints;
 	RagdollPoseHistory initialAnimatedHistory;
-	std::vector<RagdollBody> rigBodies;
 	std::vector<int32_t> owners; // nearest simulated ancestor of each model segment
 	float radiusScale = 1.f;
 	uint32_t variantIndex = 0;
@@ -44,12 +50,18 @@ public:
 	void SetAnimatedHistory(const RagdollPoseHistory& history) { initialAnimatedHistory = history; }
 	const RagdollPoseHistory& InitialAnimatedHistory() const { return initialAnimatedHistory; }
 	void Update(float seconds);
-	bool NeedsParents() const { return joints.empty() && !low; }
-	// Parents are model segment indices, with -1 for the root. Needed on the first call only.
-	// Matrices are world space.
-	void Apply(Matrix *matrices, const uint32_t *parents, uint32_t count, VectorArg feet);
+	void SetGround(RagdollGround solid) { ground = std::move(solid); } // else a flat floor at the feet
+	bool NeedsParents() const { return !simulation && joints.empty() && !low; }
+	// Parents are model segment indices, with -1 for the root, and pivots are where segments are against them
+	// in the model as it was built. Both are needed on the first call only, and without pivots the pose
+	// has to be like the model. Matrices are world space.
+	void Apply(Matrix *matrices, const uint32_t *parents, uint32_t count, VectorArg feet, const RagdollVector *pivots = nullptr);
 	// An opt-in CSV record of each body's center and its model bone transform.
 	void WriteTrace(std::FILE *file, uint32_t instanceId, const Matrix *matrices, uint32_t count);
 	bool IsSettled() const;
+	const RagdollSimulation *GetSimulation() const { return simulation.get(); }
+private:
+	bool Simulate(const Matrix *matrices, const uint32_t *parents, uint32_t count, const RagdollVector *pivots);
+	void WriteBones(Matrix *matrices) const;
 };
 }

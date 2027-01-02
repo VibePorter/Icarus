@@ -30,6 +30,8 @@ void runHighlight(const uint32_t*, uint32_t*);
 void runCoverRate(const uint32_t*, uint32_t*);
 void runCoverPoint(const uint32_t*, uint32_t*);
 void runLightRotation(const uint32_t*, uint32_t*);
+void runRagdollAngles(const uint32_t*, uint32_t*);
+void runRagdollMass(const uint32_t*, uint32_t*);
 #ifdef _M_IX86
 // A few instructions of our own on the real processor, to check the emulator: cdecl, arguments 1 and 2 are a double, 3 the result
 static void runCode(const uint32_t *in, uint32_t *out) { // control word, size, 16 words of code, the double
@@ -49,7 +51,7 @@ static void runCode(const uint32_t*, uint32_t*) { std::abort(); }
 int main() {
 	_setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 	SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
-	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation, runSoundDistance, runHighlight, runCoverRate, runCoverPoint};
+	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation, runSoundDistance, runHighlight, runCoverRate, runCoverPoint, runRagdollAngles, runRagdollMass};
 	for (uint32_t head[4]; std::fread(head, 4, 4, stdin) == 4;) {
 		std::vector<uint32_t> in(size_t(head[1]) * head[2]), out(size_t(head[1]) * head[3]);
 		if (head[0] >= std::size(all) || std::fread(in.data(), 4, in.size(), stdin) != in.size())
@@ -238,6 +240,27 @@ void runCoverPoint(const uint32_t *in, uint32_t *out) { // flags, yaw of where i
 	out[2] = COVERPOINT_ShootFrom(point, threat, place);
 	for (int i = 0; i < 3; i++)
 		out[3 + i] = out[2] ? as<uint32_t>(place.vec128[i]) : 0;
+}
+
+#elif PART == 14
+#include "cdcAnim/RagdollJoint.h"
+void runRagdollAngles(const uint32_t *in, uint32_t *out) { // two orientations, three axes of each body
+	std::array<float, 4> turned[2];
+	cdc::RagdollFrame frames[2];
+	std::memcpy(turned, in, sizeof turned);
+	std::memcpy(frames, in + 8, sizeof frames);
+	const cdc::RagdollFrame p = cdc::RotateRagdollFrame(turned[0], frames[0]), c = cdc::RotateRagdollFrame(turned[1], frames[1]);
+	const float all[] {cdc::RagdollHingeAngle(p, c), cdc::RagdollFirstAngle(p, c), cdc::RagdollSecondAngle(p, c), cdc::RagdollDot(p[2], c[2]), cdc::RagdollTwistAngle(p, c)};
+	std::memcpy(out, all, sizeof all);
+}
+
+#elif PART == 15
+#include "cdcAnim/RagdollImpulse.h"
+void runRagdollMass(const uint32_t *in, uint32_t *out) { // box, mass, length, both radii
+	std::array<float, 9> inertia {};
+	cdc::RagdollShapeInertia(in[0] != 0, as<float>(in[1]), as<float>(in[2]), as<float>(in[3]), as<float>(in[4]), inertia);
+	for (int i = 0; i < 3; i++)
+		out[i] = as<uint32_t>(inertia[i * 4]);
 }
 
 #elif PART == 10

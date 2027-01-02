@@ -53,7 +53,7 @@ Ragdoll::Ragdoll(float x, float y, const RagdollVariant *rig, uint32_t variant) 
 	directionX = n > 0.f ? x/n : 1.f;
 	directionY = n > 0.f ? y/n : 0.f;
 	if (rig) {
-		rigBodies = rig->bodies;
+		this->variant = *rig;
 		if (std::isfinite(rig->radiusScale) && rig->radiusScale > 0.f)
 			radiusScale = rig->radiusScale;
 	}
@@ -66,14 +66,124 @@ uint32_t Ragdoll::ActiveCount() { return activeRagdolls.load(std::memory_order_r
 void Ragdoll::Update(float seconds) {
 	if (std::isfinite(seconds) && seconds > 0.f) {
 		elapsed += seconds;
+		if (simulation)
+			return simulation->Step(seconds, ground);
 		pending = std::min(pending + seconds, 0.1f);
 	}
 }
 
-void Ragdoll::Apply(Matrix *matrices, const uint32_t *parents, uint32_t count, VectorArg feet) {
+bool Ragdoll::Simulate(const Matrix *matrices, const uint32_t *parents, uint32_t count, const RagdollVector *pivots) {
+	if (variant.bodies.empty())
+		return false;
+	const auto poses = [](const Matrix *from, uint32_t number) {
+		std::vector<RagdollSimulation::Pose> out(number);
+		for (uint32_t i = 0; i < number; i++) {
+			const auto& m = from[i].m;
+			out[i] = {{m[3][0], m[3][1], m[3][2]}, RagdollQuaternionFromRows({m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]})};
+		}
+		return out;
+	};
+	const auto now = poses(matrices, count);
+	std::vector<RagdollVector> built(count);
+	std::vector<Bone> made(count);
+	for (uint32_t i = 0; i < count; i++) {
+		const int32_t parent = parents[i] == uint32_t(-1) ? -1 : int32_t(parents[i]);
+		for (float value : now[i].position)
+			if (!std::isfinite(value)) return false;
+		if (parent >= int32_t(i)) return false;
+		made[i].parent = parent;
+		for (uint32_t k = 0; k < 3; k++)
+			built[i][k] = pivots ? pivots[i][k] + (parent < 0 ? 0.f : built[parent][k]) : now[i].position[k];
+		if (parent < 0) continue;
+		const auto& q = now[parent].rotation;
+		const std::array<float,4> back {-q[0], -q[1], -q[2], q[3]};
+		made[i].rotation = RagdollMultiply(back, now[i].rotation);
+		made[i].offset = RotateRagdollVector(back, {now[i].position[0] - now[parent].position[0],
+			now[i].position[1] - now[parent].position[1], now[i].position[2] - now[parent].position[2]});
+	}
+	const auto last = initialAnimatedHistory.Previous();
+	const bool moved = initialAnimatedHistory.HasPrevious() && last.size() == count;
+	simulation = RagdollSimulation::Make(variant, built, now, moved ? poses(last.data(), count) : std::vector<RagdollSimulation::Pose>(),
+		initialAnimatedHistory.IntervalSeconds());
+	if (!simulation)
+		return false;
+	for (uint32_t i = 0; i < simulation->NumBodies(); i++) {
+		Bone& bone = made[simulation->GetBone(i)];
+		bone.body = int32_t(i);
+		// Bodies hang together like the model as it was built, and animations may have moved bones off it
+		if (i && bone.parent >= 0 && pivots)
+			bone.offset = pivots[simulation->GetBone(i)];
+	}
+	bones = std::move(made);
+	if (!ground)
+		ground = [z = floorZ](VectorArg min, VectorArg max, CollisionBodyGeometry& out) {
+			const Vector a {min.x, min.y, z, 0.f}, b {max.x, min.y, z, 0.f}, c {max.x, max.y, z, 0.f}, d {min.x, max.y, z, 0.f};
+			out.triangles.push_back({{{a, b, c}}, 0, CollisionHit::noSegment});
+			out.triangles.push_back({{{a, c, d}}, 0, CollisionHit::noSegment});
+		};
+	return true;
+}
+
+void Ragdoll::WriteBones(Matrix *matrices) const { // 0x4733F0, 0x4730A0
+	const uint32_t count = uint32_t(bones.size());
+	std::vector<RagdollSimulation::Pose> world(count);
+	const auto hang = [&](uint32_t i, const RagdollSimulation::Pose& parent) {
+		const RagdollVector offset = RotateRagdollVector(parent.rotation, bones[i].offset);
+		world[i].position = {parent.position[0] + offset[0], parent.position[1] + offset[1], parent.position[2] + offset[2]};
+		world[i].rotation = RagdollMultiply(parent.rotation, bones[i].rotation);
+	};
+	// What the first body hangs on comes along with it, so that nothing else stays behind
+	const uint32_t first = simulation->GetBone(0);
+	std::vector<bool> done(count);
+	world[first] = {simulation->GetBonePosition(0), simulation->GetBody(0).orientation};
+	done[first] = true;
+	for (int32_t child = int32_t(first), i = bones[first].parent; i >= 0; child = i, i = bones[i].parent) {
+		const auto& q = bones[child].rotation;
+		world[i].rotation = RagdollMultiply(world[child].rotation, {-q[0], -q[1], -q[2], q[3]});
+		const RagdollVector offset = RotateRagdollVector(world[i].rotation, bones[child].offset);
+		for (uint32_t k = 0; k < 3; k++)
+			world[i].position[k] = world[child].position[k] - offset[k];
+		done[i] = true;
+	}
+	for (uint32_t i = 0; i < count; i++) {
+		if (!done[i] && bones[i].parent < 0)
+			continue; // hangs on nothing
+		if (!done[i]) {
+			hang(i, world[bones[i].parent]);
+			if (bones[i].body >= 0) {
+				world[i].rotation = simulation->GetBody(uint32_t(bones[i].body)).orientation;
+				if (simulation->PlacesBone(uint32_t(bones[i].body)))
+					world[i].position = simulation->GetBonePosition(uint32_t(bones[i].body));
+			}
+		}
+		for (uint32_t row = 0; row < 3; row++) {
+			const RagdollVector axis = RotateRagdollVector(world[i].rotation, {row == 0 ? 1.f : 0.f, row == 1 ? 1.f : 0.f, row == 2 ? 1.f : 0.f});
+			for (uint32_t k = 0; k < 3; k++)
+				matrices[i].m[row][k] = axis[k];
+		}
+		for (uint32_t k = 0; k < 3; k++)
+			matrices[i].m[3][k] = world[i].position[k];
+	}
+}
+
+void Ragdoll::Apply(Matrix *matrices, const uint32_t *parents, uint32_t count, VectorArg feet, const RagdollVector *pivots) {
 	if (!matrices || !count || count > maxJoints || !finite(feet) || (NeedsParents() && !parents)) return;
 	if (low) return;
+	if (!simulation && joints.empty()) {
+		floorZ = feet.z;
+		if (Simulate(matrices, parents, count, pivots)) // the push is not from retail
+			for (uint32_t i = 0; i < simulation->NumBodies(); i++) {
+				const float push = std::max(0.f, simulation->GetBody(i).position[2] - floorZ) * .012f;
+				simulation->Push(i, {directionX * push, directionY * push, 0.f});
+			}
+	}
+	if (simulation) {
+		if (bones.size() == count)
+			WriteBones(matrices);
+		return;
+	}
 	if (joints.empty()) {
+		const auto& rigBodies = variant.bodies;
 		float highest = -INFINITY;
 		for (uint32_t i=0; i<count; ++i) {
 			const Vector p = point(matrices[i]);
@@ -157,17 +267,18 @@ void Ragdoll::Apply(Matrix *matrices, const uint32_t *parents, uint32_t count, V
 }
 
 void Ragdoll::WriteTrace(std::FILE *file, uint32_t instanceId, const Matrix *matrices, uint32_t count) {
-	if (!file || !matrices || joints.empty()) return;
+	if (!file || !matrices || (!simulation && joints.empty())) return;
 	static std::mutex traceLock;
 	std::lock_guard<std::mutex> guard(traceLock);
-	for (uint32_t i = 0; i < joints.size(); ++i) {
-		const Joint& j = joints[i];
-		if (j.bone >= count) continue;
-		const Matrix& m = matrices[j.bone];
+	for (uint32_t i = 0; i < (simulation ? simulation->NumBodies() : joints.size()); ++i) {
+		const uint32_t bone = simulation ? simulation->GetBone(i) : joints[i].bone;
+		if (bone >= count) continue;
+		const Matrix& m = matrices[bone];
+		const RagdollVector center = simulation ? simulation->GetBody(i).position :
+			RagdollVector {joints[i].position.x, joints[i].position.y, joints[i].position.z};
 		std::fprintf(file, "%u,%u,%u,%llu,%.9g,%u,%u,%.9g,%.9g,%.9g",
-			instanceId, authored ? 1u : 0u, variantIndex,
-			static_cast<unsigned long long>(sample), elapsed, i, j.bone,
-			j.position.x, j.position.y, j.position.z);
+			instanceId, authored || simulation ? 1u : 0u, variantIndex,
+			static_cast<unsigned long long>(sample), elapsed, i, bone, center[0], center[1], center[2]);
 		for (int row = 0; row < 4; ++row)
 			for (int column = 0; column < 3; ++column)
 				std::fprintf(file, ",%.9g", m.m[row][column]);
@@ -178,6 +289,7 @@ void Ragdoll::WriteTrace(std::FILE *file, uint32_t instanceId, const Matrix *mat
 
 bool Ragdoll::IsSettled() const {
 	if (low) return true;
+	if (simulation) return simulation->IsAsleep();
 	if (joints.empty()) return false;
 	for (const Joint& j : joints)
 		if (length(j.position+-j.previous) > 0.2f) return false;

@@ -44,7 +44,7 @@ UserDataComponent* UserDataComponent::CreateIfNeeded(Instance*) { std::abort(); 
 
 static std::string gameCalls; // see gamevalues.cpp for what they do
 static ScriptObject* gameGlobals;
-void MOVEMENT_Fall(Instance*) {}
+void MOVEMENT_Fall(Instance*, bool) {}
 void GAME_SetControls(const PlayerControls&) {}
 EnergyValues PLAYER_GetEnergyValues() { return {}; }
 void PLAYER_SetFailure(const AugmentationFailure&) {}

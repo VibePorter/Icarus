@@ -17,7 +17,9 @@ struct RagdollBody {
 	float radius = 0.f; // +0x2C, radius for a capsule or half width for a box
 	float secondRadius = 0.f; // +0x34, second box half width
 	uint8_t box = 0; // +0x30: 0 is capsule, nonzero is box
-	float bodyParameter38 = 0.f, bodyParameter3C = 0.f; // +0x38, +0x3C, passed to physics body setup
+	float bodyParameter38 = 0.f; // +0x38, passed to physics body setup
+	// +0x3C -> shape +0x74, friction: times the weight of the body it is the most that the ground holds
+	float bodyParameter3C = 0.f;
 	uint32_t joint = 0; // +0x40: 0 root, 1 hinge, 2 two axes, 3 cone, 4 free
 	Vector jointOffset {}; // +0x44, added to the start point to locate the joint
 	Vector jointAxisA {}, jointAxisB {}; // +0x50, +0x5C, normalized for joint creation
@@ -32,6 +34,14 @@ struct RagdollVariant {
 	float inertiaScale = 1.f; // +0x2C -> component +0x1394; independent of body mass
 	float angularDamping = 0.f; // +0x20 -> body +0x158
 	float linearDamping = 0.f; // +0x24 -> body +0x154
+	float frictionScale = 0.f; // +0x40, if it is above zero. +8 is a number that bodies have in common
+	bool sleeps = true; // +0x10 -> body +0x10C
+	float sleepAngularSpeed = 0.f, sleepLinearSpeed = 0.f; // +0x14, +0x18 -> body +0x104, +0x100
+	uint8_t passes = 5; // +0x28 -> joint +0x17B. At least 5 and at most 10 are made
+	bool bodiesPlaceBones = false; // +0x30: else only the first body does, and the skeleton the rest
+	float jointForceScale = 0.f; // +0x3C, if it is above zero
+	float angularSoftness = 0.f, linearSoftness = 0.f; // +0x44, +0x48, of joint rows
+	float warmStart = 0.f; // +0x4C: what joints keep of their last impulses, 0 to 1
 };
 struct RagdollRig {
 	std::vector<RagdollVariant> variants;

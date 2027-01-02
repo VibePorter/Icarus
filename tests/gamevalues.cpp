@@ -70,7 +70,7 @@
 static std::map<uint32_t, Instance*> instances;
 static Instance* animationTarget;
 static Instance* fallen;
-void MOVEMENT_Fall(Instance* instance) { fallen = instance; }
+void MOVEMENT_Fall(Instance* instance, bool) { fallen = instance; }
 void PATROL_Assign(Instance*, uint32_t, PatrolRoute) {}
 static std::string steered; // what controllers did
 static Euler placedRotation;

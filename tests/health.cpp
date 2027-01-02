@@ -171,6 +171,9 @@ static void rigReader() {
         p.local(VARIANTS+0x5C+0x34,BODY1), p.put(VARIANTS+0x5C+0x38,1);
         p.put(VARIANTS+4,0x42AA0000), p.put(VARIANTS+0xC,0x3FA00000);
         p.put(VARIANTS+0x2C,0x40000000);
+        p.put(VARIANTS+0x10,1), p.put(VARIANTS+0x14,0x3D000000), p.put(VARIANTS+0x18,0x3E800000), p.put(VARIANTS+0x28,7);
+        p.put(VARIANTS+0x30,1), p.put(VARIANTS+0x3C,0x40800000), p.put(VARIANTS+0x40,0x3F400000);
+        p.put(VARIANTS+0x44,0x3E000000), p.put(VARIANTS+0x48,0x3D800000), p.put(VARIANTS+0x4C,0x3F000000);
         p.put(TUNE+0x3A4+2*4,1);
         p.put(TUNE+0x3A4+5*4,2), p.put(TUNE+0x3A4+6*4,1);
         p.put(TUNE+0x3A4+7*4,3), p.put(TUNE+0x3A4+8*4,0);
@@ -208,6 +211,10 @@ static void rigReader() {
             CHECK(body.angles[0]==-30.f && body.angles[1]==30.f);
             CHECK(rig.variants[0].massScale==85.f && rig.variants[0].radiusScale==1.25f && rig.choices[2]==1);
             CHECK(rig.variants[0].inertiaScale==2.f);
+            const auto& v=rig.variants[0];
+            CHECK(v.sleeps && v.sleepAngularSpeed==.03125f && v.sleepLinearSpeed==.25f && v.passes==7 && v.bodiesPlaceBones);
+            CHECK(v.jointForceScale==4.f && v.frictionScale==.75f && v.angularSoftness==.125f && v.linearSoftness==.0625f && v.warmStart==.5f);
+            CHECK(!rig.variants[1].sleeps && !rig.variants[1].bodiesPlaceBones);
             CHECK(rig.DefaultVariant(true)==&rig.variants[1] && rig.DefaultVariant(false)==&rig.variants[0]);
             CHECK(rig.DefaultVariant(false,2)==&rig.variants[1] && rig.DefaultVariant(false,3)==&rig.variants[0]);
         } else CHECK(rig.variants.empty());
@@ -222,6 +229,8 @@ static void rigReader() {
     p=fixture(); p.put(BODY0+0x84+0x40,5); check(p,false,false);
     p=fixture(); p.put(BODY0+0x84+0x68,0x7F800000); check(p,false,false);
     p=fixture(); p.put(BODY0+0x84+0x50,0x7F800000); check(p,false,false);
+    for (uint32_t offset : {0x14u,0x18u,0x3Cu,0x40u,0x44u,0x48u,0x4Cu})
+        p=fixture(), p.put(VARIANTS+offset,0x7F800000), check(p,false,false);
 }
 static void readers() {
     static constexpr uint32_t AT = 0x2A0, BASE = 0x360, TABLE = 0x390, SIZE = TABLE + 27 * 4;

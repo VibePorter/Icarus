@@ -24,9 +24,11 @@
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Object.h"
 #include "cdcWorld/cdcWorldTypes.h"
+#include "cdcWorld/CollisionWorld.h"
 #include <cmath>
 #include <functional>
 
+void COLLISION_BodyGeometry(cdc::VectorArg, cdc::VectorArg, const CollisionQuery&, CollisionBodyGeometry&) {} // no world
 static int actorAnswer; // to conditions of the game
 int AnimConditionOfActor(const dtp::TransitionCondition&) { return actorAnswer; }
 static Object* loadedObject; // number 0x11E

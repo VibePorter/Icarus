@@ -187,6 +187,15 @@ bool readRagdollRig(const SectionRecord& record, uintptr_t tuneData, RagdollRig&
 		std::memcpy(&selected.inertiaScale, variants.start + at + 0x2C, 4);
 		std::memcpy(&selected.angularDamping, variants.start + at + 0x20, 4);
 		std::memcpy(&selected.linearDamping, variants.start + at + 0x24, 4);
+		for (const auto& [value, offset] : {std::pair{&selected.frictionScale, 0x40u}, {&selected.sleepAngularSpeed, 0x14u},
+			{&selected.sleepLinearSpeed, 0x18u}, {&selected.jointForceScale, 0x3Cu}, {&selected.angularSoftness, 0x44u},
+			{&selected.linearSoftness, 0x48u}, {&selected.warmStart, 0x4Cu}}) {
+			std::memcpy(value, variants.start + at + offset, 4);
+			if (!std::isfinite(*value)) return false;
+		}
+		selected.sleeps = variants.start[at + 0x10] != 0;
+		selected.passes = uint8_t(variants.start[at + 0x28]);
+		selected.bodiesPlaceBones = variants.start[at + 0x30] != 0;
 		if (!std::isfinite(selected.massScale) || !std::isfinite(selected.radiusScale) ||
 		    !std::isfinite(selected.inertiaScale) || !std::isfinite(selected.angularDamping) ||
 		    !std::isfinite(selected.linearDamping)) return false;

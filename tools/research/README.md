@@ -46,7 +46,7 @@ The decompiler is often wrong about types, `this`, floating point on the x87 sta
 
 `python compare/compare.py [name...] [-n cases] [--seed n] [--no-proof]` runs functions of the exe in an emulator, and ours with the same inputs. It shows the smallest input with a difference, and ends with code 0 if there is none. All functions take about a minute.
 
-Ragdoll physics needs a live trace instead of an isolated function call. [docs/COMPARE.md](../../docs/COMPARE.md#ragdoll-scope-2027-01-01) records the current capture plan and the private CSV format. `compare/retail_ragdoll_log.py` converts a marked debugger dump, and `compare/ragdoll_trace.py` compares body centers with an Icarus trace. These tools have not yet been run against retail.
+`compare/retail_ragdoll_log.py`, `compare/ragdoll_dump.wds` and `compare/ragdoll_trace.py` are for whole falls of ragdolls, see [docs/RAGDOLL.md](../../docs/RAGDOLL.md). They have not been run against retail.
 
 * `functions.py` describes each function: address, arguments, memory, inputs, allowed difference, and a mistake to put into ours as a proof that it is noticed. Add new ones there and to `ours.cpp`, which includes our real source files.
 * `retail.py` is the exe in memory. Anything that a description does not name stops with an error.

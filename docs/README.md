@@ -14,6 +14,7 @@ Details by topic, with commands and results:
 * [WEAPONS.md](WEAPONS.md): the pistol and the combat rifle, hits on parts of the body
 * [CHECKPOINTS.md](CHECKPOINTS.md): where the game goes back to when the player dies
 * [MOVEMENT.md](MOVEMENT.md): people who walk, turn and fall over
+* [RAGDOLL.md](RAGDOLL.md): how people fall who die or are knocked out
 * [COVER.md](COVER.md): lines to take cover at, and which one is taken
 * [ENEMIES.md](ENEMIES.md): how hostile people notice the player, and the plan for fights
 * [SCRIPTS.md](SCRIPTS.md): the script interpreter and native functions

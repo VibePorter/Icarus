@@ -4,6 +4,7 @@
 #include <vector>
 #include "CollisionData.h"
 #include "CollisionWorld.h"
+#include "cdcAnim/AnimComponentV2.h"
 #include "cdcWorld/cdcWorldTypes.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceDrawable.h"
@@ -168,7 +169,8 @@ void placeInstance(Instance *instance) {
 		return;
 	const uint32_t first = uint32_t(placed.size());
 	placeShapes(instance);
-	if (instance->objectFamilyId == NPC)
+	// Those who lie on the ground don't stand in the way any more
+	if (instance->objectFamilyId == NPC && !(instance->animComponentV2 && instance->animComponentV2->HasFallen()))
 		placeBody(*instance);
 	if (placed.size() == first)
 		return;

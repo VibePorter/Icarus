@@ -287,6 +287,14 @@ void AnimComponentV2::Fall(float x, float y, bool knockedOut) {
 		const uint32_t variant = rig ? uint32_t(rig - character->ragdoll.variants.data()) : 0;
 		fall = std::make_unique<Ragdoll>(x, y, rig, variant);
 		fall->SetAnimatedHistory(animatedHistory);
+		fall->SetGround([id = uint32_t(instance->introUniqueID)](VectorArg min, VectorArg max, CollisionBodyGeometry& out) {
+			CollisionQuery query;
+			query.purpose = CollisionQuery::MOVEMENT;
+			query.ignored = &id;
+			query.numIgnored = 1;
+			COLLISION_BodyGeometry(min, max, query, out);
+			std::erase_if(out.shapes, [](const auto& shape) { return shape.instance && shape.segment == CollisionHit::noSegment; }); // people
+		});
 		animatedHistory.Clear();
 	}
 }
@@ -353,9 +361,12 @@ void AnimComponentV2::BuildSegTransforms() {
 		const float *feet = matrices[parent0].m[3];
 		if (fall->NeedsParents()) {
 			std::vector<uint32_t> parents(numSegments);
-			for (uint32_t i = 0; i < numSegments; ++i)
+			std::vector<RagdollVector> pivots(numSegments);
+			for (uint32_t i = 0; i < numSegments; ++i) {
 				parents[i] = modelSegments[i].parent;
-			fall->Apply(matrices, parents.data(), numSegments, {feet[0], feet[1], feet[2], 0.f});
+				pivots[i] = {modelSegments[i].pivot.x, modelSegments[i].pivot.y, modelSegments[i].pivot.z};
+			}
+			fall->Apply(matrices, parents.data(), numSegments, {feet[0], feet[1], feet[2], 0.f}, pivots.data());
 		} else {
 			fall->Apply(matrices, nullptr, numSegments, {feet[0], feet[1], feet[2], 0.f});
 		}

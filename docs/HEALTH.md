@@ -22,7 +22,7 @@ Not from retail:
 Missing:
 
 * Everything else that hurts, except falls, scripts and the weapon of the player ([WEAPONS](WEAPONS.md)).
-* People who die or are knocked out start an articulated fall ([MOVEMENT](MOVEMENT.md)) and fall silent. Its physics are an Icarus approximation, without the retail rig or world collision. No graph, script or other person is told.
+* People who die or are knocked out fall as ragdolls ([RAGDOLL](RAGDOLL.md)) and fall silent. No graph, script or other person is told.
 * Upgrades of the player against damage: only what is installed is known, not the values.
 * The effects on the screen and the sounds of damage, and the script type `health`.
 * `actor` 112, whose meaning is unknown.

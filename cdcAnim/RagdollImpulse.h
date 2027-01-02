@@ -104,6 +104,14 @@ inline std::array<float, 4> RagdollQuaternionFromRows(const std::array<float, 9>
 	return q;
 }
 
+// Turns by `b` and then by `a`
+inline std::array<float, 4> RagdollMultiply(const std::array<float, 4>& a, const std::array<float, 4>& b) {
+	return {a[3]*b[0] + a[0]*b[3] + a[1]*b[2] - a[2]*b[1],
+	        a[3]*b[1] + a[1]*b[3] + a[2]*b[0] - a[0]*b[2],
+	        a[3]*b[2] + a[2]*b[3] + a[0]*b[1] - a[1]*b[0],
+	        a[3]*b[3] - a[0]*b[0] - a[1]*b[1] - a[2]*b[2]};
+}
+
 // Retail 0x4CECB0 rotates a vector by q * (v, 0) * conjugate(q).
 inline std::array<float, 3> RotateRagdollVector(const std::array<float, 4>& q,
 	const std::array<float, 3>& v) {
