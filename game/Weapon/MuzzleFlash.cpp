@@ -17,43 +17,19 @@
 #include "cdcWorld/cdcWorldTypes.h"
 #include "cdcWorld/Object.h"
 #include "game/DeferredRenderingObject.h"
+#include "game/EffectLightModel.h"
 
 using namespace cdc;
 
 namespace {
 
-constexpr const char *lightShape = "deferred_fast_omni_diffuse"; // the light has no shape of its own
+constexpr const char *lightShape = "deferred_fast_omni_diffuse"; // of both weapons, to have it before the first shot
 
 // The particles of WeaponKinds.h are from fx_pistol_muzzle_a.datdfx (7663) and data 10592 of the rifle.
 // Both have a block of 0x244 bytes for each kind of particle, from 0x90 on: what is taken for the size at 0, the first color at 0x90, the last one is black, and the material at 0x21C.
 // The pictures used are 2 x 2 or a single one. TODO: read the file, there is no particle system.
 
-uint32_t shapeObject = 0;
-RenderMesh *shape = nullptr;
-std::unique_ptr<RenderModelInstance> light;
-std::unique_ptr<IMatrixState> lightState;
-
-bool drawLight(uint32_t lightData, const Matrix& at) {
-	auto *data = getDtp<DeferredRenderingExtraData>(lightData);
-	const ObjectTracker *tracker = shapeObject ? getByObjectListIndex(shapeObject) : nullptr;
-	const Object *object = tracker ? tracker->objBlob : nullptr;
-	if (!data || !data->material || !object || !object->numModels || !object->models[0] || !object->models[0]->renderMesh)
-		return false;
-	if (shape != object->models[0]->renderMesh) {
-		shape = object->models[0]->renderMesh;
-		light.reset(g_renderDevice->createRenderModelInstance(shape));
-		lightState.reset(g_renderDevice->createMatrixState());
-	}
-	lightState->resize(1); // for this frame only
-	auto *instance = static_cast<CommonRenderModelInstance*>(light.get());
-	instance->baseMask = 0x2000; // deferred lighting
-	instance->SetMaterial(~0u, data->material);
-	Matrix matrix = at;
-	hackCalcInstanceParams(data, &matrix, instance->accessInstanceData()->instanceParams);
-	*reinterpret_cast<Matrix*>(static_cast<PCDX11MatrixState*>(lightState.get())->poseData->getMatrix(0)) = matrix;
-	light->recordDrawables(lightState.get());
-	return true;
-}
+EffectLightModel light;
 
 // A square that faces the camera
 bool drawParticle(const FlashParticle& particle, const Matrix& at, const Matrix& view, float left, uint32_t number) {
@@ -88,8 +64,9 @@ bool drawParticle(const FlashParticle& particle, const Matrix& at, const Matrix&
 }
 
 void FLASH_Request() {
-	if (!shapeObject && (shapeObject = objectIdByName(lightShape)))
-		requestObjectNormal(shapeObject);
+	static uint32_t shape = 0;
+	if (!shape && (shape = objectIdByName(lightShape)))
+		EffectLightModel::Request(shape);
 }
 
 bool FLASH_Draw(const WeaponKind& kind, const Matrix& weapon, const Matrix& view, float seconds, uint32_t number) {
@@ -99,14 +76,13 @@ bool FLASH_Draw(const WeaponKind& kind, const Matrix& weapon, const Matrix& view
 	for (int i = 0; i < 3; i++)
 		for (int j = 0; j < 3; j++)
 			at.m[3][i] += weapon.m[j][i] * kind.muzzle[j];
-	bool complete = drawLight(kind.light, at);
+	const auto *data = getDtp<EffectLight>(kind.light);
+	bool complete = data && light.Draw(*data, at);
 	for (const FlashParticle& particle : kind.particles)
 		complete = drawParticle(particle, at, view, 1.f - seconds / flashSeconds, number) && complete;
 	return complete;
 }
 
 void FLASH_Release() {
-	light.reset();
-	lightState.reset();
-	shape = nullptr;
+	light.Release();
 }

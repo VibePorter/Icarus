@@ -16,6 +16,22 @@ public:
 
 class PCDX11DeferredShadingPassCallbacks : public IRenderPassCallback {
 public:
+	CommonRenderTarget *target = nullptr; // the last light buffer, and the scene that it belongs to
+	CommonScene *scene = nullptr;
+
+	bool pre(
+		CommonRenderDevice *renderDevice,
+		uint32_t passId,
+		uint32_t drawableCount,
+		uint32_t priorPassesBitfield) override;
+	void post(
+		CommonRenderDevice *renderDevice,
+		uint32_t passId) override;
+};
+
+// Draws into the light buffer, whose alpha is the mask of the outlines
+class PCDX11HighlightPassCallbacks : public IRenderPassCallback {
+public:
 	bool pre(
 		CommonRenderDevice *renderDevice,
 		uint32_t passId,
@@ -136,6 +152,7 @@ public:
 
 extern PCDX11NormalPassCallbacks normalPassCallbacks;
 extern PCDX11DeferredShadingPassCallbacks deferredShadingPassCallbacks;
+extern PCDX11HighlightPassCallbacks highlightPassCallbacks;
 extern PCDX11DepthPassCallbacks depthPassCallbacks;
 extern PCDX11CompositePassCallbacks compositePassCallbacks;
 extern PCDX11OpaquePassCallbacks opaquePassCallbacks;

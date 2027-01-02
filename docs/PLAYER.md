@@ -2,7 +2,23 @@
 
 How the player walks and what stops bodies, lines and sensors. The newest section is first. Test counts are those of the day a section was written.
 
+## Standing eyes as high as the player's head (2027-01-01)
+
+Seen in the game: with the eyes at 521.5 the player looked at the lips or nose of Megan, but should be taller. They are now at 591 (1.87 m) while standing. Crouched they stay at 252.85 (0.80 m), since the crouched body ends at 278.
+
+Measured in the installed files, skeletons at rest: the eyes of the player's own head are at 591, those of Megan at about 555, her bone 92 at 553. The standing body of the player ends at 629. In the walk with Megan (`cut_01_shq0_walktalk_intro`) the camera is 537 to 571 above the floor in the frames looked at.
+
+**Assumed: that the standing camera belongs at 591.** The code and animation 222 give 521.5 above the origin of the player, and no addition was found in the code. So either something that raises it is still missing, or retail is lower than this. A picture of retail next to Megan would settle it.
+
+* The bobbing is as before, measured from the calm height of the bone (`WeaponModel.cpp`), and added to the new height. The arms and the weapon go up with the eyes.
+* Other people look from 553, Megan's height taken for all, and no longer from the height of the player.
+* Shots of enemies can hit the player up to 629, before up to 1.8 m. They aim at 75 % of the height of the eyes, so higher as well.
+
+Tests: `collide` has the new height. The new height was not seen in the game.
+
 ## Height of the eyes, and their bobbing (2027-01-01)
+
+The standing height of the camera in this section is out of date, see above. The heights of the bone are right.
 
 `game/Weapon/EyeMovement.cpp` moves the picture as the eyes move in the animations of the player. It knows only numbers. `WeaponModel.cpp` makes the poses, without a weapon as well.
 
@@ -96,7 +112,7 @@ With temporary code, removed again: 48 walkers per level walked for 25 seconds e
 
 Gaps:
 
-* There are no animations, footsteps, fall damage, ladders, cover, slow walking (left Ctrl) or jump augmentation.
+* There are no animations, footsteps, fall damage, ladders, slow walking (left Ctrl) or jump augmentation.
 * Tried by hand later that day and found good. Other levels were not tried.
 
 tests/collide.cpp covers speeds and jumps at several frame rates, stairs, slopes, low passages, gaps, lifts, closing doors and random walks in a closed room.

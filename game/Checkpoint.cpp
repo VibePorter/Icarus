@@ -7,12 +7,14 @@
 #include "BriefingUpdate.h"
 #include "Checkpoint.h"
 #include "Cinematic.h"
+#include "DeferredRenderingObject.h"
 #include "DX3Player.h"
 #include "GameState.h"
 #include "cdcObjects/ObjectScreen.h"
 #include "ObjectiveManager.h"
 #include "SequencerUpdate.h"
 #include "cdcObjects/UberObject.h"
+#include "cdcSound/SoundRooms.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceDrawable.h"
 #include "cdcWorld/InstanceManager.h"
@@ -22,6 +24,7 @@
 #include "cdcWorld/stream.h"
 #include "game/Actor/HealthUpdate.h"
 #include "game/Actor/MovementUpdate.h"
+#include "game/Actor/PatrolUpdate.h"
 #include "game/script/game/GameValues.h"
 #include "game/script/game/NsTriggerVolume.h"
 #include "game/script/game/NtSmartScript.h"
@@ -41,6 +44,8 @@ struct SavedInstance {
 	std::optional<HealthSystem> health;
 	std::optional<UberObjectState::Saved> uber;
 	std::vector<std::vector<SectionMotion>> motions; // of its sections
+	std::optional<LightState> light;
+	std::vector<uint8_t> highlightable; // see UberObjectComposite
 };
 
 struct SavedLevel {
@@ -48,7 +53,13 @@ struct SavedLevel {
 	std::vector<uint32_t> scenarios; // that are active
 	std::map<uint32_t, SavedInstance> instances; // those that the level places, by id
 	std::map<uint32_t, TriggerVolumeFlags> volumes;
+	std::map<uint32_t, PatrolState> patrols;
+	std::vector<SoundRooms::Change> soundRooms;
 	int hudHides;
+	std::vector<uint32_t> hudGroups;
+	PlayerControls controls;
+	AugmentationFailure failure;
+	bool stopsUpdates;
 	Sequencer::Saved graphs;
 };
 
@@ -56,6 +67,7 @@ struct Checkpoint {
 	PlayerPickups pickups;
 	PlayerAugmentations augmentations;
 	HealthSystem health;
+	EnergySystem energy;
 	Weapon weapon;
 	uint32_t weaponPickup;
 	bool endlessAmmunition;
@@ -86,11 +98,14 @@ std::map<uint32_t, Placed> placedInstances() {
 
 InstanceDrawable *drawableOf(Instance& instance) { return dynamic_cast<InstanceDrawable*>(instance.instanceDrawable); }
 
+DeferredRenderingObject::Drawable *lightOf(Instance& instance) { return dynamic_cast<DeferredRenderingObject::Drawable*>(instance.instanceDrawable); }
+
 std::unique_ptr<Checkpoint> save(DX3Player& player) {
 	auto to = std::make_unique<Checkpoint>();
 	to->pickups = player.pickups;
 	to->augmentations = player.augmentations;
 	to->health = player.health;
+	to->energy = player.energy;
 	to->weapon = player.weapon;
 	to->weaponPickup = player.weaponPickup;
 	to->endlessAmmunition = player.endlessAmmunition;
@@ -113,17 +128,26 @@ SavedLevel saveLevel(const DX3Player& player, const CheckpointPlace& place) {
 		if (instance == player.instance || !placed.count(instance->introUniqueID))
 			continue;
 		const auto *drawable = drawableOf(*instance);
-		SavedInstance saved {instance->position, instance->rotation, drawable && drawable->QueryNoDraw(), {}, {}, {}};
+		SavedInstance saved {instance->position, instance->rotation, drawable && drawable->QueryNoDraw(), {}, {}, {}, {}, {}};
+		if (const auto *light = lightOf(*instance))
+			saved.light = light->GetState();
 		if (const HealthSystem *health = HEALTH_Of(instance))
 			saved.health = *health;
 		if (auto *composite = UberObjectComposite::Get(instance)) {
 			saved.uber = composite->GetState()->Save();
 			saved.motions = composite->GetMotions();
+			saved.highlightable = composite->GetHighlightable();
 		}
 		to.instances.emplace(instance->introUniqueID, std::move(saved));
 	}
 	to.volumes = SaveTriggerVolumes();
+	to.patrols = PATROL_Save();
+	to.soundRooms = gSoundRooms.GetChanges();
 	to.hudHides = GAME_GetHudHides();
+	to.hudGroups = GAME_GetHudGroups();
+	to.controls = GAME_GetControls();
+	to.failure = player.failure;
+	to.stopsUpdates = player.stopsUpdates;
 	to.graphs = SEQUENCER_Save();
 	return to;
 }
@@ -133,6 +157,7 @@ void restore(Instance& instance, const SavedInstance& from) {
 		if (from.uber) {
 			composite->GetState()->Restore(*from.uber);
 			composite->RestoreMotions(from.motions);
+			composite->RestoreHighlightable(from.highlightable);
 		}
 		return; // it is not drawn itself, and stays where it is
 	}
@@ -142,6 +167,9 @@ void restore(Instance& instance, const SavedInstance& from) {
 		G2Instance_Place(&instance, from.position, from.rotation);
 	if (auto *drawable = drawableOf(instance); drawable && drawable->QueryNoDraw() != from.hidden)
 		SetInstanceVisible(&instance, !from.hidden);
+	// Retail only keeps what is switched off and whether the light is dark (0x6ED590), and forgets other animations
+	if (auto *light = lightOf(instance); light && from.light)
+		light->SetState(*from.light);
 	if (HealthSystem *health = HEALTH_Of(&instance); health && from.health) {
 		*health = *from.health;
 		if (health->IsDead() || health->IsUnconscious())
@@ -197,6 +225,7 @@ void CHECKPOINT_RestorePlayer() {
 	player->pickups = checkpoint->pickups;
 	player->augmentations = checkpoint->augmentations;
 	player->health = checkpoint->health;
+	player->energy = checkpoint->energy;
 	player->weapon = checkpoint->weapon;
 	player->weaponPickup = checkpoint->weaponPickup;
 	player->endlessAmmunition = checkpoint->endlessAmmunition;
@@ -208,7 +237,7 @@ void CHECKPOINT_RestorePlayer() {
 }
 
 bool CHECKPOINT_RestoreLevel(CheckpointPlace& place) {
-	const DX3Player *player = getPlayer();
+	DX3Player *player = getPlayer();
 	if (!checkpoint || !checkpoint->level || !player)
 		return false;
 	const SavedLevel& from = *checkpoint->level;
@@ -220,11 +249,20 @@ bool CHECKPOINT_RestoreLevel(CheckpointPlace& place) {
 	}
 	SCENARIO_Update();
 	restoreInstances(from, *player);
+	PATROL_Restore(from.patrols);
+	gSoundRooms.Restore(from.soundRooms);
 	RestoreTriggerVolumes(from.volumes);
-	while (GAME_IsHudHidden())
+	while (GAME_GetHudHides())
 		GAME_ShowHud();
 	for (int i = 0; i < from.hudHides; i++)
 		GAME_HideHud();
+	GAME_SetHudGroup(from.hudGroups.empty() ? 0 : from.hudGroups[0]);
+	for (size_t i = 1; i < from.hudGroups.size(); i++)
+		GAME_PushHudGroup(from.hudGroups[i]);
+	GAME_SetControls(from.controls);
+	PLAYER_SetFailure(from.failure);
+	player->stopsUpdates = from.stopsUpdates;
+	GAME_HidePlayer(false);
 	SEQUENCER_Restore(from.graphs); // last, the others can tell graphs about what they do
 	GAME_LockPlayer(false);
 	GAME_Fade(true, 0.f); // doors move to their places meanwhile

@@ -2,9 +2,11 @@
 // With ICARUS_FMOD also on the bundled FMOD Ex without output, and then what FMOD and miniaudio mix is compared.
 #include "banks.h"
 #include "cdcMath/Math.h"
+#include "cdcSound/SoundRooms.h"
 #include "cdcSound/AudioDevice.h"
 #include "cdcSound/Microphone.h"
 #include "cdcSound/Sample.h"
+#include "cdcSound/SoundGroups.h"
 #include "cdcSound/Voice.h"
 #include "cdcSound/snd.h"
 #include <algorithm>
@@ -38,7 +40,8 @@ struct Recorder : AudioDevice {
         bool paused = true, isVirtual = false, positional = false;
         uint64_t start = 0, stop = 0;
         std::vector<float> mix, position;
-        float volume = -1, direct = -1, reverb = -1;
+        float volume = -1, direct = -1, reverb = -1, pitch = -1;
+        bool audible = false;
         int updates = 0;
         explicit Channel(Recorder& d) : device(d) { d.channels.push_back(this); }
         ~Channel() override { ++device.stopped; if (events) events->OnEnd(); }
@@ -53,6 +56,8 @@ struct Recorder : AudioDevice {
         void SetPositional(bool p) override { positional = p; }
         void SetPosition(float x, float y, float z) override { position = {x, y, z}; }
         void SetOcclusion(float d, float r) override { direct = d; reverb = r; }
+        void SetPitch(float p) override { pitch = p; }
+        void SetReverb(bool on) override { audible = on; }
         bool GetTime(uint32_t&, uint32_t&) const override { return false; }
     };
     std::vector<Channel*> channels;
@@ -71,6 +76,8 @@ struct Recorder : AudioDevice {
     std::unique_ptr<AudioChannel> Play(AudioSound* s) override { return s && !full ? std::make_unique<Channel>(*this) : nullptr; }
     void PlayOnce(AudioSound* s) override { once += s == sound; }
     uint64_t GetNextMixClock() const override { return 0x1FFFFFFFFull; }
+    void SetReverb(const AudioReverb& r) override { room = r; }
+    AudioReverb room;
     void Update() override { ++updates; }
 };
 
@@ -139,11 +146,15 @@ static void checkEngineCalls() {
     for (int i = 0; i < 4; ++i) g_microphone.m_viewMatrix.m[i][i] = 1;
     SoundTypes::Controls3d controls{};
     controls.playbackType = 0x101;
-    controls.position[2] = 2000; // halfway to silence
+    controls.position[2] = 2000;
+    controls.distanceOuter = 4000 - gSoundDistances.nearest; // halfway to silence
     a->SetControls(nullptr, &controls);
     voices.Update(0);
     CHECK(ca->positional && ca->position[0] == 0 && near(ca->position[2], 1));
     CHECK(near(ca->volume, 47.5f / 255) && near(ca->direct, 126.5f / 255) && near(ca->reverb, 61.0f / 255));
+    controls.distanceOuter = 0; // heard everywhere
+    voices.Update(0);
+    CHECK(ca->positional && ca->volume == 1 && ca->direct == 0);
     controls.playbackType = 0;
     voices.Update(0);
     CHECK(!ca->positional && ca->volume == 1);
@@ -153,7 +164,7 @@ static void checkEngineCalls() {
     ca->events->OnEnd();
     CHECK(a->m_bStoppedFMOD && !b->m_bStoppedFMOD);
     voices.Update(0);
-    CHECK(ca->updates == updates && cb->updates == 7); // an ended voice is left alone
+    CHECK(ca->updates == updates && cb->updates == 8); // an ended voice is left alone
     delete b;
     CHECK(device.stopped == 1 && voices.m_nVoices == 1);
     device.full = true;
@@ -350,6 +361,9 @@ static std::vector<Case> cases() {
     all.push_back({"volume", b, true, once([](AudioChannel& c) { c.SetVolume(0.3f); })});
     all.push_back({"volume too high", b, true, once([](AudioChannel& c) { c.SetVolume(3); })});
     all.push_back({"volume change", b, true, [](AudioDevice&, AudioChannel& c, int i) { if (i == 4) c.SetVolume(0.2f); }, 0.02f});
+    for (float pitch : {-12.f, -3.3f, 0.f, 1.f, 7.f, 24.f})
+        all.push_back({"pitch " + std::to_string(pitch), b, true, once([=](AudioChannel& c) { c.SetPitch(PitchRatio(pitch)); }), 0.004f});
+    all.push_back({"pitch changes", b, true, [](AudioDevice&, AudioChannel& c, int i) { if (i == 3) c.SetPitch(0.75f); if (i == 6) c.SetPitch(1); }, 0.02f});
     all.push_back({"pause", b, true, [](AudioDevice&, AudioChannel& c, int i) { if (i == 4 || i == 7) c.SetPaused(i == 4); }, 0.002f});
     all.push_back({"3D to 2D", b, true, [](AudioDevice&, AudioChannel& c, int i) { if (i < 0) c.SetPosition(1, 0, 0); if (i == 4) c.SetPositional(false); }, 0.02f});
     all.push_back({"start clock", b, false, once([](AudioChannel& c) { c.StartAt(1500); })});
@@ -396,6 +410,59 @@ static std::vector<Case> cases() {
 
 static float peak(const std::vector<float>& v) { float m = 0; for (float x : v) m = std::max(m, std::fabs(x)); return m; }
 
+#ifdef ICARUS_FMOD
+// The two rooms are not the same algorithm. So this compares how loud what is left of a short noise is over time
+static int compareReverb() {
+    AudioReverb generic;
+    generic.off = false;
+    generic.room = -1000, generic.roomHF = -100, generic.decayTime = 1.49f, generic.decayHFRatio = 0.83f;
+    generic.reflections = -2602, generic.reflectionsDelay = 0.007f, generic.reverb = 200, generic.reverbDelay = 0.011f;
+    AudioReverb open = generic, hall = generic, dull = generic, echo = generic;
+    open.room = 0, open.roomHF = 0, open.decayTime = 3, open.decayHFRatio = 0.9f, open.reverb = 0, open.reflections = -10000;
+    hall.room = 0, hall.decayTime = 4.3f, hall.decayHFRatio = 0.6f, hall.reverb = -200, hall.reverbDelay = 0.03f, hall.reflections = -10000;
+    dull.room = 0, dull.roomHF = -2500, dull.decayTime = 2, dull.decayHFRatio = 0.3f, dull.reflections = -10000, dull.reverb = 0;
+    echo.room = 0, echo.roomHF = 0, echo.reflections = 0, echo.reverb = -10000, echo.reflectionsDelay = 0.05f;
+    std::vector<int16_t> pcm(4800);
+    uint32_t seed = 1;
+    for (auto& s : pcm) { seed = seed * 1664525 + 1013904223; s = int16_t(int(seed >> 16) % 12000 - 6000); }
+    const Bank noise{pcmBytes(pcm), 4800, PCM16, 48000};
+    int failures = 0, n = 0;
+    std::vector<AudioReverb> rooms{generic, open, hall, dull, echo};
+    for (float hf : {-500.f, -1500.f, -2500.f}) { rooms.push_back(open); rooms.back().roomHF = hf; rooms.back().decayHFRatio = 0.83f; }
+    for (float ratio : {0.3f, 0.5f, 0.83f, 1.5f}) { rooms.push_back(open); rooms.back().decayHFRatio = ratio; }
+    for (float decay : {0.5f, 1.f, 2.f, 6.f}) { rooms.push_back(open); rooms.back().decayTime = decay; rooms.back().decayHFRatio = 0.83f; }
+    for (const AudioReverb& room : rooms) {
+        std::vector<float> wet[2];
+        int i = 0;
+        for (Create create : {Create(CreateFmodAudioDevice), Create(CreateMiniaudioDevice)}) {
+            const char* name = i ? "room_mini" : "room_fmod";
+            auto play = [&](bool on) {
+                return render(create, name, noise, false, [&](AudioDevice& d, AudioChannel& c, int at) { if (at < 0) { c.SetPositional(false); c.SetReverb(on); d.SetReverb(room); } }, 100);
+            };
+            const auto with = play(true), without = play(false);
+            for (size_t k = 0; k < with.size(); k++) wet[i].push_back(with[k] - without[k]);
+            i++;
+        }
+        if (std::getenv("AUDIO_VERBOSE")) std::fprintf(stderr, "room %d:", n);
+        bool bad = false;
+        double first = 0;
+        for (size_t from = 0; from < wet[0].size(); from += 2 * 9600) { // a fifth of a second
+            double sum[2] {};
+            for (int d : {0, 1})
+                for (size_t k = from; k < std::min(from + 2 * 9600, wet[d].size()); k++) sum[d] += double(wet[d][k]) * wet[d][k];
+            const double a = 10 * std::log10(sum[0] / 19200 + 1e-9), b = 10 * std::log10(sum[1] / 19200 + 1e-9);
+            if (std::getenv("AUDIO_VERBOSE")) std::fprintf(stderr, " %.1f/%.1f", a, b);
+            if (!from) first = a;
+            bad |= a > first - 25 && std::fabs(a - b) > 4.2 && (room.reverb > -10000 || !from); // FMOD lets early reflections fade out more slowly
+        }
+        if (std::getenv("AUDIO_VERBOSE")) std::fprintf(stderr, "\n");
+        if (bad) { failures++; std::fprintf(stderr, "room %d sounds different FAILED\n", n); }
+        n++;
+    }
+    return failures;
+}
+#endif
+
 // Returns how many differ. Reports all of them.
 static int compare(size_t from, size_t step) {
     int failures = 0;
@@ -424,6 +491,9 @@ static int compare(size_t from, size_t step) {
     }
 #else
     (void) from; (void) step;
+#endif
+#ifdef ICARUS_FMOD
+    failures += compareReverb();
 #endif
     if (!failures) std::puts("miniaudio sounds like FMOD");
     return failures;

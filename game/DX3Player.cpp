@@ -1,5 +1,6 @@
 #include "DX3Player.h"
 #include "Weapon/WeaponKinds.h"
+#include "GameState.h"
 #include "ObjectiveManager.h"
 #include "cdcWorld/Instance.h"
 #include "game/Actor/HealthUpdate.h"
@@ -68,6 +69,7 @@ void DX3Player::TakeEquipment() {
 	pickups = {};
 	augmentations = {};
 	health = {};
+	energy = {};
 	weapon = {};
 	weaponPickup = 0;
 	endlessAmmunition = false;
@@ -127,9 +129,18 @@ void Player::Init(Instance *instance, GameTracker*) {
 	cdcPlayer->player = player;
 	cdcPlayer->playerAPI = api;
 	HEALTH_InitPlayer(instance, !cdcPlayer->hasEquipment);
+	PLAYER_SetFailure({});
+	cdcPlayer->stopsUpdates = false;
+	auto *intro = static_cast<const dtp::IntroDataPlayer*>(instance->introData);
+	if (intro && intro->type != dtp::IntroDataPlayer::kType)
+		intro = nullptr;
+	PlayerControls controls;
+	if (intro) // also for a player who comes from another level. 0x789EB0
+		controls = {intro->inputMap, 0, intro->hudGroups, (intro->flags & dtp::IntroDataPlayer::Pacific) != 0};
+	GAME_SetControls(controls);
 	if (!cdcPlayer->hasEquipment) {
-		auto *intro = static_cast<const dtp::IntroDataPlayer*>(instance->introData);
-		cdcPlayer->GiveEquipment(intro && intro->type == dtp::IntroDataPlayer::kType ? intro : nullptr);
+		cdcPlayer->GiveEquipment(intro);
+		cdcPlayer->energy.Start(PLAYER_GetEnergyValues());
 	}
 }
 

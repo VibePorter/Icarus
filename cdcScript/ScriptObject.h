@@ -33,7 +33,7 @@ public:
 	// Sequences run until they have to wait, Process continues them.
 	bool CallFunction(Function *func, int32_t numArgs, DataValue *args, void *retVal);
 
-	void Start(); // starts the sequence for the current state
+	virtual void Start(); // starts the sequence for the current state
 	void Stop(); // ends all sequences and does not allow new ones
 	void Process(float seconds);
 	bool IsStopped() const { return m_stopped; }

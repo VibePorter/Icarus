@@ -1,10 +1,12 @@
 #include "render.h"
+#include "cdcObjects/Highlight.h"
 #include "cdcObjects/ObjectScreen.h"
 #include "cdcObjects/SectionMotion.h"
 #include "cdcObjects/SectionPlace.h"
 #include "cdcObjects/UberObjectConvert.h"
 #include "cdcObjects/UberObjectState.h"
 #include "cdcObjects/UberObjectUse.h"
+#include "cdcRender/DrawGroups.h"
 #include <functional>
 #include <optional>
 #include <string>
@@ -13,7 +15,7 @@
 using Words = std::vector<uint32_t>;
 struct Cond { int32_t section; uint32_t kind, sub, value; };
 struct Query { std::vector<Cond> conditions; bool any = false, invert = false, missing = false; };
-struct Act { uint32_t kind; Words args; };
+struct Act { uint32_t kind; Words args; std::optional<uint32_t> pointsTo = {}; std::optional<uint32_t> stage = {}; };
 struct If { uint32_t bit; bool wanted; Act act; };
 struct Trans { uint32_t trigger = 0; int32_t target = 0; uint32_t value = 0; std::vector<std::pair<uint32_t, bool>> flags;
     uint32_t options = 0, animation = 0xFFFF; int32_t chance = 0; std::optional<Query> query; std::string message; };
@@ -21,16 +23,20 @@ struct State { Words transitions; std::vector<Act> enter, leave; std::vector<If>
 struct Use { uint32_t kind = 0; float range = 0; uint32_t axis = 0; bool facing = false; std::vector<char> playerActions; };
 struct Screen { uint32_t kind, index; std::optional<uint32_t> description; };
 struct Motion { uint32_t bone, axis; float from, to, speed, acceleration; };
-struct Section { std::vector<State> states; std::vector<Trans> transitions; uint32_t initial = 0; std::vector<char> flags; Use use; std::vector<Screen> screens; std::vector<Motion> motions; int32_t attachedTo = -1; };
-struct Command { int32_t section; uint32_t kind; uint32_t arg = 0; uint32_t value = 0; Words more; };
+struct Effect { uint32_t kind; Words args; std::vector<std::optional<Query>> queries; };
+struct Stage { uint32_t kind, limit; std::vector<Effect> effects; bool keeps = false; uint32_t type = 0; bool otherType = false; std::vector<char> parts, groups; };
+struct Section { std::vector<State> states; std::vector<Trans> transitions; uint32_t initial = 0; std::vector<char> flags; Use use; std::vector<Screen> screens; std::vector<Motion> motions; int32_t attachedTo = -1; Words stages; float health = 0; };
+struct Command { int32_t section; uint32_t kind; uint32_t arg = 0; uint32_t value = 0; Words more; std::optional<uint32_t> pointsTo = {}; };
 struct Handler { std::vector<Command> commands; std::vector<std::optional<Query>> queries; };
 struct Reaction { uint32_t kind; int32_t section, subject; uint32_t bit = 0, value = 0; bool once = false; uint32_t object = 0; std::vector<std::optional<Query>> queries; };
-struct Object { std::vector<Section> sections; std::vector<Handler> handlers; std::vector<Reaction> reactions; std::vector<Query> queries; Use use; };
+struct Object { std::vector<Section> sections; std::vector<Handler> handlers; std::vector<Reaction> reactions; std::vector<Query> queries; Use use; std::vector<Stage> stages; float health = 0; };
 
+constexpr uint32_t head = 0xC4; // size of the properties, sections follow
 static uint32_t bits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
 
 struct Writer {
-    Part part{0, 1, std::vector<char>(0xAC)};
+    Part part{0, 1, std::vector<char>(head)};
+    uint32_t stagesAt = 0;
     uint32_t reserve(size_t bytes) {
         const auto at = uint32_t(part.bytes.size());
         part.bytes.resize(at + (bytes + 3) / 4 * 4);
@@ -58,9 +64,16 @@ struct Writer {
         part.local(site, at);
         query(at, *q);
     }
+    void pointTo(uint32_t site, const std::optional<uint32_t>& value) {
+        if (!value) return;
+        const auto at = reserve(4);
+        part.local(site, at), part.put(at, *value);
+    }
     void act(uint32_t at, const Act& a) {
         part.put(at, a.kind);
         for (size_t i = 0; i < a.args.size(); ++i) part.put(at + 4 + uint32_t(i) * 4, a.args[i]);
+        pointTo(at + 4, a.pointsTo);
+        if (a.stage) part.local(at + 4, stagesAt + *a.stage * 0x34);
     }
     void use(uint32_t at, const Use& u) {
         part.put(at, u.kind), part.put(at + 4, bits(u.range)), part.put(at + 0x1C, u.axis);
@@ -108,6 +121,8 @@ struct Writer {
             part.put(m + 0x10, bits(motion.speed)), part.put(m + 0x14, bits(motion.acceleration));
         });
         if (s.attachedTo >= 0) part.put(at + 0xE8, 1), part.put(at + 0xEC, uint32_t(s.attachedTo)), part.put(at + 0xF4, 21), part.put(at + 0xF8, 1), part.put(at + 0xFC, 22);
+        array(at, 0x50, 0x54, 4, s.stages, [&](uint32_t p, uint32_t i) { part.local(p, stagesAt + i * 0x34); });
+        if (s.health > 0) part.put(at + 0x58, 1), part.put(at + 0x5C, bits(s.health));
         part.put(at + 0xE0, 4), part.put(at + 0xE4, ~0u), part.put(at + 0x110, 7), part.put(at + 0x114, 8), part.put(at + 0x118, 9), part.put(at + 0x11C, 5);
         part.put(at + 0x2EC, 0xCAFE);
     }
@@ -116,11 +131,26 @@ struct Writer {
     }
     explicit Writer(const Object& o) {
         part.put(0, 1 | 2 << 16), part.put(4, 0xB00B);
+        if (o.health > 0) part.put(0xBC, 1), part.put(0xC0, bits(o.health));
+        array(0, 0xB4, 0xB8, 0x34, o.stages, [&](uint32_t at, const Stage& s) {
+            if (&s == &o.stages[0]) stagesAt = at;
+            part.put(at, s.kind), part.put(at + 4, s.limit), part.put(at + 0xC, s.type);
+            part.bytes[at + 8] = s.otherType, part.bytes[at + 0x18] = s.keeps;
+            part.bytes[at + 0x1A] = !s.parts.empty(), part.bytes[at + 0x24] = !s.groups.empty();
+            array(at, 0x1C, 0x20, 1, s.parts, [&](uint32_t p, char v) { part.bytes[p] = v; });
+            array(at, 0x28, 0x2C, 1, s.groups, [&](uint32_t p, char v) { part.bytes[p] = v; });
+            array(at, 0x10, 0x14, 0x18, s.effects, [&](uint32_t e, const Effect& x) {
+                part.put(e, x.kind);
+                for (size_t i = 0; i < x.args.size(); ++i) part.put(e + 4 + uint32_t(i) * 4, x.args[i]);
+                queries(e + 0x10, x.queries);
+            });
+        });
         array(0, 8, 0xC, 0x2F0, o.sections, [&](uint32_t at, const Section& s) { section(at, s); });
         array(0, 0x18, 0x1C, 0x14, o.handlers, [&](uint32_t at, const Handler& h) {
             array(at, 4, 8, 0x44, h.commands, [&](uint32_t c, const Command& x) {
                 part.put(c, uint32_t(x.section)), part.put(c + 4, x.kind), part.put(c + 8, x.arg), part.put(c + 0xC, x.value);
                 for (size_t i = 0; i < x.more.size(); ++i) part.put(c + 0xC + uint32_t(i) * 4, x.more[i]);
+                pointTo(c + 0xC, x.pointsTo);
             });
             queries(at + 0xC, h.queries);
         });
@@ -174,9 +204,14 @@ struct Host : UberObjectHost {
     void PlayAnimation(uint32_t section, uint32_t animation) override { add('p', section * 100 + animation); }
     float AnimationLength(uint32_t section, uint32_t animation) override { add('l', section * 100 + animation); return length; }
     int32_t RandomPercent() override { return random; }
+    std::vector<uint32_t> hidden = std::vector<uint32_t>(8);
+    bool isProtected = false;
+    uint32_t HiddenGroups(uint32_t s) override { return hidden[s]; }
+    void SetHiddenGroups(uint32_t s, uint32_t groups) override { hidden[s] = groups; }
+    bool IsProtected() override { return isProtected; }
     void Report(Missing what, uint32_t kind) override { // once in a row
         const auto before = log;
-        add("tcx"[int(what)], kind);
+        add("tcxe"[int(what)], kind);
         const auto last = log.substr(log.rfind(' ') + 1);
         if (before.size() >= last.size() && !before.compare(before.size() - last.size(), last.size(), last)) log = before;
     }
@@ -202,6 +237,31 @@ enum : uint32_t { ANIMATE = 1, WAIT = 2, CHANCE = 8 };
 enum : uint32_t { EVENT = 0xC, BROADCAST = 0x10, FLAG = 0x22, REMOVE = 5, PLAIN = 2 };
 
 static Act plain() { return {PLAIN, {}}; }
+
+// Steps that point to what they set, here the groups of parts that are hidden
+static uint32_t pointed(const dtp::UberObjectProp::Action& action) {
+    if (native) return action.args[0];
+    return action.args[0] ? *reinterpret_cast<const uint32_t*>(uintptr_t(action.args[0])) : 0;
+}
+static void hiddenParts() {
+    Object o;
+    Section part;
+    part.states = {{{}, {{9, {}, 5u}, {9, {}}}, {{9, {}, 6u}}, {{0, true, {9, {}, 7u}}}, {{0, true, {9, {}, 8u}}}}};
+    o.sections = {part};
+    o.handlers = {{{{0, 6, 9, 0, {}, 10u}, {0, 4, 9}}, {}}};
+    Loaded loaded(Writer(o).part);
+    CHECK(loaded.valid);
+    const auto& state = loaded.prop->sectionList[0].states[0];
+    CHECK(pointed(state.enterActions[0]) == 5 && pointed(state.enterActions[1]) == 0 && pointed(state.leaveActions[0]) == 6);
+    CHECK(pointed(state.conditionalEnterActions[0].action) == 7 && pointed(state.conditionalLeaveActions[0].action) == 8);
+    CHECK(pointed(loaded.prop->handlers[0].commands[0].action) == 10 && loaded.prop->handlers[0].commands[1].arg == 9);
+
+    using cdc::IsGroupHidden;
+    CHECK(!IsGroupHidden(0, 1, 1) && IsGroupHidden(1, 1, 7) && !IsGroupHidden(1, 2, 1) && IsGroupHidden(2, 2, 1));
+    CHECK(IsGroupHidden(1, 0, 1) && !IsGroupHidden(1, 0, 0)); // without a group the material counts
+    CHECK(IsGroupHidden(0x80000000, 32, 0) && !IsGroupHidden(0x80000000, 33, 0) && !IsGroupHidden(0x7FFFFFFF, 0, 0x1234));
+    CHECK(IsGroupHidden(~0u, 0, 0x1234) && IsGroupHidden(~0u, 99, 0));
+}
 
 // A door: closed (0), open (1), closes after two seconds, and a lock that has to be off
 static void door() {
@@ -519,6 +579,9 @@ static void malformed() {
     o.use = {4, 2.f, 3, true, {5, 7}};
     o.sections[0].use = {6, 1.f};
     o.sections[0].motions = {{0, 2, 0.f, 1.f, 1.f, 0.f}};
+    o.health = 7.f;
+    o.stages = {{1, 0, {{5, {0}, {Query{{{0, 1, 0, 0}}}}}}, true, 0, false, {1, 2}, {3, 4}}};
+    o.sections[0].stages = {0};
     const Part good = Writer(o).part;
     {
         Loaded l(good);
@@ -527,13 +590,22 @@ static void malformed() {
         CHECK(p.family == 2 && p.id == 0xB00B && p.numSections == 2 && p.sectionList[0].modelIndex == 3);
         CHECK(p.sectionList[0].states[0].transitions[1] == &p.sectionList[0].transitions[1]);
         CHECK(!p.sectionList[1].states && p.reactions[0].queries[0]->conditions[0].kind == 1);
-        CHECK(!std::memcmp(p.sectionList[0].pad148 + 0x2EC - 0x148, "\xFE\xCA", 2));
+        CHECK(p.sectionList[0].hasOwnHighlight == 0xFE && p.sectionList[0].isHighlighted == 0xCA);
         CHECK(p.use.kind == 4 && p.use.range == 2.f && p.use.axis == 3 && p.use.needsFacing && p.use.numPlayerActions == 2 && p.use.playerActions[1] == 7);
+        const auto& all = p.GetBreaking();
+        CHECK(all.flags == 1 && all.health == 7.f && all.numStages == 1 && p.sectionList[0].breakStages[0] == all.stages);
+        CHECK(all.stages->keeps && all.stages->parts[1] == 2 && all.stages->groups[0] == 3 && all.stages->effects->queries[0]->conditions[0].kind == 1);
         CHECK(p.sectionList[0].use.kind == 6 && !p.sectionList[1].use.kind && !p.sectionList[1].use.playerActions);
     }
     if (!native) return; // the 32-bit engine uses the data as it is
     auto refuse = [&](const Part& p) { CHECK(!Loaded(p).valid); };
     const auto& links = good.fixups[0];
+    const auto target = [&](uint32_t site) {
+        for (size_t i = 0; i < links.size(); i += 2) if (links[i] == site) return links[i + 1];
+        std::abort();
+    };
+    const uint32_t sections = target(0xC), stages = target(0xB8);
+    { Part p = good; for (size_t i = 0; i < links.size(); i += 2) if (links[i] == target(sections + 0x54)) p.fixups[0][i + 1] += 4; refuse(p); } // between two stages
     for (size_t i = 0; i < links.size(); i += 2) { // each pointer
         Part p = good;
         p.fixups[0][i + 1] = uint32_t(good.bytes.size()) - 1; // too short for the flags and player actions, unaligned for the others
@@ -543,7 +615,7 @@ static void malformed() {
         p.put(links[i], 0x1234); // not a pointer
         refuse(p);
     }
-    for (uint32_t at : {8u, 0x18u, 0x20u, 0x30u, 0x84u + 0x24, 0xACu + 0xC, 0xACu + 0x14, 0xACu + 0x20, 0xACu + 0x4C, 0xACu + 0xB4, 0xACu + 0x120 + 0x24})
+    for (uint32_t at : {8u, 0x18u, 0x20u, 0x30u, 0x84u + 0x24, 0xB4u, sections + 0xC, sections + 0x14, sections + 0x20, sections + 0x4C, sections + 0x50, sections + 0xB4, sections + 0x120 + 0x24, stages + 0x10, stages + 0x1C, stages + 0x28})
         for (uint32_t count : {0x10000u, 0x20000000u, UINT32_MAX}) { Part p = good; p.put(at, count); refuse(p); }
     Part cut = good;
     cut.bytes.resize(0x34);
@@ -931,7 +1003,171 @@ static void leaves() {
     }
 }
 
+// Health, and what happens when it is gone
+// Numbers that steps point to or take from the object
+static void settings() {
+    constexpr uint32_t mark = 0x5EAF00D5;
+    Object o;
+    o.sections = {{{{{}, {{0x36, {0, mark, 7, 0xFFFF}}}, {}}}}};
+    Part part = Writer(o).part;
+    uint32_t site = 0, word;
+    while (std::memcpy(&word, &part.bytes[site], 4), word != mark) site += 4;
+    const auto values = uint32_t(part.bytes.size()), list = values + 8;
+    part.bytes.resize(list + 16);
+    part.put(values, bits(.5f)), part.put(values + 4, bits(.25f));
+    part.local(site, values);
+    part.put(0x74, 2), part.local(0x78, list), part.local(list + 12, values + 4); // the first has none
+    Loaded l(part);
+    CHECK(l.valid && l.prop->numSettings == 2 && !l.prop->settings[0].value && *l.prop->settings[1].value == bits(.25f));
+    const auto& action = l.prop->sectionList[0].states[0].enterActions[0];
+    CHECK(action.kind == 0x36 && action.args[0] == 0 && action.args[2] == 7);
+    if (!native) return;
+    CHECK(action.args[1] == bits(.5f));
+    part.put(0x74, 99);
+    CHECK(!Loaded(part).valid);
+}
+
+static void looks() {
+    using Change = dtp::UberObjectProp::LookChange;
+    static_assert(sizeof(Change) == 0x38 && offsetof(Change, hasTexture) == 0x1C && offsetof(Change, materialGroup) == 0x30);
+    Object o;
+    o.sections = {{}};
+    Part part = Writer(o).part;
+    const auto list = uint32_t(part.bytes.size()), changes = list + 16;
+    part.bytes.resize(changes + 2 * 0x38);
+    part.local(head + 0x164, list), part.put(head + 0x168, 2); // the first look has no changes
+    part.local(list + 8, changes), part.put(list + 12, 2);
+    part.put(changes, 1), part.put(changes + 4, 3), part.put(changes + 8, 1), part.put(changes + 12, 0xFF003300);
+    part.put(changes + 0x38, 1), part.put(changes + 0x38 + 12, uint32_t(-2)), part.put(changes + 0x38 + 0x34, 0x77);
+    Loaded l(part);
+    CHECK(l.valid);
+    auto& section = l.prop->sectionList[0];
+    CHECK(section.numLooks == 2 && !section.looks[0].numChanges && section.looks[1].numChanges == 2);
+    const Change *c = section.looks[1].changes;
+    CHECK(c[0].hasParameter && c[0].parameter == 3 && !c[0].hasMaterial && c[0].Parameter(0) == 0 && c[0].Parameter(3) == 1);
+    CHECK(std::fabs(c[0].Parameter(1) - .2f) < 1e-6f && c[1].Parameter(0) == -2 && c[1].material == 0x77);
+    if (!native) return;
+    part.put(list + 12, 99);
+    CHECK(!Loaded(part).valid);
+}
+
+static void breaking() {
+    using Stage_ = dtp::UberObjectProp::BreakStage;
+    using Damage = UberObjectState::Damage;
+    const auto fits = [](Stage_ s, Damage d, float before, float now, uint32_t hidden = 0) { return UberObjectState::Fits(s, d, before, now, hidden); };
+    Stage_ s {};
+    CHECK(!fits(s, {5, 1}, 5, 0)); // only steps
+    s.kind = Stage_::HealthBelow, s.limit = 10;
+    CHECK(fits(s, {5, 1}, 15, 10) && !fits(s, {5, 1}, 10, 5) && !fits(s, {5, 1}, 20, 11));
+    s.kind = Stage_::HealthBelowByType, s.damageType = 1;
+    CHECK(fits(s, {5, 1}, 15, 10) && !fits(s, {5, 2}, 15, 10) && !fits(s, {5, 1}, 10, 5));
+    s.isOtherType = 1;
+    CHECK(!fits(s, {5, 1}, 15, 10) && fits(s, {5, 2}, 15, 10));
+    s.kind = Stage_::DamageAbove;
+    CHECK(fits(s, {10, 1}, 5, 5) && !fits(s, {9, 1}, 15, 6));
+    s.kind = Stage_::DamageType, s.type = 7;
+    CHECK(fits(s, {0, 7}, 5, 5) && !fits(s, {50, 1}, 50, 0));
+    uint8_t parts[] {2}, groups[] {1, 3};
+    s.needsPart = 1, s.numParts = 1, s.parts = parts;
+    CHECK(!fits(s, {0, 7, 2}, 5, 5) && fits(s, {0, 7, 4}, 5, 5));
+    s.type = 0xE;
+    CHECK(fits(s, {0, 0xE}, 5, 5)); // an explosion hits everything
+    s.needsGroup = 1, s.numGroups = 2, s.groups = groups;
+    CHECK(fits(s, {0, 0xE}, 5, 5, 1) && !fits(s, {0, 0xE}, 5, 5, 5));
+
+    Object o;
+    const auto f = [](float value) { return bits(value); };
+    Section leaf{{{{0}, {plain()}, {}}, {{}, {plain()}, {}}}, {{0x32, 1}}};
+    leaf.stages = {0}, leaf.health = 50.f;
+    Section frame{{{{}, {}, {}}, {{}, {plain()}, {}}}, {}};
+    frame.stages = {0, 1};
+    o.sections = {leaf, frame, {{{}}, {}}};
+    o.handlers = {{{{1, 7, 3}}, {}}, {{{0, 6, 0x4B, 1}}, {}}, {{{0, 6, 0x4B, 0}}, {}}};
+    o.stages = {
+        {1, f(0), {{5, {0}}, {4, {1, 1}}, {1, {1, 6u << 16}}, {8, {1, 2}}, {8, {1, 0xFF}}, {8, {9, 2}}, {11, {3}}, {6, {}}, {2, {f(0.5f), f(0.25f), 1}},
+            {5, {0}, {Query{{{1, 1, 0, 0}}}}}}},
+        {1, f(20), {{11, {1}}, {5, {0}}}, true}};
+    {
+        Run run(o);
+        auto& state = run.state;
+        CHECK(run.loaded.valid && state.CanBeHurt() && state.Health(0) == 50.f);
+        state.Process(0.1f), run.host.take();
+        state.Event(1);
+        CHECK(!state.CanBeHurt());
+        state.Hurt(0, {60, 1});
+        state.Event(2);
+        run.host.isProtected = true;
+        state.Hurt(0, {60, 1});
+        run.host.isProtected = false;
+        state.Hurt(1, {60, 1}), state.Hurt(7, {60, 1}); // has no health, does not exist
+        state.Hurt(0, {20, 1});
+        CHECK(state.Health(0) == 30.f && !state.IsBroken(0));
+        LOG("");
+        state.Hurt(0, {60, 1});
+        CHECK(!state.Health(0) && state.IsBroken(0) && !state.IsBroken(1) && run.host.hidden[0] == 4);
+        LOG("o3 a1002 p106 a1001 e6");
+        IS(0, -1), IS(1, 1);
+        state.SendTrigger(0, 0x32), state.Hurt(0, {60, 1});
+        const auto saved = state.Save();
+        state.Process(0.5f);
+        LOG("");
+        CHECK(state.HasSection(0));
+        state.Process(0.25f);
+        LOG("a5");
+        CHECK(!state.HasSection(0) && state.HasSection(1));
+
+        Run again(o); // from a checkpoint
+        again.state.Restore(saved);
+        CHECK(again.state.IsBroken(0) && again.host.hidden[0] == 4 && again.state.GetState(0) == -1 && again.state.HasSection(0));
+        again.host.take();
+        again.state.Process(0.8f);
+        CHECK(!again.state.HasSection(0));
+    }
+    o.health = 30.f; // of the whole object
+    {
+        Run run(o);
+        auto& state = run.state;
+        state.Process(0.1f), run.host.take();
+        state.Hurt(1, {5, 0xC, 0, true}); // only for sections
+        CHECK(state.Health() == 30.f);
+        state.Hurt(1, {5, 7, 0, true}); // takes nothing, but is noticed
+        CHECK(state.Health() == 30.f);
+        IS(0, 1);
+        LOG("a2");
+        state.Hurt(1, {15, 1}); // the second stage, of the frame
+        CHECK(state.Health() == 15.f && run.host.hidden[1] == 1 && !run.host.hidden[0] && !state.IsBroken(1));
+        LOG("o3");
+        state.Hurt(1, {15, 1}); // the first, of both. It runs its effects once
+        CHECK(state.IsBroken(0) && state.IsBroken(1) && run.host.hidden[0] == 4 && run.host.hidden[1] == 1);
+        state.Hurt(1, {15, 1});
+        CHECK(!state.Health());
+    }
+    o.sections[2].states = {{{}, {{0x2C, {}, {}, 1u}}, {}}}; // a step that breaks
+    {
+        Run run(o);
+        run.state.Process(0.1f);
+        CHECK(run.host.hidden[1] == 1 && !run.state.IsBroken(1));
+        run.state.Process(0.1f);
+    }
+}
+
+static void highlights() {
+    const dtp::HighlightSettings settings {100, 300, 10, 30, 0.01f};
+    const cdc::Vector camera {1, 2, 3, 0}, ahead {0, 5, 0, 0};
+    const auto at = [&](float distance, float degrees, bool anyAngle = false) {
+        const float a = degrees * 3.14159265f / 180;
+        const float s = HIGHLIGHT_Strength(settings, camera, ahead, {1 + distance * std::sin(a), 2 + distance * std::cos(a), 3, 0}, anyAngle);
+        CHECK(s >= 0 && s <= 1);
+        return s;
+    };
+    const auto near_ = [](float a, float b) { return std::fabs(a - b) < 1e-3f; };
+    CHECK(at(50, 0) == 1 && near_(at(200, 0), .5f) && !at(300, 0) && !at(1000, 0));
+    CHECK(near_(at(50, 20), .5f) && near_(at(200, 20), .25f) && !at(50, 31) && !at(50, 180) && at(50, 180, true) == 1);
+    CHECK(at(0, 0) == 1); // inside of it
+    CHECK(HIGHLIGHT_Strength(settings, camera, {0, 0, 0, 0}, {1, 52, 3, 0}, false) == 1);
+}
+
 int main() {
-    for (int i = 0; i < 2; ++i) leaves(), door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), computers(), newspapers(), motions(), attached(), checkpoints(), startEvents();
+    for (int i = 0; i < 2; ++i) leaves(), hiddenParts(), door(), queries(), commands(), nesting(), transitions(), signals(), messages(), uses(), rays(), malformed(), screens(), computers(), newspapers(), motions(), attached(), checkpoints(), startEvents(), settings(), breaking(), looks(), highlights();
     std::puts("states, queries, commands, nesting, transitions, signals, uses, rays and malformed data checked");
 }

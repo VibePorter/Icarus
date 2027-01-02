@@ -85,11 +85,11 @@ char* FSHelper_ReadFile(const char* path) {
 }
 }
 
-constexpr uint32_t LEVEL = 0, ADMDAT = 0x60, INTROS = 0x110, IMFS = 0x260, OVERRIDES = 0x380, FIXEDAT = 0x390, UNIT = 0x3D0,
+constexpr uint32_t LEVEL = 0, MESHDATA = 0x60, INTROS = 0x110, IMFS = 0x260, OVERRIDES = 0x380, FIXEDAT = 0x390, UNIT = 0x3D0,
                    POST = 0x528, SEQUENCERS = 0x684, ACTIVE = 0x6A8, LINKS = 0x700, INDICES = 0x720, TERRAINAT = 0x740, PORTAL = 0x770, GROUP = 0x870,
                    GROUPHEADER = 0x890, STREAMS = 0x8AC, CELLS = 0x8C0, CELL = 0x8C4, CELLHEADER = 0x8EC, MARKERS = 0x950,
                    MARKERAT = 0x960, EXTRA = 0x9A0, TEXT = 0x9D0, MESHES = 0x9F0, VERTICES = 0xA80, FACES = 0xAB0, NODES = 0xAD0,
-                   MESHINSTANCES = 0xB24, MESHEND = 0xC20, NAMES = 0x9E0, BYTES = 0xC40;
+                   ADMDAT = 0xB30, MESHINSTANCES = 0xC44, MESHEND = 0xD40, NAMES = 0x9E0, BYTES = 0xD60;
 constexpr uint32_t THING = 61, OTHERGROUP = 0x10, THINGBYTES = 0x24;
 constexpr uint32_t introAt(uint32_t i) { return INTROS + i * 0x70; }
 constexpr uint32_t imfAt(uint32_t i) { return IMFS + i * 0x90; }
@@ -101,10 +101,12 @@ static void zero(Part& p, uint32_t begin, uint32_t end) { for (; begin < end; be
 static std::vector<Part> fixture() {
     Part p{7, 5, std::vector<char>(BYTES)}, x{0, THING, std::vector<char>(THINGBYTES)};
     for (uint32_t at = 0; at < GROUP; at += 4) p.put(at, 0xA0000000 | at);
+    for (uint32_t at = MESHES; at < BYTES; at += 4) p.put(at, 0xA0000000 | at);
     p.local(LEVEL, TERRAINAT);
     p.local(LEVEL + 0x08, TEXT); // unknown, but a pointer
     p.put(LEVEL + 0x18, 33);
-    p.local(LEVEL + 0x20, ADMDAT), p.local(LEVEL + 0x24, UNIT); // only where the navigation mesh is
+    p.local(LEVEL + 0x20, MESHDATA), p.local(LEVEL + 0x24, UNIT); // only where the navigation mesh is
+    zero(p, LEVEL + 0x28, LEVEL + 0x2C); // no sound rooms
     p.local(LEVEL + 0x2C, UNIT);
     p.local(LEVEL + 0x30, ADMDAT);
     p.local(LEVEL + 0x50, GROUP);
@@ -116,6 +118,9 @@ static std::vector<Part> fixture() {
     p.put(ADMDAT + 0x58, 3);
     p.local(ADMDAT + 0x5C, MARKERS);
     p.local(ADMDAT + 0x60, MARKERAT);
+    zero(p, ADMDAT + 0x24, ADMDAT + 0x2C); // no markups, see markups()
+    zero(p, ADMDAT + 0x6C, ADMDAT + 0x74); // no routes, see waypoints()
+    zero(p, ADMDAT + 0x108, ADMDAT + 0x110); // no cover points, see coverPoints()
     p.put(ADMDAT + 0xA4, 2);
     p.local(ADMDAT + 0xA8, IMFS);
 
@@ -156,6 +161,7 @@ static std::vector<Part> fixture() {
     p.local(NAMES, TEXT);
     p.local(NAMES + 4, TEXT + 6);
     p.local(POST + 0x11C, ACTIVE);
+    zero(p, POST + 0x134, POST + 0x144); // no lights, see lightGroups()
     p.put(POST + 0x154, 2);
     p.local(POST + 0x158, SEQUENCERS);
     p.put(SEQUENCERS + 8, 0xFFFFFF01), p.put(SEQUENCERS + 20, 0xFFFFFF00);
@@ -178,7 +184,6 @@ static std::vector<Part> fixture() {
     p.local(TERRAINAT + 0x18, MESHINSTANCES);
     p.put(TERRAINAT + 0x1C, 2);
     p.local(TERRAINAT + 0x20, MESHES);
-    for (uint32_t at = MESHES; at < BYTES; at += 4) p.put(at, 0xA0000000 | at);
     p.local(MESHES + 0x20, VERTICES);
     p.local(MESHES + 0x24, FACES);
     p.local(MESHES + 0x28, NODES);
@@ -224,8 +229,8 @@ static void check(Level& level, const char* bytes, const char* thing, bool conve
     SAME(level, dwordC, 0x0C);
     SAME(level, version, 0x10);
     CHECK(level.streamUnitID == 33);
-    CHECK(!level.navMesh || (is(level.navMesh, bytes + ADMDAT) && is(level.navMeshEnd, bytes + UNIT)));
-    SAME(level, dword28, 0x28);
+    CHECK(!level.navMesh || (is(level.navMesh, bytes + MESHDATA) && is(level.navMeshEnd, bytes + UNIT)));
+    CHECK(!level.soundRooms);
     SAME(level, dword34, 0x34);
     SAME(level, origin, 0x40);
 
@@ -240,6 +245,8 @@ static void check(Level& level, const char* bytes, const char* thing, bool conve
     SAME(admd, dword64, ADMDAT + 0x64);
     SAME(admd, dwordA0, ADMDAT + 0xA0);
     SAME(admd, dwordAC, ADMDAT + 0xAC);
+    SAME(admd, unknownB0, ADMDAT + 0xB0);
+    CHECK(!admd.numCoverPoints && !admd.coverPoints);
     CHECK(is(admd.signals, thing + 4) && admd.numObjects == 3 && admd.numIMFRefs == 2 && admd.m_SfxMarkerCount == 3);
     if (converted) CHECK(!level.dword8_deref2C && !admd.lightTable10 && !admd.SfxMarkers); // pointers without a type
     auto** markers = admd.m_ppSfxMarkers;
@@ -312,7 +319,9 @@ static void check(Level& level, const char* bytes, const char* thing, bool conve
     SAME(post, gap110, POST + 0x110);
     SAME(post, dword120, POST + 0x120);
     SAME(post, dword12C, POST + 0x12C);
-    SAME(post, unknown130, POST + 0x130);
+    SAME(post, dword130, POST + 0x130);
+    SAME(post, unknown144, POST + 0x144);
+    CHECK(!post.numLightGroups && !post.numLightAnimations);
     CHECK(post.numSequencers == 2);
     for (uint32_t i = 0; i < 2; ++i) {
         SAME(post.sequencers[i], graph, SEQUENCERS + i * 12);
@@ -419,7 +428,179 @@ static void checkCollisionSection() {
     }
 }
 
+// The routes of people. What is malformed there leaves the rest of the level as it is
+static void waypoints() {
+    using Node = dtp::WaypointNode;
+    constexpr uint32_t SETS = BYTES, NODES = SETS + 2 * 0x60, DATA = NODES + 7 * 0x50, POINT = DATA + 0x40, LIST = POINT + 0x40, ENTRIES = LIST + 0x18, PERSON = ENTRIES + 2 * 0x38, START = PERSON + 0x84, ALL = START + 8;
+    auto real = [](float f) { uint32_t word; std::memcpy(&word, &f, 4); return word; };
+    auto routes = [&](Part& p) {
+        p.bytes.resize(ALL);
+        p.put(ADMDAT + 0x6C, 2), p.local(ADMDAT + 0x70, SETS);
+        for (uint32_t i = 0; i < 4; ++i) p.put(SETS + 0x60 + i * 20, real(1));
+        p.put(SETS + 0x60 + 0x30, real(1000));
+        p.put(SETS + 0x60 + 0x50, 7), p.local(SETS + 0x60 + 0x54, NODES), p.put(SETS + 0x60 + 0x58, 2);
+        const uint8_t kinds[] = {Node::Pass, Node::Wait, Node::LookAt, Node::LookForever, Node::Here, Node::AtAnchor, Node::WaitForever};
+        const uint32_t data[] = {0, DATA, DATA + 0x10, DATA + 0x10, LIST + 8, LIST, 0};
+        for (uint32_t i = 0; i < 7; ++i) {
+            const uint32_t at = NODES + i * 0x50;
+            p.put(at + 0x10, real(1)), p.put(at + 0x30, real(i * 10.f)), p.bytes[at + 0x41] = char(kinds[i]), p.put(at + 0x4C, i);
+            if (data[i]) p.local(at + 0x44, data[i]);
+        }
+        p.put(NODES + 0x44, 0xBADBAD); // not used by this kind
+        p.put(DATA, 50), p.put(DATA + 4, real(2)), p.put(DATA + 8, real(3));
+        p.put(DATA + 0x10, 60), p.local(DATA + 0x14, POINT), p.put(DATA + 0x18, real(4)), p.put(DATA + 0x1C, real(5));
+        p.put(POINT + 0x34, real(77));
+        p.put(LIST, 0x50B8), p.put(LIST + 4, 3), p.put(LIST + 8, 70), p.put(LIST + 0xC, 1), p.put(LIST + 0x10, 2), p.local(LIST + 0x14, ENTRIES);
+        p.put(ENTRIES + 0x38, 0x365), p.put(ENTRIES + 0x3C, 30);
+        p.put(PERSON, dtp::IntroDataNpc::kType), p.local(PERSON + 0x58, START), p.local(START, SETS + 0x60), p.put(START + 4, 4);
+    };
+    auto change = [&](const std::function<void(Part&)>& more, bool good) {
+        edit(true, [&](Part& p) { routes(p), more(p); }, [&](Level& level, const char*, const char*) {
+            CHECK(level.admdData->numWaypointSets == (good ? 2 : 0) && level.terrain);
+        });
+    };
+    { // a section that is still loaded would be shared with the next one
+        auto parts = fixture();
+        routes(parts[0]);
+        SectionRecord record;
+        CHECK(load(record, parts));
+        const auto base = reinterpret_cast<uintptr_t>(record.get(0)->base());
+        const auto level = convertLevel(record, base);
+        CHECK(level);
+        const ADMD& admd = *level->level.admdData;
+        CHECK(admd.numWaypointSets == 2 && !admd.waypointSets[0].numNodes);
+        const auto& set = admd.waypointSets[1];
+        CHECK(set.numNodes == 7 && set.mode == dtp::WaypointSet::BackAndForth && set.matrix[3][0] == 1000);
+        const Node* n = set.nodes;
+        CHECK(n[0].kind == Node::Pass && !n[0].data && n[0].axes[1][0] == 1 && n[3].position[0] == 30 && n[3].movement == 3);
+        CHECK(n[1].wait->percent == 50 && n[1].wait->min == 2 && n[1].wait->max == 3);
+        CHECK(n[2].look->percent == 60 && n[2].look->max == 5 && n[2].look->point->position[1] == 77);
+        CHECK(n[3].look->point->position[1] == 77 && !n[3].look->max);
+        CHECK(n[4].here->percent == 70 && n[4].here->count == 2 && n[4].here->entries[1].graph == 0x365 && n[4].here->entries[1].weight == 30);
+        CHECK(n[5].atAnchor->anchor == 0x50B8 && n[5].atAnchor->section == 3 && n[5].atAnchor->list.stays == 1);
+        // A person who walks one of them from the start
+        auto* person = static_cast<dtp::IntroDataNpc*>(level->convertIntroExtra(record, base + PERSON, 0x53));
+        CHECK(person && person->start == dtp::IntroDataNpc::Walks && person->route->set == &set && person->route->node == 4);
+    }
+    for (uint32_t to : {SETS + 0x30, NODES, SETS + 2 * 0x60}) { // none
+        auto other = fixture();
+        routes(other[0]), move(other[0], START, to);
+        SectionRecord record;
+        CHECK(load(record, other));
+        const auto base = reinterpret_cast<uintptr_t>(record.get(0)->base());
+        const auto level = convertLevel(record, base);
+        CHECK(level);
+        auto* person = static_cast<dtp::IntroDataNpc*>(level->convertIntroExtra(record, base + PERSON, 0x53));
+        CHECK(person && !person->route->set);
+    }
+    change([](Part&) {}, true);
+    change([](Part& p) { unlink(p, NODES + 0x50 + 0x44); }, true); // they pass through
+    change([](Part& p) { p.bytes[NODES + 0x50 + 0x41] = 99; }, true);
+    change([](Part& p) { unlink(p, DATA + 0x14); }, true);
+    for (uint32_t site : {ADMDAT + 0x70, SETS + 0x60 + 0x54, LIST + 0x14}) change([=](Part& p) { unlink(p, site); }, false);
+    for (uint32_t site : {ADMDAT + 0x6C, SETS + 0x60 + 0x50, LIST + 0x10})
+        for (uint32_t count : {500u, 0x20000001u, UINT32_MAX}) change([=](Part& p) { p.put(site, count); }, false);
+    for (uint32_t site : {ADMDAT + 0x70, SETS + 0x60 + 0x54, NODES + 0x50 + 0x44, DATA + 0x14, LIST + 0x14, NODES + 5 * 0x50 + 0x44}) {
+        change([=](Part& p) { stray(p, site, TEXT); }, false);
+        change([=](Part& p) { move(p, site, ALL - 4); }, false);
+    }
+}
+
+// Groups of lights that scripts change together
+static void lightGroups() {
+    constexpr uint32_t GROUPS = BYTES, LIGHTS = GROUPS + 0x20, PARTS = LIGHTS + 0xC, ANIMATIONS = PARTS + 8, ALL = ANIMATIONS + 0x60;
+    auto fill = [&](Part& p) {
+        p.bytes.resize(ALL);
+        p.put(POST + 0x134, 2), p.local(POST + 0x138, GROUPS);
+        p.put(POST + 0x13C, 2), p.local(POST + 0x140, ANIMATIONS);
+        p.put(GROUPS + 0x10, 3), p.local(GROUPS + 0x14, LIGHTS);
+        p.put(GROUPS + 0x18, 1), p.local(GROUPS + 0x1C, PARTS);
+        for (uint32_t i = 0; i < 3; i++) p.put(LIGHTS + i * 4, 500 + i);
+        p.put(PARTS, 600), p.put(ANIMATIONS + 0x30 + 0x28, 0x4917);
+    };
+    auto change = [&](const std::function<void(Part&)>& more, bool good) {
+        edit(true, [&](Part& p) { fill(p), more(p); }, [&](Level& level, const char* bytes, const char*) {
+            const PostProcessing& post = *level.unitData->postprocessing;
+            CHECK(post.numSequencers == 2 && post.numLightGroups == (good ? 2 : 0) && post.numLightAnimations == (good ? 2 : 0));
+            if (!good) return;
+            CHECK(!post.lightGroups[0].numLights && !post.lightGroups[0].lights);
+            CHECK(post.lightGroups[1].numLights == 3 && post.lightGroups[1].lights[2] == 502 && post.lightGroups[1].numParts == 1);
+            CHECK(is(post.lightGroups[1].parts, bytes + PARTS) && post.lightAnimations[1].colors == 0x4917);
+        });
+    };
+    change([](Part&) {}, true);
+    for (uint32_t site : {POST + 0x138, POST + 0x140, GROUPS + 0x14, GROUPS + 0x1C}) {
+        change([=](Part& p) { unlink(p, site); }, false);
+        change([=](Part& p) { move(p, site, ALL - 4); }, false);
+    }
+    for (uint32_t site : {POST + 0x134, POST + 0x13C, GROUPS + 0x10, GROUPS + 0x18})
+        for (uint32_t count : {500u, 0x20000001u, UINT32_MAX}) change([=](Part& p) { p.put(site, count); }, false);
+}
+
+// Lines for cover
+static void markups() {
+    constexpr uint32_t LIST = BYTES, LINES = LIST + 8, POINTS = LINES + 2 * 0x54, ALL = POINTS + 3 * 0x18;
+    auto real = [](float f) { uint32_t word; std::memcpy(&word, &f, 4); return word; };
+    auto fill = [&](Part& p) {
+        p.bytes.resize(ALL);
+        p.put(ADMDAT + 0x24, 2), p.local(ADMDAT + 0x28, LIST);
+        p.local(LIST, LINES + 0x54), p.local(LIST + 4, LINES); // not in the order of the list
+        p.put(LINES + 0x44, 0x00070009), p.put(LINES + 0x48, 9);
+        p.put(LINES + 0x54 + 0x30, real(50)), p.put(LINES + 0x54 + 0x48, dtp::Markup::Cover);
+        p.put(LINES + 0x54 + 0x4C, 3), p.local(LINES + 0x54 + 0x50, POINTS);
+        p.put(POINTS + 0x18 + 4, real(70)), p.put(POINTS + 0x18 + 0x14, real(1));
+    };
+    auto change = [&](const std::function<void(Part&)>& more, bool good) {
+        edit(true, [&](Part& p) { fill(p), more(p); }, [&](Level& level, const char* bytes, const char*) {
+            const ADMD& admd = *level.admdData;
+            CHECK(admd.numMarkups == (good ? 2 : 0) && !admd.markups == !good && level.terrain);
+            CHECK(admd.numObjects == 3);
+            if (!good) return;
+            const dtp::Markup& line = *admd.markups[0];
+            CHECK(line.kind == dtp::Markup::Cover && line.numPoints == 3 && line.matrix[3][0] == 50 && is(line.points, bytes + POINTS));
+            CHECK(line.points[1].position[1] == 70 && line.points[1].direction[2] == 1);
+            CHECK(admd.markups[1]->id == 9 && admd.markups[1]->unknown46 == 7 && admd.markups[1]->kind == 9 && !admd.markups[1]->points);
+        });
+    };
+    change([](Part&) {}, true);
+    for (uint32_t site : {ADMDAT + 0x28, LIST, LIST + 4, LINES + 0x54 + 0x50}) {
+        change([=](Part& p) { unlink(p, site); }, false);
+        change([=](Part& p) { move(p, site, ALL - 4); }, false);
+        change([=](Part& p) { stray(p, site, TEXT); }, false);
+    }
+    for (uint32_t site : {ADMDAT + 0x24, LINES + 0x54 + 0x4C})
+        for (uint32_t count : {500u, 0x20000001u, UINT32_MAX}) change([=](Part& p) { p.put(site, count); }, false);
+}
+
+// Where people take cover
+static void coverPoints() {
+    constexpr uint32_t POINTS = BYTES, ALL = POINTS + 3 * 0x70;
+    auto change = [&](const std::function<void(Part&)>& more, bool good) {
+        edit(true, [&](Part& p) {
+            p.bytes.resize(ALL);
+            p.put(ADMDAT + 0x108, 3), p.local(ADMDAT + 0x10C, POINTS);
+            p.put(POINTS + 0x70 + 0x10, 0x3F800000), p.put(POINTS + 0x70 + 0x24, 0xBF800000), p.put(POINTS + 0x70 + 0x48, 0x40A00000), p.put(POINTS + 0x70 + 0x50, 0x25);
+            more(p);
+        }, [&](Level& level, const char* bytes, const char*) {
+            const ADMD& admd = *level.admdData;
+            CHECK(admd.numCoverPoints == (good ? 3 : 0) && !admd.coverPoints == !good && level.terrain && admd.numObjects == 3);
+            if (!good) return;
+            const dtp::CoverPoint& point = admd.coverPoints[1];
+            CHECK(is(admd.coverPoints, bytes + POINTS) && point.right[0] == 1 && point.facing[1] == -1 && point.position[2] == 5);
+            CHECK(point.flags == (dtp::CoverPoint::Left | dtp::CoverPoint::Over | dtp::CoverPoint::Usable) && !point.state);
+        });
+    };
+    change([](Part&) {}, true);
+    change([](Part& p) { unlink(p, ADMDAT + 0x10C); }, false);
+    change([](Part& p) { move(p, ADMDAT + 0x10C, ALL - 4); }, false);
+    for (uint32_t count : {4u, 500u, 0x20000001u, UINT32_MAX}) change([=](Part& p) { p.put(ADMDAT + 0x108, count); }, false);
+}
+
 static void checkLayout() {
+    coverPoints();
+    markups();
+    lightGroups();
+    waypoints();
     checkCollisionSection();
     for (int i = 0; i < 2; ++i) { // unload and reload
         run(fixture(), true, [](Level& level, const char* bytes, const char* thing) {
@@ -439,7 +620,7 @@ static void checkLayout() {
     auto noMesh = [](Level& level, const char*, const char*) { CHECK(!native || (!level.navMesh && !level.navMeshEnd)); };
     edit(true, [](Part& p) { unlink(p, LEVEL + 0x20), unlink(p, LEVEL + 0x24); }, noMesh);
     edit(true, [](Part& p) { unlink(p, LEVEL + 0x24); }, noMesh);
-    edit(true, [](Part& p) { unlink(p, LEVEL + 0x24), p.local(LEVEL + 0x24, ADMDAT); }, noMesh);
+    edit(true, [](Part& p) { unlink(p, LEVEL + 0x24), p.local(LEVEL + 0x24, MESHDATA); }, noMesh);
     edit(true, [](Part&) {}, [](Level& level, const char*, const char*) { CHECK(level.navMesh); });
     edit(true, [](Part& p) { unlink(p, LEVEL + 0x50); }, [](Level& level, const char*, const char*) { // intros only
         CHECK(!level.pSceneData && !std::strcmp(level.admdData->objects[0].sceneCellIdent->name, "first"));

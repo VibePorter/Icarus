@@ -1425,7 +1425,8 @@ static void occupations() {
         bool other = false, walks = false;
         Place place = Place::Arrived;
         Place AtPlace() override { return place; }
-        const Occupation* Occupied(bool& sex) override { sex = other; return &occupation; }
+        bool has = true;
+        std::shared_ptr<const Occupation> Occupied(bool& sex) override { sex = other; return {std::shared_ptr<void>(), has ? &occupation : nullptr}; }
         const Object* Loaded(uint32_t object) override { return OCCUPATION_Object(object); }
         bool Walking(AnimAnswer& out) override { out = {1, 0, 1}; return walks; }
         using Exit = Occupation::Exit;
@@ -1540,6 +1541,24 @@ static void occupations() {
         p.place = AnimGraphHost::Place::There;
         Shown alone(g.finish(), p);
         for (int i = 0; i < 40; ++i) { CHECK(near(alone.x(), 10)); alone.step(1); }
+    }
+    { // it can begin and end at any time, with a blend
+        Person p;
+        p.has = false;
+        p.state(A, 0, {{0, 1, 0}});
+        Shown s(g.finish(), p);
+        s.step(1);
+        CHECK(near(s.x(), 10));
+        p.has = true;
+        float last = s.x();
+        for (int i = 0; i < 20; ++i) { s.step(1); CHECK(s.x() >= last - 0.01f && s.x() <= last + 2); last = s.x(); }
+        CHECK(near(last, 20));
+        p.has = false;
+        for (int i = 0; i < 20; ++i) { s.step(1); CHECK(s.x() <= last + 0.01f && s.x() >= last - 2); last = s.x(); }
+        CHECK(near(last, 10));
+        p.has = true, s.step(3), p.has = false, s.step(1), p.has = true, s.step(1); // in the middle of it
+        for (int i = 0; i < 20; ++i) s.step(1);
+        CHECK(near(s.x(), 20));
     }
     { // a single frame does not stop it
         Person p;

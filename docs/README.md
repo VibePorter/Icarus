@@ -4,7 +4,7 @@ Start here:
 
 * [STATUS.md](STATUS.md): what works, what does not, and how it was checked
 * [ROADMAP.md](ROADMAP.md): the plans, and when a milestone counts as reached
-* [NEXT_STEPS.md](../NEXT_STEPS.md): open problems and the next tasks
+* [NEXT_STEPS.md](../NEXT_STEPS.md): the current goal and the order of the work. Open problems and tasks are [issues](https://github.com/VibePorter/Icarus/issues)
 
 Details by topic, with commands and results:
 
@@ -14,6 +14,7 @@ Details by topic, with commands and results:
 * [WEAPONS.md](WEAPONS.md): the pistol and the combat rifle, hits on parts of the body
 * [CHECKPOINTS.md](CHECKPOINTS.md): where the game goes back to when the player dies
 * [MOVEMENT.md](MOVEMENT.md): people who walk, turn and fall over
+* [COVER.md](COVER.md): lines to take cover at, and which one is taken
 * [ENEMIES.md](ENEMIES.md): how hostile people notice the player, and the plan for fights
 * [SCRIPTS.md](SCRIPTS.md): the script interpreter and native functions
 * [ANIMATION.md](ANIMATION.md): animation graphs
@@ -30,6 +31,7 @@ Design:
 * [ARCHITECTURE.md](ARCHITECTURE.md): ownership and boundaries
 * [RENDERER.md](RENDERER.md): rendering paths
 * [PORTABILITY.md](PORTABILITY.md): relocations, 64-bit and other platforms
+* [MACOS.md](MACOS.md): the native macOS build on top of DXMT
 * [UI_WITHOUT_SCALEFORM.md](UI_WITHOUT_SCALEFORM.md): brief for the UI movie player
 
 History:

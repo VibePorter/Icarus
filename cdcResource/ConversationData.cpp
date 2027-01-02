@@ -210,6 +210,7 @@ struct Reader : GraphReader {
 		uintptr_t address;
 		if (!open(head, start, 1, 0xC) || !head.follow(8, address) || !open(block, address, 1, 0x74))
 			return false;
+		std::memcpy(&out.symbol, head.start, 2);
 		out.kind = head.raw(4);
 		out.script = id(block, 0xC);
 		if (out.kind == Conversation::Briefing) {

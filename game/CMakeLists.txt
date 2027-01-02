@@ -1,5 +1,6 @@
 target_sources(dxhr PRIVATE
 	Actor/AugmentationSystem.cpp
+	Actor/EnergySystem.cpp
 	Actor/Barks.cpp
 	Actor/BodyParts.cpp
 	Actor/BarksUpdate.cpp
@@ -10,6 +11,7 @@ target_sources(dxhr PRIVATE
 	Actor/LookAtPlayerUpdate.cpp
 	AI/Awareness.cpp
 	AI/BurstFire.cpp
+	AI/CoverChoice.cpp
 	AI/EnemyUpdate.cpp
 	Animation/AnimNodes/AnimAdditiveLookAtNode.cpp
 
@@ -22,7 +24,10 @@ target_sources(dxhr PRIVATE
 	GlobalParamManager.cpp
 	Impulse.cpp
 	LensFlareAndCoronaID.cpp
+	LightAnimation.cpp
 	LogicInput.cpp
+	PlayerControls.cpp
+	PlayerState.cpp
 	Main.cpp
 	ObjectiveManager.cpp
 	PackedVector.cpp
@@ -38,6 +43,10 @@ target_sources(dxhr PRIVATE
 	Actor/HealthUpdate.cpp
 	Actor/MovementUpdate.cpp
 	Actor/PathFollower.cpp
+	Actor/Cover.cpp
+	Actor/CoverUpdate.cpp
+	Actor/Patrol.cpp
+	Actor/PatrolUpdate.cpp
 	Sequencer.cpp
 	SequencerUpdate.cpp
 	Subtitles.cpp
@@ -47,6 +56,8 @@ target_sources(dxhr PRIVATE
 	Weapon/BulletMarks.cpp
 	Weapon/BulletMarksDraw.cpp
 	Weapon/CameraShakes.cpp
+	EffectLightModel.cpp
+	ObjectParticles.cpp
 	Weapon/HitParticles.cpp
 	Weapon/HitParticlesDraw.cpp
 	Weapon/MuzzleFlash.cpp
@@ -63,7 +74,7 @@ target_sources(dxhr PRIVATE
 	objects/UberObject_DX3.cpp)
 
 if(MSVC)
-	target_link_libraries(dxhr PRIVATE mfplat mfuuid mf ole32 xaudio2)
+	target_link_libraries(dxhr PRIVATE ole32 xaudio2)
 endif()
 
 add_subdirectory(script/game)

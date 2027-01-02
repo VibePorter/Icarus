@@ -6,6 +6,12 @@ namespace dtp {
 
 // An object of sections. Each section is an instance of its own with a model and a state. Offsets
 // are those of the 32-bit data. Indices can be out of range in shipped objects.
+// A number that steps of an object use, for example how well sound passes its closed door
+struct UberObjectSetting {
+	uint32_t id; // only in the list of a level
+	const uint32_t *value; // null for none
+};
+
 struct UberObjectProp {
 	struct Condition {
 		enum Kind : uint32_t { State = 1, SectionMissing = 2, Flag = 3 };
@@ -24,7 +30,7 @@ struct UberObjectProp {
 	};
 	struct Action {
 		uint32_t kind; // 0
-		uint32_t args[14]; // 4, zero in converted objects if it's a pointer
+		uint32_t args[14]; // 4, zero in converted objects if it's a pointer, apart from step 9, which has the value itself there
 	};
 	struct ConditionalAction {
 		uint8_t wanted; // 0
@@ -99,6 +105,69 @@ struct UberObjectProp {
 		float speed; // 10
 		float acceleration; // 14
 	};
+	// What happens when the object or a section loses health or is hit by something. 0x70BBB0
+	struct BreakEffect {
+		enum Kind : uint32_t {
+			PlayAnimation = 1, // section, animation in the upper half
+			FadeOut = 2, // seconds before, seconds, whether the section is removed then
+			RemoveAfter = 3, // seconds
+			EnterState = 4, // section, state
+			SendEvent = 5,
+			SpawnPiece = 6, // seconds before, description of an object
+			EndEffects = 7,
+			SetModel = 8, // section, model
+			SetPassable = 9, // section, as step 0x52
+			ShowGroup = 10, HideGroup = 11, // number from 1
+			StartEffect = 12
+		};
+		uint32_t kind; // 0
+		uint32_t args[3]; // 4, zero in converted objects if it's a pointer
+		uint32_t numQueries; // 10, all have to hold
+		Query **queries; // 14
+	};
+	struct BreakStage {
+		enum Kind : uint32_t { Never = 0, HealthBelow = 1, DamageAbove = 2, DamageType = 3, HealthBelowByType = 5 };
+		uint32_t kind; // 0
+		union { // 4
+			float limit;
+			uint32_t type;
+		};
+		uint8_t isOtherType; // 8, for HealthBelowByType: any type but that one
+		uint32_t damageType; // C
+		uint32_t numEffects; // 10
+		BreakEffect *effects; // 14
+		uint8_t keeps; // 18, otherwise the section has no state after this
+		uint8_t byte19;
+		uint8_t needsPart; // 1A
+		uint32_t numParts; // 1C
+		uint8_t *parts; // 20, one of them has to be hit
+		uint8_t needsGroup; // 24
+		uint32_t numGroups; // 28
+		uint8_t *groups; // 2C, one of them must not be hidden yet
+		uint32_t dword30;
+	};
+	struct Breaking { // of the whole object. Those of sections are among them
+		uint32_t numStages; // B4
+		BreakStage *stages; // B8
+		uint32_t flags; // BC, 1 if it has health
+		float health; // C0
+	};
+	struct LookChange { // also the arguments of step 0x3D
+		uint8_t hasParameter; // 0, of the shaders
+		uint32_t parameter; // 4, its number
+		uint32_t isColor; // 8, four bytes instead of four integers
+		union { int32_t integers[4]; uint8_t color[4]; }; // C
+		uint8_t hasTexture; // 1C
+		uint32_t textureGroup; // 20, the parts that have it
+		uint32_t textureSlot; // 24
+		uint32_t texture; // 28
+		uint8_t hasMaterial; // 2C
+		uint32_t materialGroup; // 30
+		uint32_t material; // 34
+
+		float Parameter(uint32_t i) const { return isColor ? float(color[i]) / 255.f : float(integers[i]); }
+	};
+	struct Look { LookChange *changes; uint32_t numChanges; };
 	struct SectionProp {
 		uint32_t dword0;
 		int16_t animationTrigger; // 4, sent to the animation graph to play something else
@@ -114,10 +183,16 @@ struct UberObjectProp {
 		uint32_t numFlags; // 20
 		uint8_t *flags; // 24, initial values
 		uint8_t modelIndex; // 28
-		uint8_t pad29[0x48-0x29];
+		uint8_t pad29[0x38-0x29];
+		uint32_t bodyFlags; // 38, 1 if physics move it, 2 if people go around it after step 0x52
+		uint8_t pad3C[0x48-0x3C];
 		Screen *screens; // 48
 		uint32_t numScreens; // 4C
-		uint8_t pad50[0xB4-0x50];
+		uint32_t numBreakStages; // 50
+		BreakStage **breakStages; // 54
+		uint32_t healthFlags; // 58, 1 if it has health
+		float health; // 5C
+		uint8_t pad60[0xB4-0x60];
 		uint32_t numMotions; // B4
 		Motion *motions; // B8
 		uint8_t padBC[0xE0-0xBC];
@@ -136,7 +211,13 @@ struct UberObjectProp {
 		uint32_t fovOriginBone; // 118
 		int32_t lookAtMarker; // 11C, id of the marker that the camera looks at. 0x6A1A50
 		Use use; // 120, that of the object counts if there is none
-		uint8_t pad148[0x2F0-0x148];
+		uint8_t pad148[0x164-0x148];
+		Look *looks; // 164, for step 0x43
+		uint32_t numLooks; // 168
+		uint8_t pad16C[0x2EC-0x16C];
+		uint8_t hasOwnHighlight; // 2EC, otherwise that of the object counts
+		uint8_t isHighlighted; // 2ED
+		uint16_t word2EE;
 	};
 	struct Command {
 		enum Kind : uint32_t {
@@ -194,8 +275,17 @@ struct UberObjectProp {
 	uint32_t dword2C; // 2C
 	uint32_t numQueries; // 30
 	Query *queries; // 34, for scripts
-	uint8_t pad38[0x84-0x38]; // of the DX3 object from here, others may be shorter
+	uint8_t pad38[0x74-0x38]; // of the DX3 object from here, others may be shorter
+	uint32_t numSettings; // 74
+	UberObjectSetting *settings; // 78, by id. The level can have others, see IntroDataUberObject
+	uint8_t pad7C[0x84-0x7C];
 	Use use; // 84
+#ifdef ICARUS_NATIVE_RESOURCES
+	Breaking breaking {}; // B4, retail's records are longer than this. See GetBreaking()
+	const Breaking& GetBreaking() const { return breaking; }
+#else
+	const Breaking& GetBreaking() const { return *reinterpret_cast<const Breaking*>(reinterpret_cast<const char*>(this) + 0xB4); } // only objects of DX3 have it
+#endif
 };
 
 struct TvShow{
@@ -337,9 +427,11 @@ struct IntroDataUberObject {
 	uint32_t type; // 0
 	uint8_t gap4[0x18-0x4];
 	uint32_t *startEvents; // 18, that the object gets once, for example to lock it
-	uint8_t gap1C[0x24-0x1C];
+	UberObjectSetting *settings; // 1C, only in types with links, like their number
+	uint8_t gap20[4];
 	uint8_t numStartEvents; // 24
-	uint8_t gap25[0x2C-0x25];
+	uint8_t numSettings; // 25
+	uint8_t gap26[0x2C-0x26];
 	uint8_t linkedElevator; // 2C, only in types with links
 	uint8_t gap2D[3];
 	// 30, two words. Ids of the lower and the upper door of an elevator, or for a button a byte that is
@@ -364,7 +456,11 @@ struct IntroDataUberObject {
 	UberObjectMotionChange *motions; // 78
 	uint8_t gap7C[0x88-0x7C];
 	uint32_t *defaultPrograms; // 88
-	uint8_t gap8C[0xD8-0x8C];
+	uint8_t gap8C[0x90-0x8C];
+	int32_t soundRoom; // 90, whose openness step 0x36 changes, or -1. Only in types with links, as the next one
+	uint8_t gap94[0xC4-0x94];
+	uint8_t cannotBeDamaged; // C4
+	uint8_t gapC5[0xD8-0xC5];
 	uint8_t numLinks; // D8
 	uint8_t numLoot; // D9
 	uint8_t gapDA[2];
@@ -384,6 +480,9 @@ static_assert(sizeof(UberObjectProp::Condition) == 0x10 && sizeof(UberObjectProp
 	sizeof(UberObjectProp::ConditionalAction) == 0x44 && sizeof(UberObjectProp::Command) == 0x44 &&
 	sizeof(UberObjectProp::FlagCondition) == 8 && sizeof(UberObjectLink) == 0xC);
 static_assert(sizeof(void*) != 4 || sizeof(UberObjectProp::Reaction) == 0x24);
+static_assert(sizeof(void*) != 4 || (sizeof(UberObjectProp::BreakStage) == 0x34 && sizeof(UberObjectProp::BreakEffect) == 0x18 &&
+	offsetof(UberObjectProp::SectionProp, healthFlags) == 0x58 && offsetof(IntroDataUberObject, soundRoom) == 0x90 &&
+	offsetof(IntroDataUberObject, cannotBeDamaged) == 0xC4 && offsetof(IntroDataUberObject, numLinks) == 0xD8));
 static_assert(sizeof(UberObjectProp::Motion) == 0x18 && sizeof(UberObjectMotionChange) == 0x20);
 static_assert(sizeof(void*) != 4 || (offsetof(UberObjectProp::SectionProp, motions) == 0xB8 &&
 	offsetof(UberObjectProp::SectionProp, attachedTo) == 0xEC &&

@@ -73,7 +73,7 @@ Missing:
 
 * Surface 0 has a sound but no effect in the file. What retail shows there is not known, here it is nothing.
 * Circling around an axis, which two kinds of dust do. Lights and decals of effects, if there are any.
-* Particles do not hit anything, and stay where the object was if it moves.
+* Particles do not hit anything, and stay where the object was if it moves. Those that objects start follow them, see [GAMEPLAY](GAMEPLAY.md#effects-of-objects).
 * The muzzle flash still has its numbers as constants, though its file has the same layout.
 * The sounds were only seen to start, without a loudspeaker. Nothing was compared with retail side by side.
 
@@ -91,7 +91,7 @@ Not run: Windows, Linux and 32-bit builds.
 
 From the installed files and the code of retail:
 
-* **Push**: `wfx_smallarm_light.camshake` (data 7643). It holds seven curves of 128 samples over 1 s. For the pistol only one is not flat: forward, 10 cm at most. The curves are read as at 0x7719F0 and 0x771A60, in centimeters, along the axes of the camera. Shots that overlap add up. Where the player aims does not change.
+* **Push**: `wfx_smallarm_light.camshake` (data 7643). It holds seven curves of 128 samples over 1 s. For the pistol only one is not flat: forward, 10 cm at most. The curves are read as at 0x7719F0 and 0x771A60, in centimeters, along the axes of the camera. Shots that overlap add up. Where the player aims does not change. Shakes can also turn the camera (0x772660, 0x4CFBC0): the turn comes first, and the push goes along the new axes. Several go one after the other (0x771F50).
 * **Kind of mark**: a table in the settings of the weapon (+0x6A0) goes from the surface to a picture and a size. The surface is a byte of the collision face (0x761DDE). Surfaces that are not in the table get the entry of surface 0 (0x772960), and some get no mark.
 * **Pictures**: a list of materials in GlobalLoading (+0x8).
 * **Size and turn** are random, the size from half to the whole.
@@ -106,7 +106,7 @@ Missing:
 
 * A mark is a flat square where the bullet hit the collision geometry. Retail cuts it out of the faces that are drawn. So a mark can stick out over an edge, and hangs in the air where the collision is larger than what is seen. This was seen at a tree and in front of a street in `det_city_sarif`.
 * Marks on objects and people. They have a table of their own (+0x6A8).
-* Of the shakes: turning, waves, random strength, fading in and with the distance, repeating. A shake that needs one of these is not started.
+* Of the shakes: changing the angle of the lens, waves, random strength, fading in and with the distance, repeating. A shake that needs one of these is not started.
 * Nothing was compared with retail side by side.
 
 ### Checks
@@ -160,7 +160,7 @@ From the installed files:
 * **Pistol**: `weapon_pistol_equip`. Part 0 is the plain pistol. The others are upgrades, silencer, laser and cartridge, and are left out.
 * **Animations** are those of this object, 297 of them, made for the bones of the player. Number 86 is the only complete pose for standing. Drawing (89), shooting (91), putting away (93), resting (94) and reloading (95) only hold movement, which is added to it. The pistol has its own for each: 1 to 4, 260 for a slide that stays back, and 296 for reloading while there are rounds left.
 * **Hand**: the pose places the pistol where bone 149 of the player is, to a thousandth of a unit.
-* **Eyes** are bone 92, at a height of 521.5. The poses for looking straight up and down (874 and 877) turn the pistol around that point.
+* **Eyes** are bone 92, at a height of 521.5 in the animations. The camera is higher ([PLAYER](PLAYER.md)), and the arms go with it. The poses for looking straight up and down (874 and 877) turn the pistol around that point.
 * **Adding** movement as the sum of the stored rotations, as AnimAdditiveNode does, fits these two poses best: the hands are at most 26 units from a plain turn around the eyes, with the two other orders 61 to 103.
 
 Assumed:

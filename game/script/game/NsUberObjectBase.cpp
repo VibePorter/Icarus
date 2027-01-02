@@ -60,6 +60,11 @@ static void testSetting(void *self, int32_t, DataValue*, void *result) {
 	*static_cast<uint8_t*>(result) = extra && extra->HasLinks() && extra->byte58;
 }
 
+static void cannotBeHurt(void *self, int32_t, DataValue*, void *result) {
+	const auto state = stateOf(static_cast<NsInstance*>(static_cast<ScriptObject*>(self)));
+	*static_cast<uint8_t*>(result) = !state || !state->CanBeHurt();
+}
+
 namespace {
 
 class NsUberObjectBase_ScriptType final : public NativeScriptType {
@@ -72,6 +77,8 @@ public:
 		InitFunction(2, sectionAnchor);
 		InitFunction(7, skipped<"adding a target of an uber object">);
 		InitFunction(8, skipped<"removing a target of an uber object">);
+		InitFunction(9, cannotBeHurt);
+		InitFunction(14, skipped<"a number of a section of an uber object">); // 0x78BB90, at 2D0 of the section
 		InitFunction(15, testSetting);
 		return true;
 	}

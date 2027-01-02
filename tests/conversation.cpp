@@ -87,6 +87,7 @@ static bool read(const Part& part, Conversation& conversation) {
 
 static Part sample() {
     Writer w;
+    w.part.put(0, 0x99990123);
     w.part.put(w.HEAD + 0xC, 0x5F1);
     w.part.put(w.FIRST, 1);
     w.part.put(w.HEAD + 0x70, 0x213D0001);
@@ -198,7 +199,7 @@ static void layout() {
     Conversation c;
     const Part part = sample();
     CHECK(read(part, c));
-    CHECK(c.kind == Conversation::Briefing && c.number == 0x213D && c.script == 0x5F1 && c.first == 1 && c.nodes.size() == 9);
+    CHECK(c.kind == Conversation::Briefing && c.symbol == 0x123 && c.number == 0x213D && c.script == 0x5F1 && c.first == 1 && c.nodes.size() == 9);
     CHECK(c.functions.size() == 2 && c.functions[1].name == 0x24F && c.functions[1].returns == Conversation::Function::Bool);
     const auto& line = c.nodes[0].line;
     CHECK(c.nodes[0].type == Node::Line && line.speaker == 0x2DE && line.delay == .5f && line.sound == 0x1234 && line.text == 0x1E);

@@ -2,13 +2,46 @@
 
 What runs of the game's scripts, and what is missing. The newest section is first. Test counts are those of the day a section was written.
 
+## Lights (2027-01-01)
+
+`deferredlight` and `deferredobjgroup` 0 to 5 start, stop and replace the animations of a light or of a group: the first three that of color and size, the others that of the direction. What they do is in [RENDERER](RENDERER.md). A group belongs to the unit (134 and 138 of its PostProcessing) and names its lights by their instances. It can also have parts of other objects (0x4ECBC0), which are skipped with a message: none of the 59 groups in the 726 units of the game has any.
+
+Tests: `native_methods` and `level_layout`.
+
+## Most of the last 59 functions of the first level (2027-01-01)
+
+The scripts of the first level now lack 14 native functions. All meanings are read in the code of retail. A 20 s run of the level ended normally on both widths without a malformed value, but it does not show which of these were called.
+
+* Values: `action` 1 (is it of a kind), `conversation` 3, `unitref` 6 and 7, `smartscript` 4, 8 and 18 (floats), `gamebase` 57, `dlcsystem` 0 (the Director's Cut has 1, 2 and 4), and the types `stance`, `occupation`, `animgraphrtvalue` and `upgradedescriptor`.
+* Objects: `instance` 13 and 16 (hidden, visible), 55 (a variable of the animation graph has the value of a smartscript from then on, also when that changes), `uberobjectbase` 9.
+* People: `actor` 28 (puts the weapon away and says whether there was one), 78 and 79, 137 (height of the fall so far), 146, `actornpc` 12, 27 and 32, and `aicontroller` 5, 8, 9 and 45: a script can give a person an occupation for some seconds.
+* `triggervolumebase` 18 harms who is inside. The first level has 28 fires with 5 points per second for the player and 0.5 for others. The energy that a volume takes goes by calls and not by time, as in retail.
+* `gameglobalsbase` 3 (0x78ABD0) calls function 9 of the script of every loaded unit with the player. `actorplayer` 33 (is upgrade 0x37 in use) is always false, like 30 to 32. `scaleformmovie` 1 would load a movie ahead and does nothing, because movies load when they start here.
+* Values of `scaleformmovie`, `marker`, `defendpoint` and `health` can be stored, but their initial value is not read yet.
+* Three scenes (scripts 0x8B0D, 0x8AD8 and 0x7C27) get no script object: none of their parents names a native type. What retail does with them is unknown.
+* Skipped and reported: `defendpoint` 0 and 1, `health` 6, `actor` 24 and 139, `actornpc` 14, `triggervolumebase` 19 and 20, `uberobjectbase` 14, `gamebase` 36, 37 and 49 (end of the game), `trophy` 7.
+
+Still missing, and why:
+
+* `smartbase` 2 and 3, `smartfunction_actor` 2 and four `smartfloat_` types (7): one expression for aiming from cover uses them, and nothing evaluates it yet, see [COVER](COVER.md).
+* `cinematicmanager` 0 to 2, `video` 0 and 2: only the script of cinematic managers calls them. The level has none.
+* `projectile` 1 and 6: there are no projectiles yet.
+
+Added after that:
+
+* `deadbodybase` 0 (searched, always false as nobody can search) and 1 (has items), `actornpc` 31 (searched). The 30 bodies of the first level have data of type 0x40C and no items.
+* `conversation` 2, the name of a conversation for scripts. It is not read for lines that a person offers.
+* `triggerplanebase`, see [GAMEPLAY](GAMEPLAY.md).
+
+Tests: natives, gamevalues, health, dtp, intro, uber and conversation. All four suites pass (x64 50, Win32 52, with AddressSanitizer 46 and 48).
+
 ## Twenty more native functions (2027-01-01)
 
 The first level now lacks 93 instead of 113 (128 calls). Its scripts no longer stop at `actorplayer` 60 and `npcinteraction` 1, where a play test did.
 
-* Work: `action` 0 (the same action), `actor` 8 (a controller by name, always none), 112 (stunned, always false as such hits do nothing here) and 117 (type of the last damage), `actorplayer` 48 (ready, which here only means alive) and 60 (puts the weapon away), `gamebase` 43 (still loading), `instance` 5 (empty, as in retail).
+* Work: `action` 0 (the same action), `actor` 8 (a new controller by name, see [controllers](#controllers-2027-01-01)), 112 (stunned, always false as such hits do nothing here) and 117 (type of the last damage), `actorplayer` 48 (ready, which here only means alive) and 60 (puts the weapon away), `gamebase` 43 (still loading), `instance` 5 (empty, as in retail).
 * Gives 0 and is reported: `actor` 116, the direction of the last hit.
-* Skipped and reported: `actornpc` 7 and 39, `actorplayer` 35, `aimanager` 5, 6, 8, 9 and 16, `gamebase` 5, `npcinteraction` 1, `soundgroup` 7.
+* Skipped and reported: `actornpc` 39 (7 works since 2027-01-01, see [MOVEMENT](MOVEMENT.md)), `actorplayer` 35, `aimanager` 5, 6, 8, 9 and 16, `gamebase` 5, `npcinteraction` 1. `soundgroup` works since 2027-01-01, see [AUDIO](AUDIO.md).
 
 The numbers in the next section are from before this.
 
@@ -35,9 +68,35 @@ Counted are the calls in the code of all scripts of `det_sarifhq_rail_tutorial` 
 | `aicontroller` | 10 | 10 | once each |
 | `aimanager`, `gamebase` | 5, 6 | 8 each | 9, 16; 5, 43 |
 | `instance` | 4 | 7 | 5 |
-| 26 others | 38 | 48 | `soundgroup` 7, `cinematicmanager` 0 and 1, `triggervolumebase` 18 |
+| 26 others | 38 | 48 | `soundgroup` 7 (works since), `cinematicmanager` 0 and 1, `triggervolumebase` 18 |
 
-There are no controllers here: function 9 of `actor` returns none. So the functions of `controller`, `playercontroller` and `aicontroller` (28 of the 113) need controllers first, and scripts that check for one pass over them.
+The functions of `controller`, `playercontroller` and `aicontroller` were missing when this was counted. See the next section.
+
+## Controllers (2027-01-01)
+
+A controller is the script object that steers a person or the player (`game/script/game/NsController.cpp`). Retail keeps its AI and the input of the player in there. Here those are systems of their own, which the functions ask.
+
+* **Creation (read).** Function 0 of `actor` is virtual. Scripts override it to return a new controller, and 0x784830 keeps the answer at +0x44 of the actor. The script of the player makes one with the instruction `NEW`, which the interpreter runs now (0x5DF900). Those of people call function 8 of `actor` with a name, and that asks function 0 of the script whose type the tune data of `globalscripting.drm` begins with (0x155F3). Here a controller is created when function 9 of `actor` is first called.
+* **Work:** `controller` 2 (on or off, which nothing reads yet), 11, 19 (stop), 27 and 28 (put at an anchor or a place), 30 (bark); `playercontroller` 1 (look up or down), 4 and 5 (hide and show the arms and the weapon), 6 to 9 (HUD groups); `aicontroller` 1 (state), 2 to 4 (end the occupation), 12 (notice the player); `actor` 101 (low health); `hudgroup` 0.
+* **HUD groups** are a stack, and the top one says which movies are seen. The [next section](#energy-controls-and-the-hud-of-the-player-2027-01-01) says where a group gets them from. A checkpoint keeps the stack.
+* **Actions** do not exist here: `controller` 0 and 3 answer no, 5 has nothing to end. `controller` 4, 12, 13, 23 and 31, `playercontroller` 3, and `aicontroller` 44 and 50 are reported and skipped. `actorplayer` 30 to 32 answer no, as those upgrades do nothing here.
+* **Guesses:** that a positive angle of `playercontroller` 1 looks up. That of retail was not followed to the camera.
+* **Missing:** `aicontroller` 5, 8, 9 and 45, which need values of the type `occupation`, and the functions that only the AI of retail has scripts call. Somebody who is put at an anchor does not move with what that is on.
+
+Checked: `game_values` and `script_exec`. In the first level on both widths (600 frames) the player's script gets its controller, and with a temporary line that asked for everybody's, all 56 people got theirs. No cinematic that uses the other functions was played, so moving people, hiding the weapon, tilting the view and the HUD groups are not seen in the game.
+
+## Energy, controls and the HUD of the player (2027-01-01)
+
+Functions of `actorplayer`. The rules of energy are in [HEALTH](HEALTH.md).
+
+* **Work:** 4 to 12 (energy, cells, and their values), 13 to 16 (use, empty, add, fill), 17 and 18 (heal up to the maximum, or above it), 22 to 25 (augmentations fail, for a while or until they are restored, and whether they do), 26 (an effect, of which only changed augmentation values do something), 39 (only pausing and commentary still work), 40 (stops the updates of the player), 49 (input map), 51 (falling, which has an input map of its own).
+* **Input maps (read, seen in the game).** An input map lists the logic inputs that work at the moment (0x4ACBA0). `inputmap_database` has them, and has to be loaded after the logic inputs. The spawn point gives the first one (`PlayerIntro`), scripts others. In the opening level it has walking and Use, but neither shooting nor sprinting. Code: `game/PlayerControls.cpp`.
+* **HUD groups (read, seen in the game).** The spawn point also names a table of groups, and each group lists its movies by their place in `GlobalScaleformDatabase` (0x81D080). A group that is not in the table has none. In the opening level group 1 is empty, so there is no HUD at its start.
+* **Failing augmentations (read, seen in the game).** The global data of the player has replacement values for that time. The opening level starts with it, and energy does not come back then.
+* **Missing:** 27 to 29, 34, 35, 45 and 46, `gamebase` 36 and 37, `health` 6. 50 (an input map for aiming) is reported and skipped, and nothing uses the one for sprinting. Entries of a HUD group can have a delay, which is not used. Only the health, reticle, weapon and prompt movies follow the groups, not subtitles and tutorials. The menu keys ignore the input map. Messages 0xD, 0x49 and 0x1BD are not sent.
+* **Guess:** a failure ends when another level is loaded.
+
+Checked: `health`, `dtp`, `globals`, `game_values` (synthetic and malformed data), and the opening level on both widths for 600 frames.
 
 ## Conversations with people (2026-12-31)
 
@@ -123,7 +182,7 @@ Gaps:
 * Upgrades change nothing yet: their values are not applied, and uber objects that need an augmentation still can't be used.
 * Weapons other than the pistol and the combat rifle ([WEAPONS](WEAPONS.md)) and the other members of the spawn data are not used.
 * instance 11 does not end the sounds and effects of the instance. Retail sends some objects a message instead (flag 4 of their base data), and what they do with it is not known. Here they are removed like the others.
-* controller 3 and 5 are not reached at present, because actor 9 returns no controller.
+* controller 3 and 5 are reached now, but there are no actions: 3 answers no and is reported, 5 does nothing.
 
 tests/natives.cpp covers upgrades and equipment, tests/intro.cpp, tests/dtp.cpp and tests/globals.cpp the data on both widths with malformed cases, tests/gamevalues.cpp instance 11. Verified on 2026-12-30, MSVC RelWithDebInfo, Rust off:
 
@@ -204,7 +263,7 @@ The script of the security cameras in Sarif HQ runs (0x2136 in the messages). It
 
 In the survey described below 4,520 of 5,356 functions now have everything they need, 13 more than before. The ones that would help most are scenario 4, 1 and 2, then instance 4.
 
-Gaps: uberobjectbase 4, 9, 10 and 14 are missing. In retail the player may get an actorplayer script some other way than through the spawn point. None was found, so scripts that expect one from the player in Sarif HQ are not checked.
+Gaps: uberobjectbase 4 and 10 are missing. In retail the player may get an actorplayer script some other way than through the spawn point. None was found, so scripts that expect one from the player in Sarif HQ are not checked.
 
 tests/gamevalues.cpp covers anchors at sections, the own object of a sensor and a player without an actor script. Verified on 2026-12-30 with MSVC RelWithDebInfo and Rust off:
 
@@ -223,7 +282,7 @@ uberobjectbase 15 no longer stops the scripts of uber objects (game/script/game/
 
 What the setting means is not known. uberobjectbase 16, which no surveyed script calls, is false without it and otherwise compares two numbers. Retail reads address 0x58 and crashes if an object has no such data. Here the answer is false.
 
-Gaps: both scripts also call controller 3 and 5 for other events, which add and remove an action of the player. Actions do not exist here, so the scripts still stop if such an event comes. This is why the survey stays at 4,507 of 5,356 functions.
+Gaps: both scripts also call controller 3 and 5 for other events, which add and remove an action of the player. Actions do not exist here. The scripts stopped at such an event until 2027-01-01, and now pass over it. This is why the survey stayed at 4,507 of 5,356 functions.
 
 tests/gamevalues.cpp covers the types, the values and missing data, tests/intro.cpp the conversion. Verified on 2026-12-30 with MSVC RelWithDebInfo and Rust off:
 
@@ -283,9 +342,9 @@ These work, following the 32-bit DXHRDC.exe:
 * objectivescriptablelocator 0, 2 and 3 show and hide the locators of objectives. Nothing draws them yet.
 * The values of inventoryitem, action, aifaction, npcinteraction and objectivescriptablelocator, with their records.
 
-These give the answer that retail gives when the thing is not there: actor 9 (no controller), 92 and 93 (in no action), briefing 4 and 5 (not playing), scenarioref 1 (no object). Scripts skip calls on a missing object, as in retail.
+These give the answer that retail gives when the thing is not there: actor 92 and 93 (in no action), briefing 4 and 5 (not playing), scenarioref 1 (no object). Scripts skip calls on a missing object, as in retail.
 
-These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115 (26 draws the weapon since 2027-01-01, see [WEAPONS](WEAPONS.md)), actornpc 8, 11 and 21 (30 says a line since 2026-12-31, see [ANIMATION](ANIMATION.md)), briefing 2, soundgroup 1 and 3, trophy 0, reverb 1, reverbpreset 1, globalparams 0, deferredobjgroup 2, deferredlight 2 and light 1. instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
+These do nothing, and the first call prints "Script: ... is not implemented and skipped" (cdcScript/Skipped.h): actor 25, 104 and 115 (26 draws the weapon since 2027-01-01, see [WEAPONS](WEAPONS.md)), actornpc 21 (8 and 11 give routes since 2027-01-01, see [MOVEMENT](MOVEMENT.md), 30 says a line since 2026-12-31, see [ANIMATION](ANIMATION.md)), briefing 2, trophy 0, globalparams 0 and light 1 (of lights that we do not draw). instanceref 3 prints it only if the instance is not in the level. Only functions without a result are skipped like this. The value types that belong to them, and conversation, inputmap, animgraphtransition and similar ones, exist but do not read their records.
 
 Fixed in PackageBinaryLoader.cpp: scripts were sorted by depth only if more than two were loaded together. With exactly two, a script could be linked before its parent and miss its native type. In the two scenes this removed 167 "instance not registered" messages.
 
@@ -406,7 +465,8 @@ Graphs say what happens in a level one after the other and what each step waits 
 * Works: entries that switch each other on and off, timers, symbols, variables that are bools or ints, uber object reactions and commands, barks and talking to people, level loaded and unloaded, starting and stopping other graphs, the graph's own script, and showing, hiding and removing instances.
 * Conversations (0) came later, see above.
 * Condition 10 is a reaction of an uber object, by its number in the list at +0x24 of the object. Retail tells the script first and then the graphs (0x704DF0), and only for objects whose script handles reactions. Until 2026-12-31 the graphs got the outputs (0x711AC0) instead, which retail sends only to linked objects. So Adam did not say "Patient X?" when the e-book of the first level is opened for the first time (graph `0x7cee`, reaction 0 of `0x5021`, conversation `0x7cc8`), and the first reading of the newspaper started nothing (reaction 1 of `0x5020`). Checked with synthetic tests (`uber`, `sequencer`): CTest 48/48 x64 and 50/50 Win32, AddressSanitizer 44/44 and 46/46. Not checked in the game.
-* Reported once by kind and skipped: animations of people (4), messages and the objective on the screen (5, 6, 11), loading units (7), what people do (8, 9), 16, float variables, and parts of 20, 22 and 24, see below.
+* Routes of people (4) came on 2027-01-01, see [MOVEMENT](MOVEMENT.md). Until then this page called them animations, which was wrong.
+* Reported once by kind and skipped: messages and the objective on the screen (5, 6, 11), loading units (7), what people do (8, 9), 16, float variables, and parts of 20, 22 and 24, see below.
 * Videos (18) cannot be shown. The log names each one, and its start and end are sent anyway, so that the level goes on. This differs from retail.
 * Assumptions: an interrupted bark does not end, a disabled entry for talking to a person still counts as an answer, and a video that is awaited by id has that id (retail compares names).
 

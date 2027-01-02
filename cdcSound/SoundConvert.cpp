@@ -9,7 +9,7 @@ namespace cdc {
 using Plex = dtp::SoundPlex;
 
 static constexpr uint32_t plexBytes = 8, choiceListBytes = 0x14, streamBytes = 0x14, selectorBytes = 0x10, selectorChoiceBytes = 0xC,
-	assignmentBytes = 0x14, stitchingBytes = 0xC, partBytes = 0x10, pointBytes = 0xC;
+	assignmentBytes = 0x4C, stitchingBytes = 0xC, partBytes = 0x10, pointBytes = 0xC;
 static constexpr uint32_t maxDepth = 256; // SoundPlexCollection::Create recurses as well
 
 static float real(const SectionBlock& block, uint32_t offset) {
@@ -108,6 +108,18 @@ bool NativeSounds::fill(const SectionRecord& record, uintptr_t address, Node& no
 		assignment.m_delayVariation = real(data, 8);
 		assignment.m_volume = real(data, 0xC);
 		assignment.m_volumeVariation = real(data, 0x10);
+		assignment.m_pitch = real(data, 0x14);
+		assignment.m_pitchVariation = real(data, 0x18);
+		assignment.m_reverb = real(data, 0x1C);
+		assignment.dword20 = data.word(0x20);
+		assignment.m_time = real(data, 0x24);
+		assignment.m_timeVariation = real(data, 0x28);
+		for (uint32_t i = 0; i < 6; i++)
+			assignment.m_distances[i] = real(data, 0x2C + i * 4);
+		assignment.m_group = data.word(0x44);
+		assignment.m_maxInstances = data.start[0x48];
+		assignment.byte49 = data.start[0x49];
+		assignment.m_flags = uint16_t(data.word(0x48) >> 16);
 		plex.m_data = &assignment;
 		return true;
 	}

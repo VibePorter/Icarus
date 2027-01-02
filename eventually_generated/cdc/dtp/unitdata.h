@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include "game/GlobalParamManager.h"
+#include "game/LightAnimation.h"
 
 namespace dtp {
 
@@ -35,6 +36,13 @@ struct UnitData {
 		uint8_t wanted; // value of the variable, otherwise it does not start
 	};
 
+	struct LightGroup { // that scripts change together
+		uint32_t numLights;
+		const uint32_t *lights; // ids of instances
+		uint32_t numParts;
+		const void *parts; // 8, the lights in other objects: id of the object and number of the light. No level of the game has any
+	};
+
 	struct PostProcessing {
 		uint8_t gap0[20];
 		uint32_t ssaoMaterial_A; // 14
@@ -48,7 +56,12 @@ struct UnitData {
 		uint32_t dword124;
 		float float128;
 		uint32_t dword12C;
-		uint32_t unknown130[9];
+		uint32_t dword130;
+		uint32_t numLightGroups; // 134
+		const LightGroup *lightGroups; // 138
+		uint32_t numLightAnimations; // 13C
+		const LightAnimations *lightAnimations; // 140, for the groups
+		uint32_t unknown144[4];
 		uint32_t numSequencers; // 154
 		Sequencer *sequencers;
 	};

@@ -6,11 +6,14 @@
 #include "cdcResource/DTPDataSection.h"
 #include "cdcResource/Specialisation.h"
 #include "cdcResource/WaveSection.h"
+#include "cdcSound/SoundRooms.h"
 #include "cdcSound/CinematicCues.h"
 #include "cdcSound/Microphone.h"
 #include "cdcSound/SfxMarkerConvert.h"
 #include "cdcSound/Sound.h"
+#include "cdcSound/SoundComponent.h"
 #include "cdcSound/SoundConvert.h"
+#include "cdcSound/SoundGroups.h"
 #include "cdcSound/SoundPlexAssignment.h"
 #include "cdcSound/SoundPlexEnvelope.h"
 #include "cdcSound/SoundPlexStitching.h"
@@ -75,8 +78,8 @@ char* FSHelper_ReadFile(const char*) { // locals.bin with four strings, one of t
 constexpr uint32_t ROOT = 100, REFERENCED = 101, MARKER = 102, WAVE = 77;
 // Section 0: a choice list with all kinds of nodes
 constexpr uint32_t LIST = 0x08, NODES = 0x20, TABLE = 0x60, SILENCE = 0x80, WAVEDATA = 0x88,
-                   REFERENCE = 0x8C, STREAM = 0x90, ENVELOPE = 0xA4, UNKNOWN = 0xA8, MIX = 0xB0, STITCHING = 0xC4,
-                   PARTS = 0xD0, POINTS = 0xE0, NAME = 0xF8, BYTES = 0x100;
+                   REFERENCE = 0x8C, STREAM = 0x90, ENVELOPE = 0xA4, UNKNOWN = 0xA8, MIX = 0xF8, STITCHING = 0xC4,
+                   PARTS = 0xD0, POINTS = 0xE0, NAME = 0x144, BYTES = 0x14C;
 enum Node { kSilence, kAssignment, kStream, kWave, kReference, kEnvelope, kStitching };
 constexpr uint32_t nodeAt(uint32_t i) { return NODES + i * 8; }
 // Section 2: a marker with four triggers
@@ -113,7 +116,7 @@ static std::vector<Part> fixture() {
     p.local(STREAM, NAME);
     p.local(ENVELOPE, nodeAt(kSilence));
     put(p, UNKNOWN, {0x11, 0x22});
-    put(p, MIX, {0, 0, 0, real(.5f), 0});
+    put(p, MIX, {0, 0, 0, real(.5f), 0, real(-3), 0, real(.25f), 0, 0, 0, 1, 2, 3, 4, 5, 6, 12, 0x00280103, 0});
     p.local(MIX, nodeAt(kSilence));
     put(p, STITCHING, {0, 1, 0xAAAAAA07});
     p.local(STITCHING, PARTS);
@@ -162,6 +165,55 @@ template<class T> static T* playing(const SoundHandle& handle) { return handle.i
 static auto& voices = Voice::s_voiceCollection;
 static bool hasSample() { auto* wave = waveHandler.WaveFind(WAVE); return wave && wave->sample; }
 
+// The sounds of an object, with a wave that plays until the second update
+static void checkComponent(Plex* wave) {
+    int16_t marker = 0;
+    uint32_t asked = 0;
+    const SoundComponent::Place place = [&](int16_t m) { marker = m; asked++; return Vector{1, 2, 3, 1}; };
+    auto silence = [] { SOUND_Update(10); SOUND_Update(10); CHECK(voices.m_nVoices == 0); };
+    {
+        SoundComponent sounds;
+        sounds.Play(nullptr, 0, true, place);
+        CHECK(!asked && !voices.m_nVoices);
+        sounds.Play(wave, -7, false, place); // stays where it began
+        CHECK(voices.m_nVoices == 1 && marker == -7 && asked == 1);
+        sounds.Update(place);
+        CHECK(asked == 1);
+        sounds.Play(wave, 4, true, place);
+        sounds.Update(place);
+        CHECK(voices.m_nVoices == 2 && marker == 4 && asked == 3);
+    }
+    CHECK(voices.m_nVoices == 1); // what follows ends with the object
+    silence();
+    for (uint16_t whileEnding = 0; whileEnding < 4; whileEnding++) {
+        const dtp::ObjectBaseData::SoundHandle list[] = {{nullptr, 0, 0, 0}, {wave, 0xFFFE, uint16_t(0x100 | whileEnding), 0}};
+        SoundComponent sounds;
+        sounds.End(1, 6); // was never started
+        sounds.Start(nullptr, 2, 1, place);
+        sounds.Start(list, 2, 2, place);
+        sounds.Start(list, 2, 255, place);
+        sounds.Start(list, 2, 0, place);
+        CHECK(!voices.m_nVoices);
+        sounds.Start(list, 2, 1, place);
+        sounds.Start(list, 2, 1, place); // plays already
+        CHECK(voices.m_nVoices == 1 && marker == -2);
+        sounds.End(1, 7); // no such type
+        SOUND_Update(0);
+        sounds.End(1, 0); // plays to its end
+        CHECK(voices.m_nVoices == 1);
+        asked = 0;
+        sounds.Start(list, 2, 1, place);
+        CHECK(asked == (whileEnding < 3 ? 1u : 0u) && voices.m_nVoices == (whileEnding == 1 || whileEnding == 2 ? 2u : 1u));
+        sounds.End(1, 6);
+        CHECK(voices.m_nVoices == (whileEnding == 1 || whileEnding == 2 ? 1u : 0u));
+        silence();
+        sounds.Start(list, 2, 1, place); // again, after it was over
+        CHECK(voices.m_nVoices == 1);
+        sounds.End(1, 6);
+        silence();
+    }
+}
+
 static void checkTree(Plex* root, const char* raw) {
     CHECK(root && root->m_type == Plex::SoundPlexSelector_ChoiceList);
     auto& list = *static_cast<Plex::ChoiceList*>(root->m_data);
@@ -177,6 +229,7 @@ static void checkTree(Plex* root, const char* raw) {
     CHECK(stream.byte10 == 0x10 && stream.byte11 == 0x11 && stream.stringIndex12 == 0x1312);
     const auto& assignment = *static_cast<Plex::Assignment*>(sounds[0]->m_data);
     CHECK(assignment.m_volume == .5f && !assignment.m_volumeVariation && !assignment.m_delay && !assignment.m_delayVariation);
+    CHECK(assignment.m_pitch == -3 && assignment.m_reverb == .25f && assignment.m_group == 12 && assignment.m_maxInstances == 3 && assignment.m_flags == 0x28);
     const auto& stitching = *static_cast<Plex::Stitching*>(sounds[6]->m_data);
     CHECK(sounds[6]->m_type == 16 && stitching.m_numParts == 1 && stitching.m_priority == 7);
     const auto& part = stitching.m_parts[0];
@@ -224,6 +277,7 @@ static void checkTree(Plex* root, const char* raw) {
     SOUND_Update(0);
     CHECK(!*paused);
     list.m_counter = 0;
+    checkComponent(sounds[2]);
 }
 
 static void checkMarker(Marker& marker, const char* raw) {
@@ -527,8 +581,8 @@ static void stitching() {
         struct Channel : AudioChannel {
             Clock& device;
             uint64_t start = 0, stop = 0;
-            float volume = -1;
-            bool paused = true;
+            float volume = -1, pitch = -1;
+            bool paused = true, audible = false;
             AudioChannelEvents* events = nullptr;
             explicit Channel(Clock& d) : device(d) { d.all.push_back(this); }
             ~Channel() override { *std::find(device.all.begin(), device.all.end(), this) = nullptr; }
@@ -543,6 +597,8 @@ static void stitching() {
             void SetPositional(bool) override {}
             void SetPosition(float, float, float) override {}
             void SetOcclusion(float, float) override {}
+            void SetPitch(float p) override { pitch = p; }
+            void SetReverb(bool on) override { audible = on; }
             bool GetTime(uint32_t&, uint32_t&) const override { return false; }
         };
         std::vector<Channel*> all; // null for those that are gone
@@ -551,6 +607,7 @@ static void stitching() {
         std::unique_ptr<AudioChannel> Play(AudioSound* s) override { return s ? std::make_unique<Channel>(*this) : nullptr; }
         void PlayOnce(AudioSound*) override {}
         uint64_t GetNextMixClock() const override { return now + 2048; }
+        void SetReverb(const AudioReverb&) override {}
         void Update() override {
             now += step;
             for (size_t i = 0; i < all.size(); i++)
@@ -580,7 +637,7 @@ static void stitching() {
     const Plex::Stitching::Part part{WAVE, .06f, points.data(), uint32_t(points.size())};
     Plex::Stitching data{&part, 1, 5};
     Plex sound{Plex::SoundPlexSelector_Stitching, &data};
-    Plex::Assignment quieter{&sound, 0, 0, .6f, 0};
+    Plex::Assignment quieter{&sound, 0, 0, .6f, 0, 7, 0, .5f};
     Plex top{Plex::SoundPlexSelector_Assignment, &quieter};
     for (int rate : {30, 60, 144})
         for (int frames = 1; frames < 3 * rate; frames++) { // the trigger is held for so long
@@ -641,7 +698,7 @@ static void stitching() {
         CHECK(isOver(none) && !voices.m_nVoices);
     }
     // Volumes multiply, and one that varies stays as it began
-    Plex::Assignment outer{&top, 0, 0, .5f, .1f};
+    Plex::Assignment outer{&top, 0, 0, .5f, .1f, 5, 0, .5f};
     Plex outermost{Plex::SoundPlexSelector_Assignment, &outer};
     data = {&part, 1, 5};
     for (int i = 0; i < 50; i++) {
@@ -649,6 +706,7 @@ static void stitching() {
         const auto varied = SOUND_StartPaused(&outermost, 0);
         SOUND_Update(.01f);
         const float volume = device.all[0]->volume;
+        CHECK(near(device.all[0]->pitch, 2) && device.all[0]->audible); // pitches add up
         CHECK(volume > .6f * .4f - 1e-4f && volume < .6f * .6f + 1e-4f);
         varied->controls.volume = .5f;
         SOUND_Update(.01f), SOUND_Update(.01f);
@@ -660,8 +718,179 @@ static void stitching() {
     gAudioDevice = before;
 }
 
+// The table of groups: 0 is above all, 1 and 2 are for effects, 3 and 4 for music, 5 and 6 for voices. 7 is in 1, and 8 in 7
+// Two rooms with a small one for the door between them, and one without a way in. They are boxes along the axes
+static void rooms() {
+    constexpr uint32_t ROOMS = 0x10, PLANES = ROOMS + 4 * 0x50, PORTALS = PLANES + 4 * 0x60, POLYGONS = PORTALS + 4 * 0x40, END = POLYGONS + 4 * 0x40, UNIT = 9;
+    struct Box { int32_t id; float from[3], to[3]; uint32_t numPortals, firstPortal; };
+    constexpr Box boxes[] {{1, {0, 0, 0}, {100, 100, 100}, 1, 0}, {7, {100, 40, 0}, {110, 60, 100}, 2, 1}, {-1, {110, 0, 0}, {200, 200, 100}, 1, 3}, {3, {1000, 0, 0}, {1100, 100, 100}, 0, 0}};
+    const auto table = [&] {
+        Part p{7, ROOT, std::vector<char>(END)};
+        p.put(0, 4), p.local(4, ROOMS);
+        for (uint32_t i = 0; i < 4; i++) {
+            const Box& box = boxes[i];
+            const uint32_t at = ROOMS + i * 0x50, planes = PLANES + i * 0x60;
+            put(p, at, {uint32_t(box.id), real(1)});
+            p.local(at + 0x38, planes), p.put(at + 0x3C, box.numPortals);
+            if (box.numPortals) p.local(at + 0x40, PORTALS + box.firstPortal * 0x40);
+            for (uint32_t k = 0; k < 3; k++) {
+                p.put(planes + k * 0x10 + k * 4, real(1)), p.put(planes + k * 0x10 + 0xC, real(-box.to[k]));
+                p.put(planes + (k + 3) * 0x10 + k * 4, real(-1)), p.put(planes + (k + 3) * 0x10 + 0xC, real(box.from[k]));
+            }
+        }
+        const uint32_t to[] {1, 0, 2, 1};
+        const float x[] {100, 100, 110, 110};
+        for (uint32_t i = 0; i < 4; i++) {
+            const uint32_t at = PORTALS + i * 0x40, polygon = POLYGONS + i * 0x40;
+            put(p, at + 0x10, {real(x[i]), real(50), real(50)});
+            p.put(at + 0x20, 4), p.local(at + 0x24, polygon), p.local(at + 0x30, ROOMS + to[i] * 0x50);
+            put(p, polygon, {real(x[i]), real(40), 0, 0, real(x[i]), real(60), 0, 0, real(x[i]), real(60), real(100), 0, real(x[i]), real(40), real(100), 0});
+        }
+        return p;
+    };
+    SoundRooms r;
+    SoundDistances d;
+    d.nearest = 0, d.closing = 100;
+    SectionRecord record;
+    auto loads = [&](const Part& p) { record.clear(); CHECK(load(record, {p})); return r.Load(&record, payload(record, 0), UNIT); };
+    const Vector3 listener {50, 50, 50};
+    auto is = [&](const Vector3& sound, float distance, float x, float y, float radius = 1000) {
+        const auto heard = r.Hear(listener, sound, radius, d);
+        return heard.isHeard && std::fabs(heard.distance - distance) < .01f && std::fabs(heard.direction.x - x) < .001f && std::fabs(heard.direction.y - y) < .001f;
+    };
+    auto silent = [&](const Vector3& sound, float radius = 1000) { const auto heard = r.Hear(listener, sound, radius, d); return !heard.isHeard && !heard.direction.x; };
+    const Vector3 same {50, 90, 50}, ahead {150, 50, 50}, corner {150, 150, 50}, alone {1050, 50, 50};
+    const float first = std::sqrt(60.f * 60 + 10 * 10), around = first + std::sqrt(40.f * 40 + 90 * 90);
+
+    CHECK(is(corner, std::sqrt(20000.f), std::sqrt(.5f), std::sqrt(.5f))); // without rooms
+    CHECK(r.Load(nullptr, 0, UNIT) && r.Openness(UNIT, 7) == -1);
+    CHECK(loads(table()) && r.Openness(UNIT, 7) == 1 && r.Openness(UNIT, -1) == -1 && r.Openness(UNIT, 2) == -1 && r.Openness(8, 7) == -1);
+#ifndef ICARUS_NATIVE_RESOURCES
+    CHECK(r.Load(nullptr, payload(record, 0), UNIT) && r.Openness(UNIT, 7) == 1);
+#endif
+    CHECK(is(same, 40, 0, 1) && is(listener, 0, 0, 0) && is(ahead, 100, 1, 0) && silent(alone, 2000));
+    CHECK(is(corner, around, 60 / first, 10 / first)); // along the door frame
+    CHECK(silent(corner, around - 1) && is(corner, around, 60 / first, 10 / first, around + 1) && silent(ahead, 99));
+    CHECK(is({150, 50, 150}, std::sqrt(20000.f), std::sqrt(.5f), 0)); // above all rooms it belongs to the nearest
+    CHECK(is(corner, std::sqrt(20000.f), std::sqrt(.5f), std::sqrt(.5f), 0)); // heard everywhere
+
+    // Each half of the openness makes the way longer
+    r.SetOpenness(UNIT, 7, .5f); CHECK(is(ahead, 200, 1, 0) && is(same, 40, 0, 1));
+    r.SetOpenness(UNIT, 7, .25f); CHECK(is(ahead, 300, 1, 0));
+    r.SetOpenness(UNIT, 7, -3); CHECK(r.Openness(UNIT, 7) == 0 && silent(ahead) && silent({105, 50, 50}) && is(same, 40, 0, 1));
+    r.SetOpenness(UNIT, 7, 1, 2); CHECK(r.Openness(UNIT, 7) == 0);
+    r.Update(0), r.Update(.5f); CHECK(near(r.Openness(UNIT, 7), .25f));
+    r.Update(.5f); CHECK(near(r.Openness(UNIT, 7), .5f) && is(ahead, 200, 1, 0));
+    const auto saved = r.GetChanges(); // as if the fade was over
+    CHECK(saved.size() == 1 && saved[0].openness == 1);
+    r.SetOpenness(UNIT, 7, 0, 1), r.SetOpenness(UNIT, 7, .5f, 1), r.Update(9); CHECK(r.Openness(UNIT, 7) == .5f); // the last one counts
+    r.SetOpenness(UNIT, 1, .5f); CHECK(is(same, 140, 0, 1) && is(ahead, 300, 1, 0));
+    r.SetOpenness(UNIT, 99, 0), r.SetOpenness(UNIT, 7, NAN), r.SetOpenness(UNIT, 7, 0, NAN), r.SetOpenness(UNIT, -1, 0);
+    CHECK(r.Openness(UNIT, 7) == .5f && r.GetChanges().size() == 2);
+    r.Remove(UNIT); CHECK(r.Openness(UNIT, 7) == -1);
+    CHECK(loads(table()) && r.Openness(UNIT, 7) == .5f); // it stays when a level comes back
+    r.Restore(saved); CHECK(r.Openness(UNIT, 7) == 1 && r.Openness(UNIT, 1) == 1 && r.GetChanges().size() == 1);
+    r.Restore({}); CHECK(r.GetChanges().empty());
+
+    CHECK(r.Hear({NAN, 0, 0}, same, 1000, d).isHeard);
+    CHECK(d.At(d.volume, 0, 100) == 1 && d.At(d.volume, 100, 100) == 0 && d.At(d.volume, 1e9f, 100) == 0 && near(d.At(d.direct, 50, 100), 126.5f / 255));
+    d.nearest = 20; CHECK(d.At(d.volume, 20, 100) == 1 && d.At(d.volume, 5, 100) == 1 && d.At(d.volume, 5, 10) == 0 && near(d.At(d.direct, 60, 100), 126.5f / 255));
+    CHECK(d.RadiusOf(-1) == d.radius && d.RadiusOf(0) == 0 && d.RadiusOf(5) == 5);
+
+    auto bad = [&](auto change) { Part p = table(); change(p); CHECK(!loads(p) && r.Openness(UNIT, 7) == -1); };
+    for (uint32_t count : {5000u, 200u, UINT32_MAX}) bad([=](Part& p) { p.put(0, count); });
+    for (uint32_t site : {4u, ROOMS + 0x38, ROOMS + 0x40, PORTALS + 0x24, PORTALS + 0x30}) {
+        bad([=](Part& p) { unlink(p, site); });
+        bad([=](Part& p) { move(p, site, END - 4); });
+    }
+    bad([&](Part& p) { move(p, PORTALS + 0x30, ROOMS + 4); });
+    bad([&](Part& p) { move(p, PORTALS + 0x30, PLANES); });
+    bad([&](Part& p) { p.put(ROOMS + 0x3C, 0xFFFF); });
+    for (uint32_t points : {0u, 2u, 65u, UINT32_MAX}) bad([=](Part& p) { p.put(PORTALS + 0x20, points); });
+    for (uint32_t site : {ROOMS + 4, PLANES, PORTALS + 0x10, POLYGONS}) bad([=](Part& p) { p.put(site, 0x7FC00000); });
+}
+
+static void groups() {
+    constexpr uint32_t GROUPS = 0x40, DEFAULTS = GROUPS + 9 * 0x9C, PRESETS = DEFAULTS + 13 * 4, END = PRESETS + 2 * 0x3C;
+    const auto table = [&] {
+        Part p{7, ROOT, std::vector<char>(END)};
+        put(p, 4, {9, 0});
+        p.local(8, GROUPS);
+        p.local(0x2C, DEFAULTS);
+        p.put(0x38, 2);
+        p.local(0x3C, PRESETS);
+        for (uint32_t i = 0; i < 9; i++) {
+            const uint32_t at = GROUPS + i * 0x9C, parent = i == 0 ? UINT32_MAX : i == 7 ? 1 : i == 8 ? 7 : 0;
+            put(p, at + 0x14, {real(i == 0 ? .5f : i == 8 ? .8f : 1), real(i >= 7 ? 2.f : 0), real(22000), real(i == 7 ? .5f : 1), 0});
+            p.put(at + 0x70, parent);
+        }
+        put(p, DEFAULTS, {3, 4, 1, 2, 5, 6, 2, 3, 7, 7, UINT32_MAX, 5, 5});
+        p.put(PRESETS, 1);
+        put(p, PRESETS + 0x3C, {0, real(-1000), real(-500), 0, real(1.5f), real(.5f), real(-200), real(.01f), real(100), real(.02f), real(90), real(80), real(5000), real(-7), real(250)});
+        return p;
+    };
+    SoundGroups g;
+    SectionRecord record;
+    auto loads = [&](const Part& p) { record.clear(); CHECK(load(record, {p})); return g.Load(&record, payload(record, 0)); };
+    CHECK(!g.IsLoaded() && g.Total(0).volume == 1 && g.Total(5).pitch == 0 && g.Get(3, g.kVolume) == 1 && !g.Preset(0));
+    g.Fade(0, g.kVolume, 0, 0), g.Pause(0, true), g.SetOption(AudioBus::Music, 0), g.Update(1), g.Reset(); // nothing there
+    CHECK(loads(table()) && g.Count() == 9);
+#ifndef ICARUS_NATIVE_RESOURCES
+    CHECK(g.Load(nullptr, payload(record, 0)) && g.Count() == 9 && g.Preset(1)->decayTime == 1.5f);
+#endif
+    CHECK(near(g.Total(8).volume, .4f) && near(g.Total(8).pitch, 4) && near(g.Total(8).reverb, .5f) && !g.Total(8).flags);
+    CHECK(g.Resolve(0) == 7 && g.Resolve(UINT32_MAX) == 7 && g.Resolve(0, AudioBus::Music) == 3 && g.Resolve(8, AudioBus::Music) == 8 && g.Resolve(9) == 7);
+    CHECK(g.IsWithin(8, 1) && g.IsWithin(8, 0) && g.IsWithin(8, 8) && !g.IsWithin(8, 3) && !g.IsWithin(1, 8) && !g.IsWithin(99, 0) && !g.IsWithin(8, 99));
+    CHECK(g.Preset(0)->off && !g.Preset(1)->off && g.Preset(1)->room == -1000 && g.Preset(1)->hfReference == 5000 && g.Preset(1)->density == 80 && g.Preset(1)->lfReference == 250 && !g.Preset(2));
+
+    // A fade goes straight to its end
+    g.Fade(7, g.kVolume, 0, 2);
+    for (int i = 1; i < 20; i++) { g.Update(.1f); CHECK(near(g.Get(7, g.kVolume), 1 - i * .05f) && near(g.Total(8).volume, .4f * (1 - i * .05f))); }
+    g.Update(.2f); CHECK(g.Get(7, g.kVolume) == 0);
+    g.Update(5); CHECK(g.Get(7, g.kVolume) == 0);
+    g.Change(7, g.kVolume, .5f, 1), g.Update(.5f); CHECK(near(g.Get(7, g.kVolume), .25f));
+    g.Fade(7, g.kVolume, 1, 0); CHECK(near(g.Get(7, g.kVolume), .25f)); g.Update(0); CHECK(g.Get(7, g.kVolume) == 1); // the new one counts
+    g.Fade(7, g.kFilter, 1, 0), g.Update(0); CHECK(g.Get(7, g.kFilter) == 10);
+    g.Fade(7, g.kFilter, 1e6f, 0), g.Update(0); CHECK(g.Get(7, g.kFilter) == 22000);
+    g.Fade(7, g.kVolume, NAN, 1), g.Fade(7, g.kVolume, 0, NAN), g.Fade(99, g.kVolume, 0, 0), g.Change(99, g.kVolume, 1, 0), g.Update(1);
+    CHECK(g.Get(7, g.kVolume) == 1);
+    g.Pause(1, true); CHECK(g.Total(8).flags == 1 && !g.Total(3).flags);
+    g.Pause(1, false); CHECK(!g.Total(8).flags);
+
+    // The options stay when a level begins
+    g.SetOption(AudioBus::Music, .5f), g.SetOption(AudioBus::Effects, .25f), g.SetOption(AudioBus::Dialog, 7);
+    CHECK(near(g.Total(3).volume, .25f) && near(g.Total(8).volume, .1f) && near(g.Total(6).volume, .5f));
+    g.SetOption(AudioBus::Dialog, .5f); CHECK(near(g.Total(5).volume, .25f) && near(g.Total(6).volume, .25f) && near(g.Total(2).volume, .125f));
+    g.Pause(7, true), g.Fade(7, g.kPitch, 12, 0), g.Update(0), g.Fade(0, g.kVolume, 0, 1);
+    g.Reset(), g.Update(1);
+    CHECK(near(g.Total(8).volume, .1f) && near(g.Total(8).pitch, 4) && !g.Total(8).flags && near(g.Total(3).volume, .25f));
+
+    // What is malformed changes nothing
+    auto bad = [&](auto change) { Part p = table(); change(p); CHECK(!loads(p) && g.Count() == 9); };
+    bad([](Part& p) { p.put(4, 0); });
+    bad([](Part& p) { p.put(4, 1025); });
+    bad([](Part& p) { p.put(4, 200); });
+    bad([](Part& p) { p.put(0x38, 2000); });
+    bad([](Part& p) { p.put(0x38, 9); });
+    for (uint32_t at : {8u, 0x2Cu, 0x3Cu}) bad([at](Part& p) { unlink(p, at); });
+    bad([&](Part& p) { move(p, 0x2C, END - 8); });
+    bad([&](Part& p) { p.put(GROUPS + 0x70, 1); }); // 0 is in 1, and 1 in 0
+    bad([&](Part& p) { p.put(GROUPS + 3 * 0x9C + 0x70, 9); });
+    bad([&](Part& p) { p.put(GROUPS + 3 * 0x9C + 0x14, 0x7FC00000); });
+    for (uint32_t i : {0u, 4u, 5u, 6u, 7u, 8u}) bad([&](Part& p) { p.put(DEFAULTS + i * 4, 9); });
+    record.clear();
+    CHECK(!g.Load(&record, 0) && !g.Load(nullptr, 0));
+    const uint32_t broken[15] {0, 0x7FC00000};
+    CHECK(ReadReverb(broken).off);
+    CHECK(near(PitchRatio(12), 2) && near(PitchRatio(-12), .5f) && near(PitchRatio(1e9f), 32));
+    g.Clear();
+    CHECK(!g.IsLoaded());
+}
+
 int main() {
     SOUND_Init();
+    groups();
+    rooms();
     selector();
     stitching();
     cues();
@@ -678,7 +907,7 @@ int main() {
     bad([](Part& p) { unlink(p, STITCHING); p.put(STITCHING, PARTS); });
     bad([](Part& p) { p.put(STITCHING + 4, 0x10000000); });                     // parts past the end
     bad([](Part& p) { unlink(p, PARTS + 8); });
-    bad([](Part& p) { p.put(PARTS + 12, 3); });                                 // points past the end
+    bad([](Part& p) { p.put(PARTS + 12, 10); });                                // points past the end
     bad([](Part& p) { move(p, PARTS + 8, BYTES - 8); });
     bad([](Part& p) { move(p, nodeAt(kAssignment) + 4, BYTES - 0x10); });       // all of its fields
     good([](Part& p) { p.put(LIST, 0); unlink(p, LIST + 4); });                 // empty list

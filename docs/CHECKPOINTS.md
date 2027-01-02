@@ -17,6 +17,7 @@ It is taken once nothing is in the way: the player lives and stands on the groun
 * **Sequencer graphs** go on at their steps without doing the actions again. Their time, entries and cooldowns are kept.
 * **Instances that the level places:** which exist, whether they are shown, and where they are. People keep their health; who was dead or unconscious falls over again.
 * **Uber objects** such as doors: states, flags and transitions under way. The last animation is played again behind the black picture, and scripts are not told.
+* **Lights:** which of their animations run, and since when. Retail keeps only whether they run and whether the light is dark (0x6ED590).
 * **Scenarios** that are active, what scripts have set for trigger volumes, and how often the HUD is hidden
 
 ## What does not

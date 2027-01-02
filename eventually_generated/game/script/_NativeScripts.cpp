@@ -15,8 +15,10 @@
 #include "game/script/game/NativeMethods.h"
 #include "game/BriefingUpdate.h"
 #include "game/script/game/NsActor.h"
+#include "game/script/game/NsController.h"
 #include "game/script/game/NsScaleformMovieController.h"
 #include "game/script/game/NsScenario.h"
+#include "game/script/game/NsDeadBody.h"
 #include "game/script/game/NsTriggerVolume.h"
 #include "game/script/game/NsUberObjectBase.h"
 
@@ -212,7 +214,6 @@ void Init_NativeScripts() { // line 44434
 	scriptManager->RegisterNativeScriptType(new NsActorNpc_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtActorSensor_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtActorTuneData_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsAiController_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtAiFaction_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtAiGroup_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtAIManager_ScriptType());
@@ -244,12 +245,11 @@ void Init_NativeScripts() { // line 44434
 	// scriptManager->RegisterNativeScriptType(new NsCinematicHelper_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NsCinematicManager_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtClass_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsController_ScriptType());
+	RegisterControllers(*scriptManager); // also of the player, of people and NsGlobalScriptBase
 	// scriptManager->RegisterNativeScriptType(new NtConversation_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtConversationHistory_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtConversationValue_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtDamageType_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsDeadBodyBase_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtDefendPoint_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtDeferredLight_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtDeferredObjAnimation_ScriptType());
@@ -266,7 +266,6 @@ void Init_NativeScripts() { // line 44434
 	// scriptManager->RegisterNativeScriptType(new NsGameGlobalsBase_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtGlobalEffect_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtGlobalParams_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsGlobalScriptBase_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtGlobalsRef_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtGoal_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtGOAPScriptSymbol_ScriptType());
@@ -327,7 +326,6 @@ void Init_NativeScripts() { // line 44434
 	// scriptManager->RegisterNativeScriptType(new NtPlannerObstacle_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtPlannerVolume_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtPlayer_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsPlayerController_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtPlayerRef_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtPortal_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NsProjectile_ScriptType());
@@ -428,7 +426,7 @@ void Init_NativeScripts() { // line 44434
 	// scriptManager->RegisterNativeScriptType(new NtTechTree_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtTerrainGroup_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtTimeManager_ScriptType());
-	// scriptManager->RegisterNativeScriptType(new NsTriggerPlaneBase_ScriptType());
+	RegisterDeadBodies(*scriptManager);
 	RegisterTriggerVolumes(*scriptManager);
 	// scriptManager->RegisterNativeScriptType(new NtTrophy_ScriptType());
 	// scriptManager->RegisterNativeScriptType(new NtTutorial_ScriptType());

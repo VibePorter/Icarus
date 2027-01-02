@@ -75,8 +75,9 @@ void SND_SetFMODModeFlag(FMOD::Channel *channel, FMOD_MODE flags) { // line 916
 // FMOD reports calls on a channel that has ended, and otherwise ignores them.
 class FmodChannel : public AudioChannel {
 	FMOD::Channel *m_channel;
+	float m_frequency = 0;
 public:
-	explicit FmodChannel(FMOD::Channel *channel) : m_channel(channel) {}
+	explicit FmodChannel(FMOD::Channel *channel) : m_channel(channel) { channel->getFrequency(&m_frequency); }
 	~FmodChannel() override { m_channel->stop(); }
 
 	void SetEvents(AudioChannelEvents *events) override {
@@ -113,6 +114,16 @@ public:
 		m_channel->set3DAttributes(&pos, &vel);
 	}
 	void SetOcclusion(float direct, float reverb) override { m_channel->set3DOcclusion(direct, reverb); }
+	void SetPitch(float ratio) override { m_channel->setFrequency(m_frequency * ratio); }
+	void SetReverb(bool audible) override { // 0x5F99B3
+		FMOD_REVERB_CHANNELPROPERTIES properties;
+		memset(&properties, 0, sizeof(properties));
+		properties.Flags = FMOD_REVERB_CHANNELFLAGS_INSTANCE0;
+		if (m_channel->getReverbProperties(&properties) != FMOD_OK)
+			return;
+		properties.Room = audible ? 0 : -10000;
+		m_channel->setReverbProperties(&properties);
+	}
 	bool GetTime(uint32_t& position, uint32_t& length) const override {
 		FMOD::Sound *sound = nullptr;
 		if (m_channel->getCurrentSound(&sound) != FMOD_OK || !sound)
@@ -198,6 +209,28 @@ public:
 		m_system->getDSPClock(&high, &low);
 		m_system->getDSPBufferSize(&bufferLength, &numBuffers);
 		return (uint64_t(high) << 32 | low) + bufferLength * numBuffers;
+	}
+	void SetReverb(const AudioReverb& reverb) override { // 0x5EE180
+		FMOD_REVERB_PROPERTIES p = FMOD_PRESET_OFF;
+		if (!reverb.off) {
+			p = FMOD_PRESET_GENERIC;
+			p.Room = int(reverb.room);
+			p.RoomHF = int(reverb.roomHF);
+			p.RoomLF = int(reverb.roomLF);
+			p.DecayTime = reverb.decayTime;
+			p.DecayHFRatio = reverb.decayHFRatio;
+			p.Reflections = int(reverb.reflections);
+			p.ReflectionsDelay = reverb.reflectionsDelay;
+			p.Reverb = int(reverb.reverb);
+			p.ReverbDelay = reverb.reverbDelay;
+			p.HFReference = reverb.hfReference;
+			p.LFReference = reverb.lfReference;
+			p.RoomRolloffFactor = reverb.roomRolloff;
+			p.Diffusion = reverb.diffusion;
+			p.Density = reverb.density;
+			p.Flags = 0x3F;
+		}
+		m_system->setReverbProperties(&p);
 	}
 	void Update() override { m_system->update(); }
 };

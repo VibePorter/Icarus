@@ -2,18 +2,24 @@
 #include <cstdio>
 #include <cstring>
 #include "NativeMethods.h"
+#include "cdc/dtp/unitdata.h"
+#include "cdcWorld/stream.h"
+#include "cdcWorld/StreamUnit.h"
 #include "NsScenario.h"
+#include "NtSmartScript.h"
 #include "cdcNative/game/NsInstance.h"
 #include "cdcResource/DTPTypes.h"
 #include "cdcScript/NativeInit.h"
 #include "cdcScript/ScriptExec.h"
 #include "cdcScript/ScriptStorage.h"
 #include "cdcScript/Skipped.h"
+#include "cdcSound/SoundGroups.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/stream.h"
 #include "game/BriefingUpdate.h"
 #include "game/DX3Player.h"
 #include "game/GameState.h"
+#include "game/LightAnimation.h"
 #include "game/ObjectiveManager.h"
 #include "game/SequencerUpdate.h"
 #include "game/dtp/objective.h"
@@ -163,6 +169,29 @@ static void startConversation(void *value, int32_t, DataValue*, void*) {
 		skipped<"a conversation that a person offers">(value, 0, nullptr, nullptr);
 }
 
+// Whom a line belongs to, nobody if it is a whole conversation. 0x7CC5C0
+static void conversationPerson(void *value, int32_t, DataValue*, void *result) {
+	const NativeConversationInit *init;
+	memcpy(&init, value, sizeof(init));
+	const uint32_t person = init && init->target && init->kind == NativeConversationInit::LINE ? *init->target : 0;
+	memcpy(result, &person, 4);
+}
+
+static void doNothing(void*, int32_t, DataValue*, void*) {}
+
+static void conversationSymbol(void *value, int32_t, DataValue*, void *result) { // 0x7CC6F0
+	const NativeConversationInit *init;
+	memcpy(&init, value, sizeof(init));
+	uint16_t symbol = 0;
+	if (init && init->target) {
+		if (init->kind == NativeConversationInit::INSTANCE)
+			symbol = TALK_Symbol(*init->target);
+		else
+			reportSkipped<"the name of a conversation that a person offers">();
+	}
+	memcpy(result, &symbol, 2);
+}
+
 template<void (*function)(uint32_t)> void onSequencer(void *value, int32_t, DataValue*, void*) { function(idOf(value)); }
 
 template<bool paused> void pauseSequencer(void *value, int32_t, DataValue*, void*) { SEQUENCER_Pause(idOf(value), paused); }
@@ -215,22 +244,121 @@ static void levelGoTo(void*, int32_t, DataValue *args, void*) { changeLevel(args
 
 static void isLoading(void*, int32_t, DataValue*, void *result) { returnBool(result, STREAM_IsLoading()); }
 
+static const NativeAction *dataOfAction(const void *action) {
+	const NativeActionInit *init;
+	memcpy(&init, action, sizeof(init));
+	const NativeAction *data = init ? init->actionDtp : nullptr;
+#ifdef ICARUS_NATIVE_RESOURCES
+	if (init && !data && init->id)
+		data = getDtp<NativeAction>(init->id);
+#endif
+	return data;
+}
+
 // Of two actions of scripts. 0x7C90E0 compares their ids, which are not always kept here. Names are unique as well
 static void actionEquals(void *value, int32_t, DataValue *args, void *result) {
-	const auto nameOf = [](const void *action) -> const char* {
-		const NativeActionInit *init;
-		memcpy(&init, action, sizeof(init));
-		const NativeAction *data = init ? init->actionDtp : nullptr;
-#ifdef ICARUS_NATIVE_RESOURCES
-		if (init && !data && init->id)
-			data = getDtp<NativeAction>(init->id);
-#endif
-		return data ? data->name : nullptr;
-	};
+	const auto nameOf = [](const void *action) { const NativeAction *data = dataOfAction(action); return data ? data->name : nullptr; };
 	if (!args[0].nativeValue)
 		return;
 	const char *a = nameOf(value), *b = nameOf(args[0].nativeValue);
 	returnBool(result, a && b ? !strcmp(a, b) : !memcmp(value, args[0].nativeValue, sizeof(void*))); // else the same record, or none
+}
+
+static void isActionOfKind(void *value, int32_t, DataValue *args, void *result) { // 0x7C9110
+	const NativeAction *action = dataOfAction(value);
+	bool is = action && action->kind == args[0].int32Value;
+	for (uint32_t i = 0; action && !is && i < action->numKinds; i++)
+		is = action->kinds[i] == args[0].int32Value;
+	returnBool(result, is);
+}
+
+// Two numbers of a level, of its picture as far as their neighbours tell. 0x4E0C40, 0x4E0C80
+template<bool second> static void levelNumber(void *value, int32_t, DataValue*, void *result) {
+	uint32_t id;
+	memcpy(&id, value, 4);
+	const StreamUnit *unit = STREAM_GetStreamUnitWithID(uint16_t(id));
+	const dtp::UnitData *data = unit && unit->level ? unit->level->unitData : nullptr;
+	float number = second ? 0.5f : 0.f;
+	if (data && data->postprocessing)
+		memcpy(&number, second ? static_cast<const void*>(&data->postprocessing->float128) : &data->postprocessing->dword124, 4);
+	memcpy(result, &number, 4);
+}
+
+// The value of a sound group is its index, 0x5F22E0. To a value, or by one
+template<SoundGroups::Control control, bool by> static void fadeGroup(void *value, int32_t, DataValue *args, void*) {
+	uint32_t group;
+	memcpy(&group, value, 4);
+	if (by)
+		gSoundGroups.Change(group, control, args[0].floatValue, args[1].floatValue);
+	else
+		gSoundGroups.Fade(group, control, args[0].floatValue, args[1].floatValue);
+}
+
+static void pauseGroup(void *value, int32_t, DataValue *args, void*) {
+	uint32_t group;
+	memcpy(&group, value, 4);
+	gSoundGroups.Pause(group, args[0].boolValue != 0);
+}
+
+static void groupVolume(void *value, int32_t, DataValue*, void *result) {
+	uint32_t group;
+	memcpy(&group, value, 4);
+	const float volume = gSoundGroups.Get(group, SoundGroups::kVolume);
+	memcpy(result, &volume, 4);
+}
+
+static void setReverb(void *value, int32_t, DataValue*, void*) {
+	const void *words;
+	memcpy(&words, value, sizeof(words));
+	if (words)
+		SOUND_SetReverb(ReadReverb(words));
+}
+
+static void setReverbPreset(void *value, int32_t, DataValue*, void*) {
+	uint32_t index;
+	memcpy(&index, value, 4);
+	if (const AudioReverb *preset = gSoundGroups.Preset(index))
+		SOUND_SetReverb(*preset);
+}
+
+template<LightCommand command> static void onLight(void *value, int32_t, DataValue*, void*) {
+	const uint32_t *record;
+	memcpy(&record, value, sizeof(record));
+	if (!record)
+		return;
+	dtp::LightAnimations animations;
+	memcpy(&animations, record + 1, sizeof(animations));
+	LIGHT_Do(record[0], command, &animations);
+}
+
+// From the value of a group or of an animation. Null if the unit is not loaded
+static const dtp::UnitData::PostProcessing *lightsOf(const void *value, uint32_t& index) {
+	if (!value)
+		return nullptr;
+	uint32_t id;
+	memcpy(&id, value, 4);
+	memcpy(&index, static_cast<const char*>(value) + 4 * slotScale, 4);
+	const StreamUnit *unit = STREAM_GetStreamUnitWithID(int32_t(id));
+	return unit && unit->IsLoaded() && unit->level->unitData ? unit->level->unitData->postprocessing : nullptr;
+}
+
+template<LightCommand command> static void onLightGroup(void *value, int32_t numArgs, DataValue *args, void*) {
+	uint32_t index = 0;
+	const auto *lights = lightsOf(value, index);
+	if (!lights || index >= lights->numLightGroups)
+		return;
+	const auto& group = lights->lightGroups[index];
+	const dtp::LightAnimations *animations = nullptr;
+	if constexpr (command == LightCommand::ReplaceColor || command == LightCommand::ReplaceRotation) {
+		lights = numArgs > 0 ? lightsOf(args[0].nativeValue, index) : nullptr;
+		if (!lights || index >= lights->numLightAnimations)
+			return;
+		animations = lights->lightAnimations + index;
+	}
+	for (uint32_t i = 0; i < group.numLights; i++)
+		LIGHT_Do(group.lights[i], command, animations);
+	if (group.numParts)
+		reportSkipped<"lights of a group that belong to other objects">();
 }
 
 static void requestCheckpoint(void*, int32_t, DataValue*, void*) { GAME_RequestCheckpoint(); }
@@ -243,10 +371,14 @@ std::vector<NativeMethod> GetGameMethods() {
 		{"gamebase", 33, skipped<"the save for a New Game+">}, // 0x78A6B0
 		{"gamebase", 34, hudShow},
 		{"gamebase", 35, hudHide},
+		{"gamebase", 36, skipped<"function 36 of the game">}, // 0x78A760, sends message 0x1C2
+		{"gamebase", 37, skipped<"function 37 of the game">}, // 0x78A770, sends message 0x1C3
 		{"gamebase", 43, isLoading},
 		{"gamebase", 44, levelStart},
 		{"gamebase", 45, levelEnter},
 		{"gamebase", 46, levelGoTo},
+		{"gamebase", 49, skipped<"the end of the game">}, // 0x78A820
+		{"gamebase", 57, SMART_ReturnFloat},
 	};
 }
 
@@ -286,9 +418,20 @@ std::vector<NativeMethod> GetPlayerMethods() {
 		{"briefing", 6, testBriefing<BRIEFING_WasHeard>}, // 0x7CC490
 		{"briefing", 7, onBriefing<BRIEFING_Stop>}, // 0x7CC4C0
 
+		{"scaleformmovie", 1, doNothing}, // 0x7CFFC0 only loads the movie ahead. Here it is when it starts
+		{"health", 6, skipped<"function 6 of a health value">}, // 0x4D8C60 sends message 0x16
+		{"defendpoint", 0, skipped<"a place for people to defend">}, // 0x7CC910
+		{"defendpoint", 1, skipped<"a place for people to defend">}, // 0x7CC960
+
 		{"conversation", 1, startConversation},
 
+		{"conversation", 2, conversationSymbol},
+		{"conversation", 3, conversationPerson},
+		{"unitref", 6, levelNumber<false>},
+		{"unitref", 7, levelNumber<true>},
+
 		{"action", 0, actionEquals},
+		{"action", 1, isActionOfKind},
 		{"aimanager", 5, skipped<"a list of people for the AI">},
 		{"aimanager", 6, skipped<"a list of people for the AI">},
 		{"aimanager", 8, skipped<"a list of people for the AI">},
@@ -311,16 +454,33 @@ std::vector<NativeMethod> GetPlayerMethods() {
 		{"globaleffect", 3, fadeSlot}, // 0x4D89E0
 		{"globaleffect", 4, fadeFrames<true>}, // 0x4D8A10
 		{"globaleffect", 5, fadeFrames<false>}, // 0x4D8A30
-		{"soundgroup", 1, skipped<"the volume of a sound group">},
-		{"soundgroup", 3, skipped<"the volume of a sound group">},
-		{"soundgroup", 7, skipped<"function 7 of a sound group">}, // 0x4E03D0
+		{"soundgroup", 1, fadeGroup<SoundGroups::kVolume, false>}, // 0x4E02B0
+		{"soundgroup", 2, fadeGroup<SoundGroups::kPitch, false>},
+		{"soundgroup", 3, fadeGroup<SoundGroups::kFilter, false>},
+		{"soundgroup", 4, fadeGroup<SoundGroups::kVolume, true>},
+		{"soundgroup", 5, fadeGroup<SoundGroups::kPitch, true>},
+		{"soundgroup", 6, fadeGroup<SoundGroups::kFilter, true>},
+		{"soundgroup", 7, pauseGroup}, // 0x4E03D0
+		{"soundgroup", 8, fadeGroup<SoundGroups::kReverb, false>},
+		{"soundgroup", 9, groupVolume}, // 0x4E03F0
 		{"trophy", 0, skipped<"a trophy">},
-		{"reverb", 1, skipped<"a change of the reverb">},
-		{"reverbpreset", 1, skipped<"a change of the reverb">},
+		{"trophy", 7, skipped<"function 7 of a trophy">}, // 0x7D8610
+		{"reverb", 1, setReverb}, // 0x4DF530
+		{"reverbpreset", 1, setReverbPreset}, // 0x4DF540
 		{"globalparams", 0, skipped<"a change of the global render parameters">},
-		{"deferredobjgroup", 2, skipped<"an animation of a group of lights">},
-		{"deferredlight", 2, skipped<"a change of a deferred light">},
-		{"light", 1, skipped<"switching a light">},
+		{"deferredlight", 0, onLight<LightCommand::StartColor>}, // 0x7CCA10
+		{"deferredlight", 1, onLight<LightCommand::StopColor>}, // 0x7CCA40
+		{"deferredlight", 2, onLight<LightCommand::ReplaceColor>}, // 0x7CCA60
+		{"deferredlight", 3, onLight<LightCommand::StartRotation>}, // 0x7CCAA0
+		{"deferredlight", 4, onLight<LightCommand::StopRotation>}, // 0x7CCAD0
+		{"deferredlight", 5, onLight<LightCommand::ReplaceRotation>}, // 0x7CCAF0
+		{"deferredobjgroup", 0, onLightGroup<LightCommand::StartColor>}, // 0x7CCC00
+		{"deferredobjgroup", 1, onLightGroup<LightCommand::StopColor>}, // 0x7CCCA0
+		{"deferredobjgroup", 2, onLightGroup<LightCommand::ReplaceColor>}, // 0x7CCD40
+		{"deferredobjgroup", 3, onLightGroup<LightCommand::StartRotation>}, // 0x7CCE10
+		{"deferredobjgroup", 4, onLightGroup<LightCommand::StopRotation>}, // 0x7CCEB0
+		{"deferredobjgroup", 5, onLightGroup<LightCommand::ReplaceRotation>}, // 0x7CCF50
+		{"light", 1, skipped<"switching a light">}, // 0x4D9BB0, of the tables in the ADMD, which we do not draw
 		{"sequencergraph", 0, sequencerEquals},
 		{"sequencergraph", 1, onSequencer<SEQUENCER_Start>},
 		{"sequencergraph", 2, onSequencer<SEQUENCER_Stop>},

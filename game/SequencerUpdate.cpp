@@ -27,6 +27,7 @@
 #include "cdcWorld/StreamUnit.h"
 #include "game/Actor/Barks.h"
 #include "game/Actor/MovementUpdate.h"
+#include "game/Actor/PatrolUpdate.h"
 #include "game/DX3Player.h"
 #include "game/script/game/GameValues.h"
 #include "game/script/game/NtSmartScript.h"
@@ -44,7 +45,6 @@ public:
 
 const char *missingAction(uint32_t kind) {
 	switch (kind) {
-	case 4: return "an animation of somebody";
 	case 5: case 11: return "a message on the screen";
 	case 6: return "the objective on the screen";
 	case 7: return "loading other units";
@@ -185,6 +185,10 @@ public:
 				TALK_Stop(uint32_t(talk->introUniqueID));
 			else if (talk && action.args[1] == 2)
 				TALK_Leave(uint32_t(talk->introUniqueID));
+			return;
+		case Action::Route: // 0x6BAA60
+			if (action.args[2] != Graph::none && uint16_t(action.args[2] >> 16) != PatrolRoute::none)
+				PATROL_Assign(instance(), action.args[1], {uint16_t(action.args[2]), uint16_t(action.args[2] >> 16), int32_t(action.args[3])});
 			return;
 		case Action::Bark: // 0x6DA110
 			BARK_Say(instance(), action.args[1]);

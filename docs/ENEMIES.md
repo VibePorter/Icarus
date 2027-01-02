@@ -9,8 +9,9 @@ Certainty: **read** means read in the code or data of retail. **Guess** is a gue
 Hostile people hear the steps and the shots of the player, become suspicious and turn there.
 
 * **Steps** (`StepNoise`, read by `readSteps`): the curve of the player over speed gives the radius, at most 12 m. Crouching makes no noise. Tested at every look, twice per second.
-* **Shots**: `WeaponSettings::noise`, 15 m for the pistol and the combat rifle. Tested in the next frame.
+* **Shots**: `WeaponSettings::noise`, 70 m for the pistol and the combat rifle. Tested in the next frame. Until 2027-01-02 we took the field before it, 15 m, because retail reads the settings through a pointer that starts 4 bytes later (0x752130).
 * The way on foot over the navigation mesh must not be longer than the radius (`MOVEMENT_Distance`). Without a way nothing is heard.
+* **Objects** (`ENEMY_Disturb`, step 0x2D of uber objects, 0x70CE40): doors, extinguishers, taps and more disturb people once, or until step 0x2E. Some are heard so far on foot, 4 m to 25 m in the opening level. Others, such as a door that stands open, are seen: in the shape of sight and with nothing in between. Everybody notices a lasting one once. People ignore the kinds in their settings (+0x1D4, 0x790090), a list that is empty for all 56 people of the opening level. Read.
 
 The console says `Enemy 502b: heard steps, suspicious` or `heard a shot, suspicious`.
 
@@ -18,9 +19,10 @@ Checks: test `enemies` (the curve, its reader with malformed data, what hearing 
 
 Uncertain or ours:
 
-* Retail takes 70 m instead of 15 m if a byte at the weapon (+0x70, +0x1C) is set. What it means was not found, so we always use 15 m. If soldiers hear shots too badly, look there first.
+* Retail takes 2 m (`noiseSilenced`) instead of 70 m if a byte at the weapon (+0x70, +0x1C) is set, probably the silencer. We always use 70 m.
 * Retail stores what was heard in memories and lets goals decide. Here people only look there, for 5 s after the last noise. People who lost the player keep their way.
-* Jumps, landings, impacts of bullets, and shots of other people are not heard. Closed doors do not matter.
+* Jumps, landings, impacts of bullets, and shots of other people are not heard. Closed and locked doors do not matter.
+* Of a disturbance by an object we leave out how alarming it is, how long it is remembered, and that retail lets some pass where the player may be (0x7A32A0). No hostile person was near one in a run of the opening level, so nobody was seen to react.
 
 ## Steps 3 and 4: shooting, and being hit (2027-01-01)
 
@@ -87,7 +89,7 @@ The player has to be in the shape, then lines to bones of the player must be fre
 
 0x648230: each move of the player has a noise radius from a curve over speed (0x781E50), none while sneaking with the augmentation or in some stances. The way of the sound counts, not the straight line (0x7AF570). The curve has 32 bytes at +0x208 of the tune data, its last speed at +0x78 and the radius at +0x228.
 
-A shot sends message 0x98 with a radius of the weapon settings, +0xF8 or +0xFC (0x752E4A). 0x7A0300 receives it and keeps one of two kinds of memories: a sure one if the way is within the radius, or if people are alarmed already and the straight line is. Else a weaker one. Messages 0x97, 0x99 and 0x9A are also sent around shots and were not followed.
+A shot sends message 0x98 with a radius of the weapon settings, +0xFC or +0x100 (0x752E4A). 0x7A0300 receives it and keeps one of two kinds of memories: a sure one if the way is within the radius, or if people are alarmed already and the straight line is. Else a weaker one. Messages 0x97, 0x99 and 0x9A are also sent around shots and were not followed.
 
 ### Noticing (read)
 
@@ -130,10 +132,10 @@ Not read: what chooses the kind of burst, and how long people take to reload.
 Each step can be tested by itself: synthetic tests first, then a look in the first level.
 
 1. **Seeing and noticing.** Written, see above. Look: soldiers turn to the player, and the console names the states.
-2. **Hearing and shots.** Written, see above. Look: run behind a soldier, then crouch, then shoot. Next: what the byte for 70 m is, and impacts.
+2. **Hearing and shots.** Written, see above. Look: run behind a soldier, then crouch, then shoot. Next: silencers, and impacts.
 3. **Shooting back.** Written, see above. Look: soldiers shoot in bursts, the health drops, nobody shoots through walls. Next: the weapon in their hands, its flash and the animations.
 4. **Being hit.** Half written: a hit makes that person hostile. Still to do: friends nearby are warned. Read how far such a warning goes.
-5. **Moving in a fight.** Walking closer with the fighting animations, then cover. Needs the cover data of levels, which was not read.
+5. **Moving in a fight.** Cover is written, see [COVER](COVER.md). Look: soldiers run to cover, those behind high corners step out to shoot. Next: crouching, the fighting animations, walking closer.
 6. **Goals.** Only once more than about six behaviors exist, replace our fixed rules by the planner and the goals of the data.
 7. **Others.** People who become hostile by what the player does, restricted zones, alarms, cameras and turrets.
 

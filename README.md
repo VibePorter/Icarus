@@ -18,7 +18,8 @@ U opens the game's missions movie with live assigned missions and objectives. If
 
 * [Status](docs/STATUS.md): every area in detail
 * [Roadmap](docs/ROADMAP.md): the plans
-* [Next steps](NEXT_STEPS.md): open problems and the next tasks
+* [Next steps](NEXT_STEPS.md): the current goal. The tasks are [issues](https://github.com/VibePorter/Icarus/issues)
+* [Contributing](CONTRIBUTING.md): how to take a task
 * [All documentation](docs/README.md)
 
 # Where the code comes from

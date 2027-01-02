@@ -1,11 +1,15 @@
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
+#include <cstring>
 #include <random>
 #include <set>
+#include <type_traits>
+#include <utility>
 #include <vector>
 #include "cdcAnim/AnimComponentV2.h"
 #include "cdcAnim/AnimFragment.h"
+#include "cdcCollide/NavMesh.h"
 #include "cdcKit/Animation/anitracker.h"
 #include "cdcNative/game/NsInstance.h"
 #include "cdcObjects/ObjectManager.h"
@@ -19,15 +23,30 @@
 #include "cdcWorld/InstanceProcess.h"
 #include "cdcWorld/InstncG2.h"
 #include "cdc/dtp/objectbasedata.h"
+#include "game/AI/EnemyUpdate.h"
+#include "game/Actor/HealthSystem.h"
+#include "game/Actor/MovementUpdate.h"
 #include "game/DX3Player.h"
+#include "game/ObjectParticles.h"
+#include "game/Weapon/WeaponUpdate.h"
+#include "game/dtp/camerashake.h"
+#include "cdcSound/CinematicCues.h"
+#include "cdcResource/ScriptSection.h"
+#include "cdcResource/SectionRecord.h"
+#include "cdcScript/ScriptType.h"
 #include "game/SequencerUpdate.h"
 #include "cdcLocale/localstr.h"
+#include "cdcRender/CommonRenderModelInstance.h"
+#include "cdcRender/surfaces/TextureMap.h"
+#include "cdcSound/SoundGroups.h"
+#include "cdcSound/SoundRooms.h"
 #include "cdcResource/DTPTypes.h"
 #include "cdcResource/ResolveSection.h"
 #include "ObjectScreen.h"
 #include "SectionPlace.h"
 #include "UberObject.h"
 #include "UberObjectUse.h"
+#include "game/script/game/Anchor.h"
 
 static std::vector<UberObjectComposite*> composites;
 
@@ -96,6 +115,9 @@ UberObjectComposite::UberObjectComposite(Instance *instance, bool deferSectionIn
 		sectionList[i] = 0x7FFFFFFF;
 
 	motions.resize(numSections);
+	sounds.resize(numSections);
+	obstacles.resize(numSections);
+	highlightable.assign(numSections, true);
 	for (uint32_t i=0; i<numSections; i++)
 		motions[i].resize(prop->sectionList[i].numMotions);
 	places.assign(numSections, SECTION_Place(instance->position, instance->rotation));
@@ -108,6 +130,8 @@ UberObjectComposite::UberObjectComposite(Instance *instance, bool deferSectionIn
 }
 
 UberObjectComposite::~UberObjectComposite() {
+	for (uint32_t i=0; i<numSections; i++)
+		EndEffects(i);
 	composites.erase(std::remove(composites.begin(), composites.end(), this), composites.end());
 	delete[] sectionList;
 	SCREEN_CloseAll(instance->introUniqueID);
@@ -256,6 +280,139 @@ void UberObjectComposite::MoveSections(float seconds) { // 0x70E7A0
 	PlaceSections();
 }
 
+cdc::SoundComponent::Place UberObjectComposite::SoundPlace(uint32_t index) { // 0x5F0B30
+	return [section = GetSection(index)](int16_t marker) -> cdc::Vector {
+		const cdc::Vector3 at = Anchor::Of(section, marker).GetPosition();
+		return {at.x, at.y, at.z, 1.f};
+	};
+}
+
+void UberObjectComposite::UpdateSounds() {
+	for (uint32_t i=0; i<numSections; i++)
+		if (GetSection(i))
+			sounds[i].Update(SoundPlace(i));
+}
+
+// Effects call scripts in the same way as cinematics. 0x773D20, 0x7C6A30
+void UberObjectComposite::CallScript(const dtp::HitEffect& effect, const dtp::HitEffect::Part& part) {
+#ifdef ICARUS_NATIVE_RESOURCES
+	const auto& call = effect.calls[part.Words()[1]];
+#else
+	cdc::CinematicCue call;
+	if (!cdc::CINEMATIC_ReadCall({}, part.NumWords() > 1 ? part.Words()[1] : 0, call)) {
+		fprintf(stderr, "Uber object %x: malformed call of an effect\n", instance->introUniqueID);
+		return;
+	}
+#endif
+	const cdc::ScriptType *type = static_cast<cdc::ScriptSection*>(cdc::g_resolveSections[8])->FindScript(call.script);
+	const std::string_view name = type && type->blob && type->blob->m_nativeScriptName ? type->blob->m_nativeScriptName : "an unknown script";
+	if (name == "smartfunction_camerashake_start" || name == "smartfunction_camerashake_play") {
+		const uint32_t id = DTPDataSection::getId(call.object); // this one is for a shake, not for an instance
+		if (const auto *shake = id < 0x18000 ? cdc::getDtp<dtp::CameraShake>(id) : nullptr)
+			return WEAPON_Shake(*shake);
+	}
+	fprintf(stderr, "Uber object %x: an effect calls %.*s, which is skipped\n", instance->introUniqueID, int(name.size()), name.data());
+}
+
+// One thing that an effect does at its time. 0x6057A0, 0x5808C0
+void UberObjectComposite::StartPart(uint32_t index, const dtp::HitEffect& effect, const dtp::HitEffect::Part& part) {
+	using Effect = dtp::HitEffect;
+	const uint32_t id = uint32_t(sectionList[index]);
+	const auto skipped = [&](uint32_t type) {
+		static std::set<uint32_t> reported;
+		if (reported.insert(type).second)
+			fprintf(stderr, "Uber object %x: effects of type %u are not supported\n", instance->introUniqueID, type);
+	};
+	if (part.What() == Effect::Part::Sound) // those that are everywhere are heard at the object here
+		return sounds[index].Play(effect.Sound(part), part.SoundMarker(), part.SoundFollows(), SoundPlace(index));
+	if (part.What() != Effect::Part::Effect)
+		return skipped(0x10000 | part.What());
+	switch (part.Type()) {
+	case 0: case 0x12: case 0x13: case 0x1F: case 0x2A: // nothing in retail either
+	case Effect::EndTrails: case Effect::EndTrailsToo:
+		return;
+	case Effect::Particles:
+		return OBJECTPARTICLES_Start(id, DTPDataSection::getId(effect.file), uint16_t(part.Half(1)), part.Half(2));
+	case Effect::EndEmitters: case Effect::EndEmittersToo:
+		if (part.Half(2)) // of who uses or holds it
+			return skipped(part.Type() | uint32_t(part.Half(2)) << 16);
+		return OBJECTPARTICLES_EndEmitters(id, part.Half(1));
+	case Effect::RemoveParticles:
+		return OBJECTPARTICLES_RemoveGroup(uint8_t(part.Half(1)));
+	case Effect::Light:
+		return OBJECTPARTICLES_StartLight(id, DTPDataSection::getId(part.NumWords() > 1 ? part.Words()[1] : 0), effect.Real(part, 2));
+	case Effect::CallScript:
+		return CallScript(effect, part);
+	}
+	skipped(part.Type());
+}
+
+void UberObjectComposite::UpdateEffects(float seconds) { // 0x58CFF0
+	effects.erase(std::remove_if(effects.begin(), effects.end(), [&](RunningEffect& running) {
+		const auto *effect = GetSection(running.section) ? cdc::getDtp<dtp::HitEffect>(running.id) : nullptr;
+		if (!effect)
+			return true;
+		const float from = std::exchange(running.frame, running.frame + seconds * 30.f);
+		return !effect->Play(from, running.frame, [&](const dtp::HitEffect::Part& part) { StartPart(running.section, *effect, part); });
+	}), effects.end());
+}
+
+// Box around the model of a section, in its own axes
+static bool boxOf(Instance *section, cdc::Vector& min, cdc::Vector& max, cdc::Matrix& place) {
+	auto *drawable = static_cast<cdc::InstanceDrawable*>(section->instanceDrawable);
+	auto& transform = section->GetTransformComponent();
+	if (!drawable || !transform.m_matrix || !drawable->GetBoundingBox(&min, &max))
+		return false;
+	place = transform.m_matrix[transform.GetNotAnimated() ? 0 : -1];
+	return true;
+}
+
+// 0x709C40. It stays where the section is now. TODO: retail takes the box around its collision
+void UberObjectComposite::PlaceObstacles() {
+	for (uint32_t i=0; i<numSections; i++) {
+		auto& wanted = obstacles[i];
+		Instance *section = std::exchange(wanted.isWanted, false) ? GetSection(i) : nullptr;
+		cdc::Vector min, max;
+		cdc::Matrix place;
+		cdc::NavObstacle obstacle;
+		if (section && boxOf(section, min, max, place) && cdc::NavObstacle::Make(min, max, wanted.scale, wanted.offset, place, obstacle)) {
+			MOVEMENT_SetObstacle(uint32_t(sectionList[i]), obstacle);
+			wanted.exists = true;
+		}
+	}
+}
+
+void UberObjectComposite::MakeNoise(uint32_t index, const dtp::UberObjectProp::Action& action) { // 0x70CE40
+	enum Mode : uint32_t { Once = 0, Lasting = 1, LastingAtOrigin = 2 };
+	float values[10];
+	static_assert(sizeof(values) <= sizeof(action.args));
+	std::memcpy(values, action.args, sizeof(values));
+	Instance *section = GetSection(index);
+	cdc::Vector min, max, at {section->position.x, section->position.y, section->position.z, 0.f};
+	cdc::Matrix place;
+	const uint32_t mode = action.args[9];
+	const bool atMiddle = mode != LastingAtOrigin || (action.args[10] >> 8 & 0xFF);
+	if (boxOf(section, min, max, place))
+		for (int i=0; i<3; i++) {
+			at.vec128[i] = place.m[3][i];
+			for (int j=0; j<3; j++)
+				at.vec128[i] += place.m[j][i] * (values[6 + j] + (atMiddle ? (min.vec128[j] + max.vec128[j]) / 2.f : 0.f));
+		}
+	// TODO: args 1 (whether it goes through walls?), 2 (seconds that it is remembered) and 4 (how alarming it is)
+	const Disturbance what {at, values[0], action.args[3] == 1, action.args[5], uint32_t(section->introUniqueID)};
+	if (mode == Once)
+		ENEMY_Disturb(what);
+	else if (mode == Lasting || mode == LastingAtOrigin)
+		ENEMY_KeepDisturbing(what);
+}
+
+void UberObjectComposite::EndEffects(uint32_t section) {
+	if (std::exchange(obstacles[section].exists, false))
+		MOVEMENT_RemoveObstacle(uint32_t(sectionList[section]));
+	obstacles[section].isWanted = false;
+	ENEMY_EndDisturbing(uint32_t(sectionList[section]));
+}
+
 void UberObjectComposite::TriggerLinked(uint32_t object, uint32_t trigger) { // 0x704F40
 	if (auto *other = Get(Instance::Find(object))) {
 		const auto target = other->state; // scripts can delete the object
@@ -269,9 +426,48 @@ void UberObjectComposite::Process(float seconds) {
 		state->SendStartEvents(extra->startEvents, extra->numStartEvents);
 	state->Process(seconds);
 	MoveSections(seconds);
+	UpdateEffects(seconds);
+	UpdateSounds();
+	PlaceObstacles();
 	lastTarget = nullptr;
 	repeatedOutputs = 0;
 	// TODO
+}
+
+void UberObjectComposite::RestoreHighlightable(std::vector<uint8_t> const& saved) {
+	if (saved.size() == highlightable.size())
+		highlightable = saved;
+}
+
+// Retail asks the script when a state begins (0x7072A0), here it is asked while the section would shine.
+// TODO: there, things that the player can take shine as well (0x660190)
+void UberObjectComposite::UpdateHighlights(const dtp::HighlightSettings *settings, cdc::VectorArg position, cdc::VectorArg direction) { // 0x723430
+	for (uint32_t i=0; i<numSections; i++) {
+		Instance *section = GetSection(i);
+		auto *drawable = section ? static_cast<cdc::InstanceDrawable*>(section->instanceDrawable) : nullptr;
+		if (!drawable)
+			continue;
+		drawable->highlight = 0.f;
+		auto& prop = static_cast<dtp::UberObjectProp*>(instance->object->data)->sectionList[i];
+		const auto& base = *instance->object->dtpData;
+		cdc::Vector min, max;
+		cdc::Matrix place;
+		if (!settings || !highlightable[i] || !(prop.hasOwnHighlight ? prop.isHighlighted : base.isHighlighted) ||
+			drawable->QueryNoDraw() || state->FindUse(i) < 0 || !boxOf(section, min, max, place))
+			continue;
+		cdc::Vector middle {place.m[3][0], place.m[3][1], place.m[3][2], 1.f};
+		for (int a=0; a<3; a++)
+			for (int b=0; b<3; b++)
+				middle.vec128[b] += place.m[a][b] * (min.vec128[a] + max.vec128[a]) / 2.f;
+		const float strength = HIGHLIGHT_Strength(*settings, position, direction, middle, base.highlightFromAnyAngle);
+		if (strength > settings->minimum && ScriptAllowsUse())
+			drawable->highlight = strength;
+	}
+}
+
+void UBEROBJECT_UpdateHighlights(const dtp::HighlightSettings *settings, cdc::VectorArg position, cdc::VectorArg direction) {
+	for (size_t i=0; i<composites.size(); i++)
+		composites[i]->UpdateHighlights(settings, position, direction);
 }
 
 bool UBEROBJECT_FindTarget(cdc::VectorArg position, cdc::VectorArg direction, UberObjectTarget& target) {
@@ -430,11 +626,54 @@ void UberObjectComposite::Broadcast(uint32_t signal) { // 0x4F4070
 		composites[i]->state->Signal(signal);
 }
 
+uint32_t UberObjectComposite::Setting(uint32_t id) const { // 0x4EF330
+	if (const auto *extra = static_cast<const dtp::IntroDataUberObject*>(instance->introData); extra && extra->HasLinks())
+		for (uint32_t i = 0; i < extra->numSettings; i++)
+			if (extra->settings[i].id == id)
+				return extra->settings[i].value ? *extra->settings[i].value : 0;
+	const auto& prop = state->GetProp();
+	return id < prop.numSettings && prop.settings[id].value ? *prop.settings[id].value : 0;
+}
+
+bool UberObjectComposite::ChangeLook(Instance *section, const dtp::UberObjectProp::LookChange& change) { // 0x708F60
+	auto& models = static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->m_renderModelInstances;
+	if (change.hasMaterial) {
+		if (auto *material = static_cast<cdc::IMaterial*>(cdc::g_resolveSections[10]->GetBasePointer(change.material))) {
+			for (auto *model : models)
+				if (model)
+					model->SetMaterial(change.materialGroup, material);
+		} else
+			fprintf(stderr, "Uber object %x: material %x is not loaded\n", instance->introUniqueID, change.material);
+	}
+	if (change.hasParameter) {
+		if (change.parameter >= std::extent_v<decltype(cdc::RenderModelInstanceData::instanceParams)>)
+			return false;
+		for (auto *model : models)
+			if (model)
+				static_cast<cdc::CommonRenderModelInstance*>(model)->accessInstanceData()->instanceParams[change.parameter] =
+					{change.Parameter(0), change.Parameter(1), change.Parameter(2), change.Parameter(3)};
+	}
+	if (change.hasTexture && change.texture) {
+		auto *texture = static_cast<cdc::RenderResource*>(cdc::g_resolveSections[5]->GetBasePointer(change.texture));
+		if (auto *map = dynamic_cast<cdc::TextureMap*>(texture)) {
+			if (change.textureSlot >= 4)
+				return false;
+			for (auto *model : models)
+				if (model)
+					model->SetInstanceTexture(change.textureGroup, change.textureSlot, map);
+		} else
+			fprintf(stderr, "Uber object %x: texture %x is not loaded\n", instance->introUniqueID, change.texture);
+	}
+	return true;
+}
+
 bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action& action) { // 0x4F51D0
 	Instance *section = GetSection(index);
 	if (!section)
 		return true;
 	switch (action.kind) {
+	case 0:
+		return true;
 	case 1:
 		return section->GetMeshComponent().SetRenderModel(uint8_t(action.args[0]));
 	case 2:
@@ -442,8 +681,58 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 		PlayAnimation(index, action.args[0] >> 16, action.kind == 3);
 		return true;
 	case 5:
+		EndEffects(index);
 		static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->EnableNoDraw();
 		INSTANCE_PlainDeath(section);
+		return true;
+	case 9: { // hides parts, for example the glass of a door that broke
+#ifdef ICARUS_NATIVE_RESOURCES
+		section->GetMeshComponent().hiddenGroups = action.args[0]; // the converter put the value here
+#else
+		if (const auto *hidden = reinterpret_cast<const uint32_t*>(action.args[0]))
+			section->GetMeshComponent().hiddenGroups = *hidden;
+#endif
+		return true;
+	}
+	case 0x19: { // for example the water of a tap. 0x58D290
+		const auto *effect = action.args[0] ? cdc::getDtp<dtp::HitEffect>(action.args[0]) : nullptr;
+		if (effect && effect->file)
+			effects.push_back({index, action.args[0], 0.f});
+		else if (action.args[0])
+			fprintf(stderr, "Uber object %x: effect %x is not loaded\n", instance->introUniqueID, action.args[0]);
+		return true;
+	}
+	case 0x1C: // the marker is the upper half of the second one
+		sounds[index].Play(static_cast<dtp::SoundPlex*>(DTPDataSection::getPointer(action.args[0])),
+			int16_t(action.args[1] >> 16), action.args[1] & 1, SoundPlace(index));
+		return true;
+	case 0x1D: // one of the list of the object
+		sounds[index].Start(section->object->dtpData->sounds, section->object->dtpData->numSounds, uint8_t(action.args[0]), SoundPlace(index));
+		return true;
+	case 0x1E:
+		sounds[index].End(uint8_t(action.args[0]), action.args[0] >> 16);
+		return true;
+	case 0x1F: // of a sound group
+	case 0x20: {
+		float to, seconds;
+		std::memcpy(&to, &action.args[1], 4);
+		std::memcpy(&seconds, &action.args[2], 4);
+		cdc::gSoundGroups.Fade(action.args[0], action.kind == 0x1F ? cdc::SoundGroups::kVolume : cdc::SoundGroups::kPitch, to, seconds);
+		return true;
+	}
+	case 0x23: // people have to go around it, for example a locked door
+		if (auto& wanted = obstacles[index]; !wanted.exists) {
+			std::memcpy(wanted.scale, action.args, sizeof(wanted.scale));
+			for (float& scale : wanted.scale)
+				scale /= 100.f;
+			std::memcpy(wanted.offset, action.args + 3, sizeof(wanted.offset));
+			wanted.isWanted = true;
+		}
+		return true;
+	case 0x24: // 0x708B80
+		if (std::exchange(obstacles[index].exists, false))
+			MOVEMENT_RemoveObstacle(uint32_t(sectionList[index]));
+		obstacles[index].isWanted = false;
 		return true;
 	case 0x25:
 		return OpenScreen(index, int32_t(action.args[0]));
@@ -451,6 +740,39 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 		return OpenScreen(index, int32_t(action.args[0]));
 	case 0x27: // 0x71200B
 		SCREEN_Close(instance->introUniqueID, index);
+		return true;
+	case 0x2D:
+		MakeNoise(index, action);
+		return true;
+	case 0x2E: // 0x704700
+		ENEMY_EndDisturbing(uint32_t(section->introUniqueID));
+		return true;
+	case 0x5A: // opens or closes portals, through which retail draws the next room. Here all rooms are drawn
+		return true;
+	case 0x36: { // lets sound through a door, over the time of an animation. 0x70C4C0
+		const auto *extra = static_cast<const dtp::IntroDataUberObject*>(instance->introData);
+		if (!extra || !extra->HasLinks() || extra->soundRoom == -1)
+			return true;
+#ifdef ICARUS_NATIVE_RESOURCES
+		uint32_t value = action.args[1]; // the converter put it here
+#else
+		uint32_t value = action.args[1] ? *reinterpret_cast<const uint32_t*>(action.args[1]) : 0;
+#endif
+		if (action.args[0] == 1)
+			value = Setting(value);
+		float openness = 0.f, seconds;
+		if (action.args[0] <= 1)
+			std::memcpy(&openness, &value, 4);
+		const int16_t animation = int16_t(action.args[3]);
+		if (animation == -1)
+			std::memcpy(&seconds, &action.args[2], 4);
+		else
+			seconds = AnimationLength(index, uint16_t(animation));
+		cdc::gSoundRooms.SetOpenness(instance->m_streamComponent__m_birthStreamUnitID, extra->soundRoom, openness, seconds);
+		return true;
+	}
+	case 0x3F: // 0x711D30. It does not shine while somebody uses it, or it moves
+		highlightable[index] = uint8_t(action.args[0]);
 		return true;
 	case 0x3A:
 		return StartMotion(index, action.args[0], action.args[1]);
@@ -468,18 +790,30 @@ bool UberObjectComposite::Act(uint32_t index, const dtp::UberObjectProp::Action&
 				action.kind == 0x50 ? UberObjectState::OpenDoor : UberObjectState::CloseDoor);
 		return true;
 	}
-	case 0x3D: { // 0x708F60, for example a monitor that is switched on
-		if (uint8_t(action.args[11])) {
-			auto *material = static_cast<cdc::IMaterial*>(cdc::g_resolveSections[10]->GetBasePointer(action.args[13]));
-			if (material) {
-				for (auto *model : static_cast<cdc::InstanceDrawable*>(section->instanceDrawable)->m_renderModelInstances)
-					if (model)
-						model->SetMaterial(action.args[12], material);
-			} else
-				fprintf(stderr, "Uber object %x: material %x is not loaded\n", instance->introUniqueID, action.args[13]);
+	case 0x3D: { // for example a monitor that is switched on
+		dtp::UberObjectProp::LookChange change;
+		static_assert(sizeof(change) == sizeof(action.args));
+		std::memcpy(&change, action.args, sizeof(change));
+		return ChangeLook(section, change);
+	}
+	case 0x43: { // 0x70A540, all changes of a look of the section. -1 for none
+		const auto& prop = static_cast<dtp::UberObjectProp*>(instance->object->data)->sectionList[index];
+		bool done = true;
+		if (action.args[0] < prop.numLooks)
+			for (uint32_t i=0; i<prop.looks[action.args[0]].numChanges; i++)
+				done &= ChangeLook(section, prop.looks[action.args[0]].changes[i]);
+		return done;
+	}
+	case 0x52: { // 0x708C90. It makes the body of the section anew, here collision always follows the model
+		const uint32_t flags = static_cast<dtp::UberObjectProp*>(instance->object->data)->sectionList[index].bodyFlags;
+		if (flags & 1)
+			return false; // TODO: physics would move it from now on
+		if (flags & 2) {
+			if (std::exchange(obstacles[index].exists, false))
+				MOVEMENT_RemoveObstacle(uint32_t(sectionList[index]));
+			obstacles[index] = {{1.f, 1.f, 1.f}, {0.f, 0.f, 0.f}, true, false};
 		}
-		// TODO: it can also set one of the shader's parameters (args 0 to 6) and a texture (args 7 to 10)
-		return !uint8_t(action.args[0]) && !uint8_t(action.args[7]);
+		return true;
 	}
 	case 0x21:
 		if (uint8_t(action.args[0]))
@@ -582,9 +916,40 @@ int32_t UberObjectComposite::RandomPercent() {
 	return int32_t(random() % 100);
 }
 
+uint32_t UberObjectComposite::HiddenGroups(uint32_t index) {
+	Instance *section = GetSection(index);
+	return section ? section->GetMeshComponent().hiddenGroups : 0;
+}
+
+void UberObjectComposite::SetHiddenGroups(uint32_t index, uint32_t groups) {
+	if (Instance *section = GetSection(index))
+		section->GetMeshComponent().hiddenGroups = groups;
+}
+
+bool UberObjectComposite::IsProtected() {
+	auto *extra = static_cast<const dtp::IntroDataUberObject*>(instance->introData);
+	return extra && extra->HasLinks() && extra->cannotBeDamaged;
+}
+
+bool UberObjectComposite::Hurt(uint32_t sectionId, float amount, uint32_t type, bool byPlayer) {
+	const auto found = std::find(sectionList, sectionList + numSections, int32_t(sectionId));
+	if (found == sectionList + numSections)
+		return false;
+	const auto keep = state; // scripts can delete the object
+	const float factor = HealthData::Resistance(instance->object->dtpData->resistances, type);
+	keep->Hurt(uint32_t(found - sectionList), {amount * factor, type, 0, byPlayer});
+	return true;
+}
+
+void UBEROBJECT_Hurt(uint32_t section, float amount, uint32_t type, bool byPlayer) {
+	for (size_t i=0; i<composites.size(); i++)
+		if (composites[i]->Hurt(section, amount, type, byPlayer))
+			return;
+}
+
 void UberObjectComposite::Report(Missing what, uint32_t kind) {
 	static std::set<std::pair<Missing, uint32_t>> known;
-	const char *names[] = {"trigger", "command", "action"};
+	const char *names[] = {"trigger", "command", "action", "effect of breaking"};
 	if (known.insert({what, kind}).second)
 		fprintf(stderr, "Uber object %x: %s %x is not implemented and skipped, also in other objects\n",
 			instance->introUniqueID, names[int(what)], kind);

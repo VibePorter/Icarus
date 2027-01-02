@@ -1,4 +1,6 @@
 #pragma once
+#include <functional>
+#include <map>
 #include <memory>
 #include "RagdollPoseHistory.h"
 #include "cdc/dtp/lookat.h"
@@ -43,6 +45,7 @@ class AnimComponentV2 {
 	std::unique_ptr<FacePlayer> face; // null until it speaks
 	std::unique_ptr<Ragdoll> fall; // null while it stands
 	RagdollPoseHistory animatedHistory; // owned poses, captured before ragdoll output
+	std::map<uint32_t, std::function<float()>> followed; // variables by number
 	void Select();
 public:
 	IAnimGraphNode *graphOutput = nullptr; // 0, null as long as there is no animation
@@ -65,6 +68,8 @@ public:
 	void PrePhysics();
 	// Sends a trigger to the animation graph. Whether that took a transition, 0x45DED0
 	bool TriggerStateTransition(int16_t trigger);
+	// A variable of the graph that has the value of something else from now on. Null ends it, and it is zero again
+	void FollowVariable(uint32_t variable, std::function<float()> value);
 	void SetLook(const AnimLook& look); // for the graph, from now on. Nothing by default
 	// Moves the face like the voice. False if there is no face, or if it already speaks (0x5E8540)
 	bool Speak(std::shared_ptr<const FaceAnimation> animation, std::shared_ptr<FaceClock> clock);
@@ -77,7 +82,8 @@ public:
 	// Of people. Whether their graph shows how they stand or walk, and not something else like sitting
 	bool ShowsMovement() const;
 	void SetPlace(AnimGraphHost::Place place); // of people, for their occupation
-	float ChooseWalk(); // an animation for it. Its speed in units per second, 0 without one
+	void SetOccupation(std::shared_ptr<const Occupation> occupation); // of people, null for none
+	float ChooseWalk(bool runs = false); // an animation for it. Its speed in units per second, 0 without one
 	void Walk(bool walks);
 	// Starts a simulated fall from the current pose and stops the animation graph.
 	void Fall(float x, float y, bool knockedOut = false);

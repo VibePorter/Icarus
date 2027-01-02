@@ -32,6 +32,15 @@ struct SectionBlock {
 		const auto *s = slot(offset);
 		return !s ? raw(offset) : s->resolved && s->kind == 2 ? static_cast<uint32_t>(s->value) : 0;
 	}
+	// Null, or a word that stays in the payload
+	bool wordAt(const SectionRecord& record, uint32_t offset, const uint32_t *&result) const {
+		uintptr_t address;
+		if (!pointer(offset, address))
+			return false;
+		result = reinterpret_cast<const uint32_t*>(address);
+		SectionBlock word;
+		return !address || word.find(record, address, 1, 4);
+	}
 	// Null, or text that ends within its section
 	bool string(const SectionRecord& record, uint32_t offset, const char *&result) const {
 		uintptr_t address;
@@ -40,6 +49,22 @@ struct SectionBlock {
 		result = reinterpret_cast<const char*>(address);
 		SectionBlock text;
 		return !address || (text.find(record, address, 1, 1, 1) && std::memchr(text.start, 0, text.at->remaining));
+	}
+};
+
+// Reads data that is never converted. Without a record its pointers are patched in place, and nothing can be checked
+struct SectionReader : SectionBlock {
+	const SectionRecord *record;
+	explicit SectionReader(const SectionRecord *record) : record(record) {}
+	bool open(uintptr_t address, uint32_t count, uint32_t stride) {
+		start = reinterpret_cast<const char*>(address);
+		return address && (!record || find(*record, address, count, stride));
+	}
+	uintptr_t follow(uint32_t offset) const { return record ? address(offset) : raw(offset); }
+	float real(uint32_t offset) const {
+		float value;
+		std::memcpy(&value, start + offset, 4);
+		return value;
 	}
 };
 

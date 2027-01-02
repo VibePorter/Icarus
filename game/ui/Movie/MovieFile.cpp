@@ -1,10 +1,9 @@
 #include "MovieFile.h"
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <utility>
-extern "C" {
-#include "miniz/miniz.h"
-}
+#include "libdeflate/libdeflate.h"
 
 namespace icarus::movie {
 namespace {
@@ -87,16 +86,14 @@ bool read(const void* data, size_t size, MovieFile& output, std::string& error, 
     file.bytes.resize(declared);
     std::memcpy(file.bytes.data(), p, 8);
     if (p[0] == 'C') {
-        mz_stream stream{};
-        stream.next_in = p + 8;
-        stream.avail_in = static_cast<unsigned>(size - 8);
-        stream.next_out = file.bytes.data() + 8;
-        stream.avail_out = static_cast<unsigned>(declared - 8);
-        if (mz_inflateInit(&stream) != MZ_OK) return fail("inflate initialization failed");
-        const int result = mz_inflate(&stream, MZ_FINISH);
-        const bool valid = result == MZ_STREAM_END && stream.total_out == declared - 8 && !stream.avail_in;
-        mz_inflateEnd(&stream);
-        if (!valid) return fail("invalid compressed movie or length mismatch");
+        const std::unique_ptr<libdeflate_decompressor, decltype(&libdeflate_free_decompressor)>
+            decompressor(libdeflate_alloc_decompressor(), libdeflate_free_decompressor);
+        if (!decompressor) return fail("inflate initialization failed");
+        // Without a place for the actual output size it has to be the given one
+        size_t used = 0;
+        if (libdeflate_zlib_decompress_ex(decompressor.get(), p + 8, size - 8, file.bytes.data() + 8,
+                declared - 8, &used, nullptr) != LIBDEFLATE_SUCCESS || used != size - 8)
+            return fail("invalid compressed movie or length mismatch");
     } else {
         if (declared != size) return fail("uncompressed movie length mismatch");
         std::memcpy(file.bytes.data() + 8, p + 8, size - 8);

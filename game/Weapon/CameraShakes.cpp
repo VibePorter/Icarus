@@ -1,6 +1,6 @@
 #include <algorithm>
+#include <cmath>
 #include "CameraShakes.h"
-#include "game/dtp/camerashake.h"
 
 using cdc::Vector;
 
@@ -38,11 +38,11 @@ bool CameraShakes::Start(const dtp::CameraShake& shake) {
 		if (!rests(*channel) && (channel->random[0] != 0.f || channel->random[1] != 0.f))
 			return false;
 	for (const Channel& channel : shake.angles)
-		if (!rests(channel))
+		if (!rests(channel) && (&channel == &shake.angles[3] || channel.random[0] != 0.f || channel.random[1] != 0.f))
 			return false;
 	if (active.size() >= most)
 		return false;
-	active.push_back({&shake, 0.f});
+	active.push_back({shake, 0.f});
 	return true;
 }
 
@@ -50,16 +50,26 @@ void CameraShakes::Update(float seconds) {
 	for (Active& one : active)
 		one.time += seconds;
 	active.erase(std::remove_if(active.begin(), active.end(),
-		[](const Active& one) { return !(one.time < one.shake->seconds); }), active.end());
+		[](const Active& one) { return !(one.time < one.shake.seconds); }), active.end());
 }
 
-Vector CameraShakes::Offset() const {
-	Vector sum {0.f, 0.f, 0.f, 0.f};
+static Vector mix(const Vector& x, const Vector& y, const Vector& z, float a, float b, float c, const Vector& from = {0.f, 0.f, 0.f, 0.f}) {
+	return {from.x + x.x * a + y.x * b + z.x * c, from.y + x.y * a + y.y * b + z.y * c, from.z + x.z * a + y.z * b + z.z * c, from.w};
+}
+
+void CameraShakes::Move(Camera& camera) const {
+	constexpr float radians = 0.0174532925f; // 0xA89640
 	for (const Active& one : active) {
-		const float at = one.time / one.shake->seconds;
-		sum.x += follow(one.shake->right, at) * one.shake->right.amplitude * unitsPerCentimeter;
-		sum.y += follow(one.shake->down, at) * one.shake->down.amplitude * unitsPerCentimeter;
-		sum.z += follow(one.shake->forward, at) * one.shake->forward.amplitude * unitsPerCentimeter;
+		const float at = one.time / one.shake.seconds;
+		const auto now = [&](const Channel& channel, float unit) { return follow(channel, at) * channel.amplitude * unit; };
+		// About the ways to the right, down and forward, in one matrix. 0x4CFBC0
+		const float x = now(one.shake.angles[1], radians), y = now(one.shake.angles[2], radians), z = now(one.shake.angles[0], radians);
+		const float sx = std::sin(x), cx = std::cos(x), sy = std::sin(y), cy = std::cos(y), sz = std::sin(z), cz = std::cos(z);
+		const Camera old = camera;
+		camera.right = mix(old.right, old.down, old.forward, cy * cz, cy * sz, -sy);
+		camera.down = mix(old.right, old.down, old.forward, sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy);
+		camera.forward = mix(old.right, old.down, old.forward, cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy);
+		camera.eyes = mix(camera.right, camera.down, camera.forward, now(one.shake.right, unitsPerCentimeter),
+			now(one.shake.down, unitsPerCentimeter), now(one.shake.forward, unitsPerCentimeter), old.eyes);
 	}
-	return sum;
 }

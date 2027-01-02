@@ -1,4 +1,5 @@
 #include "Text.h"
+#include "ParseDouble.h"
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -67,11 +68,11 @@ bool parseHtml(const TextField& definition,const std::string& html,HtmlText& out
                     if(name=="p"&&attribute=="align"){
                         auto align=lower(value);need(align=="left"||align=="right"||align=="center","HTML paragraph alignment");field.align=align=="left"?0:align=="right"?1:2;need(!hadText||field.align==parsed.field.align,"mixed HTML paragraph alignment pending");parsed.field.align=field.align;
                     }else if(name=="font"&&attribute=="size"){
-                        double n=0;auto result=std::from_chars(value.data(),value.data()+value.size(),n);need(result.ec==std::errc()&&result.ptr==value.data()+value.size()&&n>0&&n<=3276,"HTML font size range");field.height=uint16_t(std::lround(n*20));need(!hadText||field.height==parsed.field.height,"mixed HTML font sizes pending");parsed.field.height=field.height;
+                        double n=0;auto result=parseDouble(value.data(),value.data()+value.size(),n);need(result.ec==std::errc()&&result.ptr==value.data()+value.size()&&n>0&&n<=3276,"HTML font size range");field.height=uint16_t(std::lround(n*20));need(!hadText||field.height==parsed.field.height,"mixed HTML font sizes pending");parsed.field.height=field.height;
                     }else if(name=="font"&&attribute=="color"){
                         need(value.size()==7&&value[0]=='#',"HTML color syntax");uint32_t color=0;auto result=std::from_chars(value.data()+1,value.data()+value.size(),color,16);need(result.ec==std::errc()&&result.ptr==value.data()+value.size(),"HTML color digits");field.color={uint8_t(color>>16),uint8_t(color>>8),uint8_t(color),field.color.a};
                     }else if(name=="font"&&attribute=="face")need(value=="$HUDFont"||value==definition.fontClass||(!value.empty()&&value==definition.fontName),"HTML font family change pending");
-                    else if(name=="font"&&attribute=="letterspacing"){double n=0;auto result=std::from_chars(value.data(),value.data()+value.size(),n);need(result.ec==std::errc()&&result.ptr==value.data()+value.size()&&std::abs(n)<=1000,"HTML letter spacing range");need(!hadText||n*20==parsed.field.letterSpacing,"mixed HTML letter spacing pending");field.letterSpacing=n*20;parsed.field.letterSpacing=field.letterSpacing;}
+                    else if(name=="font"&&attribute=="letterspacing"){double n=0;auto result=parseDouble(value.data(),value.data()+value.size(),n);need(result.ec==std::errc()&&result.ptr==value.data()+value.size()&&std::abs(n)<=1000,"HTML letter spacing range");need(!hadText||n*20==parsed.field.letterSpacing,"mixed HTML letter spacing pending");field.letterSpacing=n*20;parsed.field.letterSpacing=field.letterSpacing;}
                     else if(name=="font"&&attribute=="kerning"){need(value=="0"||value=="1","HTML kerning syntax");need(!hadText||(value=="1")==parsed.field.kerning,"mixed HTML kerning pending");field.kerning=value=="1";parsed.field.kerning=field.kerning;}
                     else throw Invalid("unsupported HTML attribute: "+attribute);
                 }

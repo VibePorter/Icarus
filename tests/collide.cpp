@@ -522,6 +522,27 @@ static void hulls() {
     CHECK(bounds.touches({0, 0, 0, 0}, {7, 9, 9, 0}) && !bounds.touches({0, 0, 0, 0}, {6.9f, 9, 9, 0}));
 }
 
+static void sliding() {
+    Ground g;
+    g.box(-100, 100, -100, 100, -1, 0);
+    g.box(2, 5, -5, 5, 0, 3);
+    g.place(0, 0, 0);
+    const Vector far = Ground::metres(1, 1, 7);
+    g.walker.slide(g, far, 100);
+    CHECK(near(g.at(), {})); // in the air
+    g.run(0.2f);
+    g.walker.slide(g, far, 0.1f * walkMetre);
+    CHECK(near(std::hypot(g.at().x, g.at().y), 0.1f, 1e-3f) && near(g.at().x, g.at().y, 1e-3f) && near(g.at().z, 0, 1e-3f));
+    g.walker.slide(g, far, 100 * walkMetre);
+    CHECK(near(g.at(), {1, 1, 0, 0}, 1e-3f));
+    g.walker.slide(g, Ground::metres(3, 1, 0), 100 * walkMetre); // into the wall
+    CHECK(near(g.at(), {2 - 94.817f / walkMetre, 1, 0, 0}, 0.01f));
+    const Vector there = g.at();
+    for (const float v : {NAN, INFINITY}) g.walker.slide(g, {v, 0, 0, 0}, 100);
+    for (const float v : {NAN, -1.f, 0.f}) g.walker.slide(g, {}, v);
+    CHECK(near(g.at(), there));
+}
+
 static void walking() {
     const float r = 0.301f;
     {   // falling, speeds and jumping
@@ -531,9 +552,9 @@ static void walking() {
         g.run(0.5f);
         CHECK(!g.walker.grounded && near(g.at().z, 5 - 16.3f * 0.125f, 0.02f));
         g.run(0.5f);
-        CHECK(g.walker.grounded && near(g.at(), {}, 1e-3f) && near(g.walker.eyes().z / walkMetre, 1.65f, 0.05f));
+        CHECK(g.walker.grounded && near(g.at(), {}, 1e-3f) && near(g.walker.eyes().z / walkMetre, 1.87f, 0.05f));
         g.run(1);
-        CHECK(near(g.walker.eyes().z / walkMetre, 1.65f, 1e-3f));
+        CHECK(near(g.walker.eyes().z / walkMetre, 1.87f, 1e-3f));
         for (const float frame : {1 / 144.f, 1 / 60.f, 1 / 20.f, 1 / 5.f}) { // as far at each frame rate
             g.place(0, 0, 0);
             g.run(0.2f, 0, 0, false, false, false, frame);
@@ -750,5 +771,6 @@ int main() {
     moves();
     hulls();
     walking();
+    sliding();
     std::puts("Collision passed");
 }

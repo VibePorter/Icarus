@@ -5,7 +5,10 @@
 #include "cdc/dtp/objectproperties/intermediatemesh.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
 #include "cdcScript/NativeInit.h"
+#include "cdcSound/CinematicCues.h"
+#include "cdcSound/SoundConvert.h"
 #include "cdcWorld/Scenario.h"
+#include "game/LightAnimation.h"
 #include "game/LogicInput.h"
 #include "game/dtp/augmentation.h"
 #include "game/dtp/camerashake.h"
@@ -13,6 +16,7 @@
 #include "game/dtp/hiteffect.h"
 #include "game/dtp/objective.h"
 #include "game/dtp/pickup.h"
+#include "game/dtp/playercontrols.h"
 #include "game/dtp/weaponsettings.h"
 #include "input/Input.h"
 #include <map>
@@ -214,7 +218,13 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::NpcSettings*) {
 	return convert<dtp::NpcSettings>(record, address, 0x2EC, [&](const auto& block, auto& out, Blocks& storage) {
-		COPY_WORDS(dtp::NpcSettings, unknown0, unknown0, 0, 0x268);
+		COPY_WORDS(dtp::NpcSettings, unknown0, numIgnoredNoises, 0, 0x1D8);
+		COPY_WORDS(dtp::NpcSettings, unknown1DC, unknown1DC, 0x1DC, 0x268);
+		uint32_t *ignored = nullptr;
+		if (!array(record, block, 0x1D8, out.numIgnoredNoises, 4, storage, ignored,
+			[](const SectionBlock& kind, uint32_t& dst) { dst = kind.raw(0); return true; }))
+			return false;
+		out.ignoredNoises = ignored;
 		COPY_WORDS(dtp::NpcSettings, unknown2B8, nearDistance, 0x2B8, 0x2EC);
 		auto curve = [&](uint32_t offset, dtp::ReactionCurve& curve) {
 			curve.count = block.raw(offset);
@@ -250,6 +260,28 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 	});
 }
 
+template<class T>
+static std::shared_ptr<void> lightAnimation(const SectionRecord& record, uintptr_t address) {
+	return convert<T>(record, address, 0xC, [&](const auto& block, auto& out, Blocks& storage) {
+		copyWords(block, 0, 8, reinterpret_cast<char*>(&out));
+		typename T::Key *keys = nullptr;
+		const bool good = array(record, block, 8, out.numKeys, sizeof(typename T::Key), storage, keys, [](const auto& item, auto& key) {
+			copyWords(item, 0, sizeof(key), reinterpret_cast<char*>(&key));
+			return true;
+		});
+		out.keys = keys;
+		return good;
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::LightColors*) {
+	return lightAnimation<dtp::LightColors>(record, address);
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::LightRotations*) {
+	return lightAnimation<dtp::LightRotations>(record, address);
+}
+
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::HitEffects*) {
 	return convert<dtp::HitEffects>(record, address, 0x10, [&](const auto& block, auto& out, Blocks&) {
 		copyWords(block, 0, 0x10, reinterpret_cast<char*>(&out));
@@ -268,16 +300,58 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 	return convert<dtp::HitEffect>(record, address, 8, [&](const auto& block, auto& out, Blocks& storage) {
 		uintptr_t parts;
 		if (!block.pointer(4, parts) || !parts) return false;
-		out.file = block.word(0);
-		out.parts = storage.allocate<dtp::HitEffect::Part>(dtp::HitEffect::most + 1);
-		for (uint32_t i = 0; i <= dtp::HitEffect::most; i++) {
+		out.file = block.raw(0); // a pointer, but the payload keeps the id
+		// The parts stay as they are, only sounds and calls become an index
+		using Part = dtp::HitEffect::Part;
+		std::vector<uint32_t> words;
+		std::vector<dtp::SoundPlex*> sounds;
+		std::vector<dtp::HitEffect::Call> calls;
+		const auto plexes = std::make_shared<NativeSounds>();
+		while (true) {
 			SectionBlock part;
-			if (!part.find(record, parts + i * 0x10, 1, 4)) return false;
-			if ((out.parts[i].bits = part.raw(0)) == dtp::HitEffects::end) return true;
-			if (!part.find(record, parts + i * 0x10, 1, 0x10)) return false;
-			copyWords(part, 0, 0x10, reinterpret_cast<char*>(&out.parts[i]));
+			const uintptr_t at = parts + words.size() * 4;
+			if (!part.find(record, at, 1, 2)) return false;
+			uint16_t bits;
+			std::memcpy(&bits, part.start, 2);
+			if (bits == Part::end) break;
+			const uint32_t count = 2 + (bits >> 12);
+			if (words.size() + count > dtp::HitEffect::mostWords || !part.find(record, at, count, 4)) return false;
+			const size_t first = words.size();
+			words.resize(first + count);
+			copyWords(part, 0, count * 4, reinterpret_cast<char*>(&words[first]));
+			if ((bits & 3) == Part::Sound) {
+				uintptr_t address;
+				dtp::SoundPlex *sound;
+				if (count < 4 || !part.pointer(0xC, address) || !plexes->convert(record, address, sound)) return false;
+				words[first + 3] = uint32_t(sounds.size());
+				sounds.push_back(sound);
+			} else if ((bits & 3) == Part::Effect && count > 2) {
+				const uint16_t type = uint16_t(words[first + 2]);
+				if (type == dtp::HitEffect::Light) {
+					if (count < 5) return false;
+					words[first + 3] = part.raw(0xC);
+				} else if (type == dtp::HitEffect::CallScript) {
+					uintptr_t address;
+					CinematicCue call;
+					if (count < 4 || !part.pointer(0xC, address)) return false;
+					if (!CINEMATIC_ReadCall(record, address, call)) call = {}; // the rest works without it
+					words[first + 3] = uint32_t(calls.size());
+					calls.push_back({call.script, call.object});
+				}
+			}
 		}
-		return false;
+		words.push_back(Part::end);
+		auto *copy = storage.allocate<uint32_t>(uint32_t(words.size()));
+		std::copy(words.begin(), words.end(), copy);
+		out.parts = reinterpret_cast<const Part*>(copy);
+		auto *list = storage.allocate<dtp::SoundPlex*>(uint32_t(sounds.size()));
+		std::copy(sounds.begin(), sounds.end(), list);
+		out.sounds = list;
+		auto *callList = storage.allocate<dtp::HitEffect::Call>(uint32_t(calls.size()));
+		std::copy(calls.begin(), calls.end(), callList);
+		out.calls = callList;
+		storage.allocations.push_back(plexes);
+		return true;
 	});
 }
 
@@ -290,6 +364,17 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 				COPY_WORDS(dtp::ParticleKind, numSpeeds, pad210, 0x20C, 0x21C);
 				out.material = block.template opaque<IMaterial>(0x21C);
 				COPY_WORDS(dtp::ParticleKind, pad220, pad22C, 0x220, 0x244);
+				using Kind = dtp::ParticleKind;
+				for (const uint32_t offset : {offsetof(Kind, start), offsetof(Kind, turnsSpeed), offsetof(Kind, attached), offsetof(Kind, turnsPlace)}) {
+					auto& marker = *reinterpret_cast<Kind::Marker*>(reinterpret_cast<char*>(&out) + offset);
+					uintptr_t at;
+					SectionBlock value;
+					marker.at = 0;
+					if (!block.pointer(offset + 4, at) || (at && !value.find(record, at, 1, 2, 2))) return false;
+					int16_t place = 0;
+					if (at && marker.kind != 1) std::memcpy(&place, value.start, 2);
+					marker.at = uint32_t(int32_t(place));
+				}
 				dtp::ParticleKind::SpeedKey *speeds;
 				const bool valid = array(record, block, 0x208, out.numSpeeds & 15, 8, storage, speeds,
 					[](const SectionBlock& key, dtp::ParticleKind::SpeedKey& dst) {
@@ -339,7 +424,16 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 }
 
 std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, NativeAction*) {
-	return convert<NativeAction>(record, address, 4, [&](const auto& block, auto& out, Blocks& storage) {
+	return convert<NativeAction>(record, address, 0x10, [&](const auto& block, auto& out, Blocks& storage) {
+		out.kind = uint8_t(block.start[5]);
+		const uint32_t count = block.word(8);
+		SectionBlock kinds;
+		uintptr_t list;
+		if (count) {
+			if (!block.pointer(0xC, list) || !kinds.find(record, list, count, 1, 1)) return false;
+			out.numKinds = count;
+			out.kinds = reinterpret_cast<const uint8_t*>(kinds.start); // stays with the record
+		}
 		return storage.string(record, block, 0, out.name);
 	});
 }
@@ -453,6 +547,35 @@ std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address,
 					dst.numActions = entry.raw(0xC);
 					return array(record, entry, 8, dst.numActions, 0x10, storage, dst.actions, action);
 				});
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::InputMap*) {
+	return convert<dtp::InputMap>(record, address, 0xC, [&](const auto& block, auto& out, Blocks& storage) {
+		out.numInputs = block.raw(4);
+		return storage.string(record, block, 0, out.name) &&
+			array(record, block, 8, out.numInputs, 4, storage, out.inputs,
+				[](const SectionBlock& entry, uint32_t& id) { id = entry.word(0); return true; });
+	});
+}
+
+std::shared_ptr<void> convertDtp(const SectionRecord& record, uintptr_t address, dtp::HudGroups*) {
+	return convert<dtp::HudGroups>(record, address, 8, [&](const auto& block, auto& out, Blocks& storage) {
+		out.numGroups = block.raw(4);
+		return array(record, block, 0, out.numGroups, 0x10, storage, out.groups, [&](const SectionBlock& entry, dtp::HudGroup& group) {
+			group.id = entry.raw(0);
+			group.flags = entry.raw(4);
+			group.numEntries = entry.raw(0xC);
+			return array(record, entry, 8, group.numEntries, 8, storage, group.entries, [&](const SectionBlock& place, dtp::HudEntry& item) {
+				item.delay = place.raw(4);
+				return array(record, place, 0, place.address(0) ? 1 : 0, 0xC, storage, item.movie, [&](const SectionBlock& reference, dtp::HudMovie& movie) {
+					movie.type = reference.raw(0);
+					movie.dword4 = reference.word(4);
+					return movie.type || array(record, reference, 8, 1, 4, storage, movie.index,
+						[](const SectionBlock& number, uint32_t& index) { index = number.word(0); return true; });
+				});
+			});
+		});
 	});
 }
 

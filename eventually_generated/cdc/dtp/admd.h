@@ -7,6 +7,9 @@ class UnitBlobSignal;
 namespace dtp {
 
 struct IMFRef;
+struct CoverPoint;
+struct Markup;
+struct WaypointSet;
 struct sfxmarker;
 
 // The layout is the serialized one on x86 only. Elsewhere cdcWorld/LevelConvert.h fills it.
@@ -20,8 +23,8 @@ struct ADMD {
 	Intro *objects; // 18
 	uint32_t smallerObjects;
 	uint32_t numSmallerObjects;
-	uint32_t dword24;
-	uint32_t dword28;
+	uint32_t numMarkups; // 24
+	const Markup *const *markups; // 28, see game/dtp/markup.h
 	uint32_t dword2C;
 	uint32_t dword30;
 	uint32_t dword34;
@@ -38,8 +41,8 @@ struct ADMD {
 	sfxmarker *SfxMarkers; // 60
 	uint32_t dword64;
 	uint32_t dword68;
-	uint32_t dword6C;
-	uint32_t dword70;
+	uint32_t numWaypointSets; // 6C
+	const WaypointSet *waypointSets; // 70, see game/dtp/waypoint.h
 	uint32_t dword74;
 	uint32_t dword78;
 	uint32_t dword7C;
@@ -55,8 +58,11 @@ struct ADMD {
 	uint32_t numIMFRefs;
 	IMFRef *imfrefs;
 	uint32_t dwordAC;
+	uint32_t unknownB0[22];
+	uint32_t numCoverPoints; // 108
+	const CoverPoint *coverPoints; // 10C, see game/dtp/coverpoint.h
 };
 
-static_assert(sizeof(void*) != 4 || sizeof(ADMD) == 0xB0);
+static_assert(sizeof(void*) != 4 || sizeof(ADMD) == 0x110);
 
 }

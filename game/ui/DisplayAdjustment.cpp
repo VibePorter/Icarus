@@ -1,16 +1,21 @@
 #include "DisplayAdjustment.h"
 #include <cmath>
 
-#if defined(_WIN32) && defined(_MSC_VER) && defined(ICARUS_DISPLAY_ADJUST_DX11)
+#if defined(__APPLE__) || (defined(_WIN32) && defined(_MSC_VER) && defined(ICARUS_DISPLAY_ADJUST_DX11))
 #define NOMINMAX
 #include <d3d11.h>
+#include "game/video/ComPtr.h"
+#ifdef _WIN32
 #include <d3dcompiler.h>
-#include <wrl/client.h>
+#else
+#include "DisplayAdjustmentShaders.h"
+#endif
 #include <cstdio>
 
-using Microsoft::WRL::ComPtr;
+using icarus::video::ComPtr;
 namespace icarus::ui {
 namespace {
+#ifdef _WIN32 // elsewhere this text is already compiled in DisplayAdjustmentShaders.h
 const char shader[] = R"HLSL(
 Texture2D picture : register(t0);
 SamplerState pixels : register(s0);
@@ -28,6 +33,7 @@ float4 pixelMain(Vertex input) : SV_TARGET {
     return color;
 }
 )HLSL";
+#endif
 
 bool failed(std::string& error, const char* step, HRESULT hr) {
     char message[100];
@@ -141,6 +147,7 @@ bool DisplayAdjustment::apply(ID3D11Device* device, ID3D11DeviceContext* context
         !pass.depth || !pass.constants) {
         pass.vertex.Reset(); pass.pixel.Reset(); pass.sampler.Reset();
         pass.raster.Reset(); pass.depth.Reset(); pass.constants.Reset();
+#ifdef _WIN32
         ComPtr<ID3DBlob> vs, ps, messages;
         hr = D3DCompile(shader, sizeof shader, "display adjustment", nullptr, nullptr,
                        "vertexMain", "vs_4_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &vs, &messages);
@@ -149,8 +156,14 @@ bool DisplayAdjustment::apply(ID3D11Device* device, ID3D11DeviceContext* context
         hr = D3DCompile(shader, sizeof shader, "display adjustment", nullptr, nullptr,
                        "pixelMain", "ps_4_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps, &messages);
         if (FAILED(hr)) { error = messages ? std::string(static_cast<const char*>(messages->GetBufferPointer()), messages->GetBufferSize()) : "display pixel shader compilation failed"; return false; }
-        if (FAILED(hr = device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &pass.vertex))) return failed(error, "display vertex shader", hr);
-        if (FAILED(hr = device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &pass.pixel))) return failed(error, "display pixel shader", hr);
+        const void* vsCode = vs->GetBufferPointer(); const void* psCode = ps->GetBufferPointer();
+        const size_t vsSize = vs->GetBufferSize(), psSize = ps->GetBufferSize();
+#else
+        const void* vsCode = displayVertexShader; const void* psCode = displayPixelShader;
+        const size_t vsSize = sizeof displayVertexShader, psSize = sizeof displayPixelShader;
+#endif
+        if (FAILED(hr = device->CreateVertexShader(vsCode, vsSize, nullptr, &pass.vertex))) return failed(error, "display vertex shader", hr);
+        if (FAILED(hr = device->CreatePixelShader(psCode, psSize, nullptr, &pass.pixel))) return failed(error, "display pixel shader", hr);
         D3D11_SAMPLER_DESC filter{};
         filter.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
         filter.AddressU = filter.AddressV = filter.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -222,7 +235,7 @@ bool DisplayAdjustment::apply(ID3D11Device*, ID3D11DeviceContext*, ID3D11Texture
                               double brightness, double contrast, std::string& error) {
     error.clear();
     if (brightness == 0.05 && contrast == 0.5) return true;
-    error = "display adjustment requires Windows DX11 and d3dcompiler";
+    error = "display adjustment requires macOS, or Windows with DX11 and d3dcompiler";
     return false;
 }
 }

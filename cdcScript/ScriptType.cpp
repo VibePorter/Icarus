@@ -33,7 +33,7 @@ const ScriptStorage& ScriptType::GetStorage() {
 ScriptObject *ScriptType::CreateObject() {
 	ScriptType *realNativeTy = getClosestNativeAncestor();
 	if (!nativeScriptType) {
-		printf("Native script type for '%s' not registered, can't instantiate!\n", nameof(realNativeTy));
+		printf("Native script type for '%s' not registered, can't instantiate script %x!\n", nameof(realNativeTy), sectionId);
 		return nullptr;
 	}
 	if (realNativeTy != nativeScriptType->type) {

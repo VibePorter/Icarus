@@ -292,7 +292,7 @@ int main() {
     }
 
     // Records of values: those that are not read leave the default, damaged ones too
-    for (const char* name : {"smartscript", "short smartscript", "soundgroup", "inventoryitem"}) {
+    for (const char* name : {"smartscript", "short smartscript", "globalparams", "inventoryitem"}) {
         if (!native) break; // used in place
         const bool isShort = name[1] == 'h', smart = isShort || name[1] == 'm', known = smart || name[0] == 'i';
         Builder of(BASE, 0), user(PARENT, 1);

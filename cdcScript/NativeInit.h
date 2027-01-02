@@ -4,7 +4,15 @@
 
 namespace cdc {
 
-struct NativeAction { const char *name; }; // the start of the data of an action
+// The start of the data of an action. It has the serialized layout on x86, where it is used in place
+struct NativeAction {
+	const char *name;
+	uint8_t unknown4;
+	uint8_t kind; // 5, one of numbers that scripts know, what it stands for. It can have more of them
+	uint32_t numKinds; // 8
+	const uint8_t *kinds; // C
+};
+static_assert(sizeof(void*) != 4 || sizeof(NativeAction) == 0x10);
 struct NativeActionInit {
 	using Action = NativeAction;
 	Action *actionDtp;

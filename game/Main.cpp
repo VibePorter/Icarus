@@ -24,6 +24,7 @@
 #include "cdcScript/GarbageCollector.h"
 #include "cdcScript/ScriptManager.h"
 #include "cdcSound/Sound.h"
+#include "cdcSound/SoundGroups.h"
 #include "cdcSound/MultiplexStream.h"
 #include "cdcWorld/Object.h"
 #include "cdcWorld/Scenario.h"
@@ -214,8 +215,12 @@ void MAIN_DoMainInit() {
 	requestObjectNormal(generalBankId);
 	requestObjectNormal(globalSoundInfoId);
 	requestObjectNormal(globalAnimInfoId);
+	if (const uint32_t scripting = objectIdByName("globalscripting"))
+		requestObjectNormal(scripting); // its script creates the controllers of people
 
 	getDefaultFileSystem()->processAll();
+
+	loadSoundGroups(getByObjectListIndex(globalSoundInfoId));
 
 	// TODO
 
@@ -250,7 +255,10 @@ void MAIN_DoMainUninit() { // ?
 
 	// TODO
 
+	if (const uint32_t scripting = objectIdByName("globalscripting"))
+		releaseObject(scripting);
 	releaseObject(objectIdByName("globalaniminfo"));
+	gSoundGroups.Clear();
 	releaseObject(objectIdByName("globalsoundinfo"));
 	releaseObject(objectIdByName("generalbank"));
 

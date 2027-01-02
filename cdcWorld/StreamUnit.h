@@ -24,7 +24,7 @@ struct Level { // UnitBlob
 	uint32_t dword1C;
 	const void *navMesh; // 20, see cdcCollide/NavMesh.h
 	const void *navMeshEnd; // 24, a word before the end of its section
-	uint32_t dword28; // unused?
+	const void *soundRooms; // 28, of the payload on all platforms, see cdcSound/SoundRooms.h
 	dtp::UnitData *unitData; // 2C
 	dtp::ADMD *admdData; // 30
 	uint32_t dword34; // unused?

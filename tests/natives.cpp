@@ -11,6 +11,7 @@
 #include "cdcWorld/InstanceManager.h"
 #include "cdcWorld/Intro.h"
 #include "cdcWorld/stream.h"
+#include "cdcWorld/StreamUnit.h"
 #include "game/DX3Player.h"
 #include "game/Weapon/WeaponKinds.h"
 #include "game/GameState.h"
@@ -20,7 +21,10 @@
 #include "game/ui/ObjectivesView.h"
 #include "game/ui/MissionsData.h"
 #include "game/script/game/NativeMethods.h"
+#include "game/LightAnimation.h"
+#include "cdc/dtp/unitdata.h"
 #include "game/script/game/NsScenario.h"
+#include "cdcSound/SoundGroups.h"
 #include <algorithm>
 #include <string>
 
@@ -33,13 +37,17 @@ const char* localstr_get(uint32_t) { return nullptr; }
 Instance* Instance::Find(uint32_t) { return nullptr; }
 std::vector<Instance*> InstanceManager::s_instances;
 dtp::Intro* IntroManager::FindIntroUniqueID(int32_t, int32_t*) { return nullptr; }
-StreamUnit* STREAM_GetStreamUnitWithID(int32_t) { return nullptr; }
+static StreamUnit* lightUnit;
+StreamUnit* STREAM_GetStreamUnitWithID(int32_t id) { return id == 114 ? lightUnit : nullptr; }
 void ScenarioRefGet(void*, int32_t, DataValue*, void*) { std::abort(); } // see level.cpp
 UserDataComponent* UserDataComponent::CreateIfNeeded(Instance*) { std::abort(); }
 
 static std::string gameCalls; // see gamevalues.cpp for what they do
 static ScriptObject* gameGlobals;
 void MOVEMENT_Fall(Instance*) {}
+void GAME_SetControls(const PlayerControls&) {}
+EnergyValues PLAYER_GetEnergyValues() { return {}; }
+void PLAYER_SetFailure(const AugmentationFailure&) {}
 void GAME_HideHud() { gameCalls += "hide "; }
 void GAME_ShowHud() { gameCalls += "show "; }
 void GAME_ChangeLevel(const LevelChange& to) { gameCalls += "level" + std::to_string(to.unit) + ":" + std::to_string(to.spawnPoint) + " "; }
@@ -50,6 +58,14 @@ bool STREAM_IsLoading() { return streamLoads; }
 bool GAME_IsFading() { return gameCalls.empty(); }
 ScriptObject* GAME_GetGlobals() { return gameGlobals; }
 
+static std::string lightCalls;
+void LIGHT_Do(uint32_t instance, LightCommand command, const dtp::LightAnimations* animations) {
+    lightCalls += std::to_string(instance) + ":" + std::to_string(int(command)) + (animations ? ":" + std::to_string(animations->colors) : "") + " ";
+}
+
+static float roomLevel;
+void cdc::SOUND_SetReverb(const AudioReverb& reverb) { roomLevel = reverb.room; }
+
 static std::string sequencerCalls;
 void SEQUENCER_Start(uint32_t id) { sequencerCalls += "start" + std::to_string(id) + " "; }
 void SEQUENCER_Stop(uint32_t id) { sequencerCalls += "stop" + std::to_string(id) + " "; }
@@ -57,6 +73,7 @@ void SEQUENCER_Pause(uint32_t id, bool paused) { sequencerCalls += (paused ? "pa
 void SEQUENCER_SendSymbol(uint32_t id, uint16_t symbol) { sequencerCalls += "send" + std::to_string(id) + ":" + std::to_string(symbol) + " "; }
 bool SEQUENCER_IsPlaying(uint32_t id) { return id == 6; }
 static std::string briefingCalls;
+uint16_t TALK_Symbol(uint32_t id) { return uint16_t(id + 1); }
 void TALK_Start(uint32_t id) { briefingCalls += "talk" + std::to_string(id) + " "; }
 void BRIEFING_Play(uint32_t id) { briefingCalls += "play" + std::to_string(id) + " "; }
 void BRIEFING_Stop(uint32_t id) { briefingCalls += "stop" + std::to_string(id) + " "; }
@@ -111,6 +128,8 @@ static void augmentation(std::vector<Part>& parts, uint32_t id, const std::vecto
     for (uint32_t i = 0; i < links.size(); ++i) part.put(at + i * 8, links[i].first), part.put(at + i * 8 + 4, links[i].second);
     parts.push_back(part);
 }
+
+void SMART_ReturnFloat(void*, int32_t, DataValue*, void*) {}
 
 int main() {
     GarbageCollector::Create();
@@ -202,6 +221,74 @@ int main() {
         };
         CHECK(same(&inits[0], &inits[0]) && same(&inits[0], &inits[1]) && !same(&inits[0], &inits[2]) && same(nullptr, nullptr) && !same(&inits[0], nullptr));
         CHECK(same(&inits[3], &inits[3]) && !same(&inits[3], &inits[4]));
+        const uint8_t more[] = {7, 200};
+        NativeAction takedown{"takedown", 0, 3, 2, more};
+        NativeActionInit init{&takedown}, empty{};
+        auto is = [&](const NativeActionInit* action, int32_t kind) {
+            uint8_t value[3 * 4 * slotScale]{}, result = 9;
+            std::memcpy(value, &action, sizeof action);
+            DataValue args[1]{};
+            args[0].intValue = kind;
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "action") && method.index == 1) method.function(value, 1, args, &result);
+            CHECK(result <= 1);
+            return result == 1;
+        };
+        CHECK(is(&init, 3) && is(&init, 7) && is(&init, 200) && !is(&init, 2) && !is(&init, 259) && !is(&init, -56));
+        CHECK(!is(&empty, 0) && !is(nullptr, 0));
+    }
+    { // sound groups: 0 with 1 to 8 in it, and one preset
+        std::vector<uint32_t> info(0x40 / 4), groups(9 * 0x9C / 4), defaults{1, 1, 2, 2, 3, 2, 3, 4, 4, 4, 0, 0, 0}, presets(15);
+        const float one = 1, room = -750;
+        for (uint32_t i = 0; i < 9; i++) {
+            std::memcpy(&groups[i * 39 + 5], &one, 4), std::memcpy(&groups[i * 39 + 8], &one, 4);
+            groups[i * 39 + 28] = i ? 0 : UINT32_MAX;
+        }
+        std::memcpy(&presets[1], &room, 4);
+        if (sizeof(void*) == 4) { // elsewhere this needs a record, see sound.cpp
+            info[1] = 9, info[2] = uint32_t(uintptr_t(groups.data())), info[11] = uint32_t(uintptr_t(defaults.data()));
+            info[14] = 1, info[15] = uint32_t(uintptr_t(presets.data()));
+            CHECK(gSoundGroups.Load(nullptr, uintptr_t(info.data())));
+            auto fade = [&](int32_t index, uint32_t group, float to, float seconds) {
+                uint8_t value[slotScale * 4]{};
+                std::memcpy(value, &group, 4);
+                DataValue args[2]{};
+                args[0].floatValue = to, args[1].floatValue = seconds;
+                for (auto& method : methods)
+                    if (!std::strcmp(method.type, "soundgroup") && method.index == index) method.function(value, 2, args, nullptr);
+                gSoundGroups.Update(1);
+            };
+            fade(1, 5, .5f, 2); CHECK(gSoundGroups.Get(5, SoundGroups::kVolume) == .75f);
+            fade(1, 5, .5f, 0), fade(4, 5, -.25f, 0); CHECK(gSoundGroups.Get(5, SoundGroups::kVolume) == .25f);
+            fade(2, 6, 3, 0), fade(5, 6, 1, 0); CHECK(gSoundGroups.Get(6, SoundGroups::kPitch) == 4);
+            fade(3, 6, 500, 0), fade(6, 6, 100, 0); CHECK(gSoundGroups.Get(6, SoundGroups::kFilter) == 600);
+            fade(8, 6, .1f, 0); CHECK(gSoundGroups.Get(6, SoundGroups::kReverb) == .1f);
+            fade(1, 99, 0, 0);
+            DataValue yes[1]{};
+            uint8_t value[slotScale * 4]{7};
+            for (bool pause : {true, false}) {
+                yes[0].intValue = pause;
+                for (auto& method : methods)
+                    if (!std::strcmp(method.type, "soundgroup") && method.index == 7) method.function(value, 1, yes, nullptr);
+                CHECK(gSoundGroups.Total(7).flags == uint32_t(pause));
+            }
+            float volume = 9;
+            value[0] = 5;
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "soundgroup") && method.index == 9) method.function(value, 0, nullptr, &volume);
+            CHECK(volume == .25f);
+            run("reverbpreset", 1, {0}); CHECK(roomLevel == -750);
+            run("reverbpreset", 1, {1}); CHECK(roomLevel == -750); // there is none
+            gSoundGroups.Clear();
+        }
+        const float other[15] {0, -300};
+        for (const float* words : {other, static_cast<const float*>(nullptr)}) {
+            uint8_t value[slotScale * 4]{};
+            std::memcpy(value, &words, sizeof words);
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "reverb") && method.index == 1) method.function(value, 0, nullptr, nullptr);
+            CHECK(roomLevel == -300);
+        }
     }
     CHECK(call("sequencergraph", 4, 0) == 0);
     CHECK(call("briefing", 4, 6) == 0 && call("briefing", 4, 7) == 1 && call("briefing", 5, 0) == 1 && call("briefing", 6, 7) == 0 && call("briefing", 6, 8) == 1);
@@ -219,6 +306,70 @@ int main() {
                 if (!std::strcmp(method.type, "conversation") && method.index == 1) method.function(value, 0, nullptr, nullptr);
         }
         CHECK(briefingCalls == "talk501 "); // a line is not implemented, and nothing is done without data
+        for (const NativeConversationInit* init : {&line, &talk, &empty, static_cast<const NativeConversationInit*>(nullptr)}) {
+            uint8_t value[2 * 4 * slotScale]{};
+            uint32_t person = 9;
+            std::memcpy(value, &init, sizeof init);
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "conversation") && method.index == 3) method.function(value, 0, nullptr, &person);
+            CHECK(person == (init == &line ? 501u : 0u));
+            uint16_t symbol[2] {9, 9};
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "conversation") && method.index == 2) method.function(value, 0, nullptr, symbol);
+            CHECK(symbol[0] == (init == &talk ? 502u : 0u) && symbol[1] == 9);
+        }
+        for (int32_t index : {6, 7}) { // of a level that is not there
+            float number = 9;
+            uint32_t unit = 14;
+            for (auto& method : methods)
+                if (!std::strcmp(method.type, "unitref") && method.index == index) method.function(&unit, 0, nullptr, &number);
+            CHECK(number == (index == 7 ? 0.5f : 0.f));
+        }
+    }
+    { // lights, alone and in groups
+        uint32_t record[13] {77};
+        record[11] = 0x358;
+        const uint32_t* records[] {record, nullptr};
+        for (const uint32_t* address : records)
+            for (auto& method : methods) {
+                uint8_t value[slotScale * 24]{};
+                std::memcpy(value, &address, sizeof address);
+                if (!std::strcmp(method.type, "deferredlight")) method.function(value, 0, nullptr, nullptr);
+            }
+        CHECK(lightCalls == "77:0:856 77:1:856 77:2:856 77:3:856 77:4:856 77:5:856 ");
+        lightCalls.clear();
+
+        const uint32_t ids[] {501, 502}, parts[] {9, 9};
+        const dtp::UnitData::LightGroup groups[] {{0, nullptr, 1, parts}, {2, ids, 0, nullptr}};
+        dtp::LightAnimations animations[2] {};
+        animations[1].colors = 5;
+        dtp::UnitData::PostProcessing post {};
+        post.numLightGroups = post.numLightAnimations = 2, post.lightGroups = groups, post.lightAnimations = animations;
+        dtp::UnitData data {};
+        data.postprocessing = &post;
+        Level level {};
+        level.unitData = &data;
+        auto unit = std::make_unique<StreamUnit>();
+        unit->used = StreamUnit::Loaded, unit->level = &level;
+        lightUnit = unit.get();
+        auto group = [&](int32_t method, uint32_t id, uint32_t index, std::vector<uint32_t> animation) {
+            uint8_t value[2 * 4 * slotScale]{}, given[2 * 4 * slotScale]{};
+            std::memcpy(value, &id, 4), std::memcpy(value + 4 * slotScale, &index, 4);
+            DataValue args[1]{};
+            if (!animation.empty()) std::memcpy(given, &animation[0], 4), std::memcpy(given + 4 * slotScale, &animation[1], 4), args[0].nativeValue = given;
+            for (auto& entry : methods)
+                if (!std::strcmp(entry.type, "deferredobjgroup") && entry.index == method) entry.function(value, 1, args, nullptr);
+            return std::exchange(lightCalls, {});
+        };
+        for (int32_t i : {0, 1, 3, 4}) CHECK(group(i, 114, 1, {}) == "501:" + std::to_string(i) + " 502:" + std::to_string(i) + " ");
+        CHECK(group(2, 114, 1, {114, 1}) == "501:2:5 502:2:5 " && group(5, 114, 1, {114, 0}) == "501:5:0 502:5:0 ");
+        for (int32_t i : {2, 5}) CHECK(group(i, 114, 1, {}).empty() && group(i, 114, 1, {114, 2}).empty() && group(i, 114, 1, {7, 0}).empty());
+        CHECK(group(0, 114, 0, {}).empty() && group(0, 114, 2, {}).empty() && group(0, 114, UINT32_MAX, {}).empty() && group(0, 7, 1, {}).empty());
+        post.numLightGroups = 0; CHECK(group(0, 114, 1, {}).empty());
+        data.postprocessing = nullptr; CHECK(group(0, 114, 1, {}).empty());
+        level.unitData = nullptr; CHECK(group(0, 114, 1, {}).empty());
+        unit->level = nullptr; CHECK(group(0, 114, 1, {}).empty());
+        lightUnit = nullptr;
     }
     run("instanceref", 3, {5});
 

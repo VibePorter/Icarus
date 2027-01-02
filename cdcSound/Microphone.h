@@ -14,6 +14,9 @@ public:
 		SoundTypes::Controls3d *controls3d,
 		Vector4 *pVector,
 		float *pDistance);
+
+	// Through the rooms of the level. False if nothing of it arrives
+	bool Hear(SoundTypes::Controls3d *controls3d, float radius, bool useRooms, Vector4 *pVector, float *pDistance);
 };
 
 extern Microphone g_microphone;

@@ -16,8 +16,10 @@ public:
 	void End(EndType) override;
 
 private:
-	const float m_volume; // 0 of 1C
+	const float m_volume, m_pitch, m_reverb; // of 1C
+	const uint32_t m_group;
 	Controls m_ownControls; // 0 of 24, what the sound below gets
+	Controls3d m_ownControls3d; // 20 of 24
 
 	void Combine();
 };

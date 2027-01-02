@@ -6,7 +6,7 @@
 // What the states of an uber object need from the engine. None of this may delete the object.
 class UberObjectHost {
 public:
-	enum class Missing { Trigger, Command, Action };
+	enum class Missing { Trigger, Command, Action, BreakEffect };
 
 	virtual ~UberObjectHost() = default;
 	virtual bool HasScript() = 0; // that handles reactions
@@ -17,6 +17,9 @@ public:
 	virtual void PlayAnimation(uint32_t section, uint32_t animation) = 0; // once
 	virtual float AnimationLength(uint32_t section, uint32_t animation) = 0; // in seconds
 	virtual int32_t RandomPercent() = 0; // 0 to 99
+	virtual uint32_t HiddenGroups(uint32_t) { return 0; } // parts of the model of a section, see cdcRender/DrawGroups.h
+	virtual void SetHiddenGroups(uint32_t, uint32_t) {}
+	virtual bool IsProtected() { return false; } // by the level, from all damage
 	virtual void Report(Missing what, uint32_t kind) = 0; // something that isn't implemented was skipped
 };
 
@@ -46,12 +49,24 @@ public:
 	void Message(const char *name); // to all sections, for example the choice in a menu
 	void RemoveSection(uint32_t section);
 
+	// Something hits a section. The amount already has the resistance of the object in it, and `parts` are the
+	// bits of body parts that were hit. Health is that of the whole object, of the section, or both. 0x710070
+	struct Damage { float amount; uint32_t type; uint32_t parts = 0; bool byPlayer = false; };
+	void Hurt(uint32_t section, const Damage& damage);
+	void Break(const Prop::BreakStage *stage); // all sections that have it and are not broken. 0x70C600
+	bool IsBroken(uint32_t section) const { return sections[section].broken; }
+	float Health() const { return health; }
+	float Health(uint32_t section) const { return sections[section].health; }
+	bool CanBeHurt() const; // whether anything has health and no step 0x4B protects it. 0x78B9C0
+	static bool Fits(const Prop::BreakStage& stage, const Damage& damage, float before, float now, uint32_t hiddenGroups); // 0x704630
+
 	// The transition that starts if the player uses the section now, -1 if there is none. It says
 	// which input the player has to press.
 	int32_t FindUse(uint32_t section) const;
 	void Use(uint32_t section, int32_t transition, uint32_t user); // `user` is the id of an instance
 	const Prop::Use *GetUse(uint32_t section) const; // null if it is not for the player
 
+	const Prop& GetProp() const { return prop; }
 	uint32_t NumQueries() const { return prop.numQueries; }
 	bool HasSection(int32_t section) const { return section >= 0 && section < int32_t(sections.size()) && sections[section].present; }
 	int32_t GetState(uint32_t section) const { return sections[section].state; } // -1 if it's in none
@@ -75,12 +90,16 @@ private:
 		bool due = false; // the transition ends in this update
 		bool itemKnown = true; // see trigger 0x1D
 		uint16_t played = 0xFFFF; // the last animation of a transition
+		float health = 0.f;
+		bool broken = false; // it has no state any more
+		float removal = -1.f; // seconds until it goes, if not negative
+		uint32_t hiddenGroups = 0; // only in checkpoints
 	};
 
 public:
 	// For checkpoints. Restoring shows the states, but does not tell scripts and other objects about them again
-	struct Saved { std::vector<Section> sections; uint32_t reacted = 0; bool sentStartEvents = false; };
-	Saved Save() const { return {sections, reacted, sentStartEvents}; }
+	struct Saved { std::vector<Section> sections; uint32_t reacted = 0; bool sentStartEvents = false; float health = 0.f; bool isInvulnerable = false; std::vector<uint32_t> ranStages; };
+	Saved Save() const;
 	void Restore(const Saved& saved); // of the same object
 
 private:
@@ -90,7 +109,13 @@ private:
 	std::vector<Section> sections;
 	uint32_t reacted = 0; // bits of reactions that happen only once
 	bool sentStartEvents = false;
+	float health = 0.f; // of the whole object
+	bool isInvulnerable = false; // 7C, step 0x4B
+	std::vector<uint32_t> ranStages; // 80, most effects of a stage happen only once
 
+	const Prop::BreakStage *StageOf(const Prop::Action& action) const;
+	void Break(uint32_t s, const Prop::BreakStage& stage);
+	void Run(uint32_t s, const Prop::BreakEffect& effect, bool isFirst);
 	const Prop::State& StateOf(uint32_t s) const { return prop.sectionList[s].states[sections[s].state]; }
 	bool Holds(const Prop::Query *query) const;
 	bool FlagsMatch(uint32_t s, const Prop::Transition& t) const;

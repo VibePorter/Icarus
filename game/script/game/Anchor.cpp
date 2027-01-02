@@ -4,6 +4,16 @@
 
 using namespace cdc;
 
+Anchor Anchor::Of(Instance *instance, int16_t marker) { // 0x5F0B30
+	Anchor anchor {uint32_t(instance->introUniqueID)};
+	if (marker > 0)
+		anchor.kind = SEGMENT, anchor.number = marker;
+	else if (dtp::Model *model = marker && instance->GetNumModels() ? instance->GetMeshComponent().GetBaseModel() : nullptr)
+		if (const uint32_t number = InstanceMarkers::Find(model, uint32_t(-marker)); number != InstanceMarkers::none)
+			anchor.kind = MARKER, anchor.number = number;
+	return anchor;
+}
+
 Matrix Anchor::GetRotation() const {
 	Matrix result = identity4x4;
 	Instance *instance = Instance::Find(introUniqueID);

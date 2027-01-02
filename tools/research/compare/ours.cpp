@@ -20,6 +20,16 @@ void runStepNoise(const uint32_t*, uint32_t*);
 void runReaction(const uint32_t*, uint32_t*);
 void runContains(const uint32_t*, uint32_t*);
 void runSpreadOf(const uint32_t*, uint32_t*);
+void runPatrolNext(const uint32_t*, uint32_t*);
+void runPatrolNearest(const uint32_t*, uint32_t*);
+void runPatrolFacing(const uint32_t*, uint32_t*);
+void runEnergyUpdate(const uint32_t*, uint32_t*);
+void runLightColor(const uint32_t*, uint32_t*);
+void runSoundDistance(const uint32_t*, uint32_t*);
+void runHighlight(const uint32_t*, uint32_t*);
+void runCoverRate(const uint32_t*, uint32_t*);
+void runCoverPoint(const uint32_t*, uint32_t*);
+void runLightRotation(const uint32_t*, uint32_t*);
 #ifdef _M_IX86
 // A few instructions of our own on the real processor, to check the emulator: cdecl, arguments 1 and 2 are a double, 3 the result
 static void runCode(const uint32_t *in, uint32_t *out) { // control word, size, 16 words of code, the double
@@ -39,7 +49,7 @@ static void runCode(const uint32_t*, uint32_t*) { std::abort(); }
 int main() {
 	_setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 	SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
-	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf};
+	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation, runSoundDistance, runHighlight, runCoverRate, runCoverPoint};
 	for (uint32_t head[4]; std::fread(head, 4, 4, stdin) == 4;) {
 		std::vector<uint32_t> in(size_t(head[1]) * head[2]), out(size_t(head[1]) * head[3]);
 		if (head[0] >= std::size(all) || std::fread(in.data(), 4, in.size(), stdin) != in.size())
@@ -140,5 +150,127 @@ void runSpreadOf(const uint32_t *in, uint32_t *out) { // rings, spread, which ri
 	dtp::WeaponSettings settings {};
 	std::memcpy(settings.spreadRings, in, sizeof settings.spreadRings);
 	out[0] = as<uint32_t>(Weapon::SpreadOf(settings, as<float>(in[7]), as<float>(in[8]), as<float>(in[9])));
+}
+
+#elif PART == 7
+#include "game/Actor/Patrol.cpp"
+void runPatrolNext(const uint32_t *in, uint32_t *out) { // mode, number of nodes, node, direction, blocked, a bit for each node in reach
+	dtp::WaypointSet set {};
+	set.mode = in[0];
+	set.numNodes = in[1];
+	int8_t direction = int8_t(in[3]);
+	bool blocked = in[4];
+	out[0] = PATROL_Next(set, int32_t(in[2]), direction, blocked, [&](int32_t node) { return in[5] >> node & 1; });
+	out[1] = uint8_t(direction);
+	out[2] = blocked;
+}
+void runPatrolNearest(const uint32_t *in, uint32_t *out) { // matrix, from, number of nodes, kind and position of each
+	dtp::WaypointSet set {};
+	dtp::WaypointNode nodes[6] {};
+	std::memcpy(set.matrix, in, 64);
+	set.numNodes = in[19];
+	set.nodes = nodes;
+	for (int i = 0; i < 6; i++) {
+		nodes[i].kind = uint8_t(in[20 + 4 * i]);
+		std::memcpy(nodes[i].position, in + 21 + 4 * i, 12);
+	}
+	cdc::Vector from {};
+	std::memcpy(&from, in + 16, 12);
+	out[0] = PATROL_Nearest(set, from);
+}
+void runPatrolFacing(const uint32_t *in, uint32_t *out) { // matrix, axis
+	dtp::WaypointSet set {};
+	dtp::WaypointNode nodes[2] {};
+	std::memcpy(set.matrix, in, 64);
+	std::memcpy(nodes[1].axes[1], in + 16, 12);
+	set.nodes = nodes;
+	const cdc::Vector facing = PATROL_Facing(set, 1);
+	std::memcpy(out, &facing, 12);
+}
+
+#elif PART == 8
+#define private public
+#include "game/Actor/EnergySystem.cpp"
+void runEnergyUpdate(const uint32_t *in, uint32_t *out) { // energy, time since use, seconds, delay, points per cell, cells, rate, hardest
+	EnergySystem system;
+	system.energy = as<float>(in[0]);
+	system.sinceUse = as<float>(in[1]);
+	system.Update(as<float>(in[2]), {as<float>(in[3]), as<float>(in[4]), in[5], as<float>(in[6]), in[7] != 0});
+	out[0] = as<uint32_t>(system.energy);
+	out[1] = as<uint32_t>(system.sinceUse);
+}
+
+#elif PART == 11
+#include "cdcObjects/Highlight.cpp"
+void runHighlight(const uint32_t *in, uint32_t *out) { // camera, direction, object, 4 limits, any angle
+	const auto vector = [&](int i) { return cdc::Vector {as<float>(in[i]), as<float>(in[i + 1]), as<float>(in[i + 2]), 0.f}; };
+	const dtp::HighlightSettings settings {as<float>(in[9]), as<float>(in[10]), as<float>(in[11]), as<float>(in[12]), 0.f};
+	out[0] = as<uint32_t>(HIGHLIGHT_Strength(settings, vector(0), vector(3), vector(6), in[13] != 0));
+}
+
+#elif PART == 12
+#include "game/Actor/Cover.cpp"
+void runCoverRate(const uint32_t *in, uint32_t *out) { // number of points, feet, eyes, look, segment of the last one, its age, the points
+	const auto vector = [&](int i) { return cdc::Vector {as<float>(in[i]), as<float>(in[i + 1]), as<float>(in[i + 2]), 0.f}; };
+	CoverLine line;
+	for (uint32_t i = 0; i < in[0]; i++)
+		line.points.push_back(vector(12 + 3 * int(i)));
+	const CoverTuning tuning;
+	const CoverSpot spot = COVER_Rate(line, {vector(1), vector(4), vector(7)}, as<float>(in[11]) <= tuning.memory ? int32_t(in[10]) : -1, tuning);
+	out[0] = uint32_t(spot.segment);
+	out[1] = spot ? as<uint32_t>(spot.score) : 0;
+	out[2] = spot ? as<uint32_t>(spot.distance) : 0;
+}
+
+#elif PART == 13
+#include "game/AI/CoverChoice.cpp"
+void runCoverPoint(const uint32_t *in, uint32_t *out) { // flags, yaw of where it faces, its place, the threat
+	dtp::CoverPoint point {};
+	const float x = float(std::cos(double(as<float>(in[1])))), y = float(std::sin(double(as<float>(in[1]))));
+	point.right[0] = y, point.right[1] = -x, point.facing[0] = x, point.facing[1] = y, point.up[2] = 1.f;
+	for (int i = 0; i < 3; i++)
+		point.position[i] = as<float>(in[2 + i]);
+	point.flags = in[0];
+	const cdc::Vector threat {as<float>(in[5]), as<float>(in[6]), as<float>(in[7]), 0.f};
+	cdc::Vector place {};
+	out[0] = COVERPOINT_Faces(point, threat);
+	out[1] = COVERPOINT_CanShoot(point, threat);
+	out[2] = COVERPOINT_ShootFrom(point, threat, place);
+	for (int i = 0; i < 3; i++)
+		out[3 + i] = out[2] ? as<uint32_t>(place.vec128[i]) : 0;
+}
+
+#elif PART == 10
+#include "cdcSound/SoundRooms.cpp"
+void runSoundDistance(const uint32_t *in, uint32_t *out) { // 16 bytes, distance, radius, nearest
+	cdc::SoundDistances distances;
+	std::memcpy(distances.volume, in, 16);
+	distances.nearest = as<float>(in[6]);
+	out[0] = as<uint32_t>(distances.At(distances.volume, as<float>(in[4]), as<float>(in[5])));
+}
+
+#elif PART == 9
+#include "game/LightAnimation.cpp"
+#include "game/PackedVector.cpp"
+// time, loops, blend, speed, seconds, number of keys, the keys
+template<class T> static T animationOf(const uint32_t *in, dtp::LightPlayback& playback) {
+	playback = {};
+	playback.loops = uint8_t(in[1]);
+	playback.blend = in[2];
+	playback.speed = as<float>(in[3]);
+	return {as<float>(in[4]), in[5], reinterpret_cast<const typename T::Key*>(in + 6)};
+}
+void runLightColor(const uint32_t *in, uint32_t *out) {
+	dtp::LightPlayback playback;
+	const auto animation = animationOf<dtp::LightColors>(in, playback);
+	const LightColor color = LIGHT_Color(animation, playback, as<float>(in[0]));
+	std::memcpy(out, color.color, 16);
+	out[4] = as<uint32_t>(color.scale);
+}
+void runLightRotation(const uint32_t *in, uint32_t *out) {
+	dtp::LightPlayback playback;
+	const auto animation = animationOf<dtp::LightRotations>(in, playback);
+	const cdc::Quat q = LIGHT_Rotation(animation, playback, as<float>(in[0]));
+	std::memcpy(out, &q, 16);
 }
 #endif

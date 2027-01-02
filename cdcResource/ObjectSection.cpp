@@ -123,6 +123,10 @@ static bool convertBase(
 	COPY_RUN(m_scriptTypeID, m_scriptTypeID, 0xC0, 0xC4);
 	COPY_RUN(dwordC8, fFE, 0xC8, 0x100);
 	COPY_RUN(dword104, hasDeferredLightMaybe, 0x104, 0x130);
+	if (at->remaining >= 0x13E) {
+		out.isHighlighted = uint8_t(raw[0x13C]);
+		out.highlightFromAnyAngle = uint8_t(raw[0x13D]);
+	}
 
 	auto pointer = [&](uint32_t site) { return at->pointerField(site).value_or(0); };
 	out.TuneDataPtr = reinterpret_cast<void*>(pointer(0xBC));
@@ -166,6 +170,8 @@ static bool convertBase(
 	out.randomSets = animGraphs.randomSets(record, pointer(0xD8), out.dwordD4);
 	out.animDelays = animGraphs.delays(record, pointer(0xBC));
 	out.animIdle = animGraphs.idle(record, pointer(0xBC));
+	if (const auto factors = record.locate(pointer(0x2C)); factors && factors->remaining >= 27 * 4 && pointer(0x2C) % 4 == 0)
+		out.resistances = reinterpret_cast<const float*>(pointer(0x2C));
 	out.pAnimGraph = graphs.empty() ? nullptr : graphs.data();
 	out.pHostedAnimGraphs = hostedGraphs.empty() ? nullptr : hostedGraphs.data();
 

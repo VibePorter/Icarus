@@ -14,6 +14,7 @@ protected:
 	SoundStreamHandler(MediaStream*);
 public:
 	AudioBus bus=AudioBus::Effects;
+	uint32_t group = 0; // see SoundGroups::Resolve
 	const SoundTypes::Controls *controls = nullptr; // of all voices, must outlive them
 	static SoundStreamHandler *Create(MediaStream*);
 	static void Destroy(SoundStreamHandler*);

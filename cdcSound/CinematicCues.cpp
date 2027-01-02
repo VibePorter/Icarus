@@ -74,6 +74,11 @@ static bool readCall(const GraphReader& reader, uintptr_t address, CinematicCue&
 	return readCall(called, more + 0x1C, cue, depth + 1);
 }
 
+bool CINEMATIC_ReadCall(const SectionRecord& record, uintptr_t address, CinematicCue& call) {
+	constexpr uintptr_t before = 0x7FFFFFFF; // only the record limits it
+	return readCall({record, address > before ? address - before : 0, UINT32_MAX}, address, call);
+}
+
 // Two floats and two words, and then rows until the kind 0xFFFF. A row has the kind, the frame, the id of
 // an instance, a bone of it, and as many words as the upper four bits of the kind say.
 bool CinematicCues::Read(const SectionRecord& record, uintptr_t address, uint32_t size) { // 0x604D70

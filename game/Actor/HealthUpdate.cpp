@@ -90,6 +90,9 @@ void HEALTH_Land(Instance *instance, float height) {
 
 void HEALTH_Update(float seconds) {
 	for (Instance *instance : InstanceManager::s_instances)
-		if (HealthSystem *health = HEALTH_Of(instance))
-			health->Update(seconds);
+		if (HealthSystem *health = HEALTH_Of(instance)) {
+			const DX3Player *player = playerOf(instance);
+			if (!player || !player->stopsUpdates)
+				health->Update(seconds);
+		}
 }

@@ -62,6 +62,7 @@ public:
 	cdc::SList<VoiceImpl*>::iterator it; // 4
 	std::unique_ptr<AudioChannel> m_channel; // 8
 	AudioBus bus=AudioBus::Effects;
+	uint32_t group = 0; // see SoundGroups::Resolve
 	Sample *m_sample; // C
 	const SoundTypes::Controls *m_controls = nullptr; // 1C
 	SoundTypes::Controls3d *m_controls3d = nullptr; // 20

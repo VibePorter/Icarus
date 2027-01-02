@@ -32,6 +32,9 @@ enum : uint32_t { MESH = 1, OPAQUE_MAT, GLASS_MAT, VERTEXLIB, NORMALLIB, COLORLI
 uint32_t Instance::GetNumModels() { return object->numModels; }
 dtp::Model **Instance::GetModels() { return object->models; }
 void Instance::InitEditorPose(dtp::Model*) {}
+Instance *Instance::Find(uint32_t) { return nullptr; }
+namespace cdc { char *FSHelper_ReadFile(const char*); }
+char *cdc::FSHelper_ReadFile(const char*) { return nullptr; }
 Instance::~Instance() {} // the fixture owns its drawable and has no engine resources
 
 static const char source[] = R"(
@@ -330,6 +333,10 @@ static void drawObject(RenderMesh* mesh, PCDX11RenderTarget* target, PCDX11Depth
     DeferredRenderingObject::Drawable lightDrawable(instance);
     BasicCullingVolume plain, volume;
     drawable.GetBoundingVolume(&plain);
+    light->animations.rotations = 1; // such a light needs room to turn
+    lightDrawable.GetBoundingVolume(&volume);
+    CHECK(volume.m_type == kVolumeBox && volume.m_data.box.m_exY.y > plain.m_data.box.m_exX.x * 100 && volume.m_data.box.m_exX.x == volume.m_data.box.m_exZ.z);
+    light->animations.rotations = 0;
     const float sizes[3][3] = {{100, 2, 3}, {100, 100, 100}, {100, 100, 100}};
     for (uint8_t mode = 0; mode < 3; mode++) {
         light->scaleModeE1 = mode;

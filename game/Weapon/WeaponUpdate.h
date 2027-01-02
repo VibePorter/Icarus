@@ -5,7 +5,7 @@
 
 struct CollisionHit;
 struct GlobalLoading;
-namespace dtp { struct WeaponSettings; }
+namespace dtp { struct WeaponSettings; struct CameraShake; }
 
 // Connects the weapon of the player to the level, the items and the sounds. Called once per frame, not while the
 // game is paused.
@@ -33,6 +33,7 @@ void WEAPON_Draw(const cdc::Matrix& view, const cdc::Vector& eyes, bool withArms
 void WEAPON_MoveEyes(cdc::Matrix& view, cdc::Vector& eyes);
 // A shot pushes the camera for a moment, but not where the player looks and aims. Call after WEAPON_Update.
 void WEAPON_ShakeCamera(cdc::Matrix& view, cdc::Vector& eyes);
+void WEAPON_Shake(const dtp::CameraShake& shake); // starts another one, for example of an explosion
 void WEAPON_LeaveLevel(); // before its objects are released, and before the renderer goes away
 
 // Not from retail: for levels that are loaded directly, where the player may start without one. Takes out the one there is

@@ -95,6 +95,23 @@ void PCDX11RenderModelInstance::recordDrawables(IMatrixState *matrixState) {
 	}
 }
 
+void PCDX11RenderModelInstance::recordHighlight(IMatrixState *matrixState, float strength) { // 0x716750
+	// drawn later, so it needs parameters of its own. They live as long as the drawables
+	auto *data = new (renderDevice->getLinear(), 6, true) RenderModelInstanceData {};
+	if (m_pCurrentInstanceData)
+		*data = *m_pCurrentInstanceData;
+	else
+		data->projectOverride = identity4x4;
+	data->instanceParams[0] = {strength, 0.f, 0.f, 0.f};
+	auto *const dataBefore = m_pCurrentInstanceData;
+	const uint32_t maskBefore = baseMask;
+	m_pCurrentInstanceData = data;
+	baseMask = 1 << kPassIndexHighlight;
+	recordDrawables(matrixState);
+	m_pCurrentInstanceData = dataBefore;
+	baseMask = maskBefore;
+}
+
 CommonRenderDevice *PCDX11RenderModelInstance::GetRenderDevicePtr() { // 94
 	return PCDX11RenderExternalResource::renderDevice;
 }

@@ -1,5 +1,17 @@
 # Rendering paths
 
+## Lights that change (2027-01-01)
+
+A light can have an animation of its color and size and one of its direction (`game/LightAnimation.h`). Both are in the data of the light, at E4, each with a playback (loops, speed, offset, and how it goes from key to key) and keys. About 300 of the 1295 lights of the first level start with one. Before, they all stood still.
+
+* Scripts start, stop and replace them on one light (`deferredlight`) or a group (`deferredobjgroup`), see [SCRIPTS](SCRIPTS.md). A replaced animation does not start one that was off, as in retail.
+* Ours works the state out anew from the time, while retail remembers the last key. The formulas give the same, see [COMPARE](COMPARE.md).
+* A light that turns is culled with a box around all of its positions. Retail turns the box in every frame (0x6EDE30).
+* A light whose color or size is zero is not drawn.
+* Not done: lens flares, the flash of weapons and the drawing of the inspector do not change with the animation.
+
+Tests: `light_animations`, `dx11_draw` (the volume of a turning light), and the data in `intro_layout`, `level_layout` and `dtp_layout`. All four suites pass (x64 51, Win32 53, with AddressSanitizer 47 and 49; MSVC 19.44, RelWithDebInfo, Rust off). The first level ran for its 600 frames, and all 94 units of `tools/level_runs.py` load, unload and exit with 0 on both widths, 82 with a picture. The pictures are the same on both, apart from 5 bytes of `dlc_cargo_ext`. Nobody has looked at it in the game yet.
+
 ## Views out of a level (2026-12-31)
 
 What is seen through windows is a level of its own, named `<something>_background`: the city, the sky dome and lights. For `det_sarifhq_rail_tutorial` it is `det_sarifhq_background`. Portals in the terrain of a level lead to it, and it uses the same coordinates.

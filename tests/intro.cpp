@@ -65,7 +65,8 @@ static void check(const DeferredRenderingExtraData& d, const char* bytes, const 
     SAME(d, byteD8, DEFERRED + 0xD8);
     SAME(d, lightRatherThanCorona, DEFERRED + 0xE0);
     SAME(d, scaleModeE1, DEFERRED + 0xE1);
-    SAME(d, gapE3, DEFERRED + 0xE3);
+    SAME(d, byteE3, DEFERRED + 0xE3);
+    SAME(d, animations, DEFERRED + 0xE4);
     CHECK(d.numBillboards == 1);
     check(d.billboards[0], bytes, DEFERREDBOARDS, thing);
 }
@@ -83,10 +84,12 @@ static void run(const Part& p, uint32_t family, bool valid, const std::function<
     const auto address = reinterpret_cast<uintptr_t>(bytes);
     auto extra = convertIntroExtraData(record, address + (family == Extra::Deferred ? DEFERRED : LENS), family);
     if (family == Extra::Deferred) { // the same thing as the light of an effect
-        const auto light = convertDtp(record, address + DEFERRED, static_cast<DeferredRenderingExtraData*>(nullptr));
+        const auto light = convertDtp(record, address + DEFERRED, static_cast<EffectLight*>(nullptr));
         CHECK(!!light == valid);
         if (light && extra) {
-            const auto& d = *static_cast<const DeferredRenderingExtraData*>(light.get());
+            const auto& d = *static_cast<const EffectLight*>(light.get());
+            const auto word = [&](uint32_t at) { return drm::word(bytes + DEFERRED + at); };
+            CHECK(d.shape == uint16_t(word(0x11C)) && d.weaponMarker == word(0x120) && d.placeKind == word(0x124) && d.place == word(0x128));
             CHECK(d.material == extra->deferred.material && d.numBillboards == extra->deferred.numBillboards && !d.billboards == !extra->deferred.billboards);
             CHECK(!std::memcmp(d.params, extra->deferred.params, sizeof(d.params)) && !std::memcmp(d.scale, extra->deferred.scale, sizeof(d.scale)));
         }
@@ -122,8 +125,28 @@ int main() {
         for (uint32_t i = 0; i < 2; ++i)
             CHECK(!!convertIntroExtraData(record, reinterpret_cast<uintptr_t>(record.get(i)->base()), families[i]) == valid);
     }
-    for (bool valid : {true, false}) {
-        Part trigger{0, 9, std::vector<char>(valid ? 0x2C : 0x28)};
+    for (uint32_t count : {2u, 0u, 3u, UINT32_MAX}) { // a body
+        Part body{0, 9, std::vector<char>(0x10 + 2 * 0x24)};
+        body.put(0, 7), body.put(4, count), body.local(8, 0x10);
+        for (uint32_t at = 0x10; at < body.bytes.size(); at += 4) body.put(at, 0x100 + at);
+        GenericSection generic;
+        ResolveSection* handlers[16] = {&generic};
+        auto file = build({body});
+        drm::Plan plan;
+        CHECK(drm::decode(file.data(), file.size(), plan));
+        SectionRecord record;
+        CHECK(record.load<storage>(plan, file.data(), handlers, 1, [](uint32_t, ResolveSection&, uint32_t) {}));
+        auto converted = convertIntroExtraData(record, reinterpret_cast<uintptr_t>(record.get(0)->base()), Extra::DeadBody);
+        CHECK(!!converted == (count <= 2));
+        if (converted) {
+            const auto& d = *static_cast<dtp::IntroDataDeadBody*>(converted->data());
+            CHECK(d.type == 7 && d.numItems == count && converted->bodyItems.size() == count);
+            CHECK(!count || (d.items[0].pickupDtpIndex == 0x110 && d.items[1].pickupDtpIndex == 0x134 && d.items[1].dword20 == 0x154));
+        }
+    }
+    for (uint32_t size : {0x58, 0x54, 0x30, 0x2C, 0x28}) { // the damage is only there as a whole
+        const bool valid = size >= 0x2C, harms = size == 0x58;
+        Part trigger{0, 9, std::vector<char>(size)};
         trigger.put(0, 0x10), trigger.bytes[0x18] = 1;
         for (uint32_t at = 0x1C; at < trigger.bytes.size(); at += 4) trigger.put(at, 0x3C010000 | at);
         GenericSection generic;
@@ -141,6 +164,10 @@ int main() {
             CHECK(d.shape == TriggerVolumeExtraData::BOX);
             SAME(d, halfSize, 0x1C);
             SAME(d, radius, 0x28);
+            if (size >= 0x30) CHECK(d.oneSided == 0x2C);
+            if (harms) SAME(d, playerDamage, 0x44);
+            if (harms) SAME(d, damageType, 0x50);
+            if (!harms && sizeof(void*) == 8) CHECK(!d.playerDamage && !d.peopleDamage && !d.damageType);
         }
     }
     run(fixture(), 4, false); // no conversion for this family
@@ -154,6 +181,7 @@ int main() {
         uber.bytes[0xDC] = 1, uber.local(0x78, 0x154);
         uber.put(0x154, 2), uber.put(0x158, 1), uber.put(0x160, 0x41000000), uber.bytes[0x164] = 1, uber.put(0x170, 0x40000000);
         uber.bytes[0x24] = 2, uber.local(0x18, 0x14C);
+        uber.bytes[0x25] = 1, uber.local(0x1C, 0x138), uber.local(0x13C, 0x14C); // in the first link
         uber.put(0x140, 3), uber.put(0x144, 0xABCD), uber.put(0x148, 4);
         uber.bytes[0x38] = 1;
         uber.put(0x44, 1);
@@ -164,6 +192,7 @@ int main() {
         uber.byId(0x64, 0, 0x7CE4); // a pointer, not an id
         uber.local(0x6C, 0xE8);
         uber.local(0x88, 0xF4);
+        uber.put(0x90, 7), uber.bytes[0xC4] = 1;
         uber.bytes[0xD9] = 1;
         uber.bytes[0xE0] = 1;
         uber.put(0xE4, 53);
@@ -190,6 +219,8 @@ int main() {
             const auto& d = converted->uber;
             CHECK(d.numEMail == 1 && d.email[0] == 53 && d.keycode == 41 && d.byte58 == 1 && d.canBeHacked == 1);
             CHECK(d.ireader == 17);
+            CHECK(d.soundRoom == 7 && d.cannotBeDamaged == 1);
+            CHECK(d.numSettings == 1 && *d.settings[0].value == 71);
             CHECK(d.numDefaultPrograms == 1 && d.defaultPrograms[0] == 59);
             CHECK(d.newspaper && d.newspaper->stridx_name == 81 && d.newspaper->mainArticles[0].stridx_text == 83 && d.newspaper->secondaryArticles[0].stridx_headline == 84);
             CHECK(d.HasLinks() && d.numLinks == 2 && d.links[1].output == 3 && d.links[1].target == 0xABCD && d.links[1].event == 4);
@@ -302,14 +333,14 @@ int main() {
         if (kind != 4) CHECK(converted->npc.flags == 6 && converted->npc.health == 30);
         CHECK(kind == 1 ? converted->npc.voice->kind == 1 && converted->npc.voice->number == 76 : !converted->npc.voice);
     }
-    enum { INTRO = 0, LIST = 0x84, HERE = 0x94, ENTRIES = 0xA4, END = 0xE4 };
+    enum { INTRO = 0, LIST = 0x84, HERE = 0x94, ENTRIES = 0xA4, END = 0x114 };
     auto person = [&](bool valid, const std::function<void(Part&)>& change, const std::function<void(const dtp::IntroDataNpc&)>& expect = {}) {
         Part npc{0, 7, std::vector<char>(END)}; // with two occupations
-        npc.put(0, 0x409), npc.put(0x48, 0xFFFF), npc.put(0x54, 1), npc.put(0x58, 9), npc.put(0x60, 0x41F00000), npc.put(0x18, 4);
-        npc.local(0x50, LIST), npc.local(LIST + 4, HERE), npc.local(HERE + 0xC, ENTRIES);
+        npc.put(0, 0x409), npc.put(0x48, 0xFFFF), npc.put(0x54, 1), npc.put(0x60, 0x41F00000), npc.put(0x18, 4);
+        npc.local(0x58, LIST), npc.local(LIST + 4, HERE), npc.local(HERE + 0xC, ENTRIES);
         npc.put(HERE, 100), npc.put(HERE + 8, 2);
         npc.put(ENTRIES, 0x7CD5), npc.put(ENTRIES + 4, 30), npc.put(ENTRIES + 8, 0x41200000), npc.put(ENTRIES + 0x18, 0xFFFFFFFF);
-        npc.put(ENTRIES + 0x20, 0x365), npc.put(ENTRIES + 0x24, 70);
+        npc.put(ENTRIES + 0x38, 0x365), npc.put(ENTRIES + 0x3C, 70);
         change(npc);
         GenericSection generic;
         ResolveSection* handlers[16] = {&generic};
@@ -329,12 +360,17 @@ int main() {
     };
     auto move = [&](Part& p, uint32_t site, uint32_t to) { unlink(p, site), p.local(site, to); };
     person(true, [](Part&) {}, [](const dtp::IntroDataNpc& npc) {
-        CHECK(npc.numBehaviours == 1 && npc.unknown58 == 9 && npc.health == 30 && npc.faction == 4 && !npc.settings && npc.behaviours[0].kind == dtp::NpcBehaviour::Here);
-        const auto& here = *npc.behaviours[0].here;
-        CHECK(here.count == 2 && here.unknown0[0] == 100 && here.entries[0].graph == 0x7CD5 && here.entries[0].weight == 30 && here.entries[0].min == 10);
+        CHECK(npc.start == dtp::IntroDataNpc::Occupied && npc.health == 30 && npc.faction == 4 && !npc.settings && npc.behaviour->kind == dtp::NpcBehaviour::Here);
+        const auto& here = *npc.behaviour->here;
+        CHECK(here.count == 2 && here.percent == 100 && here.entries[0].graph == 0x7CD5 && here.entries[0].weight == 30 && here.entries[0].min == 10);
         CHECK(here.entries[0].unknown10[2] == UINT32_MAX && here.entries[1].graph == 0x365 && here.entries[1].weight == 70);
     });
-    person(true, [&](Part& p) { p.put(0x54, 0); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.numBehaviours); });
+    person(true, [&](Part& p) { p.put(0x54, 2); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.behaviour && !npc.route); });
+    person(true, [&](Part& p) { unlink(p, 0x58), p.put(0x58, 0); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.behaviour); });
+    person(false, [&](Part& p) { unlink(p, 0x58); });
+    auto route = [&](Part& p) { p.put(0x54, 0), unlink(p, LIST + 4), p.local(LIST, ENTRIES), p.put(LIST + 4, 0xFFFFFFFF); }; // a way, which only the level knows
+    person(true, route, [](const dtp::IntroDataNpc& npc) { CHECK(npc.start == dtp::IntroDataNpc::Walks && npc.route->node == -1 && !npc.route->set); });
+    person(false, [&](Part& p) { route(p), move(p, 0x58, END - 4); });
     auto anchor = [&](Part& p) { // the list comes after the id of the anchor and the section
         const uint32_t at = uint32_t(p.bytes.size());
         p.bytes.resize(at + 0x18);
@@ -342,16 +378,16 @@ int main() {
         return at;
     };
     person(true, [&](Part& p) { anchor(p); }, [](const dtp::IntroDataNpc& npc) {
-        CHECK(npc.numBehaviours == 1 && npc.behaviours[0].kind == dtp::NpcBehaviour::AtAnchor);
-        const auto& at = *npc.behaviours[0].atAnchor;
-        CHECK(at.anchor == 0x50B8 && at.section == 3 && at.list.count == 2 && at.list.unknown0[0] == 100 && at.list.entries[1].graph == 0x365);
+        CHECK(npc.behaviour->kind == dtp::NpcBehaviour::AtAnchor);
+        const auto& at = *npc.behaviour->atAnchor;
+        CHECK(at.anchor == 0x50B8 && at.section == 3 && at.list.count == 2 && at.list.percent == 100 && at.list.entries[1].graph == 0x365);
     });
     person(false, [&](Part& p) { const uint32_t at = anchor(p); p.put(at + 0x10, 3); });
     person(false, [&](Part& p) { const uint32_t at = anchor(p); unlink(p, at + 0x14); });
     person(false, [&](Part& p) { anchor(p), move(p, LIST + 4, uint32_t(p.bytes.size()) - 0x10); });
-    person(true, [&](Part& p) { p.put(LIST, 2); }, [](const dtp::IntroDataNpc& npc) { CHECK(npc.behaviours[0].kind == 2 && !npc.behaviours[0].here); });
-    person(true, [&](Part& p) { p.put(HERE + 8, 0); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.behaviours[0].here->count); });
-    for (uint32_t count : {7u, 0x10000001u, UINT32_MAX}) person(false, [&](Part& p) { p.put(0x54, count); });
+    person(true, [&](Part& p) { p.put(LIST, 2); }, [](const dtp::IntroDataNpc& npc) { CHECK(npc.behaviour->kind == 2 && !npc.behaviour->here); });
+    person(true, [&](Part& p) { p.put(HERE + 8, 0); }, [](const dtp::IntroDataNpc& npc) { CHECK(!npc.behaviour->here->count); });
+    for (uint32_t count : {3u, 0x10000001u, UINT32_MAX}) person(false, [&](Part& p) { p.put(HERE + 8, count); });
     auto items = [&](Part& p) { // what they carry, and which of it is in their hands
         const uint32_t at = uint32_t(p.bytes.size());
         p.bytes.resize(at + 2 * 0x2C);
@@ -364,10 +400,10 @@ int main() {
     for (uint32_t count : {3u, 0x8000000u, UINT32_MAX}) person(false, [&](Part& p) { items(p), p.put(0x70, count); });
     person(false, [&](Part& p) { items(p), unlink(p, 0x74); });
     for (uint32_t count : {3u, 0x8000000u, UINT32_MAX}) person(false, [&](Part& p) { p.put(HERE + 8, count); });
-    person(false, [&](Part& p) { move(p, 0x50, END - 8); });
+    person(false, [&](Part& p) { move(p, 0x58, END - 8); });
     person(false, [&](Part& p) { move(p, LIST + 4, END - 8); });
     person(false, [&](Part& p) { move(p, HERE + 0xC, ENTRIES + 4); });
     person(false, [&](Part& p) { move(p, HERE + 0xC, ENTRIES + 2); });
-    for (uint32_t site : {0x50u, LIST + 4u, HERE + 0xCu}) person(false, [&](Part& p) { unlink(p, site); });
+    for (uint32_t site : {0x58u, LIST + 4u, HERE + 0xCu}) person(false, [&](Part& p) { unlink(p, site); });
     std::printf("%zu-bit intro data conversion passed, %d malformed\n", sizeof(void*) * 8, malformed);
 }

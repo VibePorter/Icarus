@@ -3,10 +3,13 @@
 #include <cstdio>
 #include <random>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include "Awareness.h"
 #include "BurstFire.h"
+#include "CoverChoice.h"
 #include "EnemyUpdate.h"
+#include "cdc/dtp/admd.h"
 #include "cdc/dtp/lookat.h"
 #include "cdc/dtp/npcmovement.h"
 #include "cdcAnim/AnimComponentV2.h"
@@ -21,6 +24,9 @@
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceManager.h"
 #include "cdcWorld/Object.h"
+#include "cdcWorld/stream.h"
+#include "cdcWorld/StreamUnit.h"
+#include "cdcObjects/UberObject.h"
 #include "game/Actor/HealthUpdate.h"
 #include "game/Actor/MovementUpdate.h"
 #include "game/Actor/PathFollower.h"
@@ -41,7 +47,7 @@ namespace {
 
 constexpr float pi = 3.14159265f;
 // Not from retail
-constexpr float bodyHeight = 1.8f * walkMetre, bodyRadius = 0.25f * walkMetre; // of the player, at most up to the eyes and a bit
+constexpr float bodyHeight = 629.f, bodyRadius = 0.25f * walkMetre; // of the player, at most up to the eyes and a bit
 constexpr float aimTolerance = 0.35f; // how far to the side they can shoot
 constexpr uint32_t burstRow = 1; // retail has goals for short, medium and long bursts
 
@@ -53,9 +59,23 @@ struct Enemy {
 	float health = 0.f; // in the last frame
 	bool sees = false, isFree = false; // in the last look. Free: no friend is in the line of fire
 	uint32_t met = 0;
+
+	CoverFight fight;
+	const dtp::CoverPoint *cover = nullptr; // taken, of a loaded level
+	Vector stand {}, out {}; // behind it, and where they shoot
+	bool hides = false; // standing behind it is enough to be out of sight
+	float coverWait = 0.f; // until they look for one again
+	std::vector<const dtp::CoverPoint*> failed;
 };
 std::unordered_map<int32_t, Enemy> enemies; // by id
 float shotNoise = 0.f; // since the last update
+struct Lasting {
+	Disturbance what;
+	std::unordered_set<int32_t> noticed; // people
+};
+std::vector<Disturbance> disturbances; // since the last update
+std::unordered_map<uint32_t, Lasting> lasting; // by object
+std::unordered_set<int32_t> noticed; // people whom a script told about the player, since the last update
 
 float random01() {
 	static std::minstd_rand generator{std::random_device{}()};
@@ -103,10 +123,28 @@ bool sees(const Instance& person, const Instance& player, const Matrix& eye, con
 	return false;
 }
 
-// 0x7AF570: the way there counts, not the walls. Closed doors do not matter here
+// 0x7AF570: the way there counts, not the walls. TODO: closed doors make it longer, see action 0x36 of uber objects
 bool hears(const Instance& person, VectorArg at, float radius) {
 	const Vector to = at + -person.position;
-	return radius > 0.f && to.x * to.x + to.y * to.y + to.z * to.z <= radius * radius && MOVEMENT_Distance(person.position, at) <= radius;
+	return radius > 0.f && to.x * to.x + to.y * to.y + to.z * to.z <= radius * radius && MOVEMENT_Distance(person.position, at, true) <= radius;
+}
+
+bool ignores(const dtp::NpcSettings& settings, uint32_t kind) { // 0x790090
+	const uint32_t *end = settings.ignoredNoises + settings.numIgnoredNoises;
+	return settings.ignoredNoises && std::find(settings.ignoredNoises, end, kind) != end;
+}
+
+// 0x7A32A0. TODO: retail also asks what they know already, and some do not mind what the player may do
+bool notices(const Instance& person, const Disturbance& what, const dtp::NpcSettings& settings, const Matrix& eye, const SightShape& shape) {
+	if (ignores(settings, what.kind))
+		return false;
+	if (!what.isSeen)
+		return hears(person, what.at, what.radius);
+	if (!shape.Contains(eye, what.at))
+		return false;
+	const uint32_t ignored[] {uint32_t(person.introUniqueID), what.object};
+	CollisionHit hit;
+	return !COLLISION_Line({eye.m[3][0], eye.m[3][1], eye.m[3][2], 0.f}, what.at, {CollisionQuery::SIGHT, ignored, 2}, hit);
 }
 
 // A small part of what the goals of retail do (FaceThreat and SeekLostTarget)
@@ -190,8 +228,138 @@ void shoot(const Instance& person, Instance& player, const dtp::WeaponSettings& 
 		} else if (isStopped) { // other people are not hurt
 			const Instance *other = hit.instance ? Instance::Find(hit.instance) : nullptr;
 			WEAPON_ShowHit(settings, hit, from + (end + -from) * hit.fraction, other && other->objectFamilyId == 0x53);
+			if (other)
+				UBEROBJECT_Hurt(hit.instance, settings.damage, settings.damageType, false);
 		}
 	}
+}
+
+// Of all levels that are loaded now
+std::vector<const dtp::CoverPoint*> coverPoints() {
+	std::vector<const dtp::CoverPoint*> points;
+	for (const StreamUnit& unit : StreamTracker)
+		if (const auto *admd = unit.used && unit.IsLoaded() && unit.level ? unit.level->admdData : nullptr; admd && admd->coverPoints)
+			for (uint32_t i = 0; i < admd->numCoverPoints; i++)
+				points.push_back(&admd->coverPoints[i]);
+	return points;
+}
+
+bool isLoaded(const dtp::CoverPoint *point) {
+	const auto at = reinterpret_cast<uintptr_t>(point);
+	for (const StreamUnit& unit : StreamTracker)
+		if (const auto *admd = unit.used && unit.IsLoaded() && unit.level ? unit.level->admdData : nullptr; admd && admd->coverPoints)
+			if (const auto first = reinterpret_cast<uintptr_t>(admd->coverPoints); at >= first && at - first < size_t(admd->numCoverPoints) * sizeof(*point))
+				return true;
+	return false;
+}
+
+void leaveCover(Enemy& enemy) {
+	enemy.cover = nullptr;
+	enemy.fight.Leave();
+}
+
+bool takeCover(Instance& person, Enemy& enemy, const dtp::CoverPoint& point, VectorArg threat) {
+	enemy.stand = COVERPOINT_StandAt(point, person.position, threat);
+	enemy.hides = (point.flags & (dtp::CoverPoint::Left | dtp::CoverPoint::Right)) && !(point.flags & dtp::CoverPoint::Over);
+	enemy.out = enemy.stand;
+	if (Vector from; enemy.hides && COVERPOINT_ShootFrom(point, threat, from))
+		enemy.out = {from.x, from.y, point.position[2], 0.f};
+	if (!MOVEMENT_WalkTo(&person, enemy.stand, true))
+		return false;
+	enemy.cover = &point;
+	enemy.fight.Take();
+	const Vector way = enemy.stand + -person.position;
+	fprintf(stderr, "Enemy %x: takes cover %.1f m away%s\n", person.introUniqueID, std::sqrt(way.x * way.x + way.y * way.y + way.z * way.z) / walkMetre,
+		enemy.hides ? "" : ", too low to hide");
+	return true;
+}
+
+// The offensive search of retail, 0x79D070. `looked` is whether this is a frame in which they look
+void useCover(Instance& person, Instance *player, bool target, Enemy& enemy, const dtp::NpcSettings& settings, VectorArg body, bool looked, float seconds) {
+	constexpr float retry = 2.f, arrived = 1.f * walkMetre; // ours
+	const auto *weapon = enemy.weapon ? getDtp<dtp::WeaponSettings>(enemy.weapon->settings) : nullptr;
+	if (enemy.cover && !isLoaded(enemy.cover))
+		leaveCover(enemy);
+	if (!target || !weapon || enemy.mind.state != AiState::Hostile || !enemy.mind.knowsPlace || GAME_IsPlayerLocked() || !MOVEMENT_IsFree(&person)) {
+		leaveCover(enemy);
+		enemy.failed.clear();
+		enemy.coverWait = 0.f;
+		return;
+	}
+	const Vector threat = enemy.mind.lastSeen;
+	if (enemy.cover && (enemy.hides || enemy.fight.Now() == CoverFight::Step::Going)) {
+		const Vector goal = enemy.fight.Now() == CoverFight::Step::GoingOut ? enemy.out : enemy.stand, left = goal + -person.position;
+		switch (enemy.fight.Update(MOVEMENT_IsBusy(&person), std::hypot(left.x, left.y) <= arrived, enemy.fire.IsFiring(), seconds)) {
+		case CoverFight::Order::GoOut:
+			if (Vector from; COVERPOINT_Faces(*enemy.cover, threat) && COVERPOINT_ShootFrom(*enemy.cover, threat, from)) // they may have moved
+				enemy.out = {from.x, from.y, enemy.cover->position[2], 0.f};
+			MOVEMENT_WalkTo(&person, enemy.out);
+			break;
+		case CoverFight::Order::GoBack:
+			MOVEMENT_WalkTo(&person, enemy.stand);
+			break;
+		case CoverFight::Order::GiveUp:
+			fprintf(stderr, "Enemy %x: gives up their cover\n", person.introUniqueID);
+			enemy.failed.push_back(enemy.cover);
+			leaveCover(enemy);
+			break;
+		default:
+			break;
+		}
+	}
+	enemy.coverWait -= seconds;
+	if (!looked || enemy.coverWait > 0.f)
+		return;
+
+	CoverSearch search;
+	search.self = person.position;
+	search.threat = threat;
+	search.current = enemy.cover;
+	search.nearest = weapon->nearestPeople;
+	search.farthest = weapon->rangePeople;
+	search.bandNear = weapon->bandNear;
+	search.bandFar = weapon->bandFar;
+	search.way = settings.coverWay;
+	search.keepAway = settings.coverKeepAway;
+	search.spacing = settings.coverSpacing;
+	search.failed = enemy.failed;
+	std::vector<Vector> friends;
+	for (const auto& [id, other] : enemies) {
+		const Instance *instance = id == int32_t(person.introUniqueID) ? nullptr : Instance::Find(id);
+		if (!instance)
+			continue;
+		friends.push_back(instance->position);
+		if (other.cover)
+			search.taken.push_back(other.cover);
+	}
+	const float angle = std::atan(PersonSpread(*weapon, globalPlayerInfo ? globalPlayerInfo->fieldOfView : 75.f, HealthSystem::difficulty.unknown0));
+	const Vector chest = threat + Vector {0.f, 0.f, 0.75f * body.z, 0.f};
+	search.findWay = MOVEMENT_FindWay;
+	search.isFriendBetween = [&](VectorArg place) { return COVER_IsFriendBetween(place, threat, friends, angle); };
+	search.isClear = [&](VectorArg from, Vector& hitAt) { // other people do not count here
+		const uint32_t ignored[] {uint32_t(person.introUniqueID), uint32_t(player->introUniqueID)};
+		CollisionHit hit;
+		if (!COLLISION_Line(from, chest, {CollisionQuery::SIGHT, ignored, 2}, hit))
+			return true;
+		if (const Instance *other = hit.instance ? Instance::Find(hit.instance) : nullptr; other && other->objectFamilyId == 0x53)
+			return true;
+		hitAt = from + (chest + -from) * hit.fraction;
+		return false;
+	};
+	if (enemy.cover && COVER_IsStillGood(search))
+		return;
+	enemy.coverWait = retry;
+	const dtp::CoverPoint *best = COVER_Choose(search, coverPoints());
+	if (best && best == enemy.cover)
+		return;
+	if (enemy.cover) {
+		fprintf(stderr, "Enemy %x: leaves their cover, %s\n", person.introUniqueID, best ? "another one is better" : "it is no good any more");
+		leaveCover(enemy);
+	}
+	if (!best)
+		enemy.failed.clear(); // they may be good again later
+	else if (!takeCover(person, enemy, *best, threat))
+		enemy.failed.push_back(best);
 }
 
 // 0x78C7C0, 0x79BF70
@@ -203,7 +371,7 @@ void attack(const Instance& person, Instance *player, bool target, Enemy& enemy,
 	const float aside = std::remainder(PathFollower::YawTo(to, person.rotation.z) - person.rotation.z, 2.f * pi);
 	const bool may = target && enemy.mind.state == AiState::Hostile && enemy.sees && enemy.isFree && !GAME_IsPlayerLocked() &&
 		to.x * to.x + to.y * to.y + to.z * to.z <= settings->rangePeople * settings->rangePeople &&
-		std::fabs(aside) <= aimTolerance && MOVEMENT_IsFree(&person) && !MOVEMENT_IsBusy(&person);
+		std::fabs(aside) <= aimTolerance && !(enemy.hides && enemy.fight.Now() == CoverFight::Step::Hidden) && MOVEMENT_IsFree(&person) && !MOVEMENT_IsBusy(&person);
 	const uint32_t shots = enemy.fire.Update(*settings, burstRow, may, enemy.weapon->reloadSeconds, seconds, random01);
 	for (uint32_t i = 0; i < shots; i++)
 		shoot(person, *player, *settings, from, feet, eyes);
@@ -220,8 +388,19 @@ void ENEMY_Pause() {
 		silence(enemy, SoundTypes::k6);
 }
 
+void ENEMY_Notice(int32_t person) { noticed.insert(person); }
+
 void ENEMY_HearShot(float radius) {
 	shotNoise = std::max(shotNoise, radius);
+}
+
+void ENEMY_Disturb(const Disturbance& disturbance) { disturbances.push_back(disturbance); }
+void ENEMY_KeepDisturbing(const Disturbance& disturbance) { lasting[disturbance.object] = {disturbance, {}}; }
+void ENEMY_EndDisturbing(uint32_t object) { lasting.erase(object); }
+
+AiState ENEMY_State(int32_t person) {
+	const auto it = enemies.find(person);
+	return it == enemies.end() ? AiState::Calm : it->second.mind.state;
 }
 
 void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed, float seconds) {
@@ -230,6 +409,7 @@ void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed,
 		return;
 	frame++;
 	const float shot = std::exchange(shotNoise, 0.f);
+	const std::vector<Disturbance> news = std::exchange(disturbances, {});
 	const float steps = player && player->object && player->object->character ? player->object->character->steps.Radius(speed) : 0.f;
 	const HealthSystem *playerHealth = player ? HEALTH_Of(player) : nullptr;
 	const bool target = player && !(playerHealth && playerHealth->IsDead());
@@ -261,6 +441,10 @@ void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed,
 			}
 			enemy.health = now;
 		}
+		if (noticed.erase(person->introUniqueID) && target && enemy.mind.Attacked(feet)) {
+			fprintf(stderr, "Enemy %x: was told about the player, hostile\n", person->introUniqueID);
+			act(*person, enemy.mind, true);
+		}
 		auto hear = [&](float radius, const char *what) {
 			if (!target || enemy.mind.state == AiState::Hostile || !hears(*person, feet, radius) || !enemy.mind.Heard(feet))
 				return;
@@ -268,7 +452,19 @@ void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed,
 			act(*person, enemy.mind, true);
 		};
 		hear(shot, "a shot");
+		auto disturb = [&](const Disturbance& what) {
+			if (enemy.mind.state == AiState::Hostile || !notices(*person, what, *settings, eye, enemy.mind.Shape(sight)))
+				return false;
+			if (enemy.mind.Heard(what.at)) {
+				fprintf(stderr, "Enemy %x: %s object %x (kind %u), suspicious\n", person->introUniqueID, what.isSeen ? "saw" : "heard", what.object, what.kind);
+				act(*person, enemy.mind, true);
+			}
+			return true;
+		};
+		for (const Disturbance& what : news)
+			disturb(what);
 		if (!enemy.mind.Wait(seconds)) {
+			useCover(*person, player, target, enemy, *settings, eyes + -feet, false, seconds);
 			attack(*person, player, target, enemy, from, feet, eyes, seconds);
 			continue;
 		}
@@ -281,10 +477,15 @@ void ENEMY_Update(Instance *player, VectorArg feet, VectorArg eyes, float speed,
 		act(*person, enemy.mind, changed);
 		if (!seen)
 			hear(steps, "steps");
+		for (auto& [object, one] : lasting)
+			if (!one.noticed.count(person->introUniqueID) && disturb(one.what))
+				one.noticed.insert(person->introUniqueID);
+		useCover(*person, player, target, enemy, *settings, eyes + -feet, true, seconds);
 		enemy.sees = seen;
 		enemy.isFree = seen && !isFriendBetween(*person, *player, from, feet + (eyes + -feet) * 0.75f);
 		attack(*person, player, target, enemy, from, feet, eyes, seconds);
 	}
+	noticed.clear();
 	for (auto it = enemies.begin(); it != enemies.end();) {
 		if (it->second.met == frame) {
 			++it;

@@ -13,6 +13,7 @@ namespace cdc {
 // globals
 PCDX11NormalPassCallbacks normalPassCallbacks;
 PCDX11DeferredShadingPassCallbacks deferredShadingPassCallbacks;
+PCDX11HighlightPassCallbacks highlightPassCallbacks;
 PCDX11DepthPassCallbacks depthPassCallbacks;
 PCDX11CompositePassCallbacks compositePassCallbacks;
 PCDX11OpaquePassCallbacks opaquePassCallbacks;
@@ -125,6 +126,34 @@ void PCDX11DeferredShadingPassCallbacks::post(
 	stateManager->popRenderTargets();
 
 	scene->setSharedTextureToRenderTarget(rt, 7, 0);
+	target = rt;
+	this->scene = scene;
+}
+
+
+bool PCDX11HighlightPassCallbacks::pre( // 0x716456
+	CommonRenderDevice *commonRenderDevice,
+	uint32_t passId,
+	uint32_t drawableCount,
+	uint32_t priorPassesBitfield)
+{
+	CommonScene *scene = commonRenderDevice->scene78;
+	if (!drawableCount || !(priorPassesBitfield & 1 << kPassIndexDeferredShading) || deferredShadingPassCallbacks.scene != scene)
+		return false;
+	auto *stateManager = deviceManager->getStateManager();
+	stateManager->pushRenderTargets(
+		static_cast<PCDX11RenderTarget*>(deferredShadingPassCallbacks.target),
+		static_cast<PCDX11DepthBuffer*>(scene->getDepthBuffer()));
+	stateManager->setRenderTargetWriteMask(15);
+	return true;
+}
+
+void PCDX11HighlightPassCallbacks::post( // 0x7165D0
+	CommonRenderDevice *commonRenderDevice,
+	uint32_t passId)
+{
+	deviceManager->getStateManager()->popRenderTargets();
+	commonRenderDevice->scene78->setSharedTextureToRenderTarget(deferredShadingPassCallbacks.target, 7, 0);
 }
 
 

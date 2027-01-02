@@ -8,6 +8,8 @@
 #include "game/Actor/OccupationPlace.h"
 #include "game/Actor/PathFollower.h"
 #include <array>
+#include "game/Actor/Patrol.h"
+#include "game/dtp/objecttypes/npcintro.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -181,6 +183,125 @@ static void paths() {
             }
     }
     CHECK(found > 50 && found < 390);
+}
+
+static NavObstacle box(float x0, float y0, float x1, float y1, float bottom = 0, float top = 600, float yaw = 0) {
+    Matrix place = identity4x4; // around its middle
+    place.m[0][0] = place.m[1][1] = std::cos(yaw), place.m[0][1] = std::sin(yaw), place.m[1][0] = -std::sin(yaw);
+    place.m[3][0] = (x0 + x1) / 2, place.m[3][1] = (y0 + y1) / 2;
+    const Vector half {(x1 - x0) / 2, (y1 - y0) / 2, 0, 0};
+    NavObstacle out;
+    CHECK(NavObstacle::Make({-half.x, -half.y, bottom, 0}, {half.x, half.y, top, 0}, {1, 1, 1}, {0, 0, 0}, place, out));
+    return out;
+}
+
+static void obstacles() {
+    { // A box of a model that is turned by 90 degrees: twice as long from the middle, and moved
+        Matrix place = identity4x4;
+        place.m[0][0] = place.m[1][1] = 0, place.m[0][1] = 1, place.m[1][0] = -1;
+        place.m[3][0] = 1000, place.m[3][2] = 50;
+        NavObstacle out;
+        CHECK(NavObstacle::Make({0, 0, 0, 0}, {100, 20, 200, 0}, {2, 1, .5f}, {10, 0, 0}, place, out));
+        float low[2] {1e9f, 1e9f}, high[2] {-1e9f, -1e9f}, area = 0;
+        for (int i = 0; i < 4; i++) {
+            for (int k = 0; k < 2; k++) low[k] = std::min(low[k], out.corner[i][k]), high[k] = std::max(high[k], out.corner[i][k]);
+            const float *a = out.corner[i], *b = out.corner[(i + 1) % 4];
+            area += (a[0] * b[1] - a[1] * b[0]) / 2;
+        }
+        CHECK(near(low[0], 980) && near(high[0], 1000) && near(low[1], -40) && near(high[1], 160) && near(out.bottom, 100) && near(out.top, 200) && near(area, 4000, 1));
+        CHECK(!NavObstacle::Make({0, 0, 0, 0}, {0, 20, 200, 0}, {1, 1, 1}, {0, 0, 0}, place, out)); // flat
+        place.m[3][0] = NAN;
+        CHECK(!NavObstacle::Make({0, 0, 0, 0}, {100, 20, 200, 0}, {1, 1, 1}, {0, 0, 0}, place, out));
+    }
+    NavMesh mesh;
+    std::vector<Vector> path;
+    Image image;
+    image.graph(1, 10, {"#.#", "...", "#.#"}); // a doorway from one side to the other
+    CHECK(image.read(mesh));
+    const Vector here {150, 20, 0, 0}, there {150, 280, 0, 0};
+    CHECK(mesh.Without({}).areas.size() == mesh.areas.size());
+    const NavMesh closed = mesh.Without({box(105, 40, 195, 60)}); // with the distance it fills the doorway
+    CHECK(!closed.FindPath(here, there, 0, path) && closed.FindPath({50, 150, 0, 0}, there, 0, path) && closed.FindPath(here, {150, 5, 0, 0}, 0, path));
+    CHECK(mesh.Without({box(105, 40, 180, 60)}).FindPath(here, there, 0, path) && path.size() > 2); // 10 units are free
+    CHECK(mesh.Without({box(105, 40, 195, 60, 700, 900)}).FindPath(here, there, 0, path)); // above their heads
+    CHECK(mesh.Without({box(105, 40, 195, 60, -300, -10)}).FindPath(here, there, 0, path)); // below the floor
+    CHECK(mesh.Without({box(-500, -500, 800, 800)}).areas.empty());
+    // On random maps with boxes of any direction: a way exists if a flood over fine points finds one, and avoids the boxes
+    std::mt19937 rng(7);
+    int found = 0, none = 0;
+    for (int round = 0; round < 150; round++) {
+        std::vector<std::string> rows(6, std::string(6, '.'));
+        for (auto& row : rows) for (char& c : row) if (rng() % 10 < 2) c = '#';
+        rows[0][0] = rows[5][5] = '.';
+        Map map;
+        for (const auto& row : rows) map.push_back(row.c_str());
+        Image random;
+        random.graph(1, 8, map);
+        CHECK(random.read(mesh));
+        std::vector<NavObstacle> all;
+        for (int i = 0; i < 4; i++) {
+            const float x = 120.f + rng() % 360, y = 120.f + rng() % 360, w = 10.f + rng() % 150, h = 10.f + rng() % 40;
+            all.push_back(box(x - w, y - h, x + w, y + h, 0, 600, (rng() % 628) / 100.f));
+        }
+        const NavMesh cutMesh = mesh.Without(all);
+        for (size_t a = 0; a < cutMesh.areas.size(); a++) { // links go both ways and lie on each other
+            const auto& area = cutMesh.areas[a];
+            for (uint32_t k = 0; k < area.count; k++) {
+                const auto& edge = cutMesh.edges[area.first + k];
+                if (edge.neighbour < 0) continue;
+                CHECK(size_t(edge.neighbour) < cutMesh.areas.size() && edge.neighbour != int32_t(a));
+                const float *end = cutMesh.edges[area.first + (k + 1) % area.count].corner;
+                const auto& other = cutMesh.areas[edge.neighbour];
+                bool back = false;
+                for (uint32_t j = 0; j < other.count; j++) {
+                    const auto& e = cutMesh.edges[other.first + j];
+                    const float *to = cutMesh.edges[other.first + (j + 1) % other.count].corner;
+                    back |= e.neighbour == int32_t(a) && near(e.corner[0], end[0], .5f) && near(e.corner[1], end[1], .5f) && near(to[0], edge.corner[0], .5f) && near(to[1], edge.corner[1], .5f);
+                }
+                CHECK(back);
+            }
+        }
+        // `margin` is how far a point has to be from a box
+        auto isFree = [&](float x, float y, float margin) {
+            if (x <= 0 || y <= 0 || x >= 600 || y >= 600 || !Image::open(map, int(x / 100), int(y / 100))) return false;
+            for (const auto& o : all) {
+                bool inside = true;
+                for (int i = 0; i < 4; i++) {
+                    const float *a = o.corner[i], *b = o.corner[(i + 1) % 4];
+                    inside &= ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / std::hypot(b[0] - a[0], b[1] - a[1]) > -margin;
+                }
+                if (inside) return false;
+            }
+            return true;
+        };
+        auto flood = [&](float margin) {
+            constexpr int n = 150; // points that are 4 units apart
+            std::vector<char> seen(n * n);
+            std::vector<int> queue {2 * n + 2};
+            seen[queue[0]] = 1;
+            for (size_t i = 0; i < queue.size(); i++) {
+                const int x = queue[i] % n, y = queue[i] / n;
+                for (auto [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    const int u = x + dx, v = y + dy;
+                    if (u < 0 || v < 0 || u >= n || v >= n || seen[v * n + u] || !isFree(u * 4 + 2.f, v * 4 + 2.f, margin)) continue;
+                    seen[v * n + u] = 1, queue.push_back(v * n + u);
+                }
+            }
+            return seen[147 * n + 147] != 0;
+        };
+        const bool is = cutMesh.FindPath({11, 11, 0, 0}, {589, 589, 0, 0}, 0, path);
+        if (flood(8.f)) CHECK(is); // with some room
+        if (is) CHECK(flood(2.f)); // between the points is room for a narrow way
+        ++(is ? found : none);
+        if (!is) continue;
+        for (size_t i = 1; i < path.size(); i++)
+            for (int k = 0; k <= 50; k++) {
+                const float t = k / 50.f;
+                CHECK(isFree(path[i - 1].x + (path[i].x - path[i - 1].x) * t + .001f, path[i - 1].y + (path[i].y - path[i - 1].y) * t + .001f, 7.5f) ||
+                      cutMesh.Find({path[i - 1].x + (path[i].x - path[i - 1].x) * t, path[i - 1].y + (path[i].y - path[i - 1].y) * t, 0, 0}, .2f) >= 0);
+            }
+    }
+    CHECK(found > 20 && none > 20);
 }
 
 static void following() {
@@ -630,6 +751,85 @@ static void ragdollInertia() {
     CHECK(inverse == previous);
     CHECK(!cdc::InvertRagdollInertia({-1,0,0,0,1,0,0,0,1}, inverse));
 }
+// In which order people walk along a route, and what they do on the way
+static void patrols() {
+    using Node = dtp::WaypointNode;
+    using Set = dtp::WaypointSet;
+    std::vector<Node> nodes(4);
+    Set set{};
+    for (int i = 0; i < 4; ++i) set.matrix[i][i] = 1, nodes[i].position[0] = i * 100.f, nodes[i].axes[1][1] = 1;
+    set.nodes = nodes.data(), set.numNodes = 4;
+    std::string closed;
+    auto walk = [&](uint32_t mode, int32_t node, int steps) {
+        set.mode = mode;
+        int8_t direction = 1;
+        std::string way;
+        for (int i = 0; i < steps; ++i) {
+            bool blocked = false;
+            node = PATROL_Next(set, node, direction, blocked, [&](int32_t n) { return closed.find(char('0' + n)) == std::string::npos; });
+            way += node < 0 ? '-' : char('0' + node);
+            if (blocked) way += '!';
+        }
+        return way;
+    };
+    CHECK(walk(Set::Loop, 0, 6) == "123012" && walk(Set::OneWay, 1, 4) == "23--" && walk(Set::BackAndForth, 0, 8) == "12321012");
+    closed = "2";
+    CHECK(walk(Set::Loop, 0, 3) == "13!0" && walk(Set::BackAndForth, 1, 3) == "3!1!0" && walk(Set::OneWay, 1, 1) == "3!");
+    closed = "3";
+    CHECK(walk(Set::OneWay, 2, 1) == "2!");
+    closed = "0123";
+    for (uint32_t mode : {0, 1, 2}) { const auto way = walk(mode, 1, 1); CHECK(way == "-!" || way == "1!"); }
+    closed = "";
+    for (int32_t node : {-1, 4, 99}) CHECK(walk(Set::Loop, node, 1) == "-");
+    set.numNodes = 1;
+    CHECK(walk(Set::Loop, 0, 1) == "-" && walk(Set::BackAndForth, 0, 1) == "-");
+    set.numNodes = 2;
+    CHECK(walk(Set::BackAndForth, 0, 4) == "1010");
+    set.numNodes = 4;
+
+    CHECK(PATROL_Nearest(set, {190, 0, 0, 0}) == 2);
+    nodes[2].kind = Node::Unknown8;
+    CHECK(PATROL_Nearest(set, {190, 0, 0, 0}) == 1);
+    set.matrix[3][0] = 1000;
+    CHECK(near(PATROL_Position(set, 1), 1100, 0, 0) && near(PATROL_Facing(set, 1), 0, 1, 0) && PATROL_Nearest(set, {0, 0, 0, 0}) == 0);
+    set.numNodes = 0;
+    CHECK(PATROL_Nearest(set, {}) == -1);
+    set.numNodes = 4;
+
+    using Stop = PatrolStop;
+    auto stop = [&](bool blocked = false, uint32_t roll = 50) { return PATROL_StopAt(set, 0, blocked, roll, .5f); };
+    CHECK(stop().what == Stop::Nothing && stop(true).what == Stop::Stand && stop(true).seconds == 2);
+    nodes[0].kind = Node::WaitForever;
+    CHECK(stop().what == Stop::Stand && stop().forever);
+    dtp::WaypointWait wait{50, 2, 4};
+    nodes[0].kind = Node::Wait, nodes[0].wait = &wait;
+    CHECK(stop().what == Stop::Stand && near(stop().seconds, 3) && !stop().forever && stop(false, 51).what == Stop::Nothing && stop(true, 100).what == Stop::Stand);
+    wait.percent = 0;
+    CHECK(stop(false, 1).what == Stop::Nothing);
+    nodes[0].wait = nullptr;
+    CHECK(stop().what == Stop::Nothing);
+    dtp::WaypointLook::Point point{};
+    dtp::WaypointLook look{100, &point, 1, 2};
+    nodes[0].kind = Node::LookAt, nodes[0].look = &look;
+    CHECK(stop().what == Stop::Look && near(stop().seconds, 1.5f));
+    nodes[0].kind = Node::LookForever;
+    CHECK(stop().what == Stop::Look && stop().forever);
+    look.point = nullptr;
+    CHECK(stop().what == Stop::Nothing);
+    dtp::NpcAtAnchor at{};
+    at.list.percent = 100, at.list.count = 1;
+    nodes[0].kind = Node::Here, nodes[0].here = &at.list;
+    CHECK(stop().what == Stop::Occupation && !stop().forever);
+    nodes[0].kind = Node::AtAnchor, nodes[0].atAnchor = &at;
+    at.list.stays = 1;
+    CHECK(stop().what == Stop::Occupation && stop().forever);
+    at.list.stays = 0, set.numNodes = 1;
+    CHECK(stop().forever);
+    at.list.count = 0;
+    CHECK(stop().what == Stop::Nothing);
+}
+
+void coverChecks(); // cover.cpp
 
 int main() {
     animatedHistory();
@@ -645,10 +845,13 @@ int main() {
     ragdollAngularLimits();
     ragdollInertia();
     places();
+    patrols();
+    obstacles();
     reading();
     paths();
     following();
     falling();
     ragdoll();
+    coverChecks();
     std::puts("movement passed");
 }

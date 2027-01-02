@@ -22,7 +22,41 @@ Run all functions again after changing one of them.
 
 ## Waiting for a comparison
 
-Nothing at the moment. New calculations that were only read in retail go here, with their addresses.
+`PATROL_StopAt` (0x798020): what a person does at a node of a route. `SoundRooms::Nearest` (0x495AE0): where a way for sound passes a portal. `COVER_Find` (0x679650): the best line. `COVER_Corner` (0x694760, 0x6928D0) and `COVER_Swap` (0x694380): scores and places of other cover. `COVER_Choose` (0x6EA360), `COVER_IsStillGood` (0x6EA1D0), `COVERPOINT_StandAt` (0x6E9010) and `COVER_IsFriendBetween` (0x78C860): cover of people. New calculations that were only read in retail go here, with their addresses.
+
+## Places for people in cover (2027-01-02)
+
+`COVERPOINT_Faces` (0x6E95C0), `COVERPOINT_CanShoot` (0x6E9970) and `COVERPOINT_ShootFrom` (0x6E9A60): 20000 inputs each for x64 and Win32, one seed, and 5000 each with the x87 in 24-bit mode. Random flags and directions. A mistake put in on purpose was noticed. All are the same, except for a few at the limit of rounding. Two differences were found and fixed: a threat exactly at the place counts as faced, and there is a place to shoot from even if the threat is behind. The callers rule that out first.
+
+## Which cover is taken (2027-01-02)
+
+`COVER_Rate` (0x6785F0 with 0x675590 and 0x678090): 100000 inputs each for x64 and Win32, three seeds, and 25000 each with the x87 in 24-bit mode. Random lines of 2 to 6 points, and somebody near one of their segments; more than half of them find cover. A mistake put in on purpose was noticed. All are the same, except for a few at the limit of rounding. Replaced in retail: the yaw of a direction (0x4D0E60), which asks the x87 for the arctangent. Its other callers and the choice between lines (0x679650) were only read.
+
+## Strength of highlights (2027-01-02)
+
+`HIGHLIGHT_Strength` (0x7161B0): 100000 inputs each for x64 and Win32, three seeds, and 25000 each with the x87 in 24-bit mode. A mistake put in on purpose was noticed. About 1 of 26 has no number in retail, because rounding takes the cosine above 1 when looking straight at something; retail then skips the outline for that frame, ours does not. All others are the same.
+
+## Distance of sounds (2027-01-02)
+
+`SoundDistances::At` (0x5E6950 with 0x461820): 100000 inputs each for x64 and Win32, three seeds, a quarter of them also with the x87 in 24-bit mode. A mistake put in on purpose was noticed. Only a distance that is not a number differed, and now gives the end of the curve too. The way through the rooms (0x5E2AC0, 0x5E5B90, 0x495AE0) was only read.
+
+## Lights (2027-01-01)
+
+`LIGHT_Color` (0x6ECDD0) and `LIGHT_Rotation` (0x6ED7B0): 100000 inputs each for x64 and Win32, three seeds, a quarter of them also with the x87 in 24-bit mode. A mistake put into each on purpose was noticed. **One difference fixed:** retail rounds the time of a key to single precision before it uses it. Ours did not, which showed when two keys were almost at the same time. Now all are the same, apart from about 1 of 250 at the limit of rounding in the 24-bit mode. The start and offset of an animation, which the callers add, were only read.
+
+## Energy (2027-01-01)
+
+`EnergySystem::Update` (0x65EC50, with 0x65EAF0, 0x65EBB0 and 0x65E9B0): 50000 inputs each for x64 and Win32, one seed, a quarter of them also with the x87 in 24-bit mode. **One mistake fixed:** ours ignored an amount of 0 or less, while retail still cuts the energy down to the maximum. A mistake put in on purpose was noticed. The values of the augmentations are inputs.
+
+## Three functions for routes (2027-01-01)
+
+Same tool and same method as below: 100000 inputs each for x64 and Win32, three seeds, a quarter of them also with the x87 in 24-bit mode. A mistake put into each of ours on purpose was noticed. Nothing had to be changed.
+
+| Function | Retail | Result |
+|---|---|---|
+| `PATROL_Next` | 0x78D3F0 | Same. Whether a node can be reached is an input |
+| `PATROL_Nearest` | 0x714F60 | Same |
+| `PATROL_Facing` | 0x714E70 | Same |
 
 ## Ragdoll scope (2027-01-01)
 

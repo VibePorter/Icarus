@@ -5,7 +5,6 @@
 #include "cdcResource/BlockCopy.h"
 #include "IntroExtraDataConvert.h"
 #include "postprocessing/ActiveSetConvert.h"
-#undef crc32 // miniz.h renames it, but it is a member of IMFRef
 
 namespace cdc {
 namespace {
@@ -17,8 +16,8 @@ using dtp::UnitData;
 using PostProcessing = UnitData::PostProcessing;
 using Block = SectionBlock;
 
-constexpr uint32_t levelBytes = 0x54, terrainBytes = 0x24, portalBytes = 0x100, admdBytes = 0xB0, introBytes = 0x70,
-	meshBytes = 0x44, instanceStride = 0x80, instanceBytes = 0x7A, imfRefBytes = 0x90, overrideBytes = 8, unitDataBytes = 0x154, postprocessingBytes = 0x15C;
+constexpr uint32_t levelBytes = 0x54, terrainBytes = 0x24, portalBytes = 0x100, admdBytes = 0x110, introBytes = 0x70,
+	meshBytes = 0x44, instanceStride = 0x80, instanceBytes = 0x7A, imfRefBytes = 0x90, overrideBytes = 8, unitDataBytes = 0x154, postprocessingBytes = 0x15C, markupBytes = 0x54;
 constexpr uint32_t playerObject = 0x12, playerIntroType = 0x40B; // see STREAM_LevelLoadAndInit
 
 struct Converter {
@@ -147,7 +146,16 @@ struct Converter {
 			!block.pointer(0x158, sequencers))
 			return false;
 		COPY_WORDS(PostProcessing, gap0, gap110, 0x00, 0x11C);
-		COPY_WORDS(PostProcessing, dword120, unknown130, 0x120, 0x154);
+		COPY_WORDS(PostProcessing, dword120, dword130, 0x120, 0x134);
+		COPY_WORDS(PostProcessing, unknown144, unknown144, 0x144, 0x154);
+		if (!lights(block, out)) {
+			fprintf(stderr, "Level: malformed groups of lights\n");
+			native.lightGroups.clear();
+			out.numLightAnimations = 0;
+			out.lightAnimations = nullptr;
+		}
+		out.numLightGroups = uint32_t(native.lightGroups.size());
+		out.lightGroups = native.lightGroups.empty() ? nullptr : native.lightGroups.data();
 		out.numSequencers = block.raw(0x154);
 		if (out.numSequencers) {
 			Block list;
@@ -168,6 +176,18 @@ struct Converter {
 		}
 		native.unitData.postprocessing = &out;
 		return true;
+	}
+
+	bool lights(const Block& postprocessing, PostProcessing& out) {
+		out.numLightAnimations = postprocessing.raw(0x13C);
+		return plain(postprocessing, 0x140, out.numLightAnimations, sizeof(dtp::LightAnimations), 0, out.lightAnimations) &&
+			forEach(record, postprocessing, 0x138, postprocessing.raw(0x134), 0x10, [&](const Block& item, uint32_t) {
+				auto& group = native.lightGroups.emplace_back();
+				group.numLights = item.raw(0);
+				group.numParts = item.raw(8);
+				return plain(item, 4, group.numLights, 4, 0, group.lights) &&
+					plain(item, 0xC, group.numParts, 8, 0, reinterpret_cast<const uint64_t*&>(group.parts));
+			});
 	}
 
 	bool intro(const Block& block, Intro& out) {
@@ -233,6 +253,25 @@ struct Converter {
 		});
 	}
 
+	bool markups(const Block& admd) {
+		const uint32_t count = admd.raw(0x24);
+		Block list;
+		uintptr_t address;
+		if (!admd.pointer(0x28, address) || (count && !list.find(record, address, count, 4)))
+			return false;
+		native.markupStorage.resize(count); // does not move from here on
+		return forEach(record, admd, 0x28, count, 4, [&](const Block& item, uint32_t i) {
+			uintptr_t source;
+			Block block;
+			if (!item.pointer(0, source) || !source || !block.find(record, source, 1, markupBytes))
+				return false;
+			dtp::Markup& out = native.markupStorage[i];
+			COPY_WORDS(dtp::Markup, matrix, numPoints, 0x00, 0x50);
+			native.markups.push_back(&out);
+			return plain(block, 0x50, out.numPoints, sizeof(dtp::Markup::Point), 0, out.points);
+		});
+	}
+
 	const char *admd(uintptr_t address) { // returns the malformed part
 		ADMD& out = native.admd;
 		Block block;
@@ -240,14 +279,34 @@ struct Converter {
 			return "ADMD";
 		COPY_WORDS(ADMD, numLightTable4, lightTable10, 0x00, 0x14);
 		out.numObjects = block.raw(0x14);
-		COPY_WORDS(ADMD, smallerObjects, num_signals, 0x1C, 0x4C);
+		COPY_WORDS(ADMD, smallerObjects, numMarkups, 0x1C, 0x28);
+		COPY_WORDS(ADMD, dword2C, num_signals, 0x2C, 0x4C);
 		out.signals = block.opaque<UnitBlobSignal>(0x4C);
 		COPY_WORDS(ADMD, dword50, dword54, 0x50, 0x58);
 		out.m_SfxMarkerCount = block.raw(0x58);
 		// SfxMarkers has no users. Its elements are not contiguous here.
-		COPY_WORDS(ADMD, dword64, dwordA0, 0x64, 0xA4);
+		COPY_WORDS(ADMD, dword64, dword68, 0x64, 0x6C);
+		COPY_WORDS(ADMD, dword74, dwordA0, 0x74, 0xA4);
+		if (!markups(block)) { // nobody finds cover without them
+			fprintf(stderr, "Level: malformed markups\n");
+			native.markups.clear();
+		}
+		out.numMarkups = uint32_t(native.markups.size());
+		out.markups = native.markups.empty() ? nullptr : native.markups.data();
+		uintptr_t waypoints; // people stay where they are without them
+		if (!block.pointer(0x70, waypoints) || !convertWaypoints(record, waypoints, block.word(0x6C), native.waypoints))
+			fprintf(stderr, "Level: malformed waypoints\n");
+		out.numWaypointSets = uint32_t(native.waypoints.sets.size());
+		out.waypointSets = native.waypoints.sets.data();
 		out.numIMFRefs = block.raw(0xA4);
 		out.dwordAC = block.word(0xAC);
+		COPY_WORDS(ADMD, unknownB0, unknownB0, 0xB0, 0x108);
+		out.numCoverPoints = block.raw(0x108);
+		if (!plain(block, 0x10C, out.numCoverPoints, sizeof(dtp::CoverPoint), 0, out.coverPoints)) { // people stay out of cover without them
+			fprintf(stderr, "Level: malformed cover points\n");
+			out.numCoverPoints = 0;
+			out.coverPoints = nullptr;
+		}
 
 		if (!forEach(record, block, 0x18, out.numObjects, introBytes, [&](const Block& item, uint32_t) {
 			return intro(item, native.intros.emplace_back());
@@ -273,7 +332,7 @@ struct Converter {
 			!block.pointer(0x30, admdAt) || !block.pointer(0x50, cellsAt))
 			return "header";
 		COPY_WORDS(Level, float4, dword1C, 0x04, 0x20);
-		out.dword28 = block.word(0x28);
+		out.soundRooms = block.opaque<const void>(0x28); // checked when it is read
 		// People stay where they are without it. What is in it is checked when it is read
 		Block mesh;
 		const uintptr_t start = block.address(0x20), end = block.address(0x24);
@@ -318,6 +377,8 @@ void *NativeLevel::convertIntroExtra(const SectionRecord& record, uintptr_t addr
 		it->second = convertIntroExtraData(record, address, family);
 		if (!it->second)
 			fprintf(stderr, "Level: malformed intro data for object family %X\n", family);
+		else if (it->second->routeSet && !(it->second->route.set = waypoints.At(it->second->routeSet)))
+			fprintf(stderr, "Level: a person has a route that is not in the level\n");
 	}
 	return it->second ? it->second->data() : nullptr;
 }

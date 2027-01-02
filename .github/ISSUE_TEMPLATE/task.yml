@@ -1,0 +1,27 @@
+name: Task
+description: Something to build, find out or clean up
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What is missing or wrong, and what should happen instead
+    validations:
+      required: true
+  - type: textarea
+    id: start
+    attributes:
+      label: Where to start
+      description: Files, docs, retail addresses, what is already known. No decompiled code
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: What can be checked, and how
+    validations:
+      required: true
+  - type: textarea
+    id: depends
+    attributes:
+      label: Depends on
+      description: Other issues, or nothing

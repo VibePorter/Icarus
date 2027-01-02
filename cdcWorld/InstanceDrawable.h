@@ -20,6 +20,7 @@ public:
 	Instance *m_instance; // 4
 	uint8_t m_currentRenderModel = 0; // 8
 	uint8_t m_currentBaseModel = 0; // 9
+	uint32_t hiddenGroups = 0; // instance+0x228, see cdcRender/DrawGroups.h
 	// uint32_t dwordC;
 	// uint32_t dword10;
 	// uint32_t dword14;
@@ -52,6 +53,7 @@ public:
 	std::vector<AdditionalRMI> m_additionalModelInstances; // 18
 	cdc::IMatrixState *m_pMatrixState; // 24
 	uint8_t flags = 0; // 38
+	float highlight = 0.f; // strength of its outline
 protected:
 	InstanceDrawable *m_pPrevDirty = nullptr;
 	InstanceDrawable *m_pNextDirty = nullptr;

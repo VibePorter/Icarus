@@ -48,10 +48,10 @@ void AnimGraphGame::Taken(const dtp::AnimStateGraph::Edge& edge) {
 		Delay(run.data, int32_t(edge.id));
 }
 
-const Occupation *AnimGraphGame::Occupied(bool& otherSex) {
+std::shared_ptr<const Occupation> AnimGraphGame::Occupied(bool& otherSex) {
 	const Object *object = run.component.instance->object;
 	otherSex = object && object->character && object->character->otherSex;
-	return occupation.get();
+	return occupation;
 }
 
 const Object *AnimGraphGame::Loaded(uint32_t object) { return OCCUPATION_Object(object); }

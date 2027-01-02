@@ -33,6 +33,7 @@ public:
 	uint32_t defaultUnitType = 0;
 	uint32_t defaultInstanceType = 0;
 	uint32_t globalsType = 0; // of the object with the variables of the game
+	uint32_t scriptingType = 0; // of the one that creates controllers
 
 	// Objects whose sequences continue with every call of Process. An object leaves when it has
 	// no more sequences.

@@ -24,6 +24,20 @@ Place find(const float (&times)[4], float now) {
 	return {last, last, 0.f};
 }
 
+Vector turned(const Vector& x, const Vector& y, const Vector& z, const float (&p)[3], const Vector& o) {
+	return {o.x + x.x * p[0] + y.x * p[1] + z.x * p[2], o.y + x.y * p[0] + y.y * p[1] + z.y * p[2], o.z + x.z * p[0] + y.z * p[1] + z.z * p[2], o.w};
+}
+
+Vector row(const cdc::Matrix& place, int i) { return {place.m[i][0], place.m[i][1], place.m[i][2], i == 3 ? 1.f : 0.f}; }
+
+// From the axes of an object to those of the world
+void carry(HitParticles::Particle& p, const cdc::Matrix& place) {
+	const Vector x = row(place, 0), y = row(place, 1), z = row(place, 2);
+	p.position = turned(x, y, z, {p.ownPosition.x, p.ownPosition.y, p.ownPosition.z}, row(place, 3));
+	p.velocity = turned(x, y, z, {p.ownVelocity.x, p.ownVelocity.y, p.ownVelocity.z}, {0.f, 0.f, 0.f, 0.f});
+	p.right = x, p.up = y;
+}
+
 float speedFactor(const ParticleKind& kind, float now) {
 	const uint32_t count = kind.speeds ? kind.numSpeeds & 15 : 0;
 	if (!count)
@@ -68,7 +82,7 @@ HitParticles::Look HitParticles::Particle::Now() const {
 	return look;
 }
 
-void HitParticles::Emit(const Emitter& from, const Random& random) {
+void HitParticles::Emit(const Emitter& from, const Origin& origin, const Random& random) {
 	const ParticleKind& k = *from.kind;
 	if (particles.size() >= most)
 		return;
@@ -92,11 +106,15 @@ void HitParticles::Emit(const Emitter& from, const Random& random) {
 		for (int i = 0; i < 3 && length > 0.f; i++)
 			v[i] += d[i] / length * speed;
 	}
-	const auto turned = [&](const float (&p)[3], const Vector& o) {
-		const Vector& r = from.right, &u = from.up, &n = from.normal;
-		return Vector{o.x + r.x * p[0] + u.x * p[1] + n.x * p[2], o.y + r.y * p[0] + u.y * p[1] + n.y * p[2], o.z + r.z * p[0] + u.z * p[1] + n.z * p[2], o.w};
-	};
-	Particle p {&k, turned(at, from.at), turned(v, {0.f, 0.f, 0.f, 0.f}), from.right, from.up};
+	const auto& [x, y, z] = origin.place;
+	const auto& speed = origin.speed;
+	Particle p {&k, turned(x, y, z, at, origin.at), turned(speed.x, speed.y, speed.z, v, {0.f, 0.f, 0.f, 0.f}), x, y};
+	p.marker = k.attached.Value();
+	p.owner = p.marker != ParticleKind::Marker::none ? from.owner : 0;
+	if (p.owner) { // the place and the speed are in its axes, wherever the emitter is
+		p.ownPosition = {at[0], at[1], at[2], 1.f}, p.ownVelocity = {v[0], v[1], v[2], 0.f};
+		carry(p, origin.attached);
+	}
 	p.age = 0.f;
 	p.life = std::max(std::round(k.life + around(random, k.lifeRandom)), 1.f);
 	p.angle = (k.angle + (random() - .5f) * k.angleRandom) * pi / 180.f;
@@ -117,38 +135,104 @@ void HitParticles::Start(const ParticleKind& kind, const Vector& at, const Vecto
 		return;
 	const Vector right {a.x / length, a.y / length, a.z / length, 0.f};
 	const Vector up {n.y * right.z - n.z * right.y, n.z * right.x - n.x * right.z, n.x * right.y - n.y * right.x, 0.f};
-	Emitter emitter {&kind, at, right, up, n, 0.f, 0.f};
-	if (kind.emitFrames > 0) {
+	const Axes axes {right, up, n};
+	Begin({&kind, 0, 0, {at, axes, axes, {}}}, random, {});
+}
+
+void HitParticles::Start(const ParticleKind& kind, uint32_t owner, int16_t marker, const Random& random, const Places& places) {
+	Begin({&kind, owner, marker ? marker : kind.start.Value()}, random, places);
+}
+
+bool HitParticles::Find(const Emitter& emitter, const Places& places, Origin& origin) {
+	if (!emitter.owner) {
+		origin = emitter.origin;
+		return true;
+	}
+	cdc::Matrix place;
+	if (!places || !places(emitter.owner, emitter.marker, place))
+		return false;
+	origin.at = row(place, 3);
+	const auto axes = [&](const ParticleKind::Marker& marker, Axes& axes) {
+		axes = {{1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}};
+		if (marker.Value() == ParticleKind::Marker::none)
+			return true;
+		if (!places(emitter.owner, marker.Value(), place))
+			return false;
+		axes = {row(place, 0), row(place, 1), row(place, 2)};
+		return true;
+	};
+	const ParticleKind& k = *emitter.kind;
+	return axes(k.turnsPlace, origin.place) && axes(k.turnsSpeed, origin.speed) &&
+		(k.attached.Value() == ParticleKind::Marker::none || places(emitter.owner, k.attached.Value(), origin.attached));
+}
+
+void HitParticles::Begin(Emitter emitter, const Random& random, const Places& places) {
+	const ParticleKind& kind = *emitter.kind;
+	emitter.isEndless = kind.emitFrames < 0;
+	emitter.due = 0.f;
+	if (kind.emitFrames) {
 		emitter.left = std::max(kind.emitFrames + around(random, kind.emitFramesRandom * .5f), 1.f);
 		if (emitters.size() < mostEmitters)
 			emitters.push_back(emitter);
 		return;
 	}
+	Origin origin;
 	const int count = int(kind.count + around(random, kind.countRandom * .5f));
-	for (int i = 0; i < count; i++)
-		Emit(emitter, random);
+	if (count > 0 && Find(emitter, places, origin))
+		for (int i = 0; i < count; i++)
+			Emit(emitter, origin, random);
 }
 
-void HitParticles::Update(float seconds, const Random& random) {
+void HitParticles::EndEmitters(uint32_t owner, int16_t id) {
+	emitters.erase(std::remove_if(emitters.begin(), emitters.end(), [&](const Emitter& e) {
+		return e.owner == owner && (id == -1 || e.kind->id == id);
+	}), emitters.end());
+}
+
+void HitParticles::RemoveGroup(uint8_t group) {
+	particles.erase(std::remove_if(particles.begin(), particles.end(), [&](const Particle& p) { return p.kind->group == group; }), particles.end());
+}
+
+void HitParticles::Forget(const ParticleKind *first, size_t count) {
+	// Compares addresses only, as they may be unloaded already
+	const auto isOne = [&](const auto& x) { const auto at = uintptr_t(x.kind), from = uintptr_t(first); return at >= from && at < from + count * sizeof(ParticleKind); };
+	particles.erase(std::remove_if(particles.begin(), particles.end(), isOne), particles.end());
+	emitters.erase(std::remove_if(emitters.begin(), emitters.end(), isOne), emitters.end());
+}
+
+void HitParticles::Update(float seconds, const Random& random, const Places& places) {
 	const float frames = seconds * 30.f;
 	for (Particle& p : particles) {
 		const float step = std::min(frames, p.life - p.age);
 		const float *a = p.kind->acceleration;
 		const float factor = speedFactor(*p.kind, p.life > 0.f ? (p.age + step * .5f) / p.life * 100.f : 100.f) * step;
-		p.position.x += (p.velocity.x + a[0] * step * .5f) * factor;
-		p.position.y += (p.velocity.y + a[1] * step * .5f) * factor;
-		p.position.z += (p.velocity.z + a[2] * step * .5f) * factor;
-		p.velocity.x += a[0] * step, p.velocity.y += a[1] * step, p.velocity.z += a[2] * step;
+		Vector& position = p.owner ? p.ownPosition : p.position, &velocity = p.owner ? p.ownVelocity : p.velocity;
+		position.x += (velocity.x + a[0] * step * .5f) * factor;
+		position.y += (velocity.y + a[1] * step * .5f) * factor;
+		position.z += (velocity.z + a[2] * step * .5f) * factor;
+		velocity.x += a[0] * step, velocity.y += a[1] * step, velocity.z += a[2] * step;
+		if (cdc::Matrix place; p.owner) {
+			if (places && places(p.owner, p.marker, place))
+				carry(p, place);
+			else
+				p.age = p.life; // goes with the object
+		}
 		p.angle += p.spin * step;
 		p.age += frames;
 	}
 	particles.erase(std::remove_if(particles.begin(), particles.end(), [](const Particle& p) { return p.age >= p.life; }), particles.end());
 	for (Emitter& e : emitters) {
-		const float step = std::min(frames, e.left), count = e.kind->count;
+		Origin origin;
+		if (!Find(e, places, origin)) {
+			e.isEndless = false, e.left = 0.f;
+			continue;
+		}
+		const float step = e.isEndless ? frames : std::min(frames, e.left), count = e.kind->count;
 		e.due += (count < 0.f ? -1.f / count : count) * step;
 		for (; e.due >= 1.f; e.due--)
-			Emit(e, random);
-		e.left -= frames;
+			Emit(e, origin, random);
+		if (!e.isEndless)
+			e.left -= frames;
 	}
 	emitters.erase(std::remove_if(emitters.begin(), emitters.end(), [](const Emitter& e) { return e.left <= 0.f; }), emitters.end());
 }

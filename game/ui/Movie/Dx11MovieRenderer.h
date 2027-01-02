@@ -3,7 +3,7 @@
 #include <d3d11.h>
 #include <memory>
 namespace icarus::movie {
-// Windows DX11 boundary. The interpreter, scene and geometry stay portable.
+// DX11 boundary, for Windows and DXMT. The interpreter, scene and geometry stay portable.
 class Dx11MovieRenderer {
     struct Impl;
     std::unique_ptr<Impl> impl;

@@ -65,6 +65,15 @@ void Walker::carry(WalkSpace& space, float seconds) {
 	position = up(space.fits(s.body, to) ? to : space.move(s.body, from, way), -s.clearance);
 }
 
+void Walker::slide(WalkSpace& space, VectorArg to, float most) {
+	const float x = to.x - position.x, y = to.y - position.y, distance = std::sqrt(x * x + y * y);
+	if (!grounded || !(distance > 0.f) || !std::isfinite(distance) || !(most > 0.f))
+		return;
+	const float part = std::min(1.f, most / distance);
+	const Vector from = up(position, stance().clearance);
+	position = up(space.move(stance().body, from, {x * part, y * part, 0.f, 0.f}), -stance().clearance);
+}
+
 bool Walker::stand(WalkSpace& space) {
 	if (crouched && space.fits(walkStanding.body, up(position, walkStanding.clearance))) {
 		crouched = false;

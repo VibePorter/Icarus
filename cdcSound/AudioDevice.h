@@ -23,6 +23,17 @@ public:
 	virtual uint64_t GetMixLength() const = 0; // of playing it once, in ticks of the mix clock. 0 if unknown
 };
 
+// The room, as in EAX and FMOD. Levels are in hundredths of a decibel, times in seconds.
+struct AudioReverb {
+	bool off = true;
+	float room = -10000, roomHF = 0, roomRolloff = 0; // of everything that goes to the reverb
+	float decayTime = 1, decayHFRatio = 1;
+	float reflections = -10000, reflectionsDelay = 0;
+	float reverb = -10000, reverbDelay = 0;
+	float diffusion = 100, density = 100; // percent
+	float hfReference = 5000, roomLF = 0, lfReference = 250;
+};
+
 class AudioChannelEvents {
 public:
 	virtual void OnEnd() = 0; // also when the channel is stopped by destroying it
@@ -47,6 +58,8 @@ public:
 	virtual void SetPositional(bool positional) = 0; // 3D or plain 2D
 	virtual void SetPosition(float x, float y, float z) = 0; // relative to the listener
 	virtual void SetOcclusion(float direct, float reverb) = 0; // 0 is not occluded
+	virtual void SetPitch(float ratio) = 0; // times the rate of the sound
+	virtual void SetReverb(bool audible) = 0; // whether it is heard in the reverb. It is, unless told otherwise
 	virtual bool GetTime(uint32_t& position, uint32_t& length) const = 0; // in milliseconds, false if unknown
 };
 
@@ -60,6 +73,7 @@ public:
 	virtual std::unique_ptr<AudioChannel> Play(AudioSound *sound) = 0;
 	virtual void PlayOnce(AudioSound *sound) = 0;
 	virtual uint64_t GetNextMixClock() const = 0; // the first time that has not been mixed yet
+	virtual void SetReverb(const AudioReverb& reverb) = 0; // off at first
 	virtual void Update() = 0; // delivers events
 };
 

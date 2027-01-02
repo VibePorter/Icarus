@@ -39,12 +39,14 @@ static uint32_t roll() {
 	return std::min(1 + uint32_t(AnimGraphRun::Random() * 100.f), 100u);
 }
 
+constexpr float eyesOfPeople = 553.f; // bone 92 in the skeleton of Megan at rest, taken for everybody
+
 static bool sees(const Instance& person, const Instance& player, VectorArg eyes) {
 	const Vector to = eyes + -person.position;
 	const float z = person.rotation.z;
 	if (to.x * std::sin(z) - to.y * std::cos(z) <= 0.f) // people face -y
 		return false;
-	const Vector from = person.position + Vector {0.f, 0.f, walkStanding.eyes, 0.f};
+	const Vector from = person.position + Vector {0.f, 0.f, eyesOfPeople, 0.f};
 	const uint32_t ignored[] {uint32_t(person.introUniqueID), uint32_t(player.introUniqueID)};
 	CollisionHit hit;
 	return !COLLISION_Line(from, eyes, {CollisionQuery::SIGHT, ignored, 2}, hit);

@@ -4,6 +4,8 @@
 #include <cmath>
 #include <functional>
 
+#include "game/Actor/EnergySystem.h"
+
 using H = HealthSystem;
 static bool near(float a, float b) { return std::fabs(a - b) < 1e-3f; }
 
@@ -49,8 +51,51 @@ static void rules() {
     CHECK(p.Damage(1, 0) == H::Nothing && p.Kill(0) == H::Nothing); // only once
     p.Heal(50), p.Update(100);
     CHECK(p.IsDead());
+    p.HealBase(50);
+    CHECK(p.IsDead());
     p.Restore();
     CHECK(p.Total() == 200 && !p.IsDead());
+    p.Damage(50, 0), p.HealBase(NAN), p.HealBase(20);
+    CHECK(near(p.Total(), 170));
+    p.HealBase(100); // nothing above the maximum
+    CHECK(p.Total() == 200 && p.Extra() == 0);
+}
+
+static void energy() {
+    EnergyValues v;
+    EnergySystem e;
+    CHECK(e.Get() == 0 && !e.FullCells(v) && e.InCell(v) == 0 && e.IsCellLow(v) && !e.Use(1) && e.Use(0));
+    e.Start(v);
+    CHECK(e.Get() == 100 && e.FullCells(v) == 1 && near(e.InCell(v), 50) && !e.IsCellLow(v)); // a full cell is in use
+    CHECK(!e.Use(101) && !e.Use(NAN) && e.Use(-5) && e.Get() == 100);
+    CHECK(e.Use(30) && near(e.Get(), 70) && e.FullCells(v) == 1 && near(e.InCell(v), 20) && e.IsCellLow(v));
+    e.Update(5, v); // not yet
+    CHECK(near(e.Get(), 70));
+    e.Update(1, v), e.Update(2, v);
+    CHECK(near(e.Get(), 79));
+    e.Update(100, v);
+    CHECK(near(e.Get(), 100));
+    e.Use(60), e.Update(6, v); // one second of it after the wait
+    CHECK(near(e.Get(), 43) && !e.FullCells(v));
+    e.Update(100, v); // one cell at a time
+    CHECK(near(e.Get(), 50));
+    e.Update(100, v); // the second one fills up too, but not on the last difficulty
+    CHECK(near(e.Get(), 100));
+    v.hardest = true;
+    e.Use(50), e.Update(100, v), e.Update(100, v);
+    CHECK(near(e.Get(), 50) && !e.FullCells(v) && near(e.InCell(v), 50));
+    e.Add(v.pointsPerCell - e.InCell(v) + 10, v), e.Add(-5, v), e.Add(5, v), e.Add(NAN, v);
+    CHECK(near(e.Get(), 60) && e.FullCells(v) == 1);
+    e.Add(1e9f, v);
+    CHECK(e.Get() == 100);
+    e.Empty();
+    CHECK(e.Get() == 0);
+    v.rate = 0; // while the augmentations fail
+    e.Update(100, v), e.Update(NAN, v), e.Update(-1, v);
+    CHECK(e.Get() == 0);
+    e.Fill(v);
+    v.pointsPerCell = 0;
+    CHECK(!e.FullCells(v) && !e.IsCellLow(v));
 }
 
 static void falling() {
@@ -241,9 +286,26 @@ static void readers() {
     }
 }
 
+static void fallsAndLosses() {
+    FallHeight fall;
+    CHECK(fall.Now(5) == 0);
+    fall.Update(false, 100);
+    CHECK(fall.Now(30) == 70 && fall.Now(130) == 0);
+    fall.Update(false, 120);
+    CHECK(fall.Now(30) == 90 && fall.Update(true, 20) == 100 && fall.Now(0) == 0);
+    EnergySystem energy;
+    energy.Add(10, {});
+    energy.Lose(4), energy.Lose(-1);
+    CHECK(energy.Get() == 6);
+    energy.Lose(7);
+    CHECK(energy.Get() == 0);
+}
+
 int main() {
     rigReader();
+    fallsAndLosses();
     rules();
+    energy();
     falling();
     people();
     factors();

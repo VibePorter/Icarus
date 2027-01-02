@@ -1,5 +1,6 @@
 #pragma once
 #include "Startup.h"
+#include "ParseDouble.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -62,7 +63,7 @@ public:
         if(line!="icarus-settings 1"){error="unsupported settings format";return false;}
         MenuSettings next;std::set<std::string> seen;
         while(std::getline(input,line)){if(!line.empty()&&line.back()=='\r')line.pop_back();if(line.empty())continue;auto eq=line.find('=');if(eq==std::string::npos){error="invalid settings assignment";return false;}
-            auto name=line.substr(0,eq),text=line.substr(eq+1);double number=0;auto read=std::from_chars(text.data(),text.data()+text.size(),number);
+            auto name=line.substr(0,eq),text=line.substr(eq+1);double number=0;auto read=parseDouble(text.data(),text.data()+text.size(),number);
             if(!seen.insert(name).second||read.ec!=std::errc()||read.ptr!=text.data()+text.size()||!std::isfinite(number)){error="invalid or duplicate setting: "+name;return false;}
             if(name=="Difficulty"){if(number<1||number>3||std::floor(number)!=number){error="invalid saved difficulty";return false;}next.difficulty=unsigned(number);continue;}
             auto found=next.settings.find(name);if(found==next.settings.end()){error="unknown saved setting: "+name;return false;}const auto& range=found->second;

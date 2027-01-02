@@ -11,8 +11,9 @@
 #endif
 
 namespace icarus::video {
-// Dedicated cutscene voice. Submit runs on the game thread. PCM buffers remain
-// owned until XAudio2 has finished reading them; destruction stops the voice.
+// Dedicated cutscene voice, of XAudio2 on Windows and miniaudio elsewhere. Submit
+// runs on the game thread. PCM buffers remain owned until the voice has finished
+// reading them; destruction stops the voice.
 class VideoAudio {
 public:
     VideoAudio() = default;
@@ -32,6 +33,9 @@ private:
     uint32_t rate = 0;
     bool comInitialized = false;
     std::deque<std::vector<int16_t>> queued;
+#else
+    struct Output;
+    Output* output = nullptr;
 #endif
 };
 }

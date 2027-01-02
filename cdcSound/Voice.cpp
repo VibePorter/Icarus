@@ -1,6 +1,8 @@
 #include "cdcMath/Math.h"
 #include "Microphone.h"
 #include "snd.h"
+#include "SoundGroups.h"
+#include "SoundRooms.h"
 #include "Voice.h"
 
 namespace cdc {
@@ -54,13 +56,26 @@ Voice::UpdateCode VoiceImpl::Update() { // 498
 		return kNormal;
 	float directOcclusion, reverbOcclusion;
 	float volume3d = m_volume3d = Update3D(directOcclusion, reverbOcclusion);
-	// TODO
-	m_channel->SetVolume(audioMuted?0.f:volume3d*(m_controls?m_controls->volume:1.f)*AudioBusGain(bus));
+	// 0x5F29F0 for these and those of the group, then 0x5F9830
+	dtp::SoundGroup::Controls controls = gSoundGroups.Total(gSoundGroups.Resolve(group, bus));
+	if (m_controls) {
+		controls.volume *= m_controls->volume;
+		controls.pitch += m_controls->pitch;
+		controls.reverb *= m_controls->reverb;
+		controls.flags |= m_controls->flags;
+	}
+	if (!gSoundGroups.IsLoaded()) // otherwise the options are part of the groups
+		controls.volume *= AudioBusGain(bus);
+	m_channel->SetVolume(audioMuted ? 0.f : volume3d * controls.volume);
+	m_channel->SetPitch(PitchRatio(controls.pitch));
 	m_channel->SetOcclusion(directOcclusion, reverbOcclusion);
+	m_channel->SetReverb(controls.reverb >= 0.2f);
+	const bool stands = m_held || controls.flags & 1;
 	bool isVirtual = m_channel->IsVirtual();
 	bool isPaused = m_channel->IsPaused();
-	// TODO
-	if (isPaused && !m_held) {
+	if (stands && !isPaused)
+		m_channel->SetPaused(true); // VoiceCollection::Update starts it again
+	if (isPaused && !stands) {
 		if (isVirtual)
 			return kSyncStalled;
 		else
@@ -70,54 +85,34 @@ Voice::UpdateCode VoiceImpl::Update() { // 498
 	return kNormal;
 }
 
-// should be read from globalsoundinfo.drm
-static uint8_t volumeCurve[] = {0xFF, 0xD2, 0xA5, 0x7F, 0x64, 0x4F, 0x40, 0x34, 0x2B, 0x24, 0x1D, 0x16, 0x10, 0x0B, 0x05, 0x00};
-static uint8_t directCurve[] = {0x00, 0x11, 0x22, 0x32, 0x43, 0x54, 0x65, 0x76, 0x87, 0x97, 0xA8, 0xB9, 0xCA, 0xDB, 0xEC, 0xFC};
-static uint8_t reverbCurve[] = {0xAF, 0x9B, 0x86, 0x71, 0x5F, 0x51, 0x47, 0x40, 0x3A, 0x35, 0x31, 0x2D, 0x29, 0x26, 0x22, 0x1E};
-
-static float samplePiecewiseLinear(uint8_t *curve, uint32_t steps, float t) {
-	float u = t * (steps-1);
-	uint32_t i = u;
-	uint32_t j = i < steps-1 ? i + 1 : steps-1;
-	float f = u - i;
-	return (float(curve[i]) + (float(curve[j])-float(curve[i])) * f) / 255.0;
-}
-
-static float distanceCurve(float distance, float maxDistance, uint8_t *curve, uint32_t steps) {
-	float t = distance / maxDistance;
-	if (distance >= maxDistance) t = 1.0f;
-	float value = samplePiecewiseLinear(curve, steps, t);
-	if (value > 1.0)
-		return 1.0;
-	if (value < 0.0)
-		return 0.0;
-	return value;
-}
-
 float VoiceImpl::Update3D(float& directOcclusion, float& reverbOcclusion) {
 	directOcclusion = 0.0f;
 	reverbOcclusion = 0.0f;
 	if (!m_controls3d)
 		return 1.0f;
 
-	// TODO
-
-	uint32_t playbackType = m_controls3d->playbackType & 0xFF;
-	switch (playbackType) {
+	constexpr uint32_t Positional = 0x100, IgnoresRooms = 0x200;
+	switch (m_controls3d->playbackType & 0xFF) {
+	case 0: // that of globalsoundinfo.drm, which has none either
 	case 1:
-		if (m_controls3d->playbackType & 0x100) {
+		if (m_controls3d->playbackType & Positional) {
 			m_channel->SetPositional(true);
+			const auto& distances = gSoundDistances;
+			const float radius = distances.RadiusOf(m_controls3d->distanceOuter);
 			Vector4 direction;
 			float distance;
-			g_microphone.GetRelativePositionVector(m_controls3d, &direction, &distance);
-			float volume = distanceCurve(distance, 4000.f, volumeCurve, 16);
-			directOcclusion = distanceCurve(distance, 4000.f, directCurve, 16);
-			reverbOcclusion = distanceCurve(distance, 4000.f, reverbCurve, 16);
-			// printf("distance %f -> volume %f direct %f reverb %f\n", distance, volume, directOcclusion, reverbOcclusion);
-
+			if (!g_microphone.Hear(m_controls3d, radius, !(m_controls3d->playbackType & IgnoresRooms), &direction, &distance)) {
+				m_channel->SetPosition(0.f, 0.f, 0.f);
+				return 0.0f;
+			}
 			m_channel->SetPosition(direction.x, direction.y, direction.z);
-			return volume;
+			if (radius == 0.f)
+				return 1.0f;
+			directOcclusion = distances.At(distances.direct, distance, radius);
+			reverbOcclusion = distances.At(distances.reverb, distance, radius);
+			return distances.At(distances.volume, distance, radius);
 		}
+		m_channel->SetPositional(false);
 		return 1.0f;
 
 	default:

@@ -2,6 +2,33 @@
 
 Timed updates, actor sensors, trigger volumes, using objects, and the states of uber objects. The newest section is first. Test counts are those of the day a section was written.
 
+## Breaking objects
+
+Doors, glass, crates and other uber objects take damage and break (2027-01-02, read in retail, not compared and not seen in the game). `cdcObjects/UberObjectState.cpp` has the rules.
+
+* Shots of the player and of enemies reach the section they hit. The resistances of the object (ObjectBaseData + 0x2C) scale the damage first.
+* The object (UberObjectProp + 0xB4) and each section (SectionProp + 0x50) have health and a list of stages. A stage can play an animation, enter a state, send an event, change the model, hide or show parts, let people through, or remove the section at once or later.
+* Step 0x4B hurts the object and step 0x2C breaks it with a given stage. The level can make an object unbreakable (IntroDataUberObject + 0xC4), and uberobjectbase 9 tells scripts that it cannot be hurt.
+* Damage to a whole object sends trigger 0x32 if the player did it, otherwise 0x33.
+* Checkpoints keep health, what is broken and what is hidden.
+
+Missing: the pieces that fly off need physics, and effects that start or end with a stage need the effects system; both are reported. A section that should fade out just disappears at the end. Hits by hand (trigger 0x31), damage that depends on the body part, and the noise and messages of breaking are missing. Nothing explodes yet.
+
+Checks: `uber_objects` covers the rules, the data and malformed stages, `intro_layout` the two fields of the level.
+
+## Sounds of objects
+
+Three steps of uber objects start and end sounds (2027-01-01, read in retail). `cdcSound/SoundComponent.cpp` keeps them for each section.
+
+* 0x1C plays a sound of the level, by its resource id. Bit 0 of the second argument makes it follow the object, its upper half says where: 0 is the object, above 0 a segment, below 0 a marker of the model (0x605370, 0x5F0B30). Buttons of elevators, computers and monitors use it, 27 steps in the opening level and 105 in the second.
+* 0x1D starts a sound from the list of the object (ObjectBaseData + 0x84), which plays once at a time. If it is ending, the third field of the list says whether the old one is cut (0), ends by itself (1, 2) or keeps the new one from starting (0x5F1320).
+* 0x1E ends it, with one of the end types (0x5F0D60).
+* When the object goes, what still plays ends with type 4 (0x5F11D0).
+
+Missing: checkpoints do not keep these sounds, other instances than uber objects have none, and a streamed sound stays where it began.
+
+Checks: `sound_layout` covers all of it except where a marker is. In 20 seconds of the opening level four such sounds started, at objects. Nobody has listened to them.
+
 ## Timed updates of objects
 
 Objects act through the process function of their family, and everything that moves uses the measured time. The order follows the 32-bit DXHRDC.exe (0x631190).
@@ -32,7 +59,7 @@ Doors close when the player leaves, and scripts learn who is near. Behavior foll
 
 * actorsensor 0 to 8 work (game/script/game/NtActorSensor.cpp). A sensor belongs to the script that has it as a member and calls its gamebase function 60 when the player or an NPC comes near its anchor or leaves. The object that carries a sensor does not block its view, which is an assumption, see SCRIPTS.md. Shapes are spheres, cylinders and half cylinders, which nearly all shipped sensors use. Each sensor looks every second frame.
 * triggervolumebase 0 to 9 work (NsTriggerVolume.cpp). The volumes compare the last and the current place of the player, of instances that a script asked for, and on request of all objects made for triggers, and call functions 10 to 15.
-* actor 9 returns null, because there are no controllers.
+* actor 9 returns the controller of the actor, which its script creates ([SCRIPTS](SCRIPTS.md)).
 * The box or sphere of a volume is TriggerVolumeExtraData in the intro (object family 0x52). x64 converts it with a check of its size, and the inspector uses the same structure.
 * spinnycube.cpp updates both each frame, after the objects were processed. The feet are those of the walking player, or 1.6 m below the flying camera. The object of the player is there too, see PLAYER.md.
 * Turning off a sensor while somebody is near leaves its count too high, as in retail.
@@ -43,7 +70,8 @@ Gaps:
 * A sensor with a door width notices NPCs who walk so that their line leads through the door, forwards or backwards, and then until they are out of its range (0x7C9DF0). Before 2026-12-31 it noticed none, so the lab doors stayed shut while people of the first cinematic went through them. Retail also counts those who fight wherever they walk, which is missing, and leaves out those who were just moved to another place; here that is anybody faster than 20 m/s, and since 2027-01-01 those whom a cinematic puts at their first place. In a long frame that could look like a walk, and the door then stayed open while they stood there. From the data of the intro walk this could happen at door 5179. It was not seen in the game.
 * Both leaves of a door end their animations before one of them can miss a signal (UberObjectState::Process, 2027-01-01). When somebody left while a lab door was opening, its script closed it as soon as the first leaf was open. The second leaf ended its animation later in the same update, dropped the signal and stayed open until the next person had passed. In the intro walk this happened at two doors just before Koss. tests/uber.cpp covers it, and a replay of the door's data with the times of the walk closes both leaves. How retail orders this is unknown. The first lab door of the walk (5174) is forced open while it is locked, and its lock keeps it from closing; no call that closes it was found in the cinematic. CTest: 48/48 x64 and 50/50 Win32 (MSVC 19.44, RelWithDebInfo, Ninja, Rust off), AddressSanitizer 44/44 and 46/46. Not run: the game.
 * Lab doors need the script type `clock` to close ([SCRIPTS](SCRIPTS.md)). When the last one leaves, their script starts one with 3 seconds and then sends event 3. Without clocks it stopped before that, so until 2027-01-01 no lab door of the intro walk closed after people. A log of the walk by hand showed this at doors 5177, 5178, 5179 and 517e. Not seen since: doors that close in the game.
-* Trigger planes, triggervolumebase 16 to 20 (effects) and the type for teleported actors are missing.
+* Trigger planes (2027-01-01) call their script when somebody goes through a rectangle (0x623E20), in both directions or in one. The first level has two, 3.0 by 2.5 m and 12.5 by 4.5 m, both one-sided. They were read from the level on both widths, but nobody has walked through one. Planes that move do not notice whom they pass, as in retail. Their objects have no family, so their data is not checked when it is loaded.
+* triggervolumebase 17, 19 and 20 and the type for teleported actors are missing.
 * Only the original value of a sensor keeps it working. When its script is gone, copies stay valid but sense nobody.
 * stickybool 0 is now the only missing native function that the scene runs report. It also came up once for each object that the temporary code below used.
 
@@ -74,7 +102,6 @@ Gaps:
 * Transition::input tells apart use (8), drawers and cases (10) and breakable walls (14). All of them use the same key.
 * Action 4 is missing. The animations go through the animation graph since then, as in retail, see [ANIMATION](ANIMATION.md).
 * Music changes at once instead of fading. music 1 (load for later) is missing, no shipped script that was scanned calls it.
-* soundgroup is missing, because sounds here have no groups that could change their volume. Its functions stop the script.
 * sound 7 and 9 and the messages at the end of a sound are missing. A modelmarker without an instance does nothing, where retail crashes.
 
 tests/uber.cpp covers use, the conversion of its data, rays and sides, and tests/gamevalues.cpp (new, `game_values`) the value types. Verified on 2026-12-29 with MSVC RelWithDebInfo and Rust off:
@@ -100,6 +127,12 @@ Gaps. Skipped triggers, commands and actions are reported once per kind on stder
 
 * Triggers about the player and characters, game mode, tilting and items are missing. Use by the player came later, see above.
 * Commands 8 and 9 and all other actions are missing. Most of these are effects, sounds and interface.
+* Since 2027-01-01 objects also make noises (0x2D, 0x2E, [ENEMIES](ENEMIES.md)) and stand in the way of people (0x23, 0x24, [MOVEMENT](MOVEMENT.md)). Action 0 does nothing in retail. 0x5A opens and closes portals for drawing, which Icarus does not use, so it does nothing here.
+* 0x09 hides parts of the model, for example the glass of a door that broke (`cdcRender/DrawGroups.h`, 0x60ABD0 and 0x51A1A0, read in retail). Eight steps of objects in the opening level use it. Nobody has seen it in the game yet.
+* 0x36 lets sound through the room of a door or shuts it (0x70C4C0), at once or over the time of an animation. Checkpoints keep it. See [AUDIO](AUDIO.md#sound-through-doors).
+* 0x3F says whether a section can shine, see below. 0x3D and 0x43 change materials, textures and shader parameters, 0x43 a whole list of the section (SectionProp + 0x164, 0x70A540). 0x52 makes the body of a section anew (0x708C90): here only the obstacle for people moves to where it is now. Sections that physics would move are still reported.
+* 0x19 starts an effect, such as water, smoke or sparks. See [Effects of objects](#effects-of-objects).
+* Still skipped in the opening level: some parts of effects (see there), hacking (0x2A, 0x46, 0x4C, 0x5B), places that count as doorways for cover (0x32), the helicopter (0x39), and 0x07 and 0x08, whose purpose is unknown. Its objects do not use 0x3E or 0x40 to 0x42.
 * The message table of the object is not used.
 * Outputs to objects that are not loaded are lost and reported. Retail delivers them later.
 * Limit that retail does not have: 100 nested changes with a transition. For states that lead to each other at once retail has a limit of 10, which is kept.
@@ -113,6 +146,17 @@ tests/uber.cpp builds serialized objects and covers the logic and malformed data
 * Not run: the functions of NsUberObjectBase.cpp from a script in a level, startup without a scene, the interactive menu, Rust, GNU, Linux, and a comparison with retail at run time.
 
 Units and instances start their scripts since then, see SCRIPTS.md. Missing native functions still cause 10,160 stops in the temporary program, most often actor 9, smartscript 2 and 16, instanceref 3 and briefing 2.
+
+## Highlights of objects (2027-01-02)
+
+Objects that can be used now shine when the player looks at them from nearby. Read in retail; nobody has seen it in the game.
+
+* A section shines if its object says so (ObjectBaseData + 0x13C, or its own SectionProp + 0x2EC and 0x2ED), step 0x3F has not switched it off, it can be used now and its script allows that (0x723430). The option ObjectHighlight switches all of it off, and so do cinematics.
+* `HIGHLIGHT_Strength` (cdcObjects/Highlight.cpp, 0x7161B0) takes the distance and the angle to the view, with limits from GlobalLoading + 0x70: full up to 1000 units and 5 degrees, none from 5000 units and 25 degrees. ObjectBaseData + 0x13D ignores the angle.
+* The object is drawn once more into the light buffer, in a pass of its own after the lights (0x7166A0, order 0x1950), with the strength as shader parameter 0 (0x716750). The editor already marked objects in that buffer. Its post-processing makes the outline.
+* Checkpoints keep what step 0x3F set.
+
+Missing: things that the player can only take (0x660190), parts that never shine (ObjectBaseData + 0x140), and the three actions of the player during which retail shows nothing (0x716AB0). Retail asks the script when a state begins, here it is asked while the section would shine. Where rounding takes the cosine above 1 retail has no number and skips the frame, ours goes on.
 
 ## Elevators and other moving sections (2026-12-31)
 
@@ -137,3 +181,21 @@ Later the same day the player found the keypad dead, while the button beside it 
 Later that day the player used the buttons at the top: they moved, but the elevator stayed. Its script has two sensors at the doorway, one for anybody within 4.5 m and one for the player on the side of the cabin. They stayed at the bottom while the cabin was at the top, so the script sent event 0x18 (put the cabin where it belongs, without a ride) instead of 0x17 (ride). The console agreed: action 0x4F, which starts a ride, was never reported. Now the sensors follow the cabin as described above. A temporary program with the real data shows both: without a player in the sensor the state goes 11 to 9 and nothing moves, with one it rides down for 25.4 s and opens below. `uber_objects` covers the copy. CTest 48/48 x64 and 50/50 Win32, AddressSanitizer 44/44 and 46/46 (MSVC 19.44, RelWithDebInfo, Ninja, Rust disabled). The ride was not seen in the game. Sensors of other objects with moving sections, such as sliding doors, follow them now too.
 
 The player then rode down by hand. The buttons flew towards the player when used and came back. Their model has a single bone, and in such a model every bone of an animation is that one (0x4659B4, retail too), so pressing them moved the whole panel by 7.8 units (2.5 cm). Our pose wrote this offset into the base matrix of the instance, where it added up with each frame until the ride placed the panel anew. Retail makes the base matrix from the place of the instance for every pose (0x60DCBB). It is now restored after each pose. This applies to everything without a walking system whose animation moves the root. `anim_graphs` has a panel of one bone over ten frames. CTest 48/48 x64 and 50/50 Win32, AddressSanitizer 44/44 and 46/46 (same configuration). With this the player saw it move just a little, which was wrong too: in retail the panel is held by the very bone that moves, so it stays on the wall. Parts that are attached are now held like that. Not seen in the game since. For the root of parts that are not attached retail only applies the change since the last frame (0x4B9CB0, 0x4C08D0), so a fixed pose does not move them. Ours still shows that offset.
+
+## Effects of objects
+
+Step 0x19 starts a `.fxfxa` file at a section, for example the water of a tap (0x58D290). Read in retail on 2027-01-02 and covered by synthetic tests. Nobody has seen it in the game, and nothing was compared with retail.
+
+Correction: the first version (b992a06) started no effect of the real files. They refer to their kinds of particles with a pointer, but the code and its synthetic test expected a plain id. A temporary program, not in the repo, has since read the real effects of a tap and of the exploding door on both widths: particles, lights and the shake are found.
+
+* The file is a list of parts, each with a frame of 1/30 s (0x605950). They have different lengths: two words and as many more as the upper four bits of the first say. The layouts are in `game/dtp/hiteffect.h`.
+* A part is a sound at a marker, or something with a type (0x5808C0). Type 3 starts a kind of particles, 21 and 26 end the emitters with an id, 44 removes the particles of a group. The effect that shuts a tap has all three numbers 69, as have the kinds of its water. 24 and 27 belong to effects that do not exist here, and do nothing.
+* Kinds name places on the object: where particles come from, whose axes their place and speed have (the world's if none), and what they stay attached to. Water is attached, smoke is not. Kinds whose number of frames is -1 go on until they are ended or the object is gone.
+* `UberObjectComposite::UpdateEffects` has the times, `game/ObjectParticles.cpp` looks up the places, and `game/Weapon/HitParticles.cpp` moves the particles as for bullet hits. They are kept apart from those, with the same limits: 1024 particles and 64 emitters. Retail's limits were not read.
+* Guess: the gravity of attached particles is in the axes of the object.
+* 68 switches on a light for some seconds (0x718570): at most 10 at once, and the oldest one goes for another. Its data is that of a light of a level, followed by its shape and its place on the object (`EffectLight`). `game/EffectLightModel.cpp` draws it, as it does the flash of a weapon. The exploding door of the lab has two, which fade within half a second.
+* 72 calls a script as cinematics do (0x773D20). Only `smartfunction_camerashake_start` and `_play` are done, others are reported. The door shakes the camera for 0.3 s by up to 4 degrees, at any distance, as retail gives no position then (0x7C6A30).
+* Missing, and reported once: 74 (elevator and helicopter, purpose unknown). Sounds that should be heard everywhere are heard at the object. Hidden objects still emit. Checkpoints do not keep running effects.
+* Particles that belong to the scenery, without a step of an object, are not started.
+
+To see it: use a tap or a drinking fountain, twice. The console names an effect or a file that is not loaded.

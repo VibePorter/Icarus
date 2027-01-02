@@ -279,6 +279,8 @@ void Instance::DefaultInit( // line 2977
 Instance::~Instance() {
 	if (auto *scriptObject = m_scriptObject.Get()) {
 		scriptObject->Stop();
+		if (scriptObject->m_controller)
+			scriptObject->m_controller->Stop();
 		scriptObject->m_instance = nullptr; // it lives until the next collection
 	}
 	delete instanceDrawable;

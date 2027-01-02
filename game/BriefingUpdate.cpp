@@ -227,13 +227,27 @@ bool BRIEFING_IsAnyPlaying() { return briefings.IsAnyPlaying(); }
 bool BRIEFING_WasHeard(uint32_t id) { return briefings.WasHeard(id); }
 void BRIEFING_UseCommentary(bool use) { host.commentary = use; }
 void BRIEFING_Trigger() { briefings.Trigger(); }
-void TALK_Start(const Instance& talk, bool resumes) {
-	TalkData data;
+
+// The id of the conversation that the instance stands for. 0 or ~0 if it does not say
+static uint32_t talkOf(const Instance& talk, TalkData& data) {
 	bool read = false;
 	for (const StreamUnit& unit : StreamTracker)
 		if (!read && talk.introData && unit.used && unit.resolveObject && unit.resolveObject->m_pRecord)
 			read = readTalk(*unit.resolveObject->m_pRecord, reinterpret_cast<uintptr_t>(talk.introData), data);
-	const uint32_t id = uint32_t(talk.introUniqueID), conversation = read ? DTPDataSection::getId(data.conversation) : ~0u;
+	return read ? DTPDataSection::getId(data.conversation) : ~0u;
+}
+
+uint16_t TALK_Symbol(uint32_t talk) { // 0x7CC6F0
+	const Instance *instance = Instance::Find(talk);
+	TalkData data;
+	const uint32_t id = instance ? talkOf(*instance, data) : 0;
+	const auto conversation = id && id != ~0u ? host.Find(id) : nullptr;
+	return conversation ? conversation->symbol : 0;
+}
+
+void TALK_Start(const Instance& talk, bool resumes) {
+	TalkData data;
+	const uint32_t id = uint32_t(talk.introUniqueID), conversation = talkOf(talk, data);
 	if (!conversation || conversation == ~0u) {
 		fprintf(stderr, "Conversation: instance %u does not say which one it stands for\n", id);
 		return;

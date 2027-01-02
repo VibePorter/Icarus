@@ -11,7 +11,7 @@ struct SectionRecord;
 // Properties of an uber object with native pointers
 struct NativeUberObject {
 	dtp::UberObjectProp prop {};
-	std::vector<std::shared_ptr<void>> arrays; // that it refers to
+	std::vector<std::shared_ptr<void>> arrays; // that it refers to. Values of settings stay in the payload
 };
 
 // Returns false if a block leaves its section, or if a state has a transition of another section.

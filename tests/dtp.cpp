@@ -1,6 +1,8 @@
 #include "render.h"
 #include "cdcFile/FileHelpers.h"
 #include "cdc/dtp/lookat.h"
+#include "cdc/dtp/soundplex.h"
+#include "cdcSound/CinematicCues.h"
 #include "cdcResource/DTPTypes.h"
 #include "game/dtp/camerashake.h"
 #include "game/dtp/hiteffect.h"
@@ -10,7 +12,10 @@
 #include "cdcWorld/Scenario.h"
 #include "cdc/dtp/objectproperties/intermediatemesh.h"
 #include "cdc/dtp/objecttypes/uberobject.h"
+#include "game/LightAnimation.h"
 #include "game/LogicInput.h"
+#include "game/PlayerControls.h"
+#include "game/dtp/playercontrols.h"
 #include "game/dtp/augmentation.h"
 #include "game/dtp/gfxvideo.h"
 #include "game/dtp/objective.h"
@@ -99,9 +104,11 @@ static std::vector<Part> fixture() {
     augmentation.put(0x10 + 2 * 0x5C + 4, 1);
     Part upgrade{7, 13, std::vector<char>(0x20)};
     upgrade.put(0, 3500);
-    Part action{7, 14, std::vector<char>(12)}; // starts with its name
-    action.local(0, 4);
-    std::memcpy(&action.bytes[4], "crouch", 7);
+    Part action{7, 14, std::vector<char>(0x1C)}; // starts with its name
+    action.local(0, 0x10);
+    std::memcpy(&action.bytes[0x10], "crouch", 7);
+    action.bytes[5] = 3, action.put(8, 2), action.local(0xC, 0x18);
+    action.bytes[0x18] = 7, action.bytes[0x19] = char(200);
     Part screen{7, 15, std::vector<char>(0x98 + 8)}; // retail's are longer
     screen.local(0, 0x98);
     screen.put(0x94, 9622);
@@ -134,7 +141,9 @@ static std::vector<Part> fixture() {
     Part tutorial{7, 20, std::vector<char>(0xC)};
     tutorial.put(0, 96), tutorial.put(4, 19);
     Part settings{7, 35, std::vector<char>(0x310)};
+    settings.put(0x70, 0x42700000), settings.put(0x74, 0x40A00000), settings.put(0x80, 0x3FC00000); // 60, 5, 1.5
     settings.put(0x2E4, 40), settings.put(0x2E8, 0x42C80000); // 100
+    settings.put(0x1D4, 2), settings.local(0x1D8, 0x300), settings.put(0x300, 11), settings.put(0x304, 18); // noises
     settings.put(0x280, 2), settings.local(0x284, 0x2F0); // curves, two share their points
     settings.put(0x2B0, 1), settings.local(0x2B4, 0x2F8);
     settings.put(0x2F4, 0x3F000000), settings.put(0x2F8, 0x41200000), settings.put(0x2FC, 0x40000000); // (0, 0.5), (10, 2)
@@ -146,7 +155,8 @@ static std::vector<Part> fixture() {
     weapon.put(0x3C + 4 * 0x20 + 0x14, 0x3F000000); // 0.5
     weapon.put(0xDC, 5);
     weapon.put(0x540, 0x42C80000); // 100
-    weapon.put(0xF8, 0x41700000); // 15
+    weapon.put(0xFC, 0x41700000); // 15
+    weapon.put(0x100, 0x40000000), weapon.put(0x544, 0x40400000), weapon.put(0x548, 0x41F00000), weapon.put(0x54C, 0x40400000); // 2, 3, 30, 3
     weapon.local(0x3D0, 0x6F0); // not used
     weapon.put(0x504, 0x3F000000); // 0.5
     weapon.put(0x568, 1);
@@ -183,7 +193,66 @@ static std::vector<Part> fixture() {
     particles.byId(second + 0x21C, 0, 10);
     particles.put(second + 0x228, 0x01040104);
     particles.put(0x20 + 2 * 0x244 + 8, 0x41C80000); // 25
-    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book, sender, video, tutorial, settings, weapon, shake, effects, effect, particles};
+    Part colors{7, 36, std::vector<char>(0xC + 2 * 0x10)};
+    colors.put(0, 0x40000000), colors.put(4, 2), colors.local(8, 0xC);
+    colors.put(0x1C, 0x3F800000), colors.put(0x20, 0x40400000), colors.put(0x24, 0xFF);
+    Part rotations{7, 37, std::vector<char>(0xC + 2 * 0x14)};
+    rotations.put(0, 0x40A00000), rotations.put(4, 2), rotations.local(8, 0xC);
+    rotations.put(0x20 + 4, 0x43340000), rotations.put(0x20 + 0x10, 0x3F800000);
+    return {logic, pickup, objective, mission, mesh, keycode, email, television, show, text, scenario, augmentation, upgrade, action, screen, paper, book, sender, video, tutorial, settings, weapon, shake, effects, effect, particles, colors, rotations};
+}
+
+// Parts of different lengths, one of them with a sound, and kinds that name places on the object
+static std::vector<Part> timeline() {
+    Part effect{7, 50, std::vector<char>(0x60)};
+    effect.byId(0, 7, 51), effect.local(4, 0x10); // as in the files, a pointer and not a plain id
+    effect.put(0x10, 0x2000), effect.put(0x14, 1), effect.put(0x18, uint32_t(-2) << 16 | 0x100);
+    effect.put(0x20, 10 << 16 | 0x4001), effect.put(0x28, 68), effect.byId(0x2C, 7, 52), effect.put(0x30, 0x3F000000);
+    effect.put(0x38, 2 << 16 | 0x2001), effect.put(0x40, 1 << 16 | 3), effect.put(0x44, 7);
+    Part kinds{7, 51, std::vector<char>(0x10 + 0x244 + 4)};
+    kinds.local(8, 0x10), kinds.put(0xC, 1);
+    kinds.local(0x10 + 0x10, 0x254), kinds.local(0x10 + 0x138, 0x256);
+    kinds.put(0x254, uint32_t(-127) << 16 | uint16_t(-2));
+    kinds.put(0x10 + 0xEC, 69 << 16), kinds.put(0x10 + 0x18C, 70 << 16);
+    // A call as of the exploding door: a resource that names a native script, and what it is for
+    effect.bytes.resize(0xA0);
+    effect.put(0x48, 11 << 16 | 0x2001), effect.put(0x50, 72), effect.local(0x54, 0x60), effect.put(0x58, 0xFFFF);
+    effect.put(0x5C, 77), effect.put(0x98, 2), effect.local(0x9C, 0x5C), effect.local(0x1C, 0x98);
+    effect.put(0x60, 0x01020EEF), effect.local(0x64, 0x68);
+    effect.byId(0x68, 7, 53), effect.local(0x6C, 0x78);
+    effect.put(0x78, 0x09080DE8), effect.local(0x7C, 0x80);
+    effect.local(0x84, 0x88), effect.byId(0x88, 7, 52);
+    Part shake{7, 52, std::vector<char>(0x488)}, native{7, 53, std::vector<char>(0x40)};
+    native.put(0x1C, 0x02020538), native.local(0x20, 0x30), native.put(0x30, 0x50E);
+    return {effect, kinds, shake, native};
+}
+
+// Input maps and the movies of HUD groups
+static std::vector<Part> controls() {
+    auto text = [](Part& p, uint32_t at, const char* s) { std::memcpy(p.bytes.data() + at, s, std::strlen(s) + 1); };
+    auto input = [&](uint32_t id, const char* name) {
+        Part p{7, id, std::vector<char>(0x30)};
+        p.local(0, 0x10), p.put(4, 2), text(p, 0x10, name);
+        return p;
+    };
+    Part map{7, 40, std::vector<char>(0x24)};
+    map.local(0, 0x18), map.put(4, 3), map.local(8, 0xC), text(map, 0x18, "calm");
+    for (uint32_t i = 0; i < 3; i++) { // handles, like the shipped ones. The last is not there
+        map.put(0xC + i * 4, i < 2 ? 41 + i : 999);
+        map.fixups[2].push_back((0xC + i * 4) / 4 | 7 << 25);
+    }
+    Part blank{7, 43, std::vector<char>(0xC)}; // no inputs
+    Part table{7, 44, std::vector<char>(0x80)};
+    table.local(0, 8), table.put(4, 3);
+    table.put(8, 1), table.local(0x10, 0x38), table.put(0x14, 2);
+    table.put(0x18, 4), table.put(0x24, 0); // nothing
+    table.put(0x28, 9), table.local(0x30, 0x48), table.put(0x34, 2);
+    table.local(0x38, 0x58), table.put(0x3C, 50), table.local(0x40, 0x64);
+    table.local(0x48, 0x70), table.put(0x50, 0); // and one without a movie
+    table.local(0x58 + 8, 0x7C), table.put(0x7C, 18);
+    table.put(0x64, 1), table.byId(0x64 + 8, 7, 41); // a movie of its own
+    table.local(0x70 + 8, 0x54), table.put(0x54, 25);
+    return {map, input(41, "locomotionwalk"), input(42, "talk"), blank, table};
 }
 
 int main() {
@@ -209,16 +278,23 @@ int main() {
         auto *weapon = getDtp<dtp::WeaponSettings>(30);
         CHECK(weapon && weapon->flags == 3 && weapon->magazine == 10 && weapon->spreadMax == 8 && weapon->interval == .5f && weapon->damageType == 1 && weapon->damage == 12);
         CHECK(weapon->numBursts == 5 && weapon->bursts[1].shotsMax == 15 && weapon->bursts[4].pauseMax == .5f && weapon->rangePeople == 100 && weapon->noise == 15);
+        CHECK(weapon->noiseSilenced == 2 && weapon->nearestPeople == 3 && weapon->bandFar == 30 && weapon->bandNear == 3);
         CHECK(weapon->numMarks == 2 && weapon->marks[0].surface == 7 && weapon->marks[0].picture == 6 && weapon->marks[1].picture == -1 && weapon->marks[1].size == 20);
         auto *settings = getDtp<dtp::NpcSettings>(35);
         CHECK(settings && settings->chanceNear == 40 && settings->nearDistance == 100 && !settings->threatFull.count && settings->disturbancePartly.count == 2);
+        CHECK(settings->coverWay == 60 && settings->coverKeepAway == 5 && settings->coverSpacing == 1.5f);
+        CHECK(settings->numIgnoredNoises == 2 && settings->ignoredNoises[0] == 11 && settings->ignoredNoises[1] == 18);
         CHECK(settings->disturbancePartly.points[0].seconds == .5f && settings->disturbancePartly.points[1].metres == 10 && settings->threatPartly.points[0].seconds == 2);
+        auto *colors = getDtp<dtp::LightColors>(36);
+        CHECK(colors && colors->seconds == 2 && colors->numKeys == 2 && colors->keys[1].time == 1 && colors->keys[1].scale == 3 && colors->keys[1].color.bytes == 0xFF);
+        auto *rotations = getDtp<dtp::LightRotations>(37);
+        CHECK(rotations && rotations->seconds == 5 && rotations->numKeys == 2 && rotations->keys[1].degrees == 180 && rotations->keys[1].axis[2] == 1);
         auto *shake = getDtp<dtp::CameraShake>(31);
         CHECK(shake && shake->kind == 1 && shake->forward.amplitude == 10 && shake->seconds == 1 && shake->keepsOld == 1);
         auto *effects = getDtp<dtp::HitEffects>(32);
         CHECK(effects && effects->choices[0].Surface() == 7 && effects->choices[0].effect == 33 && effects->choices[1].bits == dtp::HitEffects::end);
         auto *effect = getDtp<dtp::HitEffect>(33);
-        CHECK(effect && effect->parts[0].type == dtp::HitEffect::Particles && effect->parts[0].index == 1 && effect->parts[1].bits == dtp::HitEffects::end);
+        CHECK(effect && effect->parts->Type() == dtp::HitEffect::Particles && effect->parts->Half(1) == 1 && effect->parts->Next()->bits == dtp::HitEffect::Part::end);
         auto *particles = getDtp<dtp::ParticleKinds>(34);
         CHECK(particles && particles->numKinds == 2 && !particles->kinds[0].material && !(particles->kinds[0].numSpeeds & 15));
         const auto& kind = particles->kinds[1];
@@ -243,7 +319,8 @@ int main() {
         auto *mail = getDtp<dtp::EMail>(7);
         CHECK(mail && mail->stridx_subject == 33 && mail->stridx_body == 57 && mail->type == 2 && mail->hasReaction == 1 && DTPDataSection::getId(mail->reaction) == 14);
         CHECK(DTPDataSection::getId(mail->picture) == 18 && getDtp<dtp::EMailPicture>(18)->texture == 116);
-        CHECK(!std::strcmp(getDtp<NativeAction>(14)->name, "crouch"));
+        auto *action = getDtp<NativeAction>(14);
+        CHECK(action && !std::strcmp(action->name, "crouch") && action->kind == 3 && action->numKinds == 2 && action->kinds[0] == 7 && action->kinds[1] == 200);
         CHECK(getDtp<dtp::TvProgram>(8)->entries[0].showDtpId == 9);
         auto *scenario = getDtp<dtp::Scenario>(11);
         CHECK(scenario && scenario->scriptTypeId == 77 && scenario->count == 2 && scenario->keepsState == 1);
@@ -281,6 +358,81 @@ int main() {
         later.clear();
         CHECK(!getDtp<LogicInputBlob>(1) && !getDtp<dtp::TvShow>(9) && !getDtp<dtp::IReader>(17));
     }
+
+    {
+        CHECK(CONTROLS_Allows(40, Control::Fire) && HUD_Shows(44, 4, HudPart::Health)); // everything without the data
+        SectionRecord record;
+        load(record, controls());
+        CHECK(!std::strcmp(getDtp<dtp::InputMap>(40)->name, "calm") && getDtp<dtp::InputMap>(40)->numInputs == 3);
+        CHECK(CONTROLS_Allows(40, Control::Walk) && CONTROLS_Allows(40, Control::Use) && !CONTROLS_Allows(40, Control::Fire) && !CONTROLS_Allows(40, Control::Strafe));
+        CHECK(CONTROLS_Allows(0, Control::Fire) && CONTROLS_Allows(43, Control::Fire));
+        CHECK(HUD_Shows(44, 1, HudPart::Health) && !HUD_Shows(44, 1, HudPart::Reticle) && !HUD_Shows(44, 4, HudPart::Health));
+        CHECK(HUD_Shows(44, 9, HudPart::Reticle) && !HUD_Shows(44, 9, HudPart::Health) && !HUD_Shows(44, 7, HudPart::Health) && HUD_Shows(0, 7, HudPart::Health));
+        CHECK(getDtp<dtp::HudGroups>(44)->groups[0].entries[0].delay == 50);
+    }
+    if (native) for (int change = 0; change < 4; change++) {
+        auto parts = controls();
+        if (change == 0) parts[0].put(4, 500);
+        if (change == 1) parts[4].put(4, 500);
+        if (change == 2) parts[4].put(0x14, 0x40000000);
+        if (change == 3) parts[4].bytes.resize(0x7C);
+        if (change == 3) parts[4].fixups[0].clear();
+        SectionRecord record;
+        load(record, parts);
+        CHECK(change ? !getDtp<dtp::HudGroups>(44) || change == 3 : !getDtp<dtp::InputMap>(40));
+    }
+
+    {
+        SectionRecord record;
+        load(record, timeline());
+        const auto *effect = getDtp<dtp::HitEffect>(50);
+        CHECK(effect && DTPDataSection::getId(effect->file) == 51);
+        using Piece = dtp::HitEffect::Part;
+        std::vector<const Piece*> found;
+        const auto note = [&](const Piece& part) { found.push_back(&part); };
+        CHECK(effect->Play(0, 2, note) && found.size() == 1); // up to, but not at the end
+        CHECK(found[0]->What() == Piece::Sound && found[0]->SoundFollows() && !found[0]->SoundIsEverywhere() && found[0]->SoundMarker() == -2);
+        const auto *sound = effect->Sound(*found[0]);
+        CHECK(sound && sound->m_type == 2 && *static_cast<const uint32_t*>(sound->m_data) == 77);
+        CHECK(effect->Play(2, 10, note) && found.size() == 2);
+        CHECK(found[1]->What() == Piece::Effect && found[1]->Type() == dtp::HitEffect::Particles && found[1]->Half(1) == 1 && found[1]->Half(2) == 7);
+        CHECK(!found[1]->Half(4)); // there is no more
+        CHECK(effect->Play(10, 11, note) && found.size() == 3 && found[2]->Type() == dtp::HitEffect::Light);
+        CHECK(DTPDataSection::getId(found[2]->Words()[1]) == 52 && effect->Real(*found[2], 2) == .5f && effect->Real(*found[2], 9) == 0.f);
+        CHECK(!effect->Play(11, 12, note) && found.size() == 4 && found[3]->Type() == dtp::HitEffect::CallScript);
+#ifdef ICARUS_NATIVE_RESOURCES
+        const auto& call = effect->calls[found[3]->Words()[1]];
+#else
+        CinematicCue call;
+        CHECK(CINEMATIC_ReadCall({}, found[3]->Words()[1], call));
+#endif
+        CHECK(call.script == 0x50E && DTPDataSection::getId(call.object) == 52);
+        const auto& kind = getDtp<dtp::ParticleKinds>(51)->kinds[0];
+        CHECK(kind.start.Value() == -2 && kind.attached.Value() == dtp::ParticleKind::Marker::none && !kind.turnsSpeed.Value());
+        CHECK(kind.id == 69 && kind.group == 70);
+    }
+    if (native) for (int change = 0; change < 6; change++) {
+        auto parts = timeline();
+        if (change == 0) parts[0].put(0x58, 0xF001); // without an end
+        if (change == 1) parts[0].put(0x48, 11 << 16 | 0xF001), parts[0].bytes.resize(0xA0); // longer than the file
+        if (change == 2) parts[0].put(0x10, 0x1000); // a sound without its pointer
+        if (change == 3) parts[0].put(0x98, uint32_t(-1)); // no sound
+        if (change == 5) parts[0].put(0x20, 10 << 16 | 0x2001), parts[0].put(0x30, 0xFFFF); // a light without its time
+        if (change == 4) parts[1].put(0xC, 2); // fewer kinds than it says
+        SectionRecord record;
+        load(record, parts);
+        CHECK(!getDtp<dtp::HitEffect>(50) == (change != 4) && !getDtp<dtp::ParticleKinds>(51) == (change == 4));
+    }
+#ifdef ICARUS_NATIVE_RESOURCES
+    {
+        auto parts = timeline();
+        parts[3].put(0x1C, 0x05020538); // a call of nothing, the other parts stay
+        SectionRecord record;
+        load(record, parts);
+        const auto *effect = getDtp<dtp::HitEffect>(50);
+        CHECK(effect && !effect->calls[0].script && !effect->calls[0].object);
+    }
+#endif
 
     if (native) {
         SectionRecord record;

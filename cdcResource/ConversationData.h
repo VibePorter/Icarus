@@ -86,6 +86,7 @@ struct Conversation {
 	};
 
 	uint32_t kind = 0;
+	uint16_t symbol = 0; // its name for scripts
 	uint16_t number = 0;
 	uint32_t script = 0; // id of the type of its own script, or 0
 	std::vector<Function> functions;

@@ -23,7 +23,7 @@ Both parts are FaceFX archives, little endian. A string is a 32-bit length and i
 * Turns of a face bone below 0.86 degrees are none (0x466480), which was missing here. Before that, retail turns the sign of the rotation around. In four people of the opening levels all 1017 rotations of bones and shapes have a negative w, so they turn the short way. See [COMPARE](COMPARE.md).
 * The time comes from the sound that is heard (0xA11D60). A face that already speaks does not start again (0x5E8540).
 * The FaceFx node (0x46E1E0) lays the face over the pose of the body. Its setting is the length of the fade in frames of 1/30 s, always 10 here. Its other inputs are a weight and a bone set, which leaves the head itself out. So people can look at the player while they speak.
-* What people say is in the tune data of their object: a tree of lines for each event, by voice and city, with conditions, weights and shortest times between two lines. The script function controller 30 (0x835860) asks for a line too, which does nothing here, as there are no controllers.
+* What people say is in the tune data of their object: a tree of lines for each event, by voice and city, with conditions, weights and shortest times between two lines. The script function controller 30 (0x835860) asks for a line too.
 
 * In a cinematic the face goes over the pose of the file instead, without a fade (0x45EC30). See [SCRIPTS](SCRIPTS.md).
 
@@ -64,7 +64,8 @@ What people do while nothing happens: Megan waits, others talk, write or stand a
 ### Assumed
 
 * A blend begins when an animation has ended, and takes the frames of the transition.
-* With several occupations one is chosen by weight for good. No list of the opening level has more than one.
+* With several occupations one is chosen by weight for good. No list of the opening level has more than one. An entry has 0x38 bytes; until 2027-01-01 we read them as 0x20.
+* On a route an occupation can begin and end at any time ([MOVEMENT](MOVEMENT.md)). The blend of 0.4 s for that is ours, and so is that an alarm ends it.
 
 ### Missing
 
@@ -207,7 +208,7 @@ What is asked, and what answers it here:
 
 | Question | Answer | Why |
 |---|---|---|
-| Movement mode, criterion +0x40 (0x77E420) | 0 | The pointer is null until the movement system first runs |
+| Movement mode, criterion +0x40 (0x77E420) | 0, and 3 for running to cover | The pointer is null until the movement system first runs |
 | Weapon in use, criterion +0x4C (0x73F310) | 0 | NPCs hold nothing here |
 | AI state, criterion +0x58 and condition 0xB (0x7857B0, 0x83EF90) | 0 | There is no AI. Retail starts some in state 2 or 9 (0x637FD0), which is not read |
 | Animation variables 0x68 and 0x19, conditions 3 and 4 (0x46549E, 0x4654E1) | unset, so 0 | Nothing walks or acts here (0x45D770) |

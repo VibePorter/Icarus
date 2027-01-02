@@ -31,6 +31,10 @@ constexpr Layout layouts[] = {
 	{game, "aistate", 4, {0}, 4, {{4, 0, 0}}},
 	{game, "tvshow", 4, {0}, 4, {{4, 0, 0}}},
 	{game, "trophy", 4, {0}, 4, {{4, 0, 0}}},
+	{game, "stance", 4, {1}, 1, {{1, 0, 0}}},
+	{game, "occupation", 4, {none}, 4, {{4, 0, 0}}},
+	{game, "animgraphrtvalue", 4, {0x86}, 4, {{4, 0, 0}}},
+	{game, "upgradedescriptor", 4, {0x41}, 4, {{4, 0, 0}}},
 	{game, "hudgroup", 4, {0}, 4, {{4, 0, 0}}},
 	{game, "pickup", 4, {none}, 4, {{4, 0, 0}}},
 	{game, "accesscode", 4, {none}, 4, {{4, 0, 0}}},
@@ -45,22 +49,29 @@ constexpr Layout layouts[] = {
 	{game, "sequencergraph", 8, {0, 0}, 4, {{4, 0, 1}}}, // retail keeps the address of the record
 	{game, "action", 12, {0, 0, 0}, 8, {}, Layout::KEEPS_RECORD},
 	{game, "conversation", 8, {0, 0}, 8, {}, Layout::KEEPS_RECORD}, // a NativeConversationInit
+	{game, "inputmap", 8, {0, 0}, 4, {{4, 0, 1}}}, // id of a dtp::InputMap. Retail keeps the address of the record
 	{game, "tutorialdata", 4, {0}, 4, {{4, 0, 0}}}, // DTP id, see NtTutorial.cpp
 	// The record names the objective, the group of its locators and the one in it
 	{game, "objectivescriptablelocator", 16, {0, 0, 0, 0}, 12, {{4, 0, 3}, {4, 4, 1}, {4, 8, 2}}},
 
+	{game, "soundgroup", 4, {0}, 4, {{4, 0, 0}}}, // the index of the group, 0x7CBF60
+	{game, "reverb", 4, {0}, 0x3C, {}, Layout::KEEPS_RECORD}, // see ReadReverb
+	{game, "reverbpreset", 4, {0}, 4, {{4, 0, 0}}}, // retail keeps the address of the index
+
+	// Both are a unit and an index in its post-processing data. Retail keeps the addresses of what is there
+	{game, "deferredobjanimation", 8, {0, none}, 8, {{2, 0, 0}, {4, 4, 1}}},
+	{game, "deferredobjgroup", 8, {0, none}, 8, {{2, 0, 0}, {4, 4, 1}}},
+	{game, "deferredlight", 24, {0, 0, 0, 0, 0, 0}, 0x34, {}, Layout::KEEPS_RECORD}, // the id of an instance and its LightAnimations
+
 	// Scripts can have these, but what uses them is missing. So their initial values are not read.
-	{game, "soundgroup", 4, {0}, 0, {}},
 	{game, "instancestatus", 4, {0}, 0, {}},
-	{game, "inputmap", 8, {0, 0}, 0, {}},
+	{game, "scaleformmovie", 8, {0, 0}, 0, {}}, // the movie and, once it is loaded, its instance. 0x7CFFA0
+	{game, "health", 4, {0}, 0, {}},
+	{game, "marker", 4, {0}, 0, {}},
+	{game, "defendpoint", 8, {0, 0}, 0, {}},
 	{game, "animgraphtransition", 8, {0, 0}, 0, {}},
-	{game, "deferredobjanimation", 8, {0, 0}, 0, {}},
-	{game, "reverb", 4, {0}, 0, {}},
-	{game, "reverbpreset", 4, {0}, 0, {}},
 	{game, "globalparams", 8, {0, 0}, 0, {}},
-	{game, "deferredobjgroup", 8, {0, 0}, 0, {}},
 	{game, "light", 12, {0, 0, 0}, 0, {}},
-	{game, "deferredlight", 24, {0, 0, 0, 0, 0, 0}, 0, {}},
 	{game, "globalsref", 1, {0}, 0, {}}, // empty in retail
 	{game, "globaleffect", 1, {0}, 0, {}},
 	{game, "aimanager", 1, {0}, 0, {}},
@@ -76,6 +87,7 @@ constexpr Layout layouts[] = {
 	{game, "uberobjectquery", 12, {0, none, 0}, 8, {{2, 0, 0}, {4, 4, 1}}},
 	{game, "uberobjectsectionid", 4, {none}, 8, {{4, 4, 0}}},
 	{game, "uberobjectcommand", 8, {0, 0}, 8, {}, Layout::KEEPS_RECORD},
+	{game, "waypointset", 8, {0, none}, 4, {{4, 0, 1}}}, // unit and in the upper half the set. Retail has its record before that
 	{game, "waypointnode", 16, {none, none, none, 0}, 8, {{2, 0, 0}, {2, 2, 1}, {4, 4, 2}}},
 };
 
@@ -115,6 +127,11 @@ void equalLocator(void *value, int32_t, DataValue *args, void *result) { // 0x7C
 	if (const void *other = args[0].nativeValue)
 		returnBool(result, load(value, 3) && load(value, 1) == load(other, 1) &&
 			load(value, 2) == load(other, 2) && load(value, 3) == load(other, 3));
+}
+
+void equalSet(void *value, int32_t, DataValue *args, void *result) { // the second word. 0x7D8BE0, which also takes all that are not loaded as equal
+	if (const void *other = args[0].nativeValue)
+		returnBool(result, load(value, 1) == load(other, 1));
 }
 
 void isValid(void *value, int32_t, DataValue*, void *result) {
@@ -188,6 +205,11 @@ const NativeMethod plainMethods[] = {
 	{"damagetype", 0, equal<1>},
 	{"soundendtype", 0, equal<1>},
 	{"aistate", 0, equal<1>},
+	{"stance", 0, equal<1>},
+	{"occupation", 0, equal<1>},
+	{"upgradedescriptor", 0, equal<1>},
+	{"hudgroup", 0, equal<1>},
+	{"inputmap", 0, equalSet}, // 0x83D0C0
 	{"pickup", 0, equal<1>},
 	{"augmentationupgrade", 0, equal<2>},
 	{"objectivescriptablelocator", 0, equalLocator},
@@ -195,6 +217,7 @@ const NativeMethod plainMethods[] = {
 	{"goal", 1, equalValid},
 	{"uberobjectevent", 0, equalEvent},
 	{"uberobjectevent", 1, getWord<1>},
+	{"waypointset", 0, equalSet},
 	{"waypointnode", 0, equal<3>},
 	{"waypointnode", 1, getWord<0>},
 	{"waypointnode", 2, getWord<1>},

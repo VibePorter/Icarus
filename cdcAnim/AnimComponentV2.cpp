@@ -117,6 +117,8 @@ void AnimComponentV2::Update(float fFrameTime) {
 		animatedHistory.Advance(fFrameTime / 30.f);
 	if (face && fFrameTime > 0.f)
 		face->Update(fFrameTime / 30.f);
+	for (auto& [variable, value] : followed)
+		game->run.SetVariable(variable, value());
 	if (game)
 		game->run.Update(fFrameTime, mTimeScale);
 	Select();
@@ -202,6 +204,16 @@ AnimLook AnimLook::Make(const dtp::LookAtRule& rule, VectorArg target, const dtp
 	return look;
 }
 
+void AnimComponentV2::FollowVariable(uint32_t variable, std::function<float()> value) { // 0x45DD60, 0x45DCD0
+	if (!game || variable >= AnimGraphRun::numVariables)
+		return;
+	game->run.SetVariable(variable, value ? value() : 0.f);
+	if (value)
+		followed[variable] = std::move(value);
+	else
+		followed.erase(variable);
+}
+
 void AnimComponentV2::SetLook(const AnimLook& look) {
 	if (!game)
 		return;
@@ -240,16 +252,21 @@ void AnimComponentV2::SetPlace(AnimGraphHost::Place place) {
 		game->place = place;
 }
 
+void AnimComponentV2::SetOccupation(std::shared_ptr<const Occupation> occupation) {
+	if (game)
+		game->occupation = std::move(occupation);
+}
+
 bool AnimComponentV2::ShowsMovement() const {
 	return game && game->run.movementStep == game->run.step;
 }
 
-float AnimComponentV2::ChooseWalk() {
+float AnimComponentV2::ChooseWalk(bool runs) {
 	const Object *object = instance->object;
 	const dtp::NpcMovement *movement = game && object && object->dtpData ? AnimGraph_Movement(*object->dtpData) : nullptr;
 	if (!movement)
 		return 0.f;
-	const AnimGraphChoice choice = MovementWalking(*movement, actorAiState, AnimGraphRun::Random());
+	const AnimGraphChoice choice = MovementWalking(*movement, actorAiState, AnimGraphRun::Random(), runs);
 	const dtp::AnimEntry *entry = game->run.Entry({choice.animation, choice.list});
 	const int32_t i = entry && entry->animID ? ANITRACKER_FindAnimation(entry->animID) : -1;
 	const float speed = i != -1 && aniTracker[i].animationData ? AnimFragment_Speed(*aniTracker[i].animationData, model) : 0.f;

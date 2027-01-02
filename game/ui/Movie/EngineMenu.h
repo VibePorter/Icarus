@@ -7,6 +7,11 @@
 #include <functional>
 #include <string>
 #include "config.h"
+#if (defined(_WIN32) && ENABLE_D3DCOMPILER) || defined(__APPLE__)
+#define ICARUS_GPU_MENU 1 // otherwise the software renderer of the movie player
+#else
+#define ICARUS_GPU_MENU 0
+#endif
 namespace icarus::movie {
 class Dx11MovieRenderer;
 }
@@ -21,7 +26,7 @@ class EngineMenu {
     ID3D11DeviceContext* context=nullptr;
     ID3D11Texture2D* texture=nullptr;
     ID3D11ShaderResourceView* view=nullptr;
-#if defined(_WIN32) && ENABLE_D3DCOMPILER
+#if ICARUS_GPU_MENU
     std::unique_ptr<Dx11MovieRenderer> gpu;
 #endif
     std::string error;
@@ -30,6 +35,8 @@ class EngineMenu {
     std::string subtitle;
     double subtitleQuiet=1; // seconds since the last one was taken away
     std::array<double,3> lastHealth{};
+    std::array<double,4> lastEnergy{};
+    bool energyInitialized=false,energyFailed=false;
     std::set<std::string> reported; // missing services, functions and movies already named
     double pointerX=0,pointerY=0;
     std::function<bool(float,float,float*)> worldPointer;
@@ -47,6 +54,7 @@ public:
     bool confirmationShowing()const{return pauseSession&&pauseSession->showing();}
     bool capturePreview(const std::string& path,std::string& error);
     bool setHealth(double base,double extra,double maxExtra);
+    bool setEnergy(unsigned fullCells,double inCell,unsigned cells,double perCell); // 0x7E6960
     bool setSubtitle(const std::string&); // empty for none. The movie fades and sizes them
     // Read-only diagnostics for the opt-in two-mission input smoke check.
     std::string missionDetailText();

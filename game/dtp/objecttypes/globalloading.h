@@ -1,5 +1,6 @@
 #pragma once
 #include "cdc/dtp/postprocessing.h"
+#include "cdcObjects/Highlight.h"
 
 namespace cdc { class IMaterial; }
 
@@ -8,7 +9,9 @@ struct GlobalLoading {
 	char unknown[8];
 	uint32_t numMarks; // 8
 	cdc::IMaterial **marks; // C, pictures of what bullets leave behind
-	char unknown10[0x134];
+	char unknown10[0x60];
+	dtp::HighlightSettings highlight; // 70
+	char unknown84[0xC0];
 	dtp::PPDefaultInputs *pp_defaultInputs; // 144
 	dtp::PPActiveSet *pp_cinefx;     // 148
 	uint32_t dword14C;

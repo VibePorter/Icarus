@@ -35,10 +35,11 @@ struct WeaponSettings {
 	uint32_t pad28[5];
 	Burst bursts[5]; // 3C, what the AI chooses from. 0x7978C0
 	uint32_t numBursts; // DC
-	uint32_t padE0[6];
-	float noise; // F8, how far a shot is heard. 0x752E4A
-	float noiseOther; // FC, the same with something at the weapon that is not known
-	uint32_t pad100[6];
+	uint32_t padE0[7];
+	// Retail has a second pointer to what comes after `kind`, so its offsets there are 4 less. 0x752130
+	float noise; // FC, how far a shot is heard. 0x752E4A
+	float noiseSilenced; // 100, the same with an upgrade, probably the silencer
+	uint32_t pad104[5];
 	float spreadMin; // 118, percent of the way from the middle of the picture to its side. 0x74D450
 	float spreadMax; // 11C
 	float spreadShot; // 120, how much each shot adds. 0x74F0C0
@@ -48,8 +49,10 @@ struct WeaponSettings {
 	uint32_t pad14C[238];
 	float interval; // 504, seconds between shots. 0x74D540
 	uint32_t pad508[14];
-	float rangePeople; // 540, when people shoot
-	uint32_t pad544[8];
+	float rangePeople; // 540, when people shoot. 0x78F950
+	float nearestPeople; // 544
+	float bandFar, bandNear; // 548, the distances that they like. 0x78FA00
+	uint32_t pad550[5];
 	float range; // 564
 	uint32_t damageType; // 568, see HealthSystem
 	uint32_t damageTypeSilenced; // 56C
@@ -62,8 +65,8 @@ struct WeaponSettings {
 
 static_assert(offsetof(WeaponSettings, spreadMin) == 0x118 && offsetof(WeaponSettings, interval) == 0x504);
 static_assert(sizeof(Burst) == 0x20 && offsetof(WeaponSettings, bursts) == 0x3C && offsetof(WeaponSettings, numBursts) == 0xDC);
-static_assert(offsetof(WeaponSettings, noise) == 0xF8);
-static_assert(offsetof(WeaponSettings, rangePeople) == 0x540 && offsetof(WeaponSettings, range) == 0x564 && offsetof(WeaponSettings, numMarks) == 0x6A0);
+static_assert(offsetof(WeaponSettings, noise) == 0xFC && offsetof(WeaponSettings, spreadMin) == 0x118);
+static_assert(offsetof(WeaponSettings, rangePeople) == 0x540 && offsetof(WeaponSettings, bandNear) == 0x54C && offsetof(WeaponSettings, range) == 0x564 && offsetof(WeaponSettings, numMarks) == 0x6A0);
 static_assert(sizeof(BulletMark) == 0x10 && (sizeof(void*) != 4 || sizeof(WeaponSettings) == 0x6A8));
 
 }

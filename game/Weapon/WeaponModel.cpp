@@ -11,7 +11,6 @@
 #include "cdcAnim/AnimNodes/AnimFragmentNode.h"
 #include "cdcAnim/AnimPose.h"
 #include "cdcAnim/PoseMatrices.h"
-#include "cdcCollide/Walk.h"
 #include "cdcKit/Animation/anitracker.h"
 #include "cdcRender/CommonRenderDevice.h"
 #include "cdcRender/CommonRenderModelInstance.h"
@@ -254,20 +253,23 @@ ArmsMovement::Lengths WEAPON_GetUnarmedLengths() {
 	return lengthsOf(player ? player->object : nullptr, unarmedPoses);
 }
 
-static EyePose eyesOfBody(const WalkStance& stance) {
+// The bone while the player stands still, in animations 222 and 233 of the player. The camera has a height of its own (WalkStance)
+constexpr float boneStanding = 521.5f, boneCrouched = 252.85f;
+
+static EyePose eyesOfBody(float height) {
 	const Matrix *eye = arms.Bone(eyeBone);
-	return eye ? EYES_FromBone(*eye, stance.eyes) : EyePose {};
+	return eye ? EYES_FromBone(*eye, height) : EyePose {};
 }
 
 EyePose WEAPON_GetEyes(const WeaponPicture& picture) {
 	const Action action = actionOf(picture);
-	return picture.motion != WeaponMotion::Hidden && poseBody(picture.object, armedPoses, picture.movement, &action) ? eyesOfBody(walkStanding) : EyePose {};
+	return picture.motion != WeaponMotion::Hidden && poseBody(picture.object, armedPoses, picture.movement, &action) ? eyesOfBody(boneStanding) : EyePose {};
 }
 
 EyePose WEAPON_GetUnarmedEyes(const ArmsMovement& movement, bool crouched) {
 	const Instance *player = playerInstance();
 	return player && poseBody(player->object, crouched ? crouchedPoses : unarmedPoses, movement, nullptr) ?
-		eyesOfBody(crouched ? walkCrouched : walkStanding) : EyePose {};
+		eyesOfBody(crouched ? boneCrouched : boneStanding) : EyePose {};
 }
 
 bool WEAPON_DrawModel(const WeaponPicture& picture, const Matrix& view, const Vector& eyes) {

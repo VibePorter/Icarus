@@ -24,6 +24,7 @@
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/Object.h"
 #include "game/AI/EnemyUpdate.h"
+#include "cdcObjects/UberObject.h"
 #include "game/Actor/HealthUpdate.h"
 #include "game/DX3Player.h"
 #include "game/dtp/camerashake.h"
@@ -134,9 +135,10 @@ void showHit(uint32_t surface, const Vector& at, const Vector& normal) {
 	const auto *kinds = getDtp<dtp::ParticleKinds>(hitParticles);
 	const uint32_t id = effects && kinds ? HitParticles::Find(*effects, surface) : 0;
 	const auto *effect = id ? getDtp<dtp::HitEffect>(id) : nullptr;
-	for (const auto *part = effect ? effect->parts : nullptr; part && part->bits != dtp::HitEffects::end; part++)
-		if (part->type == dtp::HitEffect::Particles && part->index < kinds->numKinds)
-			particles.Start(kinds->kinds[part->index], at, normal, random01);
+	using Part = dtp::HitEffect::Part;
+	for (const Part *part = effect ? effect->parts : nullptr; part && part->bits != Part::end; part = part->Next())
+		if (part->IsOn() && part->What() == Part::Effect && part->Type() == dtp::HitEffect::Particles && uint16_t(part->Half(1)) < kinds->numKinds)
+			particles.Start(kinds->kinds[uint16_t(part->Half(1))], at, normal, random01);
 }
 
 void requestHits() {
@@ -167,6 +169,8 @@ void shoot(const dtp::WeaponSettings& settings, const Weapon& weapon, const Weap
 		WEAPON_ShowHit(settings, hit, at, health);
 		if (!health) {
 			fprintf(stderr, "Weapon: shot hits %s %x after %.1f m, surface %d\n", target ? "object" : "the level", hit.instance, metres, int(surface));
+			if (target)
+				UBEROBJECT_Hurt(hit.instance, settings.damage, settings.damageType, true);
 			continue;
 		}
 		const float factor = globalDatabase && target->object->character ?
@@ -314,14 +318,18 @@ void WEAPON_Draw(const Matrix& view, const Vector& eyes, bool withArms) {
 
 void WEAPON_MoveEyes(Matrix& view, Vector& eyes) { EYES_Move(eyeMovement.Now(), view, eyes); }
 
+void WEAPON_Shake(const dtp::CameraShake& shake) { shakes.Start(shake); }
+
 void WEAPON_ShakeCamera(Matrix& view, Vector& eyes) {
-	const Vector offset = shakes.Offset(); // to the right, down and forward
-	const float to[3] {offset.x, -offset.y, offset.z}; // the matrix has y up
-	eyes.x += view.m[0][0] * to[0] + view.m[0][1] * to[1] + view.m[0][2] * to[2];
-	eyes.y += view.m[1][0] * to[0] + view.m[1][1] * to[1] + view.m[1][2] * to[2];
-	eyes.z += view.m[2][0] * to[0] + view.m[2][1] * to[1] + view.m[2][2] * to[2];
-	for (int i = 0; i < 3; i++)
-		view.m[3][i] -= to[i];
+	const auto axis = [&](int i, float sign) { return Vector {view.m[0][i] * sign, view.m[1][i] * sign, view.m[2][i] * sign, 0.f}; };
+	CameraShakes::Camera camera {axis(0, 1.f), axis(1, -1.f), axis(2, 1.f), eyes}; // the matrix has y up
+	shakes.Move(camera);
+	eyes = camera.eyes;
+	const auto put = [&](int i, const Vector& v, float sign) {
+		view.m[0][i] = v.x * sign, view.m[1][i] = v.y * sign, view.m[2][i] = v.z * sign;
+		view.m[3][i] = -sign * (v.x * eyes.x + v.y * eyes.y + v.z * eyes.z);
+	};
+	put(0, camera.right, 1.f), put(1, camera.down, -1.f), put(2, camera.forward, 1.f);
 }
 
 void WEAPON_LeaveLevel() {

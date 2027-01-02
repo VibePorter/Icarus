@@ -15,7 +15,7 @@ public:
 	SoundPlex *plex; // 8
 	dtp::SoundPlex *source = nullptr; // what was started
 	std::shared_ptr<Speaker> speaker; // null without, set it right after the start
-	Controls controls = {{.volume = 1.f}}; // 14, TODO: other defaults. Bit 0 of the flags is paused.
+	Controls controls = {{.volume = 1.f, .pitch = 0.f, .filter = 22000.f, .reverb = 1.f, .flags = 0}}; // 14. Bit 0 of the flags is paused.
 	Controls3d controls3d = {{.playbackType=0}}; // 50
 
 	void SetPosition(Vector pos);

@@ -266,6 +266,7 @@ What was added to finish it:
 * **Options** have values, see `MenuSettings.h`.
 * **Sounds**: `PlaySound` starts the sound at that position in the list of the movie's descriptor.
 * **Speed**: decoded code and timeline frames are kept. On this machine a menu frame took about 11 ms of script and timeline work before and takes about 4.5 ms now. The slowest of 10,000 took 19 ms on x64 and 34 ms on Win32. These are single runs of RelWithDebInfo builds, two of them at the same time. GPU time and drawing in the engine were not measured.
+* **Shapes beside the stage** are dropped in `MoviePlayer::frame` before either renderer sees them. In the main menu that is 1499 of 1837 draws. 84 frames of the software renderer, taken while keys moved through the menu, are the same to the byte as before. The GPU renderer on Windows was not measured.
 
 Taken from DXHRDC.exe and the shipped data:
 
@@ -383,7 +384,7 @@ Pause-confirmation GPU captures matched across architectures. Prompt-panel pixel
 
 Title, pause and overlay movie hosts now share one `MenuSettings` model. `SettingsStore` loads physical values from `%LOCALAPPDATA%/Icarus/settings.cfg` on Windows (XDG/HOME fallback on non-Windows, not tested here). `ICARUS_SETTINGS_FILE` overrides the file for isolated tests. Saves debounce for 0.3 seconds of quiet and flush on orderly exit; no change means no write. The bounded, versioned text format rejects unknown/duplicate keys, nonfinite values, invalid booleans and out-of-range values transactionally. A damaged existing file is backed up as `.invalid[.N]` before replacement. A temporary sibling is flushed/closed, then replaced with `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)` on Windows. Orphan temporary files are ignored. This is not a tested power-loss guarantee or concurrent-profile merge mechanism.
 
-The engine consumes horizontal FOV 75?100 degrees as vertical projection radians at the current aspect ratio. Mouse sensitivity scales the old response around the default 64; X/Y sensitivity and Y inversion apply as well. Subtitle visibility gates the existing stream-caption path; it does not add conversations or fix caption lifetime. ShowPrompts/ShowReticle gate the existing HUD layers. Other stored options still need engine consumers, including brightness/contrast, aim assist, vibration, highlighting and objective locators. Difficulty persists as a preference; full difficulty-dependent gameplay is not implemented.
+The engine consumes horizontal FOV 75?100 degrees as vertical projection radians at the current aspect ratio. Mouse sensitivity scales the old response around the default 64; X/Y sensitivity and Y inversion apply as well. Subtitle visibility gates the existing stream-caption path; it does not add conversations or fix caption lifetime. ShowPrompts/ShowReticle gate the existing HUD layers. Other stored options still need engine consumers, including brightness/contrast, aim assist, vibration and objective locators. Difficulty persists as a preference; full difficulty-dependent gameplay is not implemented.
 
 `AudioMix.h` supplies game-thread-owned effects/music/dialog gains. Every `VoiceImpl::Update` applies its category gain through the backend channel API, including voices that are already playing. Wave voices default to effects; explicit music streams use music; SoundPlex streams carrying subtitle metadata use dialog. Untagged dialogue/music may remain on effects. Backend routing is tested with a recording device; manual listening and complete authored category classification remain open. Audio still plays during pause.
 
@@ -491,8 +492,9 @@ health. `EngineMenu::setHealth` sends those three values to the movie's
 `initHealth` method once and `SetHealth` when they change. It runs before the
 movie is drawn, so the authored sample value is never shown as player health.
 The existing plain number remains a fallback if the health movie fails to
-load, update or render. The movie's energy bar contains sample cells without a
-gameplay source; it is hidden explicitly. The health and reticle remain
+load, update or render. The movie's energy bar was hidden at first and gets
+the energy of the player since 2027-01-01 (`EngineMenu::setEnergy`), which has
+not been looked at in the game. The checks below are from before that. The health and reticle remain
 independent overlay players, not a complete shared HUD compositor.
 
 Inspection of the locally installed movie found the methods and counter at
@@ -562,8 +564,9 @@ The transformation is an explicit Icarus approximation in normalized display
 RGB: `(source - 0.5) * (Contrast / 0.5) + 0.5 + Brightness - 0.05`, clamped to
 `[0, 1]`. Alpha is preserved. The retail transfer curve and color space have
 not been measured. The pass supports single-sample BGRA8/RGBA8 DX11 targets;
-unsupported targets report an error. On other builds, nondefault values are
-reported as unavailable. The UI slider and persistence code already existed.
+unsupported targets report an error. macOS uses the same pass with compiled
+shaders ([MACOS](MACOS.md)). On other builds, nondefault values are reported as
+unavailable. The UI slider and persistence code already existed.
 
 The work started from `057898b` in a separate `ui-brightness-contrast` worktree,
 then the branch advanced to `1ed263b` after the main repository gained the

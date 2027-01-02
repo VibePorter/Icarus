@@ -11,6 +11,7 @@ target_sources(dxhr PRIVATE
 	NsBombTimerCinematicMovieController.cpp
 	NsBrieferMovieController.cpp
 	NsCinematicCommentaryOverlayMovieController.cpp
+	NsController.cpp
 	NsCinematicPauseMenuMovieController.cpp
 	NsCodeCollectorMovieController.cpp
 	NsConfigMovieController.cpp
@@ -76,6 +77,7 @@ target_sources(dxhr PRIVATE
 	NsSubtitlesMovieController.cpp
 	NsTargetLockingMovieController.cpp
 	NsTechTreeMovieController.cpp
+	NsDeadBody.cpp
 	NsTriggerVolume.cpp
 	NsTutorialMovieController.cpp
 	NsTutorialViewerMovieController.cpp

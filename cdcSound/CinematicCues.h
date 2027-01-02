@@ -22,6 +22,10 @@ struct CinematicCue {
 	uint32_t positionFrom = 0; // the one that gives `position` its own position
 };
 
+// The call at this address, which effects of objects have as well. Only the members of calls are set. False if it is malformed.
+// On x86 the record can be empty, then nothing is checked
+bool CINEMATIC_ReadCall(const SectionRecord& record, uintptr_t address, CinematicCue& call);
+
 class CinematicCues {
 	NativeSounds sounds;
 	std::vector<CinematicCue> cues; // by frame

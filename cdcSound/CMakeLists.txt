@@ -11,7 +11,9 @@ target_sources(dxhr PRIVATE
 	SilentAudioDevice.cpp
 	Sound.cpp
 	SoundBank.cpp
+	SoundComponent.cpp
 	SoundConvert.cpp
+	SoundGroups.cpp
 	SoundOwner.cpp
 	SoundPlex.cpp
 	SoundPlexAssignment.cpp
@@ -19,6 +21,7 @@ target_sources(dxhr PRIVATE
 	SoundPlexStitching.cpp
 	SoundPlexStream.cpp
 	SoundPlexWave.cpp
+	SoundRooms.cpp
 	SoundStreamHandler.cpp
 	StreamSegments.cpp
 	srmusic.cpp

@@ -44,7 +44,7 @@ char* FSHelper_ReadFile(const char*) {
 
 constexpr uint32_t DATABASE = 5, PLAYER = 6, LOADING = 7, EFFECTS = 0x5A0, THING = 61, OTHERTHING = 62;
 constexpr uint32_t GOALS = 0x5B0, STRINGS = 0x6A0, BARKS = 0x6B0, DBTEXT = 0x6C0, RULES = 0x6E0, TUNINGS = 0x728, FACTS = 0x778, FACTVALUES = 0x7A8, FACTIONS = 0x7B4, RELATIONS = 0x7E4, DBBYTES = 0x7F4;
-constexpr uint32_t UPGRADES = 0xE50, VALUES = 0xE60, MODELS = 0xE70, AUGMENTATIONS = 0xE78, PLBYTES = 0xE80;
+constexpr uint32_t UPGRADES = 0xE50, VALUES = 0xE70, MODELS = 0xE80, AUGMENTATIONS = 0xE88, OVERRIDES = 0xE90, EFFECTSOFPLAYER = 0xEA8, PLBYTES = 0xEC0;
 constexpr uint32_t SETS = 0x1D0, LOTEXT = 0x280, LOMARKS = 0x290, LOBYTES = 0x298;
 constexpr uint32_t VARS = 0x20, PASSES = 0x50, PREPASSES = 0x190, TEXTURES = 0x2D0, FXTEXT = 0x308, FXBYTES = 0x320;
 constexpr uint32_t setSites[] = {0x148, 0x154, 0x170, 0x174, 0x17C, 0x184, 0x18C, 0x194, 0x19C, 0x1A0, 0x1C0};
@@ -120,6 +120,16 @@ static std::vector<Part> player() {
     p.local(UPGRADES + 4, AUGMENTATIONS);
     p.put(UPGRADES + 8, 2);
     p.local(UPGRADES + 12, VALUES);
+    p.put(UPGRADES + 0x10, 3);
+    p.local(UPGRADES + 0x14, OVERRIDES);
+    p.put(UPGRADES + 0x18, 2);
+    p.local(UPGRADES + 0x1C, EFFECTSOFPLAYER);
+    p.put(OVERRIDES, kEnergyRechargeRate), p.put(OVERRIDES + 4, 0);
+    p.put(OVERRIDES + 8, kMarksNumber), p.put(OVERRIDES + 12, 5);
+    p.put(OVERRIDES + 16, 1000), p.put(OVERRIDES + 20, 0); // there is no such upgrade
+    p.put(EFFECTSOFPLAYER, 1), p.put(EFFECTSOFPLAYER + 4, 0x3F800000), p.put(EFFECTSOFPLAYER + 8, 0x101);
+    p.put(EFFECTSOFPLAYER + 12, 5), p.put(EFFECTSOFPLAYER + 16, 0xBF800000), p.put(EFFECTSOFPLAYER + 20, 0);
+    p.put(0xAD0, 51), p.put(0xAD4, 52);
     p.put(VALUES, kWirelessInteractionMaxRange);
     p.put(VALUES + 4, 0x40400000); // 3
     p.put(VALUES + 8, kMarksNumber);
@@ -234,7 +244,8 @@ static void check(GlobalPlayerInfo& d, const char* bytes, const char*, bool conv
 }
 static void check(GlobalLoading& d, const char* bytes, const char* thing, bool converted) {
     const auto source = loading()[0].bytes;
-    CHECK(!std::memcmp(d.unknown, source.data(), 8) && !std::memcmp(d.unknown10 + 4, source.data() + 0x14, 0x130));
+    CHECK(!std::memcmp(d.unknown, source.data(), 8) && !std::memcmp(d.unknown10 + 4, source.data() + 0x14, 0x5C));
+    CHECK(!std::memcmp(&d.highlight, source.data() + 0x70, 20) && !std::memcmp(d.unknown84, source.data() + 0x84, 0xC0));
     if (converted) CHECK(!drm::word(d.unknown10));
     CHECK(d.numMarks == 2 && is(d.marks[0], thing) && !d.marks[1]);
     CHECK(is(d.pp_defaultInputs, thing + 4));
@@ -460,7 +471,7 @@ static void checkEngine() {
         CHECK(!getGlobalDatabase(nullptr) && !getGlobalPlayerInfo(getByObjectListIndex(2)) && !getGlobalLoading(nullptr).loading);
         requestObjectNormal(1);
         requestObjectNormal(2);
-        CHECK(!getGlobalDatabase(getByObjectListIndex(1))); // not loaded yet
+        CHECK(!getGlobalDatabase(getByObjectListIndex(1)) && !getControllerFactory(getByObjectListIndex(1))); // not loaded yet
         disk.processAll();
         globalDatabase = getGlobalDatabase(getByObjectListIndex(1));
         globalPlayerInfo = getGlobalPlayerInfo(getByObjectListIndex(2));
@@ -475,6 +486,7 @@ static void checkEngine() {
         const auto scripts = getDefaultScripts(getByObjectListIndex(1));
         CHECK(!std::memcmp(&scripts.instance, database()[0].bytes.data() + 0xBC, 4) && !std::memcmp(&scripts.unit, database()[0].bytes.data() + 0xC0, 4) &&
             !std::memcmp(&scripts.globals, database()[0].bytes.data() + 0xC4, 4));
+        CHECK(!getControllerFactory(nullptr) && getControllerFactory(getByObjectListIndex(1)) == drm::word(database()[0].bytes.data()));
         CHECK(!getDefaultScripts(nullptr).instance && !getDefaultScripts(nullptr).unit);
 
         ScaleformManager::Initialize();
@@ -483,6 +495,15 @@ static void checkEngine() {
             AugmentationSystem augmentations;
             CHECK(augmentations.upgrades[kWirelessInteractionMaxRange]->getFloat() == 3);
             CHECK(augmentations.upgrades[kMarksNumber]->getUint32() == 77);
+            const UpgradeInfo& info = *globalPlayerInfo->upgradeInfo;
+            CHECK(AugmentationSystem::s_instance == &augmentations && info.numOverrides == 3 && info.numEffects == 2);
+            CHECK(info.effects[0].duration == 1 && info.effects[0].flags == 0x101 && info.effects[1].id == 5 && info.effects[1].duration == -1);
+            CHECK(globalPlayerInfo->fallInputMap == 51 && globalPlayerInfo->pacificFallInputMap == 52);
+            CHECK(augmentations.getFloat(kEnergyRechargeRate) == 3);
+            augmentations.Override(info);
+            CHECK(augmentations.getFloat(kEnergyRechargeRate) == 0 && augmentations.getUint(kMarksNumber) == 5 && augmentations.getFloat(kEnergyRegenDelay) == 5);
+            augmentations.EndOverride();
+            CHECK(augmentations.getFloat(kEnergyRechargeRate) == 3 && augmentations.getUint(kMarksNumber) == 77);
         }
         cdc::Vector params[11];
         ApplyGlobalParams(params, &globalDatabase->globalParamInit);

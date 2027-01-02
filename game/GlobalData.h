@@ -19,6 +19,7 @@ namespace cdc {
 // null if the object is missing or malformed, after a message.
 GlobalDatabase *getGlobalDatabase(cdc::ObjectTracker *tracker);
 GlobalPlayerInfo *getGlobalPlayerInfo(cdc::ObjectTracker *tracker);
+void loadSoundGroups(cdc::ObjectTracker *tracker); // into gSoundGroups. Without it all groups are equal
 
 // Script types from the data of "generalbank", whose other members are not known yet
 struct DefaultScripts {
@@ -27,6 +28,8 @@ struct DefaultScripts {
 	uint32_t globals = 0; // of the object with the variables of the game
 };
 DefaultScripts getDefaultScripts(cdc::ObjectTracker *generalBank); // zeros if it is missing or malformed
+// The script type that creates controllers, which the tune data of "globalscripting" begins with. 0 as above
+uint32_t getControllerFactory(cdc::ObjectTracker *globalScripting);
 
 struct GlobalLoadingData {
 	GlobalLoading *loading = nullptr;

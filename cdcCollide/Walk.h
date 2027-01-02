@@ -27,9 +27,10 @@ struct WalkStance {
 	float eyes; // above the feet
 };
 
-// From the object of the player, at 0x78C and 0x790. The eyes are where the camera's bone is (92) while
-// the player stands still, in animations 222 and 233 of that object. See game/Weapon/EyeMovement.h
-constexpr WalkStance walkStanding {{94.817f, 524.65f}, 104.29f, 521.5f};
+// Bodies from the object of the player, at 0x78C and 0x790. Standing, the eyes are those of the player's own head in
+// the skeleton at rest. That is an assumption: the camera's bone (92) is at 521.5 in animation 222, which is below
+// the eyes of shorter people. Crouched, they are where that bone is in animation 233. See docs/PLAYER.md
+constexpr WalkStance walkStanding {{94.817f, 524.65f}, 104.29f, 591.f};
 constexpr WalkStance walkCrouched {{94.817f, 192.79f}, 85.33f, 252.85f};
 
 constexpr float walkGravity = 5.72443f * 30.f * 30.f; // 0xAA69B8, per frame of 1/30 s in retail
@@ -58,6 +59,8 @@ public:
 
 	void place(VectorArg feet);
 	void update(WalkSpace& space, const WalkInput& input, float seconds);
+	// Moves the feet over the ground to a place, or as far as the way is free and `most` allows. For cover
+	void slide(WalkSpace& space, VectorArg to, float most);
 
 	const WalkStance& stance() const { return crouched ? walkCrouched : walkStanding; }
 	Vector eyes() const; // smooth on steps

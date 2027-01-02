@@ -9,6 +9,7 @@ class ObjectBlobAnim;
 
 namespace dtp {
 
+struct AnimEntry;
 struct AnimGraphRootRef;
 struct AnimStateGraph;
 struct NpcMovement;
@@ -49,7 +50,11 @@ struct ObjectBaseData {
 	uint8_t byte26;
 	uint8_t f27;
 	float fl28;
-	uint8_t f2C[4];
+#ifdef ICARUS_NATIVE_RESOURCES
+	uint8_t f2C[4]; // see resistances
+#else
+	const float *resistances; // 2C, factors for damage, see HealthData::Resistance
+#endif
 	uint16_t word30;
 	uint8_t f32[6];
 	uint32_t numAnims; // 38
@@ -118,17 +123,25 @@ struct ObjectBaseData {
 	uint32_t dword124;
 	uint32_t dword128;
 	uint32_t hasDeferredLightMaybe;
+	uint32_t dword130;
+	uint32_t dword134;
+	uint32_t dword138;
+	uint8_t isHighlighted; // 13C, when it can be used. Sections can have their own
+	uint8_t highlightFromAnyAngle; // 13D
+	uint16_t word13E;
+	// TODO: 140 and 144 are groups of parts that do not shine
 #ifdef ICARUS_NATIVE_RESOURCES
 	const dtp::NpcMovement *movement; // converted from TuneDataPtr, null if that is none
 	const dtp::AnimLibrary *animationLibrary; // at +0xC4, null without
 	const dtp::AnimRandomSet *randomSets; // at +0xD8, dwordD4 of them. Null without
 	const dtp::AnimDelays *animDelays; // converted from TuneDataPtr, null without
 	const dtp::AnimIdle *animIdle; // like this
+	const float *resistances; // at +0x2C, factors for damage, see HealthData::Resistance. Null without
 #endif
 };
 
 #ifndef ICARUS_NATIVE_RESOURCES
-static_assert(sizeof(ObjectBaseData) == 0x130);
+static_assert(sizeof(ObjectBaseData) == 0x140);
 #endif
 
 }

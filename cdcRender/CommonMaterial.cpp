@@ -118,8 +118,8 @@ void CommonMaterial::SetRenderPasses() {
 	m_renderPassesMask = (materialBlob->blendStateC & 1) ? maskBlend : maskElse;
 
 	// HACK
-	m_renderPassesMaskFading |= coronasPass;
-	m_renderPassesMask |= coronasPass;
+	m_renderPassesMaskFading |= coronasPass | 1 << kPassIndexHighlight;
+	m_renderPassesMask |= coronasPass | 1 << kPassIndexHighlight;
 }
 
 }

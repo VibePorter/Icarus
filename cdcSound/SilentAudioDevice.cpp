@@ -42,6 +42,8 @@ public:
 	void SetPositional(bool) override {}
 	void SetPosition(float, float, float) override {}
 	void SetOcclusion(float, float) override {}
+	void SetPitch(float) override {}
+	void SetReverb(bool) override {}
 	bool GetTime(uint32_t&, uint32_t&) const override { return false; }
 };
 
@@ -62,6 +64,7 @@ public:
 	}
 	void PlayOnce(AudioSound*) override {}
 	uint64_t GetNextMixClock() const override { return m_updates + 1; }
+	void SetReverb(const AudioReverb&) override {}
 	void Update() override {
 		m_updates++;
 		const auto channels = m_channels; // an event may stop or start others
