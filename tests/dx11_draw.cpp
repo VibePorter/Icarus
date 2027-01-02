@@ -1,4 +1,5 @@
 #include <utility>
+#include "game/ui/Dx11Overlay.h"
 #include "dx11.h"
 #include "cdcMath/Math.h"
 #include "cdcRender/CommonRenderModelInstance.h"
@@ -11,6 +12,7 @@
 #include "cdcRender/VertexDeclaration.h"
 #include "cdcRender/surfaces/PCDX11DepthBuffer.h"
 #include "cdcRender/surfaces/PCDX11RenderTarget.h"
+#include "cdcRender/surfaces/PCDX11Texture.h"
 #include "cdcResource/MaterialSection.h"
 #include "cdcResource/ShaderLibSection.h"
 #include "cdcWorld/cdcWorldTypes.h"
@@ -357,12 +359,43 @@ static void drawObject(RenderMesh* mesh, PCDX11RenderTarget* target, PCDX11Depth
     }
 }
 
+// What movies, videos and screens in the world use
+static void overlay(CommonRenderDevice* general) {
+    const auto overlay = CreateDx11Overlay(device);
+    std::vector<uint8_t> pixels, read;
+    for (unsigned i = 0; i < 5 * 3 * 4; ++i) pixels.push_back(uint8_t(i * 3));
+    PicturePtr picture = overlay->CreatePicture(5, 3);
+    CHECK(picture && picture->ForImGui() && picture->Write(pixels.data()) && picture->Read(read) && read == pixels);
+    for (auto& byte : pixels) byte ^= 0x55;
+    CHECK(picture->Write(pixels.data()) && picture->Read(read) && read == pixels);
+
+    // A material keeps the picture that it shows, also after its movie is closed
+    auto texture = overlay->CreateTexture();
+    auto* map = static_cast<PCDX11Texture*>(texture->Map());
+    CHECK(!map->getTextureResource() && !map->createShaderResourceView());
+    texture->Show(picture.Get());
+    void* shown = picture->ForImGui();
+    picture.Reset();
+    CHECK(map->getTextureResource() && map->createShaderResourceView() == shown);
+    texture->Show(nullptr);
+    CHECK(!map->getTextureResource() && !map->createShaderResourceView());
+
+    auto* context = deviceManager->getD3DDeviceContext();
+    const float color[] {1, 0.2f, 0, 1};
+    context->ClearRenderTargetView(static_cast<PCDX11RenderTarget*>(general->getScreenTarget())->getRenderTexture11()->createRenderTargetView(), color);
+    ScreenPixels screen;
+    CHECK(overlay->ReadScreen(screen) && screen.width == WIDTH && screen.height == HEIGHT && screen.rgba.size() == WIDTH * HEIGHT * 4);
+    for (size_t i = 0; i < screen.rgba.size(); i += 4)
+        CHECK(screen.rgba[i] == 255 && screen.rgba[i + 1] == 51 && screen.rgba[i + 2] == 0);
+}
+
 int main() {
     createDevice();
     // Everything up to the first frame as in the game, only that nobody sees the window.
     CommonRenderDevice* general = device;
     CHECK(general->startFrames() && general->getScreenTarget() && general->getScreenDepth());
     CHECK(general->getScreenTarget()->getWidth() == WIDTH && general->getScreenTarget()->getHeight() == HEIGHT);
+    overlay(general);
     CHECK(general->present());
     PCDX11StateManager& stateManager = *deviceManager->getStateManager();
 

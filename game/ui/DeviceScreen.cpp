@@ -4,34 +4,11 @@
 #include "cdcObjects/UberObject.h"
 #include "cdcRender/CommonRenderModelInstance.h"
 #include "cdcRender/CommonMaterial.h"
-#include "cdcRender/PCDX11RenderDevice.h"
 #include "cdcRender/RenderMesh.h"
-#include "cdcRender/surfaces/PCDX11Texture.h"
 #include "cdcWorld/cdcWorldTypes.h"
 #include "cdcWorld/Instance.h"
 #include "cdcWorld/InstanceDrawable.h"
-
-// Lets materials use the image of a movie. The movie keeps the image
-class DeviceScreen::MovieTexture : public cdc::PCDX11Texture {
-public:
-	ID3D11ShaderResourceView *image = nullptr;
-	ID3D11Resource *resource = nullptr;
-
-	MovieTexture(cdc::PCDX11RenderDevice *device) : PCDX11Texture(device) { shape = cdc::kTextureClass2D; }
-	~MovieTexture() { SetImage(nullptr); }
-	void SetImage(ID3D11ShaderResourceView *newImage) {
-		if (image == newImage)
-			return;
-		if (resource)
-			resource->Release();
-		resource = nullptr;
-		image = newImage;
-		if (image)
-			image->GetResource(&resource);
-	}
-	ID3D11Resource *getTextureResource() override { return resource; }
-	ID3D11ShaderResourceView *createShaderResourceView() override { return image; }
-};
+#include "game/ui/Overlay.h"
 
 DeviceScreen::DeviceScreen() = default;
 
@@ -60,7 +37,7 @@ CinematicView DeviceScreen::Look(Instance *instance, float fov) const {
 	return SCREEN_LookAt(bones[cameraBone], {place.m[3][0], place.m[3][1], place.m[3][2], 1.f}, fov);
 }
 
-bool DeviceScreen::Open(cdc::PCDX11RenderDevice *device, uint32_t object, uint32_t sectionIndex, float ownFov) {
+bool DeviceScreen::Open(Overlay& overlay, uint32_t object, uint32_t sectionIndex, float ownFov) {
 	Close();
 	auto *prop = UBEROBJECT_GetSectionProp(object, sectionIndex, section);
 	Instance *instance = prop ? Instance::Find(section) : nullptr;
@@ -90,17 +67,17 @@ bool DeviceScreen::Open(cdc::PCDX11RenderDevice *device, uint32_t object, uint32
 	if (prop->fovBone < numBones && prop->fovOriginBone < numBones)
 		fov = SCREEN_Fov(bones[prop->fovOriginBone], bones[prop->fovBone], ownFov);
 	view = Look(instance, fov);
-	texture = std::make_unique<MovieTexture>(device);
-	SetTexture(texture.get());
+	texture = overlay.CreateTexture();
+	SetTexture(texture->Map());
 	open = true;
 	std::fprintf(stderr, "Device screen: %x shows its movie on %zu triangles, camera at bone %u, field of view %.0f degrees\n",
 		section, triangles.size(), cameraBone, fov * 57.29578f);
 	return true;
 }
 
-void DeviceScreen::SetImage(ID3D11ShaderResourceView *image) {
+void DeviceScreen::SetImage(Picture *image) {
 	if (texture)
-		texture->SetImage(image);
+		texture->Show(image);
 }
 
 void DeviceScreen::Close() {

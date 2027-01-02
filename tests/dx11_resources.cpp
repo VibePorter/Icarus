@@ -75,7 +75,7 @@ static void checkMeshes() {
         CHECK(mesh && mesh->primGroups == model.primGroups && mesh->meshTable == model.modelBatches);
         CHECK(model.numPrimGroups == 2 && model.numModelBatches == 1 && model.getBoneCount() == 0x6968);
         const auto& batch = model.modelBatches[0];
-        checkVertices(batch.staticVertexBuffer, 12, 3, raw + at + VERTS);
+        checkVertices(static_cast<PCDX11StaticVertexBuffer*>(batch.staticVertexBuffer), 12, 3, raw + at + VERTS);
         checkIndices(model.indexBuffer, 4, raw + at + INDICES);
         CHECK((const char*)model.getTab0Ext128()[0].material == thing && !model.getTab0Ext128()[1].material);
         CHECK(model.getTab0Ext16() && !model.getTab0Ext128()[0].hide);

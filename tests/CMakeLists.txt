@@ -437,7 +437,8 @@ if(ICARUS_DX11_PROBE)
     add_library(dx11_backend STATIC EXCLUDE_FROM_ALL ${backend})
     add_executable(dx11_resources dx11_resources.cpp $<TARGET_OBJECTS:libdeflate>
         ../cdcResource/RenderResourceSection.cpp ../cdcResource/GenericSection.cpp)
-    add_executable(dx11_draw dx11_draw.cpp $<TARGET_OBJECTS:libdeflate> ../cdcResource/MaterialSection.cpp
+    add_executable(dx11_draw dx11_draw.cpp ../game/ui/Dx11Overlay.cpp ../game/ui/DisplayAdjustment.cpp
+        $<TARGET_OBJECTS:libdeflate> ../cdcResource/MaterialSection.cpp
         ../cdcResource/ShaderLibSection.cpp ../cdcResource/RenderResourceSection.cpp ../cdcResource/GenericSection.cpp
         ../cdcWorld/InstanceDrawable.cpp ../cdcWorld/CalcSkeleton.cpp ../game/DeferredRenderingObject.cpp
         ../game/LightAnimation.cpp ../cdcWorld/GameTracker.cpp ../cdcResource/DTPDataSection.cpp ../cdcResource/DTPTypes.cpp ../cdcSound/CinematicCues.cpp ../cdcSound/SoundConvert.cpp

@@ -48,7 +48,7 @@ TutorialHud::~TutorialHud() {
 		icarus::video::stopMovieVideo();
 }
 
-std::unique_ptr<TutorialHud> TutorialHud::Open(ID3D11DeviceContext *context, MenuSettings *settings,
+std::unique_ptr<TutorialHud> TutorialHud::Open(Overlay& overlay, MenuSettings *settings,
 	const cdc::Keybinds& keys, uint32_t id) {
 	const auto *data = DTPDataSection::getPointer(id) ? cdc::getDtp<dtp::Tutorial>(id) : nullptr;
 	const auto *video = data && DTPDataSection::getPointer(data->video) ? cdc::getDtp<dtp::GfxVideo>(data->video) : nullptr;
@@ -92,7 +92,7 @@ std::unique_ptr<TutorialHud> TutorialHud::Open(ID3D11DeviceContext *context, Men
 	screen.movie = 28524;
 	screen.file = "tutorialvolume";
 	std::string error;
-	if (!hud->movie->initialize(context, false, 0, settings, nullptr, &screen))
+	if (!hud->movie->initialize(overlay, false, 0, settings, nullptr, &screen))
 		return nullptr;
 	if (!hud->tutorial->open(error)) {
 		fprintf(stderr, "Tutorial %x: %s\n", id, error.c_str());

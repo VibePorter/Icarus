@@ -3,7 +3,7 @@
 
 // The images that ImGui draws in this frame. It only draws at the end of the frame and does not keep
 // them, while what they belong to can be closed before that, for example a reader in the frame in
-// which the player leaves it. Image is an ID3D11ShaderResourceView, which keeps its texture.
+// which the player leaves it. Image is a Picture.
 template<class Image>
 class FrameImages {
 	std::vector<Image*> images;

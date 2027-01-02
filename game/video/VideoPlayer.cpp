@@ -17,9 +17,8 @@
 #include "cdcSound/AudioMix.h"
 #include "game/dtp/gfxvideo.h"
 #include "game/ui/FrameImages.h"
+#include "game/ui/Overlay.h"
 #include "imgui/imgui.h"
-#include <d3d11.h>
-#include "ComPtr.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -33,10 +32,9 @@ namespace icarus::video {
 namespace {
 constexpr uint32_t bootVideo = UINT32_MAX;
 struct State {
-    ComPtr<ID3D11DeviceContext> context;
-    ComPtr<ID3D11Device> device;
-    ComPtr<ID3D11Texture2D> texture;
-    ComPtr<ID3D11ShaderResourceView> view;
+    Overlay* overlay = nullptr;
+    PicturePtr picture;
+    std::vector<uint8_t> pixels;
     std::unique_ptr<cdc::File> source;
     std::unique_ptr<UsmReader> packets;
     std::unique_ptr<Mpeg2Decoder> decoder;
@@ -68,7 +66,7 @@ struct State {
         return ok;
     }
     void releaseVideo() {
-        audio.reset(); adx.reset(); speech.reset(); source.reset(); packets.reset(); decoder.reset(); texture.Reset(); view.Reset();
+        audio.reset(); adx.reset(); speech.reset(); source.reset(); packets.reset(); decoder.reset(); picture.Reset();
         id = width = height = 0; clock = {}; lastFrame = 0;
         ended = started = soundFailed = subtitleReported = firstShown = readbackDone = inMovie = false;
         speechChannel = 0; mainGain = speechGain = 1; mixer = AudioMixer();
@@ -114,27 +112,15 @@ struct State {
         error.clear(); audio.reset(); soundFailed = true;
     }
     bool showFrame(const VideoFrame& frame) {
-        if (!texture) {
-            D3D11_TEXTURE2D_DESC desc{};
-            desc.Width = frame.width; desc.Height = frame.height;
-            desc.MipLevels = desc.ArraySize = 1;
-            desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-            desc.SampleDesc.Count = 1;
-            desc.Usage = D3D11_USAGE_DYNAMIC;
-            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-            desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            HRESULT hr = device->CreateTexture2D(&desc, nullptr, &texture);
-            if (SUCCEEDED(hr)) hr = device->CreateShaderResourceView(texture.Get(), nullptr, &view);
-            if (FAILED(hr)) return false;
-        }
-        D3D11_MAPPED_SUBRESOURCE mapped{};
-        if (FAILED(context->Map(texture.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return false;
+        if (!picture) picture = overlay->CreatePicture(frame.width, frame.height);
+        if (!picture) return false;
+        pixels.resize(size_t(frame.width) * frame.height * 4);
         const unsigned w = frame.width, h = frame.height;
         const uint8_t* yPlane = frame.nv12.data();
         const uint8_t* uvPlane = yPlane + size_t(w) * h;
         auto clip = [](int v) { return uint8_t(std::clamp(v, 0, 255)); };
         for (unsigned y = 0; y < h; ++y) {
-            auto* dst = static_cast<uint8_t*>(mapped.pData) + size_t(y) * mapped.RowPitch;
+            auto* dst = pixels.data() + size_t(y) * w * 4;
             for (unsigned x = 0; x < w; ++x) {
                 const int lum = std::max(0, int(yPlane[size_t(y) * w + x]) - 16);
                 const size_t chroma = size_t(y / 2) * w + (x & ~1u);
@@ -145,27 +131,14 @@ struct State {
                 dst[4 * x + 3] = 255;
             }
         }
-        context->Unmap(texture.Get(), 0);
-        return true;
+        return picture->Write(pixels.data());
     }
 	bool readback() {
-		D3D11_TEXTURE2D_DESC desc{};
-		texture->GetDesc(&desc);
-		desc.Usage = D3D11_USAGE_STAGING;
-		desc.BindFlags = 0;
-		desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-		ComPtr<ID3D11Texture2D> staging;
-		if (FAILED(device->CreateTexture2D(&desc, nullptr, &staging))) return false;
-		context->CopyResource(staging.Get(), texture.Get());
-		D3D11_MAPPED_SUBRESOURCE mapped{};
-		if (FAILED(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+		std::vector<uint8_t> shown;
+		if (!picture->Read(shown)) return false;
 		uint64_t hash = 14695981039346656037ull;
-		for (unsigned y = 0; y < height; ++y) {
-			const auto* row = static_cast<const uint8_t*>(mapped.pData) + size_t(y) * mapped.RowPitch;
-			for (unsigned x = 0; x < width * 4; ++x) hash = (hash ^ row[x]) * 1099511628211ull;
-		}
-		context->Unmap(staging.Get(), 0);
-		std::fprintf(stderr, "Video %x: DX11 first frame readback %016llx\n", id,
+		for (uint8_t byte : shown) hash = (hash ^ byte) * 1099511628211ull;
+		std::fprintf(stderr, "Video %x: first frame readback %016llx\n", id,
 			static_cast<unsigned long long>(hash));
 		return true;
 	}
@@ -173,12 +146,10 @@ struct State {
 std::unique_ptr<State> state;
 }
 
-bool initialize(ID3D11DeviceContext* context) {
-    if (!context) return false;
+bool initialize(Overlay& overlay) {
     state = std::make_unique<State>();
-    state->context = context;
-    context->GetDevice(&state->device);
-    return bool(state->device);
+    state->overlay = &overlay;
+    return true;
 }
 void shutdown() {
     if (state && state->id && state->audio && state->audio->enabled())
@@ -190,7 +161,7 @@ const std::string& failureReason() { static const std::string unavailable = "vid
 bool active() { return state && state->id && !state->inMovie; }
 MovieVideo movieVideo() {
     if (!state || !state->id || !state->inMovie) return {};
-    return {state->view.Get(), true, state->clock.seconds()};
+    return {state->picture.Get(), true, state->clock.seconds()};
 }
 void stopMovieVideo() { if (state && state->id && state->inMovie) state->stop(); }
 bool popEvent(Event& event) {
@@ -346,7 +317,7 @@ void update(float delta) {
     }
 }
 void draw() {
-    if (!active() || !state->view) return;
+    if (!active() || !state->picture) return;
     auto* viewport = ImGui::GetMainViewport();
     auto* list = ImGui::GetForegroundDrawList();
     const ImVec2 min = viewport->Pos, max{min.x + viewport->Size.x, min.y + viewport->Size.y};
@@ -354,12 +325,12 @@ void draw() {
     const float scale = std::min(viewport->Size.x / state->width, viewport->Size.y / state->height);
     const ImVec2 at{min.x + (viewport->Size.x - state->width * scale) / 2,
                     min.y + (viewport->Size.y - state->height * scale) / 2};
-    list->AddImage(FrameImages<ID3D11ShaderResourceView>::Get().Keep(state->view.Get()), at, {at.x + state->width * scale, at.y + state->height * scale});
+    list->AddImage(FrameImages<Picture>::Get().Keep(state->picture.Get())->ForImGui(), at, {at.x + state->width * scale, at.y + state->height * scale});
 }
 }
 #else
 namespace icarus::video {
-bool initialize(ID3D11DeviceContext*) { return false; }
+bool initialize(Overlay&) { return false; }
 void shutdown() {}
 bool play(uint32_t) { return false; }
 bool playInMovie(uint32_t) { return false; }

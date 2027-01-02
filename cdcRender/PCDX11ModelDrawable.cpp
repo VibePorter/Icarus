@@ -360,7 +360,7 @@ void PCDX11ModelDrawable::draw(
 	ModelData *mesh = renderModel->getMesh();
 	stateManager->setDepthLayer(mesh->flags.depthLayer);
 	stateManager->setIndexBuffer(renderModel->indexBuffer);
-	stateManager->setVertexBuffer(meshSub->staticVertexBuffer);
+	stateManager->setVertexBuffer(static_cast<PCDX11StaticVertexBuffer*>(meshSub->staticVertexBuffer));
 	stateManager->setStreamDecl(streamDecl);
 
 	if (renderTwice) {
@@ -369,7 +369,7 @@ void PCDX11ModelDrawable::draw(
 	}
 
 	ID3D11DeviceContext *d3d11DeviceContext = renderDevice->getD3DDeviceContext();
-	uint32_t baseVertex = meshSub->staticVertexBuffer->getBaseVertex();
+	uint32_t baseVertex = static_cast<PCDX11StaticVertexBuffer*>(meshSub->staticVertexBuffer)->getBaseVertex();
 	uint32_t startIndex = primGroup->startIndex + renderModel->indexBuffer->getStartIndex();
 	uint32_t indexCount = getTriangleCount() * 3;
 

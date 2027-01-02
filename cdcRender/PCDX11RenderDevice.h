@@ -208,6 +208,8 @@ public:
 	CommonRenderTarget *getScreenTarget() override;
 	CommonDepthBuffer *getScreenDepth() override;
 	bool present() override;
+	DrawableList *getFrameDrawables(bool drawn) override;
+	void reportMemory(FILE*) const override;
 	CommonRenderTarget *createFrameTarget(bool srgb) override;
 	void prepareTarget(CommonRenderTarget*) override;
 	void recordBlur(TextureMap*, CommonRenderTarget*, uint32_t passMask, bool horizontal, bool weighted) override;

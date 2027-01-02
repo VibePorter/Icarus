@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <memory>
 
-struct ID3D11DeviceContext;
+class Overlay;
 namespace cdc { struct Keybinds; }
 namespace icarus::movie { class EngineMenu; class Tutorial; class MenuSettings; }
 
@@ -17,7 +17,7 @@ class TutorialHud {
 	void Check(bool worked, const char *reason);
 public:
 	// Null if something is missing, which is reported. The keys have to outlive it
-	static std::unique_ptr<TutorialHud> Open(ID3D11DeviceContext *context, icarus::movie::MenuSettings *settings,
+	static std::unique_ptr<TutorialHud> Open(Overlay& overlay, icarus::movie::MenuSettings *settings,
 		const cdc::Keybinds& keys, uint32_t id);
 	TutorialHud(uint32_t id);
 	~TutorialHud(); // also stops the video

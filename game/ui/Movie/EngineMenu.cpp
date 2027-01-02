@@ -1,9 +1,6 @@
 #define NOMINMAX
 #include "EngineMenu.h"
 #include "NewsReader.h"
-#if ICARUS_GPU_MENU
-#include "Dx11MovieRenderer.h"
-#endif
 #include "cdcFile/FileHelpers.h"
 #include "cdcFile/FileSystem.h"
 #include "cdcObjects/ObjectScreen.h"
@@ -21,6 +18,7 @@
 #include "game/script/game/NtSmartScript.h"
 #include "game/ui/FrameImages.h"
 #include "game/ui/MissionsData.h"
+#include "game/ui/Overlay.h"
 #include "imgui/imgui.h"
 #include <algorithm>
 #include <cmath>
@@ -29,6 +27,7 @@
 #include <fstream>
 #include <functional>
 #ifdef _WIN32
+#include <windows.h>
 #include <windowsx.h>
 #else
 #include "input/MenuMessages.h"
@@ -52,13 +51,12 @@ std::string EngineMenu::nameOfKey(unsigned key){
     return button?button:keyName({MovieValue(double(key))});
 }
 EngineMenu::EngineMenu()=default;
-EngineMenu::~EngineMenu(){stopBackgroundSound();if(view)view->Release();if(texture)texture->Release();if(context)context->Release();}
+EngineMenu::~EngineMenu(){stopBackgroundSound();}
 void EngineMenu::stopBackgroundSound(){if(backgroundStream){backgroundStream->Stop();backgroundStream.reset();}}
-bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32_t overlayMovie,MenuSettings* settings,const ObjectiveManager* objectives,const ObjectScreen* screen){
+bool EngineMenu::initialize(Overlay& overlay_,bool pause,uint32_t overlayMovie,MenuSettings* settings,const ObjectiveManager* objectives,const ObjectScreen* screen){
     keypad=screen&&screen->kind==ObjectScreen::Keypad;newspaper=screen&&screen->kind==ObjectScreen::Newspaper;ebook=screen&&screen->kind==ObjectScreen::EBook;
     computer=screen&&screen->IsComputer();login=screen&&screen->kind==ObjectScreen::Login;mailbox=screen&&screen->kind==ObjectScreen::Mailbox;if(screen)overlayMovie=screen->movie;
     overlay=overlayMovie!=0;modal=pause;healthHud=overlayMovie==87489;subtitleHud=overlayMovie==87504;
-    context=deviceContext;if(!context)return false;context->AddRef();
     auto file=[&](const char* path){auto* fs=cdc::getDefaultFileSystem();uint32_t size=fs->getSize(path);if(!size||size==UINT32_MAX||size>256*1024*1024){error=std::string("UI archive file missing or over budget: ")+path;return std::vector<char>{};}std::unique_ptr<char[]> bytes(cdc::FSHelper_ReadFile(path));if(!bytes){error=std::string("UI archive read failed: ")+path;return std::vector<char>{};}std::vector<char> data(bytes.get(),bytes.get()+size);if(!cdc::drm::unpack(data)){error="UI archive decompression failed";return std::vector<char>{};}return data;};
     const std::string screenFile=screen?"pc-w\\"+screen->file+".drm":std::string();
     auto outer=file(screen?screenFile.c_str():(pause||overlay)?"pc-w\\globalscaleformdatabase.drm":"pc-w\\globaloutershell.drm"),database=file("pc-w\\globaldatabase.drm"),locals=file("pc-w\\local\\locals.bin");
@@ -159,11 +157,10 @@ bool EngineMenu::initialize(ID3D11DeviceContext* deviceContext,bool pause,uint32
         }
         if(!invoke("_root.MainMissionsLog.IScaleformInterface_onControllerReady",{}))return false;
     }
-#if ICARUS_GPU_MENU
-    gpu=std::make_unique<Dx11MovieRenderer>();if(!gpu->initialize(context,player.file(),player.boundAssets(),error)){std::fprintf(stderr,"Movie menu GPU initialization: %s\n",error.c_str());gpu.reset();return false;}ready=true;return true;
-#endif
-    ID3D11Device* device=nullptr;context->GetDevice(&device);D3D11_TEXTURE2D_DESC desc{};desc.Width=1280;desc.Height=720;desc.MipLevels=desc.ArraySize=1;desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_DYNAMIC;desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;desc.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
-    HRESULT hr=device->CreateTexture2D(&desc,nullptr,&texture);if(SUCCEEDED(hr))hr=device->CreateShaderResourceView(texture,nullptr,&view);device->Release();if(FAILED(hr)){error="UI presentation texture allocation failed";std::fprintf(stderr,"%s\n",error.c_str());return false;}ready=true;return true;
+    gpu=overlay_.CreateMovieRenderer(player.file(),player.boundAssets(),error);
+    if(!gpu&&!error.empty()){std::fprintf(stderr,"Movie menu GPU initialization: %s\n",error.c_str());return false;}
+    if(!gpu&&!(picture=overlay_.CreatePicture(1280,720))){error="UI presentation texture allocation failed";std::fprintf(stderr,"%s\n",error.c_str());return false;}
+    ready=true;return true;
 }
 bool EngineMenu::startKeypad(){
     MovieValue ignored;
@@ -283,31 +280,23 @@ bool EngineMenu::pumpPause(){
     if(action==PauseSession::Action::ReturnToTitle)Gameloop::RequestMainMenuAction(Gameloop::MainMenuAction::ReturnToTitle);
     return true;
 }
-ID3D11ShaderResourceView* EngineMenu::image()const{return shown;}
-void EngineMenu::setVideo(ID3D11ShaderResourceView* video){
-#if defined(_WIN32) && ENABLE_D3DCOMPILER
-    if(gpu)gpu->setVideo(video);
-#else
-    (void)video; // TODO: the other renderer leaves videos out
-#endif
-}
+Picture* EngineMenu::image()const{return shown;}
+void EngineMenu::setVideo(Picture* video){if(gpu)gpu->SetVideo(video);} // TODO: without the GPU it leaves videos out
 void EngineMenu::draw(double seconds){
     if(!ready)return;
     if(subtitleHud&&subtitle.empty()&&(subtitleQuiet+=seconds)>.5)return; // faded out
     if(!player.advance(std::min(seconds,0.25),error)){std::fprintf(stderr,"Movie menu advance: %s\n",error.c_str());ready=false;return;}
     if(!pumpPause())return;
-    ID3D11ShaderResourceView* presentation=view;
-#if ICARUS_GPU_MENU
-    if(gpu){Dictionary dictionary;StaticFrame frame;if(!player.frame(dictionary,frame,error)||!gpu->render(dictionary,frame,error)){std::fprintf(stderr,"Movie menu GPU render: %s\n",error.c_str());ready=false;return;}presentation=gpu->image();}
+    Picture* presentation=picture.Get();
+    if(gpu){Dictionary dictionary;StaticFrame frame;if(!player.frame(dictionary,frame,error)||!gpu->Render(dictionary,frame,error)){std::fprintf(stderr,"Movie menu GPU render: %s\n",error.c_str());ready=false;return;}presentation=gpu->Image();}
     else
-#endif
     {
     RasterImage image;if(!player.render(1280,720,image,error)){std::fprintf(stderr,"Movie menu render: %s\n",error.c_str());ready=false;return;}
-    D3D11_MAPPED_SUBRESOURCE mapped{};if(FAILED(context->Map(texture,0,D3D11_MAP_WRITE_DISCARD,0,&mapped))){error="UI presentation texture upload failed";ready=false;return;}for(unsigned y=0;y<image.height;++y)std::memcpy(static_cast<char*>(mapped.pData)+size_t(y)*mapped.RowPitch,image.rgba.data()+size_t(y)*image.width*4,size_t(image.width)*4);context->Unmap(texture,0);
+    if(!picture->Write(image.rgba.data())){error="UI presentation texture upload failed";ready=false;return;}
     }
     shown=presentation;
     if(!worldPointer){
-    auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);const ImVec2 start{viewport->Pos.x+float(place.x),viewport->Pos.y+float(place.y)};auto* drawList=modal?ImGui::GetForegroundDrawList():ImGui::GetBackgroundDrawList();if(!overlay||keypad||computer)drawList->AddRectFilled(viewport->Pos,{viewport->Pos.x+viewport->Size.x,viewport->Pos.y+viewport->Size.y},keypad||computer?IM_COL32(0,0,0,130):IM_COL32_BLACK);drawList->AddImage(FrameImages<ID3D11ShaderResourceView>::Get().Keep(presentation),start,{start.x+float(place.width),start.y+float(place.height)});
+    auto* viewport=ImGui::GetMainViewport();const auto place=placement(viewport->Size.x,viewport->Size.y);const ImVec2 start{viewport->Pos.x+float(place.x),viewport->Pos.y+float(place.y)};auto* drawList=modal?ImGui::GetForegroundDrawList():ImGui::GetBackgroundDrawList();if(!overlay||keypad||computer)drawList->AddRectFilled(viewport->Pos,{viewport->Pos.x+viewport->Size.x,viewport->Pos.y+viewport->Size.y},keypad||computer?IM_COL32(0,0,0,130):IM_COL32_BLACK);drawList->AddImage(FrameImages<Picture>::Get().Keep(presentation)->ForImGui(),start,{start.x+float(place.width),start.y+float(place.height)});
     }
     // What the movie asks for and does not get, each named once.
     auto missing=[&](const char* what,const auto& names){for(const auto& name:names)if(reported.insert(what+name).second)std::fprintf(stderr,"Movie menu: %s %s\n",what,name.c_str());};

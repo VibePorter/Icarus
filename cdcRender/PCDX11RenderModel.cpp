@@ -25,7 +25,7 @@ PCDX11RenderModel::~PCDX11RenderModel() {
 	delete indexBuffer;
 	for (uint32_t i = 0; i<numModelBatches; i++) {
 		ModelBatch *batch = &modelBatches[i];
-		delete batch->staticVertexBuffer;
+		delete static_cast<PCDX11StaticVertexBuffer*>(batch->staticVertexBuffer);
 		batch->staticVertexBuffer = nullptr;
 	}
 	// TODO
@@ -171,6 +171,10 @@ bool PCDX11RenderModel::getBoundingBox(Vector3& min, Vector3& max) const {
 	max.z = mesh->boundingBoxMax[2];
 	max.w = mesh->boundingBoxMax[3];
 	return true;
+}
+
+CommonIndexBuffer *PCDX11RenderModel::getIndexBuffer() {
+	return indexBuffer;
 }
 
 }

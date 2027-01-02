@@ -15,7 +15,7 @@ The RHI is written in C++ like the engine. The Vulkan test program in `rust/crat
 
 | Layer | What it is | Now |
 | --- | --- | --- |
-| Game and engine | Decide what is drawn, and talk to `CommonRenderDevice` and the other general classes of `cdcRender` | Some places still name DX11 classes, see step 1 |
+| Game and engine | Decide what is drawn, and talk to `CommonRenderDevice` and the other general classes of `cdcRender` | No longer names DX11 classes |
 | Renderer | Passes, materials, lights, order of drawing | `PCDX11RenderDevice` and its classes. The second renderer will be another `CommonRenderDevice` |
 | RHI | Buffers, images, shaders, states, passes, draws | Only the kinds of primitives (`RhiGeometry.h`) |
 | Backend | One API | None yet. Vulkan is the only one planned |
@@ -24,15 +24,14 @@ The RHI is written in C++ like the engine. The Vulkan test program in `rust/crat
 
 ## Order
 
-1. **The engine stops naming DX11.** Outside of `cdcRender` nobody casts to `PCDX11` classes or includes their headers, and the renderer is created in one place. The game draws as before.
-   1. Done: poses, model instances, materials, window and creation in `cdcWorld`, `game` and `cdcGameShell`. `cdcRender/Renderer.cpp` is the one place that creates a renderer. `game/Main.cpp` still hands the DX11 device to `spinnycube.cpp`, and goes with it
-   2. Done: `postprocessing`. It asks for its targets, blur and antialiasing through `CommonRenderDevice`
-   3. `spinnycube.cpp`. Done: starting, recording and showing a frame. Left: the debug windows, the captures for smoke runs and the test objects at the start
-   4. Movies, device screens, HUD and video share `ID3D11` images. They get a neutral reference to an image, with a rule for how long it lives
-2. **Shaders for Vulkan.** The shaders of the game are compiled for DX11 (DXBC), and Vulkan needs SPIR-V. This comes first because nothing of the game can be drawn without it. To settle: an existing translator or our own, its license, and whether it runs at load time. Translated shaders come from the game, so they stay out of the repository.
+1. **The engine stops naming DX11.** Done. Outside of `cdcRender` nobody casts to `PCDX11` classes or includes their headers, except for the overlay below. `cdcRender/Renderer.cpp` is the one place that creates a renderer.
+   * `CommonRenderDevice` starts, records and shows frames, and makes the targets, blur and antialiasing of `postprocessing`
+   * `game/ui/Overlay.h` is what a renderer does over the scene: windows of ImGui, movies, videos, device screens, the brightness and contrast options, and reading the screen for captures. `Dx11Overlay.cpp` is the one for DX11
+   * `game/ui/Picture.h` is an image that movies, videos, screens and ImGui share. Everybody who keeps one counts, and `FrameImages` keeps what ImGui draws until the frame is drawn
+2. **Shaders for Vulkan.** The shaders of the game are compiled for DX11 (DXBC), and Vulkan needs SPIR-V. Settled: [dxbc-spirv](https://github.com/doitsujin/dxbc-spirv) (MIT, C++), as a library. It builds with MSVC for x64 and Win32 and translated all 18,065 different shaders of the game, in 2.7 ms on average and 7.1 ms at most. `spirv-val` found nothing wrong in every eighth of them. So a shader is translated when it is first used, and no translated shader gets stored. Its output needs Vulkan 1.3. To do: the library itself
 3. **The RHI with its Vulkan backend**: device, window, buffers, images, states, passes, and a triangle with a shader of our own. Its calls are chosen when the second renderer needs them, not ahead of that.
 4. **The second renderer**, behind a start option: depth and level geometry, then materials, lights, effects, postprocessing. What it can't draw yet is missing, and does not fall back to DX11.
-5. **Menus, HUD, video and the debug windows on Vulkan.** They draw with DX11 today and can't share its device, so they need the neutral image of step 1 and a way to draw through the RHI.
+5. **Menus, HUD, video and the debug windows on Vulkan.** They need an `Overlay` of their own, because they can't share the device of DX11.
 
 ## Checks
 

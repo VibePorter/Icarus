@@ -1,5 +1,7 @@
 target_sources(dxhr PRIVATE
 	DisplayAdjustment.cpp
+	Dx11Overlay.cpp
+	Overlay.cpp
 	Menu.cpp
 	FakeScaleform/fakescaleform.cpp
 	NsPopupRequest.cpp

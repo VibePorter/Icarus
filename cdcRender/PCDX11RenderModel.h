@@ -53,6 +53,7 @@ public:
 	void mesh2C() override { /*TODO*/ }
 	NonPersistentPGData *getTab0Ext16() override { /*TODO*/ return tab0Ext16Byte; }
 	PersistentPGData *getTab0Ext128() override { /*TODO*/ return tab0Ext128Byte; }
+	CommonIndexBuffer *getIndexBuffer() override;
 	ModelData *getMesh() override { /*TODO*/ return mesh; }
 	uint32_t getBoneCountIfEnabled() override { /*TODO*/ return 0; }
 	void getSkeleton() override { /*TODO*/ }

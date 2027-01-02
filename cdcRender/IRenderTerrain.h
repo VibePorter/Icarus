@@ -6,6 +6,7 @@ namespace cdc {
 class CommonRenderTerrainInstance;
 struct CullingFrustum;
 struct Matrix;
+struct RenderTerrainVertexBuffer;
 
 class IRenderTerrain :
 	public RenderResource
@@ -23,6 +24,7 @@ public:
 
 	virtual Node *GetNodes() = 0;
 	virtual uint32_t NumNodes() = 0;
+	virtual RenderTerrainVertexBuffer *GetVertexBuffers() { return nullptr; } // our own addition
 	// our own addition. With a frustum the parts outside of it are left out
 	virtual void recordDrawables(CommonRenderTerrainInstance*, Matrix*, const CullingFrustum*) = 0;
 	// virtual void method_1C() = 0;

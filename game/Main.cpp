@@ -15,7 +15,6 @@
 #include "cdcGameShell/cdcGameShell.h"
 #include "cdcKit/Animation/anitracker.h"
 #include "cdcObjects/ObjectManager.h"
-#include "cdcRender/PCDX11DeviceManager.h"
 #include "postprocessing/PPManager.h"
 #include "cdcResource/Resolve.h"
 #include "cdcResource/ResolveObject.h"
@@ -328,8 +327,6 @@ int MainG2(const char *startScene) { // 2892
 	// HACK
 	const int result = spinnyCube(
 		hwnd1,
-		deviceManager->getD3DDevice(),
-		deviceManager->getD3DDeviceContext(),
 		startScene);
 
 	MAIN_Uninit();

@@ -73,6 +73,7 @@ public:
 	// from IRenderTerrain
 	Node *GetNodes() override { return m_pNodes; }
 	uint32_t NumNodes() override { return m_pHeader->numNodes; }
+	RenderTerrainVertexBuffer *GetVertexBuffers() override { return m_pVertexBuffers; }
 	// void Render(/*TODO*/) override;
 	// void method_24() override;
 

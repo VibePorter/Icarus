@@ -1165,6 +1165,17 @@ struct Capture {
 	}
 };
 
+DrawableList *PCDX11RenderDevice::getFrameDrawables(bool drawn) {
+	RenderList *list = drawn ? renderList_processing : renderList_current;
+	return list ? &list->drawableList : nullptr;
+}
+
+void PCDX11RenderDevice::reportMemory(FILE *file) const {
+	fprintf(file, "static vertex ranges %zu across %zu pages, index ranges %zu across %zu pages",
+		m_pStaticVertexPool->m_liveAllocations, m_pStaticVertexPool->m_buffers.size(),
+		m_pStaticIndexPool->m_liveAllocations, m_pStaticIndexPool->m_buffers.size());
+}
+
 void *PCDX11RenderDevice::captureRenderLists() {
 	auto *capture = new Capture;
 	capture->linear = linear30; // steal the allocator

@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include <stdio.h>
 #include "CommonScene.h"
 #include "LinearAllocator.h"
 #include "renderdevice.h"
@@ -188,6 +189,9 @@ public:
 	virtual CommonRenderTarget *getScreenTarget() = 0; // what the window shows. New after each resize
 	virtual CommonDepthBuffer *getScreenDepth() = 0;
 	virtual bool present() = 0;
+	// What the frame draws that is recorded now, or the one that is drawn. Null without one. For the debug windows
+	virtual DrawableList *getFrameDrawables(bool drawn) = 0;
+	virtual void reportMemory(FILE*) const = 0;
 	virtual void recordDrawable(IRenderDrawable *drawable, uint32_t mask, bool addToNextScene) = 0;
 	// For postprocessing. 8 bits per channel, as large as the scene, gone after this frame
 	virtual CommonRenderTarget *createFrameTarget(bool srgb) = 0;

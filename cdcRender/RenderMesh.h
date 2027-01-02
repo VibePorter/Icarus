@@ -4,7 +4,8 @@
 namespace cdc {
 
 class IMaterial;
-class PCDX11StaticVertexBuffer;
+class CommonIndexBuffer;
+class CommonVertexBuffer;
 // struct StencilParams;
 struct NonPersistentPGData; // see CommonRenderModelInstance.h
 struct PersistentPGData;    // see CommonRenderModelInstance.h
@@ -32,7 +33,7 @@ struct ModelBatch {
 	uint16_t word36;
 	uint32_t *matrixGatherOffsets; // 38
 	uintptr_t vertices; // 3C, offset patched to pointer
-	PCDX11StaticVertexBuffer *staticVertexBuffer;
+	CommonVertexBuffer *staticVertexBuffer;
 	uint32_t dword44;
 	uint32_t dword48;
 	uintptr_t format; // 4C, offset patched to VertexDecl pointer
@@ -116,6 +117,7 @@ public:
 	virtual NonPersistentPGData *getTab0Ext16() = 0;
 	virtual PersistentPGData *getTab0Ext128() = 0;
 	virtual ModelData *getMesh() = 0;
+	virtual CommonIndexBuffer *getIndexBuffer() { return nullptr; } // our own addition
 	virtual uint32_t getBoneCountIfEnabled() = 0;
 	virtual void getSkeleton() = 0;
 };

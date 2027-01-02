@@ -21,10 +21,6 @@
 #ifdef _WIN32
 #include <psapi.h>
 #endif
-#include <d3d11_1.h>
-#if ENABLE_D3DCOMPILER
-#include <d3dcompiler.h>
-#endif
 
 #include "spinnycube.h"
 #include "UIActions.h"
@@ -75,13 +71,13 @@
 #include "game/script/game/TriggerVolumeData.h"
 #include "game/ui/FakeScaleform/fakescaleform.h"
 #include "game/ui/NsPopupRequest.h"
+#include "game/ui/Overlay.h"
 #include "game/ui/Scaleform/ScaleformManager.h"
 #include "game/ui/Scaleform/ScaleformMovieInstance.h"
 #if ENABLE_IMGUI
 #include "game/ui/DeviceScreen.h"
 #include "game/ui/TutorialHud.h"
 #include "game/script/game/NtTutorial.h"
-#include "game/ui/DisplayAdjustment.h"
 #include "game/ui/FrameImages.h"
 #include "game/ui/Movie/EngineMenu.h"
 #include "game/ui/ObjectivesView.h"
@@ -102,39 +98,24 @@
 #include "cdcObjects/UberObject.h"
 #include "cdcObjects/UberObjectState.h"
 #include "postprocessing/PPManager.h"
-#include "cdcRender/buffers/PCDX11ConstantBufferPool.h"
-#include "cdcRender/buffers/PCDX11IndexBuffer.h"
-#include "cdcRender/buffers/PCDX11StaticIndexBuffer.h"
-#include "cdcRender/buffers/PCDX11StaticVertexBuffer.h"
-#include "cdcRender/buffers/PCDX11UberConstantBuffer.h"
 #include "cdcRender/Culling/Primitives.h"
 #include "cdcRender/Culling/Primitives_inlines.h"
 #include "cdcRender/Culling/BasicPrimitives_inlines.h"
 #include "cdcRender/CommonRenderTerrainInstance.h"
 #include "cdcRender/IPCDeviceManager.h"
 #include "cdcRender/IRenderPassCallback.h"
-#include "cdcRender/PCDX11DeviceManager.h"
-#include "cdcRender/PCDX11ImmediateDraw.h"
-#include "cdcRender/PCDX11Material.h" // for CommonMaterial to PCDX11Material cast
 #include "cdcRender/IMatrixState.h"
-#include "cdcRender/PCDX11RenderContext.h"
-#include "cdcRender/PCDX11RenderDevice.h"
-#include "cdcRender/PCDX11RenderModel.h"
 #include "cdcRender/CommonRenderModelInstance.h"
-#include "cdcRender/PCDX11RenderTerrain.h"
-#include "cdcRender/PCDX11Scene.h"
-#include "cdcRender/PCDX11StateManager.h"
-#include "cdcRender/PCDX11StreamDecl.h"
 #include "cdcRender/PrimitiveContext.h"
 #include "cdcRender/Projection.h"
+#include "cdcRender/Renderer.h"
+#include "cdcRender/CommonMaterial.h"
+#include "cdcRender/CommonRenderDevice.h"
+#include "cdcRender/CommonRenderTerrain.h"
+#include "cdcRender/TerrainData.h"
+#include "cdcRender/surfaces/TextureMap.h"
 #include "cdcRender/RenderModelInstance.h"
 #include "cdcRender/RenderPasses.h"
-#include "cdcRender/shaders/PCDX11PixelShader.h"
-#include "cdcRender/shaders/PCDX11VertexShader.h"
-#include "cdcRender/surfaces/PCDX11DefaultRenderTarget.h"
-#include "cdcRender/surfaces/PCDX11DepthBuffer.h"
-#include "cdcRender/surfaces/PCDX11RenderTarget.h"
-#include "cdcRender/surfaces/PCDX11Texture.h"
 #include "cdcRender/VertexDeclaration.h"
 #include "cdcResource/DRMIndex.h"
 #include "cdcResource/DTPTypes.h"
@@ -182,7 +163,6 @@
 #if ENABLE_IMGUI
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h" // for tab navigation blocking
-#include "imgui/backends/imgui_impl_dx11.h"
 #ifdef _WIN32
 #include "imgui/backends/imgui_impl_win32.h"
 extern HCURSOR ImGui_ImplWin32_Arrow;
@@ -252,6 +232,7 @@ void InitHalton(unsigned component, unsigned b) {
 
 class ImGuiDrawable : public cdc::IRenderDrawable {
 public:
+	Overlay *overlay = nullptr;
 	std::function<void()> lastMinuteAdditions;
 	std::function<void()> scaleformDraw;
 	bool renderImGui = true;
@@ -427,9 +408,9 @@ struct DRMExplorer {
 			ImGui::Text("    ");
 			ImGui::SameLine();
 			auto *resource = (cdc::RenderResource*)cdc::g_resolveSections[5]->GetBasePointer(section.id);
-			if (auto tex = dynamic_cast<cdc::PCDX11Texture*>(resource)) {
+			if (auto tex = dynamic_cast<cdc::TextureMap*>(resource)) {
 				ImGui::Image(
-					tex->createShaderResourceView2(), ImVec2(256, 256));
+					tex->getDebugImage(), ImVec2(256, 256));
 			}
 		}
 		if (section.type == 6) { // FMOD
@@ -829,26 +810,9 @@ struct SpinnyUIActions : public UIActions, public HackCamera {
 
 #endif
 
-static bool reportSceneFrame(ID3D11Device *device, ID3D11DeviceContext *context, ID3D11Resource *resource, unsigned pass) {
-	ID3D11Texture2D *source = nullptr;
-	if (!resource || FAILED(resource->QueryInterface(IID_PPV_ARGS(&source)))) return false;
-	D3D11_TEXTURE2D_DESC desc;
-	source->GetDesc(&desc);
-	desc.Usage = D3D11_USAGE_STAGING;
-	desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-	desc.BindFlags = 0;
-	desc.MiscFlags = 0;
-	ID3D11Texture2D *staging = nullptr;
-	if (desc.SampleDesc.Count != 1 || (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM &&
-		desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM_SRGB && desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM) ||
-		FAILED(device->CreateTexture2D(&desc, nullptr, &staging))) {
-		source->Release();
-		return false;
-	}
-	context->CopyResource(staging, source);
-	source->Release();
-	D3D11_MAPPED_SUBRESOURCE mapped;
-	bool success = SUCCEEDED(context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped));
+static bool reportSceneFrame(Overlay& overlay, unsigned pass) {
+	ScreenPixels screen;
+	bool success = overlay.ReadScreen(screen);
 	if (success) {
 		uint64_t checksum = 14695981039346656037ull;
 		uint32_t minColor = UINT32_MAX, maxColor = 0;
@@ -859,32 +823,28 @@ static bool reportSceneFrame(ID3D11Device *device, ID3D11DeviceContext *context,
 			const auto path = std::string(capture) + "." + std::to_string(pass) + ".ppm";
 			output.reset(std::fopen(path.c_str(), "wb"));
 			if (output) {
-				std::fprintf(output.get(), "P6\n%u %u\n255\n", desc.Width, desc.Height);
-				rgb.resize(size_t(desc.Width) * 3);
+				std::fprintf(output.get(), "P6\n%u %u\n255\n", screen.width, screen.height);
+				rgb.resize(size_t(screen.width) * 3);
 			}
 		}
-		for (uint32_t y = 0; y < desc.Height; ++y) {
-			const auto *row = static_cast<const uint8_t*>(mapped.pData) + size_t(y) * mapped.RowPitch;
-			for (uint32_t x = 0; x < desc.Width; ++x) {
+		for (uint32_t y = 0; y < screen.height; ++y) {
+			const auto *row = screen.rgba.data() + size_t(y) * screen.width * 4;
+			for (uint32_t x = 0; x < screen.width; ++x) {
 				uint32_t color = uint32_t(row[4*x]) | uint32_t(row[4*x+1]) << 8 | uint32_t(row[4*x+2]) << 16;
 				minColor = std::min(minColor, color);
 				maxColor = std::max(maxColor, color);
 				for (uint32_t channel = 0; channel < 3; ++channel) {
 					checksum = (checksum ^ row[4*x + channel]) * 1099511628211ull;
-					if (output) {
-						const auto sourceChannel = desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM ? 2 - channel : channel;
-						rgb[3*x + channel] = row[4*x + sourceChannel];
-					}
+					if (output)
+						rgb[3*x + channel] = row[4*x + channel];
 				}
 			}
 			if (output) std::fwrite(rgb.data(), 1, rgb.size(), output.get());
 		}
-		context->Unmap(staging, 0);
 		std::fprintf(stderr, "Scene smoke frame %ux%u RGB checksum %016llx, color range %06x-%06x\n",
-			desc.Width, desc.Height, static_cast<unsigned long long>(checksum), minColor, maxColor);
+			screen.width, screen.height, static_cast<unsigned long long>(checksum), minColor, maxColor);
 		if (capture && (!output || std::fflush(output.get()) || std::ferror(output.get()))) success = false;
 	}
-	staging->Release();
 	return success;
 }
 
@@ -895,12 +855,11 @@ static void setMaterials(cdc::RenderMesh *mesh, cdc::IMaterial *material) {
 		parts[i].material = static_cast<cdc::CommonMaterial*>(material);
 }
 
-static void reportSceneResources(const cdc::PCDX11RenderDevice& renderDevice, const char *phase, unsigned pass) {
+static void reportSceneResources(const cdc::CommonRenderDevice& renderDevice, const char *phase, unsigned pass) {
 	std::fprintf(stderr, "Scene smoke %s %u: DRM cache %zu, instances %zu", phase, pass,
 		cdc::ResolveObject::cachedCount(), InstanceManager::s_instances.size());
-	std::fprintf(stderr, ", static vertex ranges %zu across %zu pages, index ranges %zu across %zu pages",
-		renderDevice.m_pStaticVertexPool->m_liveAllocations, renderDevice.m_pStaticVertexPool->m_buffers.size(),
-		renderDevice.m_pStaticIndexPool->m_liveAllocations, renderDevice.m_pStaticIndexPool->m_buffers.size());
+	std::fputs(", ", stderr);
+	renderDevice.reportMemory(stderr);
 #ifdef _WIN32
 	PROCESS_MEMORY_COUNTERS_EX memory{};
 	if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory)))
@@ -911,8 +870,6 @@ static void reportSceneResources(const cdc::PCDX11RenderDevice& renderDevice, co
 }
 
 int spinnyCube(HWND window,
-	ID3D11Device *baseDevice,
-	ID3D11DeviceContext *baseDeviceContext,
 	const char *startScene) {
 
 	localstr_set_language(language_english, language_default);
@@ -930,7 +887,7 @@ int spinnyCube(HWND window,
 	inputSystem.AddProducer(mouseKeyboard.get());
 	cdc::g_inputSystems[0] = &inputSystem;
 
-	auto renderDevice = static_cast<cdc::PCDX11RenderDevice*>(cdc::g_renderDevice);
+	cdc::CommonRenderDevice *renderDevice = cdc::g_renderDevice;
 	uint32_t coronasIndex = renderDevice->addPass(cdc::kRegularPass, 0x6500, 2, /*5*/ cdc::kRenderFunctionTranslucent);
 	coronasPass = 1 << coronasIndex;
 	renderDevice->renderPasses.setRenderPassDebugName(coronasIndex,  "Coronas");
@@ -941,7 +898,9 @@ int spinnyCube(HWND window,
 		std::fprintf(stderr, "The renderer can't draw into this window\n");
 		return 1;
 	}
-	cdc::PCDX11RenderContext *renderContext = renderDevice->getRenderContextAny(); // for the captures and the display adjustment
+	const std::unique_ptr<Overlay> overlay = CreateOverlay(renderDevice); // before all movies and videos, which use it
+	if (!overlay)
+		return 1;
 
 	///////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -955,7 +914,7 @@ int spinnyCube(HWND window,
 #else
 	ImGui_ImplSDL3_InitForSDLRenderer((SDL_Window*)window, nullptr);
 #endif
-	ImGui_ImplDX11_Init(baseDevice, baseDeviceContext);
+	overlay->StartImGui();
 #endif
 
 	///////////////////////////////////////////////////////////////////////////////////////////////
@@ -1045,26 +1004,11 @@ int spinnyCube(HWND window,
 	cdc::ScriptManager::s_instance->globalsType = defaultScripts.globals;
 	cdc::ScriptManager::s_instance->scriptingType = getControllerFactory(cdc::getByObjectListIndex(cdc::objectIdByName("globalscripting")));
 
-	auto bottleTexture = (cdc::PCDX11Texture*)cdc::g_resolveSections[5]->GetBasePointer(0x0396);
-	printf("have bottle cdc texture: %p\n", bottleTexture);
-	bottleTexture->awaitResource();
-	printf("have bottle d3d texture: %p\n", bottleTexture->d3dTexture128);
+	auto *bottleRenderModel = bottleObject->models[0]->renderMesh;
+	cdc::ModelData *bottleMesh = bottleRenderModel->getMesh();
 
-	// create the other four textures
-	((cdc::PCDX11Texture*)cdc::g_resolveSections[5]->GetBasePointer(0x0395))->awaitResource();
-	((cdc::PCDX11Texture*)cdc::g_resolveSections[5]->GetBasePointer(0x005b))->awaitResource();
-	((cdc::PCDX11Texture*)cdc::g_resolveSections[5]->GetBasePointer(0x0061))->awaitResource();
-
-	auto bottleRenderModel_direct = (cdc::PCDX11RenderModel*)cdc::g_resolveSections[12]->GetBasePointer(0xA301);
-	auto bottleRenderModel = (cdc::PCDX11RenderModel*)bottleObject->models[0]->renderMesh;
-
-
-	printf("have bottle cdc render model: %p (directly)\n", bottleRenderModel_direct);
 	printf("have bottle cdc render model: %p (via object)\n", bottleRenderModel);
-	printf("have bottle cdc mesh blob: %p\n", bottleRenderModel->getMesh());
-
-	for (uint32_t i = 0; i < bottleRenderModel->numPrimGroups; i++)
-		printf("  bottle->tab0Ext128Byte[i].material = %p\n", bottleRenderModel->tab0Ext128Byte[i].material);
+	printf("have bottle cdc mesh blob: %p\n", bottleMesh);
 
 	RMIDrawableBase rmiDrawable(bottleRenderModel);
 
@@ -1079,10 +1023,10 @@ int spinnyCube(HWND window,
 		/* m_flags= */          0,           // dummy value
 		/* m_depthBoundsMin= */ 0.f,         // dummy value
 		/* m_depthBoundsMax= */ 99999999.f,  // dummy value
-		/* m_pMaterial= */      bottleRenderModel->primGroups[0].material,
-		/* vertexBuffer= */     bottleRenderModel->modelBatches[0].staticVertexBuffer,
-		/* m_pVertexDecl= */    (cdc::VertexDecl*) bottleRenderModel->modelBatches[0].format,
-		/* indexBuffer= */      bottleRenderModel->indexBuffer,
+		/* m_pMaterial= */      bottleMesh->primGroups[0].material,
+		/* vertexBuffer= */     bottleMesh->meshTable[0].staticVertexBuffer,
+		/* m_pVertexDecl= */    (cdc::VertexDecl*) bottleMesh->meshTable[0].format,
+		/* indexBuffer= */      bottleRenderModel->getIndexBuffer(),
 		/* instanceParams= */   nullptr,     // dummy value
 		/* scaleformData= */    nullptr,
 		/* ptr24_x10= */        nullptr,
@@ -1091,16 +1035,6 @@ int spinnyCube(HWND window,
 		/* ptr30_x10= */        nullptr,
 		/* ptr34_x10= */        nullptr
 	};
-
-	// cdc::PrimitiveInfo primInfo(0, bottleRenderModel->primGroups[0].triangleCount, false);
-
-	// cdc::PCDX11NGAPrimitive ngaPrim(
-	// 	&primState,
-	// 	&primInfo,
-	// 	bottleRenderModel->primGroups[0].startIndex,
-	// 	/* sortKey= */ 0.f,
-	// 	static_cast<cdc::PCDX11Material*>(primState.m_pMaterial),
-	// 	renderDevice);
 
 	///////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1115,18 +1049,15 @@ int spinnyCube(HWND window,
 	cdc::Object *lightObject = (cdc::Object*)objectSection->GetBasePointer(objectSection->FindResource(lightIndex));
 	printf("have light object: %p\n", lightObject);
 
-	auto lightRenderModel = (cdc::PCDX11RenderModel*)lightObject->models[0]->renderMesh;
+	auto *lightRenderModel = lightObject->models[0]->renderMesh;
 	printf("have light cdc render model: %p (via object)\n", lightRenderModel);
 
-	((cdc::PCDX11Texture*)cdc::g_resolveSections[5]->GetBasePointer(0x0061))->awaitResource();
-	((cdc::PCDX11Texture*)cdc::g_resolveSections[5]->GetBasePointer(0x014c))->awaitResource();
 
-	auto lightMaterial = (cdc::PCDX11Material*)cdc::g_resolveSections[10]->GetBasePointer(0x00a4);
+	auto lightMaterial = (cdc::IMaterial*)cdc::g_resolveSections[10]->GetBasePointer(0x00a4);
 	printf("have light material (from scenario drm): %p\n", lightMaterial);
 
 	// patch light material
-	for (uint32_t i = 0; i < lightRenderModel->numPrimGroups; i++)
-		lightRenderModel->tab0Ext128Byte[i].material = lightMaterial;
+	setMaterials(lightRenderModel, lightMaterial);
 
 	cdc::RenderModelInstance *lightRenderModelInstance =
 		renderDevice->createRenderModelInstance(lightRenderModel);
@@ -1198,6 +1129,7 @@ int spinnyCube(HWND window,
 	// *since imgui runs after post-processing now it doesn't have to worry about pass ordering
 
 	ImGuiDrawable imGuiDrawable;
+	imGuiDrawable.overlay = overlay.get();
 
 	const auto [globalLoading, ppEffects] = getGlobalLoading(globalLoadingResolveObject);
 	if (!globalLoading)
@@ -1206,7 +1138,7 @@ int spinnyCube(HWND window,
 
 	///////////////////////////////////////////////////////////////////////////////////////////////
 
-	auto *dc = cdc::deviceManager->getDisplayConfig();
+	auto *dc = cdc::GetDeviceManager()->getDisplayConfig();
 
 #if ENABLE_IMGUI
 	bool loadedSarifHQ = false;
@@ -1230,7 +1162,7 @@ int spinnyCube(HWND window,
 	bool showIntroButtonsIMF = true;
 	bool useFallbackParams = false;
 	bool editorMode = false;
-	std::vector<std::pair<void*, cdc::PCDX11RenderDevice::RenderList*>> captures { { nullptr, nullptr } };
+	std::vector<std::pair<void*, cdc::DrawableList*>> captures { { nullptr, nullptr } };
 	uint32_t selectedCapture = 0;
 
 	struct PPToggle {
@@ -1283,7 +1215,6 @@ int spinnyCube(HWND window,
     const bool automatic=std::getenv("ICARUS_SCENE_SMOKE")||std::getenv("ICARUS_SCENE_CYCLES")||std::getenv("ICARUS_MENU_SMOKE");
     if((!automatic||std::getenv("ICARUS_SETTINGS_FILE"))&&!settingsStore.load(icarus::movie::SettingsStore::defaultPath()))std::fprintf(stderr,"Settings load: %s\n",settingsStore.error.c_str());
     auto& settings=settingsStore.values;
-	icarus::ui::DisplayAdjustment displayAdjustment;
 	bool displayAdjustmentFailed = false;
 	bool gamePaused = false;
 	float deadSeconds = 0.f; // since the player died
@@ -1332,7 +1263,7 @@ int spinnyCube(HWND window,
 	bool healthHudReported=false;
     bool objectivesOpen=false,objectivesFallback=false,objectivesPreviousMouseLook=true;
     icarus::ui::ObjectivesView objectivesView;
-	if (mainMenuActive) movieMenu->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings);
+	if (mainMenuActive) movieMenu->initialize(*overlay,false,0,&settings);
 #endif
 	const char *cycles = std::getenv("ICARUS_SCENE_CYCLES");
 	unsigned smokeCycles = smokeScene ? 2 : 0;
@@ -1384,7 +1315,7 @@ int spinnyCube(HWND window,
 	bool fullVideoSeen = false;
 	int exitCode = 0;
 	if (!automatic || std::getenv("ICARUS_VIDEO_SMOKE"))
-		icarus::video::initialize(renderDevice->getD3DDeviceContext());
+		icarus::video::initialize(*overlay);
 	if (mainMenuActive && (!automatic || bootVideoSmoke))
 		icarus::video::playBootLogo();
 	if (smoke) {
@@ -1430,7 +1361,7 @@ int spinnyCube(HWND window,
         const auto leaveLevel=[&]{
             icarus::video::shutdown();
             if (!automatic || std::getenv("ICARUS_VIDEO_SMOKE"))
-                icarus::video::initialize(renderDevice->getD3DDeviceContext());
+                icarus::video::initialize(*overlay);
             renderTerrainInstances.clear();
             WEAPON_LeaveLevel();
             OBJECTPARTICLES_LeaveLevel();
@@ -1492,7 +1423,7 @@ int spinnyCube(HWND window,
             pauseMovie.reset();objectivesMovie.reset();objectivesFallback=false;hudReticle.reset();hudHealth.reset();hudSubtitles.reset();hudUse.reset();hudAttempted=false;healthHudReported=false;objectivesOpen=false;objectivesView.reset();
             selectedMission=nullptr;
             movieMenu=std::make_unique<icarus::movie::EngineMenu>();
-            if(!movieMenu->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings)){exitCode=1;goto end;}
+            if(!movieMenu->initialize(*overlay,false,0,&settings)){exitCode=1;goto end;}
 #endif
             if(menuSmoke)std::fprintf(stderr,"Menu smoke: returned to title, live units %zu\n",size_t(std::count_if(std::begin(StreamTracker),std::end(StreamTracker),[](const StreamUnit& unit){return unit.used!=0;})));
         }
@@ -1706,7 +1637,7 @@ int spinnyCube(HWND window,
 		bool jump = false;
 
 #if ENABLE_IMGUI
-		ImGui_ImplDX11_NewFrame();
+		overlay->NewImGuiFrame();
 #ifdef _WIN32
 		ImGui_ImplWin32_NewFrame(); // this will reset our pretty cursor
 #else
@@ -1721,7 +1652,7 @@ int spinnyCube(HWND window,
 		}
 		io.ConfigFlags |= ImGuiConfigFlags_NavNoCaptureKeyboard;
 
-		FrameImages<ID3D11ShaderResourceView>::Get().Clear(); // the last frame is drawn
+		FrameImages<Picture>::Get().Clear(); // the last frame is drawn
 		ImGui::NewFrame();
 		ImGuizmo::BeginFrame();
 
@@ -1738,7 +1669,7 @@ int spinnyCube(HWND window,
             if(!objectivesOpen&&!gamePaused){
                 objectivesPreviousMouseLook=mouseLook;objectivesOpen=true;gamePaused=true;mouseLook=false;objectivesFallback=false;objectivesView.reset();
                 objectivesMovie=std::make_unique<icarus::movie::EngineMenu>();
-                if(!objectivesMovie->initialize(renderDevice->getD3DDeviceContext(),false,87479,&settings,&objectiveManager)){
+                if(!objectivesMovie->initialize(*overlay,false,87479,&settings,&objectiveManager)){
                     objectivesFallback=true;std::fprintf(stderr,"Missions screen unavailable; using debug journal: %s\n",objectivesMovie->failureReason().empty()?"initialization failed":objectivesMovie->failureReason().c_str());
                 }
                 if(journalSmoke){journalFrames=0;std::fprintf(stderr,"Missions smoke: opened round %u, %zu current missions, retail screen=%s\n",journalRounds,icarus::ui::listedMissions(objectiveManager,false).size(),objectivesFallback?"failed":"ready");if(objectivesFallback){exitCode=1;goto end;}}
@@ -1762,7 +1693,7 @@ int spinnyCube(HWND window,
 			if (ImGui::IsKeyPressed(ImGuiKey_Escape,false) && !mainMenuActive) {
 				if (!gamePaused) {
 					pauseMovie=std::make_unique<icarus::movie::EngineMenu>();
-					gamePaused=pauseMovie->initialize(renderDevice->getD3DDeviceContext(),true,0,&settings);
+					gamePaused=pauseMovie->initialize(*overlay,true,0,&settings);
 				}
 				mouseLook = !gamePaused;
 				mouseKeyboard->setCursorGrab(mouseLook);
@@ -2472,7 +2403,7 @@ int spinnyCube(HWND window,
 		*primContext.m_pWriteState = primState;
 		renderDevice->DrawIndexedPrimitive(&primContext,
 			/*startIndex=*/ 0,
-			/*numPrims=*/   bottleRenderModel->primGroups[0].triangleCount,
+			/*numPrims=*/   bottleMesh->primGroups[0].triangleCount,
 			/*sortZ=*/      0.f);
 
 		renderViewport.hackNoCulling = !useFrustumCulling;
@@ -2745,7 +2676,8 @@ int spinnyCube(HWND window,
 			if (ImGui::BeginMenu("Rendering")) {
 				if (ImGui::MenuItem("Capture frame")) {
 					selectedCapture = captures.size();
-					captures.push_back({renderDevice->captureRenderLists(), renderDevice->renderList_current});
+					void *capture = renderDevice->captureRenderLists();
+					captures.push_back({capture, renderDevice->getFrameDrawables(/*drawn=*/ false)});
 				}
 				ImGui::Separator();
 				if (ImGui::MenuItem("Frustum Culling", nullptr, useFrustumCulling)) { useFrustumCulling = !useFrustumCulling; }
@@ -2877,9 +2809,9 @@ int spinnyCube(HWND window,
 
 		imGuiDrawable.lastMinuteAdditions = [&]() {
 			if (showDrawablesWindow) {
-				cdc::PCDX11RenderDevice::RenderList *xlist = captures[selectedCapture].second;
+				cdc::DrawableList *xlist = captures[selectedCapture].second;
 				if (!xlist)
-					xlist = renderDevice->renderList_processing;
+					xlist = renderDevice->getFrameDrawables(/*drawn=*/ true);
 				ImGui::Begin("Scene drawables", &showDrawablesWindow);
 				ImGui::BeginChild("capture list", ImVec2(0, 150), true);
 				for (uint32_t i = 0; i < captures.size(); i++) {
@@ -2900,8 +2832,8 @@ int spinnyCube(HWND window,
 				// 	captures.push_back({renderDevice->captureRenderLists(), scene});
 				// }
 
-				for (auto it=xlist->drawableList.first; it; it = it->next) {
-					if (auto *xscene = dynamic_cast<cdc::PCDX11Scene*>(it->drawable)) {
+				for (auto it = xlist ? xlist->first : nullptr; it; it = it->next) {
+					if (auto *xscene = dynamic_cast<cdc::CommonScene*>(it->drawable)) {
 						if (ImGui::TreeNodeEx(xscene->debugName.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
 							// buildUI(xscene->drawableListsAndMasks);
 							buildUI(uiact, &renderDevice->renderPasses, xscene->drawableListsAndMasks);
@@ -2932,13 +2864,13 @@ int spinnyCube(HWND window,
         if (!mainMenuActive && startupUnit && !smoke) {
             if(!hudAttempted){
                 hudAttempted=true;hudReticle=std::make_unique<icarus::movie::EngineMenu>();
-                if(!hudReticle->initialize(renderDevice->getD3DDeviceContext(),false,87499,&settings))hudReticle.reset();
+                if(!hudReticle->initialize(*overlay,false,87499,&settings))hudReticle.reset();
                 hudHealth=std::make_unique<icarus::movie::EngineMenu>();
-                if(!hudHealth->initialize(renderDevice->getD3DDeviceContext(),false,87489,&settings))hudHealth.reset();
+                if(!hudHealth->initialize(*overlay,false,87489,&settings))hudHealth.reset();
                 hudSubtitles=std::make_unique<icarus::movie::EngineMenu>();
-                if(!hudSubtitles->initialize(renderDevice->getD3DDeviceContext(),false,87504,&settings))hudSubtitles.reset();
+                if(!hudSubtitles->initialize(*overlay,false,87504,&settings))hudSubtitles.reset();
                 hudUse=std::make_unique<icarus::movie::EngineMenu>();
-                if(!hudUse->initialize(renderDevice->getD3DDeviceContext(),false,87501,&settings))hudUse.reset();
+                if(!hudUse->initialize(*overlay,false,87501,&settings))hudUse.reset();
             }
             if(const auto* health=HEALTH_Of(PlayerPair::s_pair?PlayerPair::s_pair->getPlayer()->instance:nullptr);health&&!gamePaused&&!GAME_IsHudHidden()&&!GAME_GetFade()&&showsHud(HudPart::Health)){
                 bool movieShown=false;
@@ -3007,9 +2939,9 @@ int spinnyCube(HWND window,
 #ifdef _WIN32
             if(!keypadMovie){
                 keypadOwner=owner;keypadShows=screen->movie;keypadMovie=std::make_unique<icarus::movie::EngineMenu>();
-                if(keypadMovie->initialize(renderDevice->getD3DDeviceContext(),false,0,&settings,nullptr,screen)){
+                if(keypadMovie->initialize(*overlay,false,0,&settings,nullptr,screen)){
                     mouseKeyboard->setCursorGrab(false);
-                    if((nextMovie&&deviceScreen.IsOpen())||(screen->IsOnDevice()&&deviceScreen.Open(renderDevice,screen->object,screen->section,SCREEN_HorizontalFov(renderViewport.fov,renderViewport.aspect))))
+                    if((nextMovie&&deviceScreen.IsOpen())||(screen->IsOnDevice()&&deviceScreen.Open(*overlay,screen->object,screen->section,SCREEN_HorizontalFov(renderViewport.fov,renderViewport.aspect))))
                         keypadMovie->showInWorld([&](float x,float y,float uv[2]){return deviceScreen.Point(renderViewport.aspect,x,y,uv);});
                 }
             }
@@ -3031,7 +2963,7 @@ int spinnyCube(HWND window,
             const uint32_t offered=mainMenuActive?0:TUTORIAL_Get();
             if(tutorial&&tutorial->Id()!=offered)tutorial.reset();
             if(!tutorial&&offered&&!gamePaused){
-                tutorial=TutorialHud::Open(renderDevice->getD3DDeviceContext(),&settings,mouseKeyboard->keybinds,offered);
+                tutorial=TutorialHud::Open(*overlay,&settings,mouseKeyboard->keybinds,offered);
                 if(!tutorial)TUTORIAL_Done();
             }
         }
@@ -3096,23 +3028,24 @@ int spinnyCube(HWND window,
 			ImGui::Begin("Model", &showModelWindow);
 			ImGui::PushID("model or terrain");
 			if (uiact.selectedModel) {
-				auto *model = static_cast<cdc::PCDX11RenderModel*>(uiact.selectedModel);
+				auto *model = uiact.selectedModel;
+				cdc::ModelData *mesh = model->getMesh();
 				auto *nppg = model->getTab0Ext16();
 				auto *ppg = model->getTab0Ext128();
-				ImGui::Text("# model batches = %d", model->numModelBatches);
-				ImGui::Text("# prim groups = %d", model->numPrimGroups);
+				ImGui::Text("# model batches = %d", mesh->meshCount);
+				ImGui::Text("# prim groups = %d", mesh->primGroupCount);
 				ImGui::Text("# bones = %d", model->getBoneCount());
 				uint32_t pg = 0;
 				uint32_t anyVis = 0;
 				uint32_t anyHid = 0;
-				for (uint32_t i = 0; i < model->numModelBatches; i++) {
-					cdc::ModelBatch *batch = &model->modelBatches[i];
+				for (uint32_t i = 0; i < mesh->meshCount; i++) {
+					cdc::ModelBatch *batch = &mesh->meshTable[i];
 					ImGui::Text("batch %d", i);
 					uiact.origin((void*)batch);
 					for (uint32_t j = 0; j < batch->tab0EntryCount_30; j++, pg++) {
 						ImGui::PushID(pg);
 						ImGui::Text("  group %d", pg);
-						cdc::PrimGroup *group = &model->primGroups[pg];
+						cdc::PrimGroup *group = &mesh->primGroups[pg];
 						uiact.origin((void*)group);
 						ImGui::SameLine();
 						ImGui::Text(": flags %02x dword20 %08x passMask", group->flags, group->dword20); ImGui::SameLine();
@@ -3144,8 +3077,8 @@ int spinnyCube(HWND window,
 						bool action = (anyHid & b) == 0;
 						ImGui::SameLine();
 						if (ImGui::SmallButton(action ? "hide all" : "show all")) {
-							for (uint32_t pg=0; pg<model->numPrimGroups; pg++)
-								if (model->primGroups[pg].dword20 == i)
+							for (uint32_t pg=0; pg<mesh->primGroupCount; pg++)
+								if (mesh->primGroups[pg].dword20 == i)
 									ppg[pg].hide = action;
 						}
 						ImGui::PopID();
@@ -3153,12 +3086,12 @@ int spinnyCube(HWND window,
 				}
 				ImGui::PopID();
 			} else if (uiact.selectedRenderTerrain) {
-				auto *terrain = static_cast<cdc::PCDX11RenderTerrain*>(uiact.selectedRenderTerrain);
+				auto *terrain = static_cast<cdc::CommonRenderTerrain*>(uiact.selectedRenderTerrain);
 				ImGui::PushID("vb");
 				uint32_t numVertexBuffers = terrain->m_pHeader->numVertexBuffers;
 				ImGui::Text("# vb = %d", numVertexBuffers);
 				for (uint32_t i = 0; i < numVertexBuffers; i++) {
-					cdc::RenderTerrainVertexBuffer *buffer = &terrain->m_pVertexBuffers[i];
+					cdc::RenderTerrainVertexBuffer *buffer = &terrain->GetVertexBuffers()[i];
 					ImGui::PushID(i);
 					ImGui::Text("buffer %d: %d vertices, buffer=%p", i, buffer->numVertices, buffer->pPrimaryVertexBuffer);
 					ImGui::PopID();
@@ -3176,7 +3109,7 @@ int spinnyCube(HWND window,
 					UIPassMask(group->renderPasses);
 					ImGui::SameLine();
 					if (ImGui::SmallButton("vertexdecl/material")) {
-						cdc::RenderTerrainVertexBuffer *group_vb = &terrain->m_pVertexBuffers[group->vbIndex];
+						cdc::RenderTerrainVertexBuffer *group_vb = &terrain->GetVertexBuffers()[group->vbIndex];
 						uiact.select(group_vb->pVertexDecl);
 						uiact.select(group->m_pMaterial);
 					}
@@ -3192,7 +3125,6 @@ int spinnyCube(HWND window,
 			if (uiact.selectedMaterial) {
 				ImGui::Separator();
 				ImGui::PushID("material");
-				// auto *material = static_cast<cdc::PCDX11Material*>(uiact.selectedMaterial);
 				auto *material = static_cast<cdc::CommonMaterial*>(uiact.selectedMaterial);
 				ImGui::Text("material %p (id %x)", material, material->GetId());
 				uiact.origin((void*)material);
@@ -3247,7 +3179,7 @@ int spinnyCube(HWND window,
 
 				// texture previews (all submaterials)
 				for (cdc::TextureMap *tex : textures) {
-					auto *srv = static_cast<cdc::PCDX11Texture*>(tex)->createShaderResourceView2();
+					auto *srv = tex->getDebugImage();
 					ImGui::Image(srv, ImVec2(64, 64));
 					uiact.origin(tex);
 					ImGui::SameLine();
@@ -3272,7 +3204,7 @@ int spinnyCube(HWND window,
 					bool g0 = i < submat->psRefIndexEndA;
 					bool g1 = i >= submat->psRefIndexEndA && i < submat->psRefIndexBeginB;
 					bool g2 = i >= submat->psRefIndexBeginB && i < submat->psRefIndexBeginB + submat->psRefIndexCountB;
-					auto *srv = texref[i].tex ? static_cast<cdc::PCDX11Texture*>(texref[i].tex)->createShaderResourceView() : 0;
+					auto *srv = texref[i].tex ? texref[i].tex->getDebugImage() : nullptr;
 					ImGui::Text("texref %d: slot %d %s %p %p",
 						i,
 						texref[i].slotIndex,
@@ -3298,7 +3230,7 @@ int spinnyCube(HWND window,
 
 				// texture previews (single submaterial)
 				for (uint32_t i = 0; i < submat->psRefIndexEndA; i++) {
-					auto *srv = texref[i].tex ? static_cast<cdc::PCDX11Texture*>(texref[i].tex)->createShaderResourceView2() : 0;
+					auto *srv = texref[i].tex ? texref[i].tex->getDebugImage() : nullptr;
 					if (i)
 						ImGui::SameLine();
 					ImGui::Image(srv, ImVec2(64, 64));
@@ -3319,13 +3251,8 @@ int spinnyCube(HWND window,
 					ImGui::TableNextRow();
 					ImGui::TableSetColumnIndex(0);
 					if (auto* vertexDecl = uiact.selectedVertexDecl) {
-						std::vector<D3D11_INPUT_ELEMENT_DESC> elems(vertexDecl->numAttr);
-						MakeD3DVertexElements(elems.data(), vertexDecl->attrib, vertexDecl->numAttr, false);
 						for (uint32_t i = 0; i < vertexDecl->numAttr; i++)
-							ImGui::Text("%08x %s %d",
-								vertexDecl->attrib[i].attribKind,
-								elems[i].SemanticName,
-								elems[i].SemanticIndex);
+							ImGui::Text("%08x", vertexDecl->attrib[i].attribKind);
 					} else
 						ImGui::Text("no VD");
 					ImGui::TableSetColumnIndex(1);
@@ -3795,7 +3722,7 @@ int spinnyCube(HWND window,
 					uint32_t textureId = slot->transpose ? pickup->texture8 : pickup->texture10;
 					if (pickup->width && pickup->height && textureId) {
 						auto *resource = (cdc::RenderResource*)cdc::g_resolveSections[5]->GetBasePointer(textureId);
-						if (auto tex = dynamic_cast<cdc::PCDX11Texture*>(resource)) {
+						if (auto tex = dynamic_cast<cdc::TextureMap*>(resource)) {
 							ImGui::PushID(1000 * gridScale*slot->x + gridScale*slot->y);
 							ImGui::SetCursorPos(ImVec2 {
 								topLeft.x + gridScale*slot->x,
@@ -3805,7 +3732,7 @@ int spinnyCube(HWND window,
 								gridScale * pickup->height - gap);
 							if (slot->transpose)
 								std::swap(size.x, size.y);
-							if (ImGui::ImageButton("", tex->createShaderResourceView2(), size)) {
+							if (ImGui::ImageButton("", tex->getDebugImage(), size)) {
 								/* could do something here */
 							}
 							ImGui::PopID();
@@ -3865,21 +3792,20 @@ int spinnyCube(HWND window,
 		icarus::video::draw();
 		renderDevice->drawRenderLists();
 		if (displaySmoke && menuFrames == 59 &&
-		    !reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), 900)) {
+		    !reportSceneFrame(*overlay, 900)) {
 			exitCode = 1; goto end;
 		}
 #if ENABLE_IMGUI
 		if (!displayAdjustmentFailed) {
 			std::string adjustmentError;
-			if (!displayAdjustment.apply(baseDevice, baseDeviceContext, renderContext->frameBuffer,
-			                             settings.value("Brightness"), settings.value("Contrast"), adjustmentError)) {
+			if (!overlay->AdjustDisplay(settings.value("Brightness"), settings.value("Contrast"), adjustmentError)) {
 				std::fprintf(stderr, "Display adjustment: %s\n", adjustmentError.c_str());
 				displayAdjustmentFailed = true;
 			}
 		}
 #endif
 		if (displaySmoke && menuFrames == 59 &&
-		    !reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), 901)) {
+		    !reportSceneFrame(*overlay, 901)) {
 			exitCode = 1; goto end;
 		}
 		if (menuSmoke) {
@@ -3900,15 +3826,15 @@ int spinnyCube(HWND window,
                     if(rows.size()<2||!shows(missionKeyboardInitial,rows[0])||shows(missionKeyboardInitial,rows[1])||!shows(selected,rows[1])){std::fprintf(stderr,"Mission keyboard smoke: Down did not go from the first row to the second\n");exitCode=1;goto end;}
                     std::fprintf(stderr,"Mission keyboard smoke: Down went from the first row to the second\n");
                 }
-                if(journalFrames==30){if(!reportSceneFrame(baseDevice,baseDeviceContext,renderContext->renderTarget2C->getTextureResource(),300+journalRounds)){exitCode=1;goto end;}if(const char* capture=std::getenv("ICARUS_SCENE_CAPTURE")){const auto path=std::string(capture)+".movie."+std::to_string(journalRounds)+".ppm";std::string captureError;if(!objectivesMovie->capturePreview(path,captureError)){std::fprintf(stderr,"Mission movie capture: %s\n",captureError.c_str());exitCode=1;goto end;}}}
+                if(journalFrames==30){if(!reportSceneFrame(*overlay, 300+journalRounds)){exitCode=1;goto end;}if(const char* capture=std::getenv("ICARUS_SCENE_CAPTURE")){const auto path=std::string(capture)+".movie."+std::to_string(journalRounds)+".ppm";std::string captureError;if(!objectivesMovie->capturePreview(path,captureError)){std::fprintf(stderr,"Mission movie capture: %s\n",captureError.c_str());exitCode=1;goto end;}}}
             }
             if(journalSmoke&&journalRounds==2&&!objectivesOpen&&menuWorldFrames>=30){std::fprintf(stderr,"Journal smoke: bound-key and Escape cycles passed\n");goto end;}
             if(pauseSmoke&&gamePaused&&pauseMovie&&pauseMovie->confirmationShowing()&&pauseTestFrames==110)
-                if(!reportSceneFrame(baseDevice,baseDeviceContext,renderContext->renderTarget2C->getTextureResource(),200+titleReturns*10+pauseRounds)){exitCode=1;goto end;}
+                if(!reportSceneFrame(*overlay, 200+titleReturns*10+pauseRounds)){exitCode=1;goto end;}
 #endif
 			if(menuFrames==120)std::fprintf(stderr,"Settings smoke: horizontal FOV %.0f, vertical %.6f, mouse %.3f/%.3f, subtitle %.0f, bus gains %.3f/%.3f/%.3f\n",settings.value("FOV"),renderViewport.fov,settings.mouseGain(false),settings.mouseGain(true),settings.value("Subtitle"),cdc::AudioBusGain(cdc::AudioBus::Effects),cdc::AudioBusGain(cdc::AudioBus::Music),cdc::AudioBusGain(cdc::AudioBus::Dialog));
 			if (menuFrames == 60 || menuFrames == 120 || (!std::strcmp(menuSmoke,"prompt")&&menuFrames==140)) {
-				if (!reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), menuFrames)) { exitCode = 1; goto end; }
+				if (!reportSceneFrame(*overlay, menuFrames)) { exitCode = 1; goto end; }
 			}
 			if (!std::strcmp(menuSmoke, "idle") && menuFrames == (bootVideoSmoke ? 240u : 120u)) {
 				if (bootVideoSmoke && icarus::video::active()) { std::fprintf(stderr, "Video smoke: boot logo did not finish\n"); exitCode = 1; }
@@ -3916,7 +3842,7 @@ int spinnyCube(HWND window,
 			}
 			#if ENABLE_IMGUI
             if (!mainMenuActive && startupUnit && menuSmoke && pauseSmoke && !gamePaused && menuWorldFrames==5+pauseRounds*10 && pauseRounds<2 && !pauseTestFrames) {
-                pauseMovie=std::make_unique<icarus::movie::EngineMenu>();gamePaused=pauseMovie->initialize(renderDevice->getD3DDeviceContext(),true,0,&settings);
+                pauseMovie=std::make_unique<icarus::movie::EngineMenu>();gamePaused=pauseMovie->initialize(*overlay,true,0,&settings);
                 if(!gamePaused){exitCode=1;goto end;}mouseLook=false;mouseKeyboard->setCursorGrab(false);
                 std::fprintf(stderr,"Menu smoke: pause opened\n");
             }
@@ -3929,7 +3855,7 @@ int spinnyCube(HWND window,
                     for(auto* scenario:SCENARIO_GetAll())if(scenario&&scenario->active)++scenarios;
                     const auto feet=camera.getFeet();std::fprintf(stderr,"First-level frame=%u seconds=%.2f map=%s feet=%.1f,%.1f,%.1f assigned_missions=%zu assigned_objectives=%zu active_scenarios=%zu\n",menuWorldFrames,menuWorldFrames/30.f,sceneName,feet.x,feet.y,feet.z,missions,objectives,scenarios);
                 }
-				if(menuWorldFrames==(fullVideoSmoke?900u:firstLevelTrace?600u:90u)){if(!firstLevelTrace&&!std::strcmp(menuSmoke,"prompt")&&(!promptFound||!promptLost)){exitCode=1;goto end;}if(firstLevelTrace){if(!reportSceneFrame(baseDevice,baseDeviceContext,renderContext->renderTarget2C->getTextureResource(),600)){exitCode=1;goto end;}if(traceWalkEnabled&&!traceWalkReached){const auto feet=camera.getFeet();std::fprintf(stderr,"First-level walk stopped short x=%.1f y=%.1f target=%.1f,%.1f\n",feet.x,feet.y,traceTargetX,traceTargetY);}}std::fprintf(stderr,"Menu smoke: loaded %s and ran %u world frames\n",sceneName,menuWorldFrames);if(fullVideoSmoke){std::fprintf(stderr,"Video smoke: opening video did not finish\n");exitCode=1;}goto end;}
+				if(menuWorldFrames==(fullVideoSmoke?900u:firstLevelTrace?600u:90u)){if(!firstLevelTrace&&!std::strcmp(menuSmoke,"prompt")&&(!promptFound||!promptLost)){exitCode=1;goto end;}if(firstLevelTrace){if(!reportSceneFrame(*overlay, 600)){exitCode=1;goto end;}if(traceWalkEnabled&&!traceWalkReached){const auto feet=camera.getFeet();std::fprintf(stderr,"First-level walk stopped short x=%.1f y=%.1f target=%.1f,%.1f\n",feet.x,feet.y,traceTargetX,traceTargetY);}}std::fprintf(stderr,"Menu smoke: loaded %s and ran %u world frames\n",sceneName,menuWorldFrames);if(fullVideoSmoke){std::fprintf(stderr,"Video smoke: opening video did not finish\n");exitCode=1;}goto end;}
             }
 			if (pauseSmoke && titleReturns==2 && mainMenuActive && titleFrames==60) { std::fprintf(stderr,"Menu smoke: two title/restart cycles passed\n");goto end;}
             if (menuFrames >= (fullVideoSmoke?1200u:firstLevelTrace?900u:pauseSmoke?900u:360u)) { std::fprintf(stderr, "Menu smoke: action timed out\n"); exitCode = 1; goto end; }
@@ -3939,11 +3865,11 @@ int spinnyCube(HWND window,
 		if (weaponCapture && startupUnit && !icarus::video::active()) {
 			static uint32_t frames = 0;
 			if (++frames % 150 == 0 && frames <= 1500)
-				reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), frames);
+				reportSceneFrame(*overlay, frames);
 		}
 
 		if (smoke && ++smokeFrames == smokeFrameLimit) {
-			if (!reportSceneFrame(baseDevice, baseDeviceContext, renderContext->renderTarget2C->getTextureResource(), smokeLoads + 1))
+			if (!reportSceneFrame(*overlay, smokeLoads + 1))
 				exitCode = 1;
 			const auto *admd = startupUnit->level->admdData;
 			uint32_t meshRefs = 0, animated = 0, markerSounds = 0;
@@ -3997,11 +3923,11 @@ end:
 	icarus::video::shutdown();
 #if ENABLE_IMGUI
 	deviceScreen.Close();
-	FrameImages<ID3D11ShaderResourceView>::Get().Clear();
+	FrameImages<Picture>::Get().Clear();
 #endif
     if(!settingsStore.flush())std::fprintf(stderr,"Settings save: %s\n",settingsStore.error.c_str());
 #if ENABLE_IMGUI 
-	ImGui_ImplDX11_Shutdown();
+	overlay->StopImGui();
 #ifdef _WIN32
 	ImGui_ImplWin32_Shutdown();
 #else
@@ -4031,7 +3957,7 @@ void ImGuiDrawable::draw(uint32_t funcSetIndex, IRenderDrawable *other) {
 		if (lastMinuteAdditions)
 			lastMinuteAdditions();
 		ImGui::Render();
-		ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+		overlay->DrawImGui(ImGui::GetDrawData());
 	} else {
 		ImGui::EndFrame();
 	}
