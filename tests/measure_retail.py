@@ -118,7 +118,14 @@ class Movement(unittest.TestCase):
     def test_turning_and_little_input(self):
         found = Player().go(0.5).go(2, 1j, turn=1.5).go(0.5).go(1, 0.5j).go(0.5).measure()
         self.near(found, 'Walking forward', WALK)
-        self.assertEqual(len(found['Walking forward']), 1)  # half the input is not walking
+        self.assertEqual(len(found['Walking forward']), 1)
+        self.assertEqual(len(found['Speeding up']), 1)  # only with the whole input
+        self.near(found, 'Walking slowly', WALK / 2)
+        slow = 63 / 127
+        found = Player().go(0.5).go(1, slow).go(0.5).go(1, slow * 1j, crouched=True).go(0.5).go(1, 44 / 127 * (1 + 1j)).go(0.5).go(1, 0.7j).measure()
+        self.assertEqual(set(found), {'Walking slowly'})
+        self.assertEqual(len(found['Walking slowly']), 1)  # not crouched, with two keys or a stick pushed in between
+        self.near(found, 'Walking slowly', WALK * slow)
 
     def test_walls(self):
         player = Player().go(0.5)

@@ -38,6 +38,7 @@ The script only reads. It writes nothing into the game, presses no keys and does
 ## Good recordings
 
 * Walls are noticed and left out, but every metre of room helps. Sprinting until the end takes 20 m.
+* Push a stick of a controller all the way. Halfway counts as walking slowly, and anything between is left out.
 * Do not turn while jumping out of a sprint. Steering in the air cannot be told apart from it.
 * Play with 100 frames per second or more. Slowing down takes 0.04 s, which is too short for 60.
 * Augmentations change the values. Make a recording without them, and one of its own with them.

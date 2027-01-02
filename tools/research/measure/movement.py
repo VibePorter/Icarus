@@ -21,6 +21,7 @@ WANTED = (  # in the order of the report. `loaded` is the value that the game ho
     Wanted('Walking left', 'm/s', 'the same to the left', 'walk'),
     Wanted('Walking right', 'm/s', 'the same to the right', 'walk'),
     Wanted('Walking diagonally', 'm/s', 'the same with two keys'),
+    Wanted('Walking slowly', 'm/s', 'the same with left Ctrl held, or after Caps Lock'),
     Wanted('Speeding up', 'm/s²', 'start to walk from standing still', 'speed up'),
     Wanted('Slowing down', 'm/s²', 'walk, and let go of the keys until you stand', 'slow down'),
     Wanted('Walking crouched', 'm/s', 'crouch and walk for a second', 'air crouched'),
@@ -101,6 +102,15 @@ class Frame:
     def state(self):
         side, forward = (round(value * 4) for value in (self.input.real, self.input.imag))
         return self.air, self.crouched, self.sprinting, side, forward
+
+
+def full(frame):
+    return abs(frame.input) >= 0.9
+
+
+def half(frame):
+    """63 of 127 with left Ctrl held or after Caps Lock, and 44 for each of two keys."""
+    return 0.4 < abs(frame.input) < 0.6
 
 
 def turn(way, yaw):
@@ -207,7 +217,7 @@ class Movement:
         """The longest part with the same speed in the direction of the input, as walls slow down and turn aside."""
         best, run = [], []
         wanted = stretch[0].input
-        if abs(wanted) < 0.9:
+        if not full(stretch[0]) and not half(stretch[0]):
             return []
         for window in self.windows(stretch):
             a, b, speed = window
@@ -231,7 +241,10 @@ class Movement:
             run = run[1:]
         speed = average(run[:-1] if len(run) > 3 else run)
         ahead, aside = first.input.imag, first.input.real
-        if first.sprinting:
+        if half(first):
+            if not first.sprinting and not first.crouched and not diagonal(first):
+                yield 'Walking slowly', abs(speed)
+        elif first.sprinting:
             if diagonal(first):
                 yield 'Sprinting diagonally, forward part', speed.imag
                 yield 'Sprinting diagonally, sideways part', abs(speed.real)
@@ -246,7 +259,7 @@ class Movement:
 
     def start(self, before, stretch):
         """Speeding up with a steady force: the root of the way grows steadily with time."""
-        if not before or before[0].air or abs(before[0].input) > 0.1 or before[-1].crouched != stretch[0].crouched or diagonal(stretch[0]):
+        if not before or before[0].air or abs(before[0].input) > 0.1 or before[-1].crouched != stretch[0].crouched or diagonal(stretch[0]) or not full(stretch[0]):
             return
         rest = [frame for frame in before if before[-1].time - frame.time < WINDOW]
         run = self.steady(stretch)
@@ -257,7 +270,7 @@ class Movement:
 
     def stop(self, before, stretch):
         """The same backwards: what is left of the way."""
-        if not before or before[0].air or before[0].sprinting or diagonal(before[0]):
+        if not before or before[0].air or before[0].sprinting or diagonal(before[0]) or not full(before[0]):
             return
         if abs(stretch[0].input) > 0.1 or before[-1].crouched != stretch[0].crouched:
             return
