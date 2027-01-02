@@ -35,6 +35,14 @@ Both use a 64 by 64 RGBA8 UNORM target, full viewport, depth range 0 to 1, D32 f
 
 MSVC x86 and GNU x64 DX11 and GNU x64 Vulkan passed all five cases. Vulkan requires a blend-capable linear color format and optimal D32 attachment support. Each case recreates its resources. With --require-validation the probe fails if the layer is missing or if debug utils receives an error, including during teardown. The Intel UHD 630 run with Khronos 1.4.363.0 produced no warnings or errors. No engine scene has been compared.
 
+## Primitive topology boundary
+
+`cdcRender/RhiGeometry.h` defines the primitive topologies currently submitted by the engine. The immediate drawing path converts legacy flags and input counts into an API-neutral geometry description in `ImmediateGeometry.h`. DX11 converts the topology to its native constant at the input-assembler binding. Model, terrain, immediate and fullscreen drawing all use the same typed binding.
+
+The geometry description preserves the existing source quad counts and the strip convention, where input count means vertices. An undersized strip has zero triangles. DX11 still owns quad index expansion and native targets. The existing pass ordering is preserved. Pass descriptions and the UI and video paths still need their own migration steps.
+
+`render_geometry` exercises the portable count rules. `dx11_draw` checks the native topology transitions and the existing synthetic scene readback. MSVC built both games and passed 53 x64 tests and 55 Win32 tests, plus 49 and 51 in the standalone AddressSanitizer suites.
+
 ## Next implementation
 
 Use a backend-independent pass description with target ID, viewport, clear, depth and blend state, shader IDs and draw ranges. Keep native objects private. Prefer optimal images and a staging buffer for wider support. Check synchronization2 before enabling it. Replace queue idle with configurable frame slots, per-slot command and descriptor pools, mapped upload rings with noncoherent flushes, and fence-based retirement. Cache pipelines by shader, layout, format and fixed state, segregating persisted blobs by device and driver. Reflect bindings against pass data. Use timestamp queries only with valid bits and timestampPeriod, retrieve after fence completion. Require capability checks and measured wins before indexing descriptors, indirect draws or async compute. Compare submission CPU time and GPU duration independently.

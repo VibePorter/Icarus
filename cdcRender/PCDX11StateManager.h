@@ -1,4 +1,5 @@
 #pragma once
+#include "RhiGeometry.h"
 #include "cdcMath/Math.h" // for Matrix
 #include "PCDX11InternalResource.h"
 #include "Stencil.h"
@@ -166,7 +167,7 @@ public:
 	void setStreamDecl(PCDX11StreamDecl *streamDecl);
 	void setPixelShader(PCDX11PixelShader *pixelShader);
 	void setVertexShader(PCDX11VertexShader *vertexShader);
-	void setPrimitiveTopology(int topology);
+	void setPrimitiveTopology(rhi::PrimitiveTopology topology);
 	void setDepthLayer(bool layer);
 	void setCullMode(CullMode cullMode, bool frontIsCounterClockwise);
 	void setDepthState(D3D11_COMPARISON_FUNC comparisonFunc, bool depthWriteMask);

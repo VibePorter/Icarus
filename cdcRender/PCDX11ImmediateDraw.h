@@ -1,5 +1,6 @@
 #pragma once
 #include "IRenderDrawable.h"
+#include "ImmediateGeometry.h"
 #include "PrimitiveContext.h"
 
 namespace cdc {
@@ -9,15 +10,6 @@ class PCDX11RenderDevice;
 class PCDX11StreamDecl;
 struct MaterialInstanceData;
 struct PCDX11LightSet;
-
-struct PrimitiveInfo { // belongs in .cpp file
-	uint32_t m_polyFlags;
-	uint32_t m_numVertices;
-	uint32_t m_numPrims;
-	uint32_t m_d3dPrimType; // D3D11_PRIMITIVE_TOPOLOGY m_d3dPrimType;
-
-	PrimitiveInfo(uint32_t polyFlags, uint32_t numPrims, bool hasSourceIndices);
-};
 
 class PCDX11NGAPrimitive : public IRenderDrawable {
 public:
@@ -30,12 +22,12 @@ public:
 	uint32_t m_numPrims; // 24
 	uint32_t m_numVertices; // 28
 	uint32_t m_startIndex; // 2C
-	uint32_t topology; // D3D11_PRIMITIVE_TOPOLOGY m_d3dPrimType;
+	rhi::PrimitiveTopology topology;
 
 public:
 	PCDX11NGAPrimitive(
 		PrimitiveContext::State *pState,
-		PrimitiveInfo *primInfo,
+		const ImmediateGeometry& geometry,
 		uint32_t startIndex,
 		float sortKey,
 		PCDX11Material *pMaterial,

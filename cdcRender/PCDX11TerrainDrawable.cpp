@@ -268,7 +268,7 @@ void PCDX11TerrainDrawable::draw(
 			// TODO
 		}
 
-		stateManager->setPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST /*4*/);
+		stateManager->setPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 		stateManager->updateRenderState();
 		uint32_t baseVertex = vertexBuffer->getBaseVertex();
 		uint32_t bufferStartIndex = indexBuffer->getStartIndex();
