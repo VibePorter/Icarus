@@ -1,6 +1,6 @@
 # People who fall (2027-01-02)
 
-People who die or are knocked out fall as a ragdoll: rigid bodies with their own mass and rotation, held together by joints with limits, which hit the level and come to rest. It works as in retail as far as its code was read, with the data of the person. **Nobody has seen it in the game yet**.
+People who die or are knocked out fall as a ragdoll: rigid bodies with their own mass and rotation, held together by joints with limits, which hit the level and come to rest. It works as in retail as far as its code was read, with the data of the person. Windows game traces show falls and settling. Visual review is pending.
 
 `MOVEMENT_Fall` starts it. `Ragdoll` (cdcAnim) takes the last animated pose, `RagdollSimulation` moves the bodies, and the pose follows them. Until the fall is over the bodies ask `COLLISION_BodyGeometry` for what is around them. People whose data has no usable rig fall with the simpler model that was there before (`Ragdoll::Apply`, joints that keep their distance).
 
@@ -21,16 +21,19 @@ Read, unless it says compared.
 * The push at the start: backwards or to where there is room, more at the head.
 * All limits start 85 degrees wider and close within half a second. Retail does this too (0x4736E0), but for how long comes from the graph and was not read.
 * Boxes are made of up to four capsules, so their edges are round.
-* Bodies of a ragdoll pass through each other, other people and their own parts (0x4978C0 was not ported). Doors and platforms that move don't push or carry them.
+* Self-contact excludes parent-child pairs and rounded proxies that overlap in the bind pose. Other pairs contribute their deepest contact to the same solve as the joints and terrain. Adding the bind-pose filter recovered the Win32 steep-slope regression that failed with only the parent-child rule.
+* Rigid rigs share a substep clock. After the terrain and joint solve, overlapping rigs exchange normal impulses at their deepest contact per part pair. Closing impacts above one step of gravity plus one velocity unit wake sleeping rigs. Mild loads can rest on sleepers. The pair pass uses supporting terrain normals when applying its velocity and overlap corrections, then the sleep check sees the resulting velocities. This split solve and its threshold are local choices. Pair friction, persistent manifolds, continuous collision between rigs, and moving doors and platforms remain open.
 * On steep slopes they creep down. Retail's friction should do the same, as it leaves out gravity.
 * The ragdoll nodes of the graphs are still passed over ([ANIMATION](ANIMATION.md)). Healing gets nobody up.
 * Who has fallen doesn't stop others any more. What retail does was not read.
 
 ## Checks
 
-Tests: `ragdoll` (made-up person: joints, malformed rigs, falls at 12 to 144 frames per second, on a slope, stairs and a pole, from 20 m), `movement` (the calculations), `health` (reading the data, also malformed), `collision_world` (what is around a body). That fallen people are no obstacle has no test.
+Tests: `ragdoll` (made-up person: joints, malformed rigs, falls at 12 to 144 frames per second, on a slope, stairs and a pole, from 20 m), `movement` (the calculations), `health` (reading the data, also malformed), `collision_world` (what is around a body). That fallen people are no obstacle has no test. The contact fixtures check the bind-pose and parent exclusions, equal and opposite momentum in a free impact, and a falling capsule rig waking a sleeping one and both settling at 30, 60 and 144 frames per second. The focused command is `python tools/research/build.py tests -R '^ragdoll' ragdoll_checks`. It passed on MSVC x64 and x86 with and without AddressSanitizer. The full `python tools/research/build.py tests` run built both games and passed 52/52 tests on x64 and 54/54 on x86, plus 48/48 and 50/50 in the standalone AddressSanitizer suites.
 
-`RagdollAngles` and `RagdollShapeInertia` of the [comparison](COMPARE.md) give the same as retail. What waits is listed there.
+On both Windows builds, `ICARUS_WEAPON_SMOKE=1 dxhr.exe --scene det_city_sarif` passed. With `ICARUS_RAGDOLL_TRACE` pointing to a private file, it recorded two characters falling on each build. Both root bodies were stationary in the last second of each trace. The smoke run exercised gameplay falls. The wake-and-settle check between rigs used the synthetic landing fixture.
+
+`RagdollAngles` and `RagdollShapeInertia` of the [comparison](COMPARE.md) matched retail again on x64 and x86 across 500,000 results. The new dynamic contact row was checked against the disassembly and synthetic tests. Its numerical comparison is still pending.
 
 Offline, with the real data of a soldier on a flat floor: five variants, four pushes, 30, 60 and 144 steps per second. 58 of 60 came to rest within 16 seconds, mostly 3 to 6. Two with the third variant went on twitching at 30 steps per second. Joints came apart by up to 25 units (8 cm) in the first moment, and a step took about 0.03 ms.
 

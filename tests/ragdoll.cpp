@@ -303,6 +303,84 @@ void malformed() {
 }
 
 int main() {
+	RagdollImpulseRow pair;
+	BuildRagdollPairContactRow(pair, 0, 1, {0, 2, 0}, {0, 3, 0}, {1, 0, 0});
+	CHECK(pair.first == 0 && pair.second == 1 && pair.lower == 0.f && pair.upper > 0.f);
+	CHECK(pair.jacobianFirst[0] == -1.f && pair.jacobianSecond[0] == 1.f);
+	CHECK(pair.jacobianFirst[6] == 2.f && pair.jacobianSecond[6] == -3.f);
+
+	// One sibling overlaps its parent at runtime. The siblings only overlap each
+	// other after posing, so the self-contact filter keeps that pair.
+	RagdollVariant rig;
+	rig.bodies = {part(0, -1, {0, 0, 40, 0}, 3, 10, 0, {}, {}),
+		part(1, 0, {0, 0, 40, 0}, 3, 10, 0, {}, {}),
+		part(2, 0, {0, 0, 40, 0}, 3, 10, 0, {}, {})};
+	const RagdollVector built[] {{0, 0, 0}, {0, 0, 0}, {40, 0, 0}};
+	RagdollSimulation::Pose poses[3];
+	for (size_t i = 0; i < 3; ++i)
+		poses[i] = {built[i], {0, 0, 0, 1}};
+	poses[2].position[0] = 15.f;
+	auto self = RagdollSimulation::Make(rig, built, poses, {}, 0.f, true);
+	auto control = RagdollSimulation::Make(rig, built, poses, {}, 0.f);
+	CHECK(self && control);
+	const RagdollGround noGround = [](VectorArg, VectorArg, CollisionBodyGeometry&) {};
+	self->Step(1 / 30.f, noGround);
+	control->Step(1 / 30.f, noGround);
+	CHECK(self->GetBody(0).motion[0] == 0.f);
+	CHECK(self->GetBody(1).motion[0] < 0.f && self->GetBody(2).motion[0] > 0.f);
+	CHECK(std::fabs(self->GetBody(1).motion[0] + self->GetBody(2).motion[0]) < .001f);
+	CHECK(control->GetBody(1).motion[0] == 0.f && control->GetBody(2).motion[0] == 0.f);
+
+	const RagdollVector overlappingBind[] {{0, 0, 0}, {0, 0, 0}, {15, 0, 0}};
+	auto authoredOverlap = RagdollSimulation::Make(rig, overlappingBind, poses, {}, 0.f, true);
+	CHECK(authoredOverlap);
+	authoredOverlap->Step(1 / 30.f, noGround);
+	CHECK(authoredOverlap->GetBody(1).motion[0] == 0.f && authoredOverlap->GetBody(2).motion[0] == 0.f);
+
+	// Drop a capsule onto a sleeping rig. Both use the same substep clock.
+	World support;
+	support.floor(-3000, 3000, 0, 0);
+	const auto ground = support.ground();
+	RagdollVariant single;
+	single.bodies = {part(0, -1, {0, 0, 40, 0}, 3, 10, 0, {}, {})};
+	single.sleepLinearSpeed = 1.f;
+	single.sleepAngularSpeed = .05f;
+	const RagdollVector origin[] {{0, 0, 0}};
+	const RagdollSimulation::Pose bottom[] {{{0, 0, 10}, {0, 0, 0, 1}}};
+	const RagdollSimulation::Pose top[] {{{0, 0, 150}, {0, 0, 0, 1}}};
+	for (float step : {1 / 30.f, 1 / 60.f, 1 / 144.f}) {
+		auto lower = RagdollSimulation::Make(single, origin, bottom, {}, 0.f);
+		auto upper = RagdollSimulation::Make(single, origin, top, {}, 0.f);
+		CHECK(lower && upper);
+		for (uint32_t frame = 0; frame < 500 && !lower->IsAsleep(); ++frame)
+			lower->Step(step, ground);
+		CHECK(lower->IsAsleep());
+		const RagdollSimulation::StepEntry stacked[] {{lower.get(), &ground}, {upper.get(), &ground}};
+		RagdollStepState clock;
+		bool woke = false;
+		for (uint32_t frame = 0; frame < 1500 && (!woke || !lower->IsAsleep() || !upper->IsAsleep()); ++frame) {
+			RagdollSimulation::StepTogether(step, clock, stacked);
+			woke |= !lower->IsAsleep();
+		}
+		CHECK(woke && lower->IsAsleep() && upper->IsAsleep());
+		CHECK(lower->GetBody(0).position[2] > 25.f);
+		CHECK(upper->GetBody(0).position[2] - lower->GetBody(0).position[2] > 52.f);
+		// Once the stack is quiet, idle contact leaves both rigs asleep.
+		RagdollSimulation::StepTogether(step, clock, stacked);
+		CHECK(lower->IsAsleep() && upper->IsAsleep());
+	}
+
+	const RagdollSimulation::Pose side[] {{{24, 0, 10}, {0, 0, 0, 1}}};
+	auto left = RagdollSimulation::Make(single, origin, bottom, {}, 0.f);
+	auto right = RagdollSimulation::Make(single, origin, side, {}, 0.f);
+	CHECK(left && right);
+	left->Push(0, {8, 0, 0});
+	const RagdollSimulation::StepEntry airborne[] {{left.get(), &noGround}, {right.get(), &noGround}};
+	RagdollStepState flightClock;
+	RagdollSimulation::StepTogether(1 / 30.f, flightClock, airborne);
+	CHECK(right->GetBody(0).motion[0] > 0.f);
+	CHECK(std::fabs(left->GetBody(0).motion[0] + right->GetBody(0).motion[0] - 8.f) < .001f);
+
 	joints();
 	malformed();
 	falls();

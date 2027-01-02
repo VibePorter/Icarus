@@ -18,4 +18,4 @@ All other issues labelled [`ready`](https://github.com/VibePorter/Icarus/issues?
 
 ## In progress
 
-* Ragdolls as in retail: [#28](https://github.com/VibePorter/Icarus/issues/28). They fall; the rest is in [docs/RAGDOLL.md](docs/RAGDOLL.md)
+* Ragdolls as in retail: [#28](https://github.com/VibePorter/Icarus/issues/28). Rigid rigs fall, collide, and wake one another in synthetic checks. Details are in [docs/RAGDOLL.md](docs/RAGDOLL.md)

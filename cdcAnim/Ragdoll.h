@@ -50,6 +50,9 @@ public:
 	void SetAnimatedHistory(const RagdollPoseHistory& history) { initialAnimatedHistory = history; }
 	const RagdollPoseHistory& InitialAnimatedHistory() const { return initialAnimatedHistory; }
 	void Update(float seconds);
+	// The world queues rigid rigs for a shared step. First-frame and fallback
+	// falls continue through Update until a rigid rig has been initialized.
+	bool QueueRigidStep(float seconds, std::vector<RagdollSimulation::StepEntry>& entries);
 	void SetGround(RagdollGround solid) { ground = std::move(solid); } // else a flat floor at the feet
 	bool NeedsParents() const { return !simulation && joints.empty() && !low; }
 	// Parents are model segment indices, with -1 for the root, and pivots are where segments are against them

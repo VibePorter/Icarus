@@ -1,5 +1,6 @@
 #include "InstncG2.h"
 #include "cdcAnim/AnimComponentV2.h"
+#include "cdcAnim/Ragdoll.h"
 #include "cdcMath/Math.h"
 #include "cdcWorld/cdcWorldTypes.h"
 #include "cdcWorld/Instance.h"
@@ -28,9 +29,24 @@ static void NonAnimatedRebuild(Matrix *matrices, dtp::Model *model) { // guessed
 }
 
 void G2Instance_UpdateAllAnimComponents(float frameTime) {
-	for (auto *instance = InstanceManager::s_chain; instance; instance = instance->next)
-		if (instance->animComponentV2)
-			instance->animComponentV2->Update(frameTime);
+	static RagdollStepState ragdollClock;
+	std::vector<RagdollSimulation::StepEntry> ragdolls;
+	const float seconds = (frameTime < 0.f ? 1.f : frameTime) / 30.f;
+	for (auto *instance = InstanceManager::s_chain; instance; instance = instance->next) {
+		auto *animation = instance->animComponentV2;
+		if (!animation)
+			continue;
+		if (auto *fall = animation->GetFall(); fall && std::isfinite(seconds) && seconds > 0.f &&
+		    fall->QueueRigidStep(seconds, ragdolls))
+			continue;
+		animation->Update(frameTime);
+	}
+	if (ragdolls.empty()) {
+		if (seconds > 0.f)
+			ragdollClock = {};
+	} else {
+		RagdollSimulation::StepTogether(seconds, ragdollClock, ragdolls);
+	}
 }
 
 void G2Instance_BuildAllTransforms() { // guessed name

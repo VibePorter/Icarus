@@ -227,6 +227,20 @@ inline void BuildRagdollContactRow(RagdollImpulseRow& row, uint32_t body,
 	row.jacobianSecond[6] = arm[0]*normal[1] - arm[1]*normal[0];
 }
 
+// Two dynamic bodies in the normal row of 0x4FA450. The normal points
+// from the first body towards the second, and the arms share a contact point.
+inline void BuildRagdollPairContactRow(RagdollImpulseRow& row, uint32_t first, uint32_t second,
+	const std::array<float, 3>& firstArm, const std::array<float, 3>& secondArm,
+	const std::array<float, 3>& normal) {
+	BuildRagdollContactRow(row, second, secondArm, normal);
+	RagdollImpulseRow opposite;
+	BuildRagdollContactRow(opposite, first, firstArm, {-normal[0], -normal[1], -normal[2]});
+	row.first = int32_t(first);
+	row.jacobianFirst = opposite.jacobianSecond;
+	row.lower = 0.f;
+	row.upper = 3.402823466e38f;
+}
+
 // Retail 0x501CC0: one angular constraint axis. The caller selects whether
 // this row is locked, motorized or limited and supplies its bias and bounds.
 inline void BuildRagdollAngularRow(RagdollImpulseRow& row, int32_t first,

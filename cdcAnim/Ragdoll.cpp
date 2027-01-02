@@ -72,6 +72,14 @@ void Ragdoll::Update(float seconds) {
 	}
 }
 
+bool Ragdoll::QueueRigidStep(float seconds, std::vector<RagdollSimulation::StepEntry>& entries) {
+	if (!simulation)
+		return false;
+	elapsed += seconds;
+	entries.push_back({simulation.get(), &ground});
+	return true;
+}
+
 bool Ragdoll::Simulate(const Matrix *matrices, const uint32_t *parents, uint32_t count, const RagdollVector *pivots) {
 	if (variant.bodies.empty())
 		return false;
@@ -104,7 +112,7 @@ bool Ragdoll::Simulate(const Matrix *matrices, const uint32_t *parents, uint32_t
 	const auto last = initialAnimatedHistory.Previous();
 	const bool moved = initialAnimatedHistory.HasPrevious() && last.size() == count;
 	simulation = RagdollSimulation::Make(variant, built, now, moved ? poses(last.data(), count) : std::vector<RagdollSimulation::Pose>(),
-		initialAnimatedHistory.IntervalSeconds());
+		initialAnimatedHistory.IntervalSeconds(), true);
 	if (!simulation)
 		return false;
 	for (uint32_t i = 0; i < simulation->NumBodies(); i++) {

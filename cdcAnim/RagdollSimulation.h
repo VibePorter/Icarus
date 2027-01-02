@@ -20,7 +20,7 @@ using RagdollGround = std::function<void(VectorArg min, VectorArg max, Collision
 // The unit of time is a thirtieth of a second in here, as in the data.
 //
 // Not like retail: boxes are rounded off and touch the ground with up to four capsules (retail: 0x492880),
-// bodies pass through each other and through other people, and
+// self-contact is opt-in, cross-rig contacts are solved after each rig's terrain and joint rows, and
 // things that move do not carry them. How long the joints take to get as tight as they should is a guess.
 class RagdollSimulation {
 public:
@@ -34,9 +34,15 @@ public:
 	// Bones of the model as it was built, relative to its origin, and as they are now. What they were
 	// `seconds` before gives the bodies their first speed, and may be empty. Null if the data makes no sense.
 	static std::unique_ptr<RagdollSimulation> Make(const RagdollVariant& rig, std::span<const RagdollVector> built,
-		std::span<const Pose> now, std::span<const Pose> before, float seconds);
+		std::span<const Pose> now, std::span<const Pose> before, float seconds, bool selfContacts = false);
 
 	void Step(float seconds, const RagdollGround& ground);
+	struct StepEntry {
+		RagdollSimulation *simulation;
+		const RagdollGround *ground;
+	};
+	// Step all rigid rigs from the same clock, including sleepers they may hit.
+	static void StepTogether(float seconds, RagdollStepState& clock, std::span<const StepEntry> entries);
 	void Push(uint32_t body, const RagdollVector& speed); // wakes it up
 	bool IsAsleep() const { return asleep; }
 
@@ -51,6 +57,7 @@ private:
 	struct Capsule { RagdollVector start, end; float radius; }; // relative to the body
 	struct Part {
 		uint32_t bone = 0;
+		uint32_t excludedPairs = 0; // lower-index parts that may overlap this one at rest
 		RagdollVector centerOffset {}; // from the bone
 		std::vector<Capsule> capsules;
 		float mass = 0.f, friction = 0.f;
@@ -61,15 +68,21 @@ private:
 	std::vector<Part> parts;
 	std::vector<std::vector<Touch>> touches; // of each body in the last step
 	std::vector<RagdollImpulseBody> bodies;
+	std::array<RagdollVector, maxBodies> supportNormals {}; // upward terrain contact in the last step
 	std::vector<RagdollJoint> joints;
 	RagdollStepState stepping;
 	float linearDamping = 0.f, angularDamping = 0.f;
 	float sleepLinear = 0.f, sleepAngular = 0.f, quiet = 0.f, age = 0.f;
 	uint32_t passes = 5;
-	bool sleeps = true, asleep = false, placesBones = false;
+	bool sleeps = true, asleep = false, placesBones = false, selfContacts = false;
 
 	CollisionBodyGeometry around; // of the current step
 	void Advance(float time, const RagdollGround& ground);
+	void FinishStep(float time);
+	void Wake() { asleep = false; quiet = 0.f; }
+	static CollideContactPoint FindPairContact(const Part& first, const RagdollImpulseBody& a,
+		const Part& second, const RagdollImpulseBody& b);
+	void ResolveContacts(RagdollSimulation& other, float time);
 	void Integrate(uint32_t body, float time);
 };
 

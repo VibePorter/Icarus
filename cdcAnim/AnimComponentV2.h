@@ -92,6 +92,7 @@ public:
 	// Starts a simulated fall from the current pose and stops the animation graph.
 	void Fall(float x, float y, bool knockedOut = false);
 	bool HasFallen() const { return fall != nullptr; }
+	Ragdoll *GetFall() const { return fall.get(); }
 	void PlayWithoutGraph(uint16_t animation); // for the inspector, repeats it from now on
 	void BuildSegTransformForRoot(Matrix&, Matrix&);
 	void BuildSegTransforms();
