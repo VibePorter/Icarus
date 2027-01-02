@@ -45,7 +45,7 @@ Work in this order for each piece of behavior:
 2. **Build it.** Keep calculations in small functions without engine dependencies. Put the retail address in a comment.
 3. **Test it** with synthetic inputs, including malformed ones.
 4. **Compare it with retail** before the commit if it is a calculation with clear inputs and results: geometry, curves, timing, random choices, conversions. Every difference is fixed or explained. A fix gets a synthetic test that fails without it. [docs/COMPARE.md](docs/COMPARE.md) says how, and what does not fit.
-5. **Try it in the game.** Joining code, choices of our own, and anything seen or heard need this. Say what to look for and which console lines show it.
+5. **Try it in the game.** Joining code, choices of our own, and anything seen or heard need this. Say what to look for and which console lines show it. Speeds, times and distances of the player can be measured in retail: [docs/MEASURE.md](docs/MEASURE.md).
 
 Mark each finding in the docs as guess, read, compared with retail, or seen in the running game. Passing tests of our own only show that the code does what we understood. If a comparison fits but was not done, list the function in docs/COMPARE.md. The executable, decompiled code and recorded results stay in a private workspace outside of the repository.
 
