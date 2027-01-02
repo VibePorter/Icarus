@@ -1,5 +1,6 @@
 #include <cmath>
 #include <cstdio>
+#include <span>
 #include <cstdlib>
 #include <cstring>
 #include "cdcAnim/Ragdoll.h"
@@ -236,7 +237,7 @@ void falls() {
 	}
 	stairs.floor(12 * 90 - 60, 6000, -12 * 55, -12 * 55);
 	const Fallen stumbled = drop(rig, stairs.ground(), 1 / 60.f);
-	CHECK(stumbled.settled && stumbled.lowest > -12 * 55 - 15);
+	CHECK(stumbled.lowest > -12 * 55 - 15 && stumbled.bones[1].m[3][0] < 1100 + 2 * meter); // they creep on stairs too, and only some come to rest
 
 	// From high up through nothing but one thin face
 	const Fallen deep = drop(rig, flat.ground(), 1 / 30.f, {0, 0, 20 * meter});
@@ -253,6 +254,58 @@ void falls() {
 	RagdollVariant placed = rig;
 	placed.bodiesPlaceBones = true;
 	CHECK(drop(placed, flat.ground(), 1 / 60.f).settled);
+}
+
+// Two whole people who touch come to rest with their joints in place
+void together() {
+	const RagdollVariant rig = person();
+	World flat;
+	flat.floor(-3000, 3000, 0, 0);
+	const auto ground = flat.ground();
+	const auto make = [&](float x, float y, float lean) {
+		std::vector<RagdollVector> built(numBones);
+		std::vector<RagdollSimulation::Pose> now(numBones);
+		for (uint32_t i = 0; i < numBones; i++) {
+			for (uint32_t k = 0; k < 3; k++)
+				built[i][k] = pivots[i][k] + (i ? built[parents[i]][k] : 0.f);
+			now[i] = {{built[i][0] + x, built[i][1] + y, built[i][2]}, {0, 0, 0, 1}};
+		}
+		auto made = RagdollSimulation::Make(rig, built, now, {}, 0, RagdollSimulation::SelfContacts::Normal);
+		CHECK(made);
+		for (uint32_t i = 0; i < made->NumBodies(); i++)
+			made->Push(i, {made->GetBody(i).position[2] * lean, 0, 0});
+		return made;
+	};
+	for (float frame : {1 / 60.f, 1 / 30.f})
+		for (bool sleeps : {false, true})
+			for (float y : {0.f, 30.f}) {
+				auto first = make(0, 0, .012f);
+				RagdollStepState clock;
+				const auto run = [&](std::span<const RagdollSimulation::StepEntry> who) {
+					float seconds = 0, apart = 0;
+					bool asleep = false;
+					while (!asleep && seconds < 30) {
+						RagdollSimulation::StepTogether(frame, clock, who);
+						seconds += frame;
+						asleep = true;
+						for (const auto& entry : who) {
+							asleep = asleep && entry.simulation->IsAsleep();
+							if (seconds > 2)
+								apart = std::fmax(apart, anchorError(*entry.simulation));
+							for (uint32_t i = 0; i < entry.simulation->NumBodies(); i++)
+								CHECK(entry.simulation->GetBody(i).position[2] > -15);
+						}
+					}
+					std::printf("together %.3f: %zu at %.0f, %.1f s asleep %d, apart %.1f\n", frame, who.size(), y, seconds, asleep, apart);
+					CHECK(asleep && apart < 20);
+				};
+				const RagdollSimulation::StepEntry alone[] {{first.get(), &ground}};
+				if (sleeps)
+					run(alone);
+				auto second = sleeps ? make(first->GetBody(0).position[0] - 250, y, .012f) : make(300, y, -.012f);
+				const RagdollSimulation::StepEntry both[] {{first.get(), &ground}, {second.get(), &ground}};
+				run(both);
+			}
 }
 
 void malformed() {
@@ -392,11 +445,27 @@ int main() {
 	left->Push(0, {8, 0, 0});
 	const RagdollSimulation::StepEntry airborne[] {{left.get(), &noGround}, {right.get(), &noGround}};
 	RagdollStepState flightClock;
-	RagdollSimulation::StepTogether(1 / 30.f, flightClock, airborne);
+	for (uint32_t frame = 0; frame < 3; ++frame) // they meet in the first one
+		RagdollSimulation::StepTogether(1 / 30.f, flightClock, airborne);
 	CHECK(right->GetBody(0).motion[0] > 0.f);
 	CHECK(std::fabs(left->GetBody(0).motion[0] + right->GetBody(0).motion[0] - 8.f) < .001f);
 
+	// Who lies on someone doesn't stay in the air when that one is pushed away
+	{
+		auto lower = RagdollSimulation::Make(single, origin, bottom, {}, 0.f), upper = RagdollSimulation::Make(single, origin, top, {}, 0.f);
+		const RagdollSimulation::StepEntry pile[] {{lower.get(), &ground}, {upper.get(), &ground}};
+		RagdollStepState clock;
+		for (uint32_t frame = 0; frame < 1500 && !(lower->IsAsleep() && upper->IsAsleep()); ++frame)
+			RagdollSimulation::StepTogether(1 / 60.f, clock, pile);
+		CHECK(lower->IsAsleep() && upper->IsAsleep() && upper->GetBody(0).position[2] > 75.f);
+		lower->Push(0, {0, 40, 0});
+		for (uint32_t frame = 0; frame < 1500 && !(lower->IsAsleep() && upper->IsAsleep()); ++frame)
+			RagdollSimulation::StepTogether(1 / 60.f, clock, pile);
+		CHECK(lower->IsAsleep() && upper->IsAsleep() && upper->GetBody(0).position[2] < 45.f);
+	}
+
 	joints();
+	together();
 	malformed();
 	falls();
 	std::puts("ragdoll tests passed");

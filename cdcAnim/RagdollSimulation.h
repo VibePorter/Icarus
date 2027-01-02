@@ -20,7 +20,7 @@ using RagdollGround = std::function<void(VectorArg min, VectorArg max, Collision
 // The unit of time is a thirtieth of a second in here, as in the data.
 //
 // Not like retail: boxes are rounded off and touch the ground with up to four capsules (retail: 0x492880),
-// self-contact is opt-in, cross-rig contacts are solved after each rig's terrain and joint rows, and
+// self-contact is opt-in, a pair of bodies touches in one point, and
 // things that move do not carry them. How long the joints take to get as tight as they should is a guess.
 class RagdollSimulation {
 public:
@@ -68,29 +68,54 @@ private:
 	struct Touch { RagdollVector position, force; bool used; };
 	std::vector<Part> parts;
 	std::vector<std::vector<Touch>> touches; // of each body in the last step
-	struct PairTouch {
-		uint32_t key, firstRow;
+	struct PairTouch { // of two bodies in the last step
+		uint32_t other, key, firstRow;
 		RagdollVector position, normal, force;
 		std::array<RagdollVector, 2> tangents;
 	};
-	std::vector<PairTouch> pairTouches, nextPairTouches;
+	std::vector<PairTouch> pairTouches, nextPairTouches; // within this rig
+	std::vector<PairTouch> otherTouches; // with rigs before this one
 	std::vector<RagdollImpulseBody> bodies;
-	std::array<RagdollVector, maxBodies> supportNormals {}; // upward terrain contact in the last step
 	std::vector<RagdollJoint> joints;
 	RagdollStepState stepping;
 	float linearDamping = 0.f, angularDamping = 0.f;
-	float sleepLinear = 0.f, sleepAngular = 0.f, quiet = 0.f, age = 0.f;
+	float sleepLinear = 0.f, sleepAngular = 0.f, quiet = 0.f, steady = 0.f, age = 0.f;
+	std::array<RagdollVector, maxBodies> restedAt {}; // where the bodies were when `steady` started
 	uint32_t passes = 5;
 	bool sleeps = true, asleep = false, placesBones = false;
+	bool jolted = false; // woken up since the last step, and wakes who it touches
+	uint32_t id = 0; // never zero, and of this rig only
 	SelfContacts selfContacts = SelfContacts::Disabled;
 
-	CollisionBodyGeometry around; // of the current step
-	void Advance(float time, const RagdollGround& ground);
-	void FinishStep(float time);
-	void Wake() { asleep = false; quiet = 0.f; }
+	// Of the current step
+	struct Goal { float error, speed; };
+	struct StepRows { std::vector<RagdollImpulseRow> rows; std::vector<Goal> goals; };
+	struct Contact { uint32_t body, firstRow, numPoints; bool holds; RagdollVector normal; std::array<RagdollVector, 5> points; };
+	struct Hit { uint32_t first, second, firstBody, secondBody; CollideContactPoint contact; }; // of two rigs
+	struct PairContact {
+		uint32_t other, key;
+		const Part *firstPart, *secondPart;
+		const RagdollImpulseBody *first, *second;
+		int32_t firstIndex, secondIndex; // -1 if that one is asleep and doesn't move
+		CollideContactPoint contact;
+	};
+	CollisionBodyGeometry around;
+	std::vector<RagdollImpulseBody> previous;
+	std::array<RagdollImpulseMass, maxBodies> masses;
+	std::array<std::array<float, 8>, maxBodies> external {};
+	StepRows own; // joints, then the ground, then contacts within the rig
+	std::vector<Contact> made; // with the ground
+
+	void Prepare(float time, const RagdollGround& ground);
+	static void FindHits(float time, std::span<const StepEntry> entries, std::vector<Hit>& hits);
+	static void SolveIsland(float time, std::span<const StepEntry> entries, std::span<const uint32_t> island, uint32_t which, std::span<const Hit> hits);
+	static void AddPairRows(StepRows& to, const PairContact& pair, bool slides, std::span<const PairTouch> before, std::vector<PairTouch>& after);
+	static void KeepPairForces(std::span<PairTouch> touches, std::span<const RagdollImpulseRow> rows);
+	void Finish(float time, std::span<const RagdollImpulseRow> rows, std::span<const RagdollImpulseBody> solved);
+	void Sleep();
+	void Wake();
 	static CollideContactPoint FindPairContact(const Part& first, const RagdollImpulseBody& a,
 		const Part& second, const RagdollImpulseBody& b);
-	void ResolveContacts(RagdollSimulation& other, float time);
 	void Integrate(uint32_t body, float time);
 };
 

@@ -11,6 +11,8 @@ constexpr float errorReduction = .1f, contactAllowance = 1.f, restitutionThresho
 constexpr float maxSpeed = 600.f, maxTurn = 1.5f; // 0x513480
 constexpr float slideSpeed = 100.f; // 0x4FABD0
 constexpr float quietTime = 30.f;
+constexpr float restDistance = 2.f; // not from retail: who moves less than this in the quiet time rests as well
+constexpr float longestStep = .6f; // not from retail: five passes are too few for some rigs in a whole thirtieth
 constexpr uint32_t maxPasses = 10; // "Physics/Max TSI iterations"
 constexpr uint32_t maxContacts = 32;
 constexpr float sameContact = 10.f;
@@ -64,6 +66,8 @@ std::unique_ptr<RagdollSimulation> RagdollSimulation::Make(const RagdollVariant&
 		return nullptr;
 	const bool moved = before.size() == now.size() && seconds > 0.f;
 	auto made = std::unique_ptr<RagdollSimulation>(new RagdollSimulation);
+	static uint32_t lastId;
+	made->id = ++lastId;
 	made->selfContacts = contacts;
 	made->linearDamping = rig.linearDamping;
 	made->angularDamping = rig.angularDamping;
@@ -86,7 +90,6 @@ std::unique_ptr<RagdollSimulation> RagdollSimulation::Make(const RagdollVariant&
 
 		Part part;
 		part.bone = body.bone;
-
 		part.mass = body.mass * rig.massScale * .01f;
 		part.friction = std::max(body.bodyParameter3C * (rig.frictionScale > 0.f ? rig.frictionScale : 1.f), 0.f);
 		std::array<float, 9> inertia;
@@ -184,45 +187,87 @@ void RagdollSimulation::Step(float seconds, const RagdollGround& ground) {
 }
 
 void RagdollSimulation::StepTogether(float seconds, RagdollStepState& clock, std::span<const StepEntry> entries) {
-	struct Bounds { RagdollVector min, max; };
-	std::vector<Bounds> bounds;
-	if (entries.size() > 1)
-		bounds.resize(entries.size());
 	const auto steps = PrepareRagdollStepsFromSeconds(clock, seconds);
-	for (uint32_t step = 0; step < steps.count; ++step) {
-		const float time = steps.duration[step];
-		if (time <= 0.f)
-			continue;
+	std::vector<Hit> hits;
+	std::vector<uint32_t> island(entries.size());
+	std::vector<float> times;
+	for (uint32_t step = 0; step < steps.count; ++step)
+		if (const float time = steps.duration[step]; time > 0.f) {
+			const auto pieces = size_t(std::ceil(time / longestStep));
+			times.insert(times.end(), pieces, time / float(pieces));
+		}
+	for (const float time : times) {
+		FindHits(time, entries, hits);
 		for (const auto& entry : entries)
 			if (!entry.simulation->asleep)
-				entry.simulation->Advance(time, *entry.ground);
-		for (size_t rig = 0; rig < bounds.size(); ++rig) {
-			auto& range = bounds[rig];
-			range = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
-			const auto& sim = *entries[rig].simulation;
-			for (uint32_t body = 0; body < sim.NumBodies(); ++body) {
-				const auto& center = sim.bodies[body].position;
-				const float reach = sim.parts[body].reach;
-				for (size_t axis = 0; axis < 3; ++axis) {
-					range.min[axis] = std::min(range.min[axis], center[axis] - reach);
-					range.max[axis] = std::max(range.max[axis], center[axis] + reach);
-				}
+				entry.simulation->Prepare(time, *entry.ground);
+
+		// Rigs that touch are solved as one. Those asleep are part of the world.
+		for (uint32_t i = 0; i < island.size(); ++i)
+			island[i] = i;
+		for (const Hit& hit : hits)
+			if (!entries[hit.first].simulation->asleep && !entries[hit.second].simulation->asleep) {
+				const uint32_t from = island[hit.second], to = island[hit.first];
+				std::replace(island.begin(), island.end(), std::max(from, to), std::min(from, to));
 			}
-		}
-		for (size_t second = 1; second < bounds.size(); ++second) {
-			for (size_t first = 0; first < second; ++first) {
-				const auto& a = bounds[first];
-				const auto& b = bounds[second];
-				bool overlap = true;
+		for (uint32_t i = 0; i < island.size(); ++i)
+			if (island[i] == i && !entries[i].simulation->asleep)
+				SolveIsland(time, entries, island, i, hits);
+		for (const auto& entry : entries)
+			entry.simulation->jolted = false;
+	}
+}
+
+void RagdollSimulation::FindHits(float time, std::span<const StepEntry> entries, std::vector<Hit>& hits) {
+	hits.clear();
+	if (entries.size() < 2)
+		return;
+	struct Bounds { RagdollVector min, max; };
+	std::vector<Bounds> bounds(entries.size(), {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}});
+	for (size_t rig = 0; rig < bounds.size(); ++rig) {
+		const auto& sim = *entries[rig].simulation;
+		for (uint32_t body = 0; body < sim.NumBodies(); ++body)
+			for (size_t axis = 0; axis < 3; ++axis) {
+				bounds[rig].min[axis] = std::min(bounds[rig].min[axis], sim.bodies[body].position[axis] - sim.parts[body].reach);
+				bounds[rig].max[axis] = std::max(bounds[rig].max[axis], sim.bodies[body].position[axis] + sim.parts[body].reach);
+			}
+	}
+	// Resting loads are carried without waking who is below. Closing faster than
+	// gravity makes it in a step wakes them, and everyone asleep that they touch.
+	const float wakeSpeed = gravity * time + 1.f;
+	for (bool woke = true; woke;) {
+		woke = false;
+		hits.clear();
+		for (uint32_t second = 1; second < entries.size(); ++second)
+			for (uint32_t first = 0; first < second; ++first) {
+				auto &left = *entries[first].simulation, &right = *entries[second].simulation;
+				bool overlap = !left.asleep || !right.asleep;
 				for (size_t axis = 0; axis < 3; ++axis)
-					overlap &= a.min[axis] <= b.max[axis] && b.min[axis] <= a.max[axis];
-				if (overlap)
-					entries[first].simulation->ResolveContacts(*entries[second].simulation, time);
+					overlap = overlap && bounds[first].min[axis] <= bounds[second].max[axis] && bounds[second].min[axis] <= bounds[first].max[axis];
+				if (!overlap)
+					continue;
+				for (uint32_t i = 0; i < left.NumBodies(); ++i)
+					for (uint32_t j = 0; j < right.NumBodies(); ++j) {
+						const RagdollImpulseBody &a = left.bodies[i], &b = right.bodies[j];
+						const auto contact = FindPairContact(left.parts[i], a, right.parts[j], b);
+						if (contact.separation >= 0.f)
+							continue;
+						hits.push_back({first, second, i, j, contact});
+						if (!left.asleep && !right.asleep)
+							continue;
+						const RagdollVector normal {contact.normal.x, contact.normal.y, contact.normal.z};
+						const RagdollVector point {contact.position.x, contact.position.y, contact.position.z};
+						const auto speed = [&](const RagdollImpulseBody& body) {
+							const auto turn = RagdollCross({body.motion[4], body.motion[5], body.motion[6]}, plus(point, body.position, -1.f));
+							return RagdollDot(plus({body.motion[0], body.motion[1], body.motion[2]}, turn), normal);
+						};
+						if (left.jolted || right.jolted || speed(b) - speed(a) < -wakeSpeed) {
+							left.Wake();
+							right.Wake();
+							woke = true;
+						}
+					}
 			}
-		}
-		for (const auto& entry : entries)
-			if (!entry.simulation->asleep)
-				entry.simulation->FinishStep(time);
 	}
 }
 
@@ -256,84 +301,68 @@ CollideContactPoint RagdollSimulation::FindPairContact(const Part& first, const 
 	return deepest;
 }
 
-void RagdollSimulation::ResolveContacts(RagdollSimulation& other, float time) {
-	if (asleep && other.asleep)
-		return;
-
-	for (uint32_t first = 0; first < NumBodies(); ++first) {
-		auto& a = bodies[first];
-		const auto& left = parts[first];
-		for (uint32_t second = 0; second < other.NumBodies(); ++second) {
-			auto& b = other.bodies[second];
-			const auto& right = other.parts[second];
-			const auto contact = FindPairContact(left, a, right, b);
-			if (contact.separation >= 0.f)
-				continue;
-			const RagdollVector normal {contact.normal.x, contact.normal.y, contact.normal.z};
-			const RagdollVector point = plus({contact.position.x, contact.position.y, contact.position.z},
-				normal, contact.separation * .5f);
-			RagdollImpulseRow row;
-			BuildRagdollPairContactRow(row, 0, 1, plus(point, a.position, -1.f), plus(point, b.position, -1.f), normal);
-
-			float normalSpeed = 0.f;
-			for (size_t lane = 0; lane < 8; ++lane)
-				normalSpeed += row.jacobianFirst[lane] * a.motion[lane] + row.jacobianSecond[lane] * b.motion[lane];
-			// Resting loads are supported without waking the lower rig every
-			// frame. A closing impact above one step of gravity wakes it.
-			const float wakeSpeed = gravity * time + 1.f;
-			if (normalSpeed < -wakeSpeed) {
-				if (asleep)
-					Wake();
-				if (other.asleep)
-					other.Wake();
-			}
-
-			const RagdollImpulseMass masses[] {
-				asleep ? RagdollImpulseMass{} : RagdollImpulseMass{1.f / left.mass,
-					RotateRagdollInertia(left.inverseInertia, a.orientation)},
-				other.asleep ? RagdollImpulseMass{} : RagdollImpulseMass{1.f / right.mass,
-					RotateRagdollInertia(right.inverseInertia, b.orientation)}
-			};
-			PrepareRagdollImpulseRow(row, masses, 1.f, 0.f);
-			// The terrain phase already supports these bodies. Keep the pair
-			// phase from driving them back into the supporting surface.
-			const auto alongSupport = [](const RagdollVector& delta, const RagdollVector& support) {
-				return plus(delta, support, -std::min(RagdollDot(delta, support), 0.f));
-			};
-			const auto stripInward = [&](auto& response, const RagdollVector& support) {
-				const auto allowed = alongSupport({response[0], response[1], response[2]}, support);
-				std::copy(allowed.begin(), allowed.end(), response.begin());
-			};
-			stripInward(row.responseFirst, supportNormals[first]);
-			stripInward(row.responseSecond, other.supportNormals[second]);
-			float diagonal = 0.f;
-			for (size_t lane = 0; lane < 8; ++lane)
-				diagonal += row.jacobianFirst[lane] * row.responseFirst[lane] +
-				            row.jacobianSecond[lane] * row.responseSecond[lane];
-			// Nearly blocked directions must not amplify a glancing blow.
-			const float minimum = row.inverseEffectiveMass > 0.f ? .05f / row.inverseEffectiveMass : 0.f;
-			const float impulse = diagonal > 0.f ? std::max(-normalSpeed / std::max(diagonal, minimum), 0.f) : 0.f;
-			for (size_t lane = 0; lane < 8; ++lane) {
-				a.motion[lane] += row.responseFirst[lane] * impulse;
-				b.motion[lane] += row.responseSecond[lane] * impulse;
-			}
-			const auto moveFirst = alongSupport(plus({}, normal, -masses[0].inverseMass), supportNormals[first]);
-			const auto moveSecond = alongSupport(plus({}, normal, masses[1].inverseMass), other.supportNormals[second]);
-			const float total = RagdollDot(plus(moveSecond, moveFirst, -1.f), normal);
-			if (total > 0.f) {
-				const float inverseMass = masses[0].inverseMass + masses[1].inverseMass;
-				const float error = std::max(-contact.separation - contactAllowance, 0.f) * .5f /
-					std::max(total, inverseMass * .25f);
-				a.position = plus(a.position, moveFirst, error);
-				b.position = plus(b.position, moveSecond, error);
-			}
+void RagdollSimulation::AddPairRows(StepRows& to, const PairContact& pair, bool slides, std::span<const PairTouch> before, std::vector<PairTouch>& after) {
+	RagdollVector normal {pair.contact.normal.x, pair.contact.normal.y, pair.contact.normal.z};
+	const RagdollVector position = plus({pair.contact.position.x, pair.contact.position.y, pair.contact.position.z}, normal, pair.contact.separation * .5f);
+	const Part &a = *pair.firstPart, &b = *pair.secondPart;
+	const auto firstArm = plus(position, pair.first->position, -1.f), secondArm = plus(position, pair.second->position, -1.f);
+	const auto build = [&](const RagdollVector& along) {
+		RagdollImpulseRow row;
+		if (pair.secondIndex < 0) // the second one is asleep
+			BuildRagdollContactRow(row, uint32_t(pair.firstIndex), firstArm, {-along[0], -along[1], -along[2]});
+		else if (pair.firstIndex < 0)
+			BuildRagdollContactRow(row, uint32_t(pair.secondIndex), secondArm, along);
+		else
+			BuildRagdollPairContactRow(row, uint32_t(pair.firstIndex), uint32_t(pair.secondIndex), firstArm, secondArm, along);
+		return row;
+	};
+	// Retail 0x4FA330 matches nearby contacts. The pair and the normal keep separate ones from sharing a force.
+	RagdollVector force {};
+	for (const PairTouch& touch : before) {
+		if (touch.other != pair.other || touch.key != pair.key)
+			continue;
+		const auto offset = plus(position, touch.position, -1.f);
+		if (RagdollDot(offset, offset) < sameContact * sameContact && RagdollDot(normal, touch.normal) > .95f)
+			force = touch.force;
+		break;
+	}
+	RagdollImpulseRow row = build(normal);
+	row.lower = 0.f;
+	row.upper = 3.402823466e38f;
+	row.impulse = std::max(RagdollDot(force, normal), 0.f);
+	PairTouch touch {pair.other, pair.key, uint32_t(to.rows.size()), position, normal, {}, {}};
+	to.rows.push_back(row);
+	to.goals.push_back({std::min(pair.contact.separation + contactAllowance, 0.f), 0.f});
+	const float friction = slides ? std::min(a.friction, b.friction) : 0.f;
+	if (friction > 0.f && RagdollContactTangents(normal, touch.tangents[0], touch.tangents[1])) {
+		// Retail prepares a friction limit from the available load
+		// and cached normal forces before solving (0x4FABD0).
+		const float initial = friction * std::min(a.mass, b.mass) * gravity;
+		const float budget = row.impulse > 0.f ? std::min(initial * 4.f, friction * row.impulse) : initial;
+		for (const auto& tangent : touch.tangents) {
+			RagdollImpulseRow slide = build(tangent);
+			slide.lower = -budget;
+			slide.upper = budget;
+			slide.impulse = std::clamp(RagdollDot(force, tangent), -budget, budget);
+			to.rows.push_back(slide);
+			to.goals.push_back({});
 		}
+	}
+	after.push_back(touch);
+}
+
+void RagdollSimulation::KeepPairForces(std::span<PairTouch> touches, std::span<const RagdollImpulseRow> rows) {
+	for (auto& touch : touches) {
+		touch.force = plus({}, touch.normal, rows[touch.firstRow].impulse);
+		if (RagdollDot(touch.tangents[0], touch.tangents[0]) > 0.f)
+			for (size_t t = 0; t < touch.tangents.size(); ++t)
+				touch.force = plus(touch.force, touch.tangents[t], rows[touch.firstRow + 1 + t].impulse);
 	}
 }
 
-void RagdollSimulation::Advance(float time, const RagdollGround& ground) { // 0x511BE0
+void RagdollSimulation::Prepare(float time, const RagdollGround& ground) { // 0x511BE0
 	const uint32_t count = NumBodies();
-	const auto previous = bodies; // for when something goes wrong
+	previous = bodies; // for when something goes wrong
 	RagdollVector min {INFINITY, INFINITY, INFINITY}, max {-INFINITY, -INFINITY, -INFINITY};
 	for (uint32_t i = 0; i < count; i++)
 		for (uint32_t k = 0; k < 3; k++) {
@@ -346,8 +375,7 @@ void RagdollSimulation::Advance(float time, const RagdollGround& ground) { // 0x
 	if (ground)
 		ground(vector(min), vector(max), around);
 
-	std::array<RagdollImpulseMass, maxBodies> masses;
-	std::array<std::array<float, 8>, maxBodies> external {};
+	external.fill({});
 	std::array<std::array<float, 9>, maxBodies> inverse;
 	for (uint32_t i = 0; i < count; i++) { // 0x512AF0
 		inverse[i] = RotateRagdollInertia(parts[i].inverseInertia, bodies[i].orientation);
@@ -356,10 +384,9 @@ void RagdollSimulation::Advance(float time, const RagdollGround& ground) { // 0x
 		DampRagdollBody(bodies[i], time, linearDamping, angularDamping);
 	}
 
-	std::vector<RagdollImpulseRow> rows;
-	rows.reserve(joints.size() * 6 + count * 8);
-	struct Goal { float error, speed; };
-	std::vector<Goal> goals;
+	auto& [rows, goals] = own;
+	rows.clear();
+	goals.clear();
 	const float open = opened * std::max(1.f - age / closing, 0.f);
 	for (const RagdollJoint& joint : joints) {
 		auto built = BuildRagdollJointRows(joint, bodies[joint.parent], bodies[joint.child], open);
@@ -371,11 +398,8 @@ void RagdollSimulation::Advance(float time, const RagdollGround& ground) { // 0x
 			goals.push_back({built[i].error, 0.f});
 		}
 	}
-	const size_t numJointRows = rows.size();
-	struct Contact { uint32_t body, firstRow, numPoints; bool holds; RagdollVector normal; std::array<RagdollVector, 5> points; };
-	std::vector<Contact> made;
+	made.clear();
 	touches.resize(count);
-	supportNormals.fill({});
 
 	std::vector<CollideContactPoint> contacts;
 	std::array<RagdollTerrainManifold, maxContacts> manifolds;
@@ -413,8 +437,6 @@ void RagdollSimulation::Advance(float time, const RagdollGround& ground) { // 0x
 				const auto& point = manifold.points[p];
 				points[p].position = {point.position.x, point.position.y, point.position.z};
 				points[p].separation = point.separation;
-				if (point.separation <= 0.f && manifold.normal[2] > supportNormals[i][2])
-					supportNormals[i] = manifold.normal;
 				middle = plus(middle, points[p].position, manifold.pointWeight);
 			}
 			const RagdollVector arm = plus(middle, body.position, -1.f);
@@ -488,71 +510,59 @@ void RagdollSimulation::Advance(float time, const RagdollGround& ground) { // 0x
 	}
 
 	nextPairTouches.clear();
-	auto previousTouch = pairTouches.begin();
-	if (selfContacts != SelfContacts::Disabled) {
-		for (uint32_t second = 1; second < count; ++second) {
-			const auto& b = bodies[second];
+	if (selfContacts != SelfContacts::Disabled)
+		for (uint32_t second = 1; second < count; ++second)
 			for (uint32_t first = 0; first < second; ++first) {
 				if (parts[second].excludedPairs & (uint32_t(1) << first))
 					continue;
-				const auto& a = bodies[first];
-				const auto contact = FindPairContact(parts[first], a, parts[second], b);
-				if (contact.separation >= 0.f)
-					continue;
-				const RagdollVector normal {contact.normal.x, contact.normal.y, contact.normal.z};
-				const RagdollVector position = plus({contact.position.x, contact.position.y, contact.position.z},
-					normal, contact.separation * .5f);
-				const auto firstArm = plus(position, a.position, -1.f);
-				const auto secondArm = plus(position, b.position, -1.f);
-				const uint32_t key = second * maxBodies + first;
-				const uint32_t normalRow = uint32_t(rows.size());
-				RagdollVector force {};
-				// Retail 0x4FA330 matches nearby contacts. The local pair key
-				// and normal check keep separate contacts from sharing a force.
-				while (previousTouch != pairTouches.end() && previousTouch->key < key)
-					++previousTouch;
-				if (selfContacts == SelfContacts::Friction && previousTouch != pairTouches.end() && previousTouch->key == key) {
-					const auto offset = plus(position, previousTouch->position, -1.f);
-					if (RagdollDot(offset, offset) < sameContact * sameContact &&
-					    RagdollDot(normal, previousTouch->normal) > .95f)
-						force = previousTouch->force;
-				}
-
-				RagdollImpulseRow row;
-				BuildRagdollPairContactRow(row, first, second, firstArm, secondArm, normal);
-				row.impulse = std::max(RagdollDot(force, normal), 0.f);
-				rows.push_back(row);
-				goals.push_back({std::min(contact.separation + contactAllowance, 0.f), 0.f});
-				PairTouch touch {key, normalRow, position, normal, {}, {}};
-				const float friction = selfContacts == SelfContacts::Friction
-					? std::min(parts[first].friction, parts[second].friction) : 0.f;
-				if (friction > 0.f && RagdollContactTangents(normal, touch.tangents[0], touch.tangents[1])) {
-					// Retail prepares a friction limit from the available load
-					// and cached normal forces before solving (0x4FABD0).
-					const float initial = friction * std::min(parts[first].mass, parts[second].mass) * gravity;
-					const float budget = row.impulse > 0.f
-						? std::min(initial * 4.f, friction * row.impulse) : initial;
-					for (const auto& tangent : touch.tangents) {
-						RagdollImpulseRow slide;
-						BuildRagdollPairContactRow(slide, first, second, firstArm, secondArm, tangent);
-						slide.lower = -budget;
-						slide.upper = budget;
-						slide.impulse = std::clamp(RagdollDot(force, tangent), -budget, budget);
-						rows.push_back(slide);
-						goals.push_back({});
-					}
-				}
-				if (selfContacts == SelfContacts::Friction)
-					nextPairTouches.push_back(touch);
+				const auto contact = FindPairContact(parts[first], bodies[first], parts[second], bodies[second]);
+				if (contact.separation < 0.f)
+					AddPairRows(own, {id, second * maxBodies + first, &parts[first], &parts[second], &bodies[first], &bodies[second],
+						int32_t(first), int32_t(second), contact}, selfContacts == SelfContacts::Friction, pairTouches, nextPairTouches);
 			}
+}
+
+void RagdollSimulation::SolveIsland(float time, std::span<const StepEntry> entries, std::span<const uint32_t> island, uint32_t which, std::span<const Hit> hits) {
+	std::vector<RagdollImpulseMass> masses;
+	std::vector<RagdollImpulseBody> bodies, solved; // the solved ones are accelerations
+	std::vector<std::array<float, 8>> external;
+	StepRows all;
+	std::vector<uint32_t> firstBody(entries.size()), firstRow(entries.size());
+	uint32_t passes = 0;
+	for (uint32_t i = which; i < entries.size(); ++i) {
+		const auto& sim = *entries[i].simulation;
+		if (island[i] != which)
+			continue;
+		const uint32_t base = firstBody[i] = uint32_t(bodies.size()), count = sim.NumBodies();
+		firstRow[i] = uint32_t(all.rows.size());
+		bodies.insert(bodies.end(), sim.bodies.begin(), sim.bodies.end());
+		masses.insert(masses.end(), sim.masses.begin(), sim.masses.begin() + count);
+		external.insert(external.end(), sim.external.begin(), sim.external.begin() + count);
+		for (RagdollImpulseRow row : sim.own.rows) {
+			row.second += base;
+			if (row.first >= 0)
+				row.first += int32_t(base);
+			all.rows.push_back(row);
 		}
+		all.goals.insert(all.goals.end(), sim.own.goals.begin(), sim.own.goals.end());
+		passes = std::max(passes, sim.passes);
+	}
+	std::vector<PairTouch> between;
+	for (const Hit& hit : hits) {
+		const auto &a = *entries[hit.first].simulation, &b = *entries[hit.second].simulation;
+		if ((a.asleep || island[hit.first] != which) && (b.asleep || island[hit.second] != which))
+			continue;
+		AddPairRows(all, {a.id, (b.id * maxBodies + hit.secondBody) * maxBodies + hit.firstBody,
+			&a.parts[hit.firstBody], &b.parts[hit.secondBody], &a.bodies[hit.firstBody], &b.bodies[hit.secondBody],
+			a.asleep ? -1 : int32_t(firstBody[hit.first] + hit.firstBody), b.asleep ? -1 : int32_t(firstBody[hit.second] + hit.secondBody),
+			hit.contact}, false, b.otherTouches, between);
 	}
 
-	std::array<RagdollImpulseBody, maxBodies> solved {}; // accelerations
-	for (size_t i = 0; i < rows.size(); i++) { // 0x5121B0, 0x512650, 0x512530
-		RagdollImpulseRow& row = rows[i];
-		PrepareRagdollImpulseRow(row, {masses.data(), count}, 1.f, row.softness);
-		if (!PrepareRagdollRowBias(row, {bodies.data(), count}, {external.data(), count}, time, goals[i].error, goals[i].speed, errorReduction))
+	solved.resize(bodies.size());
+	for (size_t i = 0; i < all.rows.size(); i++) { // 0x5121B0, 0x512650, 0x512530
+		RagdollImpulseRow& row = all.rows[i];
+		PrepareRagdollImpulseRow(row, masses, 1.f, row.softness);
+		if (!PrepareRagdollRowBias(row, bodies, external, time, all.goals[i].error, all.goals[i].speed, errorReduction))
 			row.inverseEffectiveMass = row.impulse = 0.f;
 		for (uint32_t lane = 0; lane < 8 && row.impulse != 0.f; lane++) {
 			if (row.first >= 0)
@@ -560,15 +570,30 @@ void RagdollSimulation::Advance(float time, const RagdollGround& ground) { // 0x
 			solved[row.second].motion[lane] += row.responseSecond[lane] * row.impulse;
 		}
 	}
-	SolveRagdollImpulseRows({solved.data(), count}, rows, passes);
-	for (auto& touch : nextPairTouches) {
-		touch.force = plus({}, touch.normal, rows[touch.firstRow].impulse);
-		if (RagdollDot(touch.tangents[0], touch.tangents[0]) > 0.f)
-			for (size_t t = 0; t < touch.tangents.size(); ++t)
-				touch.force = plus(touch.force, touch.tangents[t], rows[touch.firstRow + 1 + t].impulse);
+	SolveRagdollImpulseRows(solved, all.rows, passes);
+
+	KeepPairForces(between, all.rows);
+	bool rests = true;
+	for (uint32_t i = which; i < entries.size(); ++i) {
+		auto& sim = *entries[i].simulation;
+		if (island[i] != which)
+			continue;
+		sim.otherTouches.clear();
+		for (const PairTouch& touch : between)
+			if (touch.key / (maxBodies * maxBodies) == sim.id)
+				sim.otherTouches.push_back(touch);
+		sim.Finish(time, {all.rows.data() + firstRow[i], sim.own.rows.size()}, {solved.data() + firstBody[i], sim.NumBodies()});
+		rests = rests && sim.sleeps && std::max(sim.quiet, sim.steady) >= quietTime;
 	}
+	for (uint32_t i = which; i < entries.size() && rests; ++i)
+		if (island[i] == which)
+			entries[i].simulation->Sleep();
+}
+
+void RagdollSimulation::Finish(float time, std::span<const RagdollImpulseRow> rows, std::span<const RagdollImpulseBody> solved) {
+	KeepPairForces(nextPairTouches, rows);
 	pairTouches.swap(nextPairTouches);
-	for (size_t i = 0; i < numJointRows; i++)
+	for (size_t i = 0; i < joints.size() * 6; i++)
 		joints[i / 6].impulses[i % 6] = rows[i].impulse;
 	for (auto& list : touches)
 		list.clear();
@@ -581,8 +606,8 @@ void RagdollSimulation::Advance(float time, const RagdollGround& ground) { // 0x
 			touches[contact.body].push_back({contact.points[p], plus(sideways, contact.normal, rows[contact.firstRow + p].impulse), false});
 	}
 
-	bool sane = true;
-	for (uint32_t i = 0; i < count; i++) { // 0x513480
+	bool sane = true, still = true;
+	for (uint32_t i = 0; i < NumBodies(); i++) { // 0x513480
 		RagdollImpulseBody& body = bodies[i];
 		ApplyRagdollSolvedAcceleration(body, external[i], solved[i], time);
 		cap(&body.motion[0], maxSpeed);
@@ -591,28 +616,44 @@ void RagdollSimulation::Advance(float time, const RagdollGround& ground) { // 0x
 		for (float value : body.motion)
 			sane = sane && std::isfinite(value);
 		sane = sane && finite(body.position);
+		const auto& m = body.motion;
+		still = still && m[0] * m[0] + m[1] * m[1] + m[2] * m[2] < sleepLinear * sleepLinear &&
+			m[4] * m[4] + m[5] * m[5] + m[6] * m[6] < sleepAngular * sleepAngular;
 	}
 	age += time;
-	if (!sane) {
+	quiet = still ? quiet + time : 0.f;
+	steady += time;
+	for (uint32_t i = 0; i < NumBodies(); i++) {
+		const RagdollVector off = plus(bodies[i].position, restedAt[i], -1.f);
+		if (RagdollDot(off, off) <= restDistance * restDistance)
+			continue;
+		for (uint32_t k = 0; k < NumBodies(); k++)
+			restedAt[k] = bodies[k].position;
+		steady = 0.f;
+		break;
+	}
+	if (!sane) { // stops, and forgets the forces that did this in case something wakes it
 		bodies = previous;
-		asleep = true;
-		for (auto& body : bodies)
-			body.motion = {};
+		for (RagdollJoint& joint : joints)
+			joint.impulses = {};
+		for (auto& list : touches)
+			list.clear();
+		pairTouches.clear();
+		otherTouches.clear();
+		Sleep();
 	}
 }
 
-void RagdollSimulation::FinishStep(float time) {
-	const bool still = std::all_of(bodies.begin(), bodies.end(), [&](const auto& body) {
-		const auto& m = body.motion;
-		return m[0] * m[0] + m[1] * m[1] + m[2] * m[2] < sleepLinear * sleepLinear &&
-			m[4] * m[4] + m[5] * m[5] + m[6] * m[6] < sleepAngular * sleepAngular;
-	});
-	quiet = still ? quiet + time : 0.f;
-	if (sleeps && quiet >= quietTime) {
-		asleep = true;
-		for (auto& body : bodies)
-			body.motion = {};
-	}
+void RagdollSimulation::Sleep() {
+	asleep = true;
+	for (RagdollImpulseBody& body : bodies)
+		body.motion = {};
+}
+
+void RagdollSimulation::Wake() {
+	jolted = jolted || asleep;
+	asleep = false;
+	quiet = steady = 0.f;
 }
 
 void RagdollSimulation::Integrate(uint32_t index, float time) { // 0x4F92F0, 0x513AA0
