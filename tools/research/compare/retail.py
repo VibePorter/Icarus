@@ -114,11 +114,12 @@ class Machine:
         raise Stop('the result at %#x was not written'%a)
     def write(s,a,data): s.u.mem_write(a,data)
     def begin(s,fill=0xCC): s.objects=[]; s.top=HEAP; s.error=None; s.fill=fill
-    def call(s,f,args,this=None,pops=0,real=False):
+    def call(s,f,args,this=None,pops=0,real=False,eax=None):
         u=s.u; sp=STACK+SIZE-0x1000; u.mem_write(sp-0x800,bytes([s.fill])*0x800)
         u.mem_write(sp,struct.pack('<%dI'%(1+len(args)),OK_FLOAT if real else OK,*args))
         junk=s.fill*0x01010101
         for r in (X.UC_X86_REG_EAX,X.UC_X86_REG_EBX,X.UC_X86_REG_EDX,X.UC_X86_REG_ESI,X.UC_X86_REG_EDI,X.UC_X86_REG_EBP): u.reg_write(r,junk)
+        if eax is not None: u.reg_write(X.UC_X86_REG_EAX,eax)
         u.reg_write(X.UC_X86_REG_ECX,junk if this is None else this); u.reg_write(X.UC_X86_REG_ESP,sp); u.reg_write(X.UC_X86_REG_EFLAGS,2)
         u.reg_write(X.UC_X86_REG_FPSW,0); u.reg_write(X.UC_X86_REG_FPTAG,0xFFFF); u.reg_write(X.UC_X86_REG_FPCW,s.control); u.reg_write(X.UC_X86_REG_MXCSR,0x1F80)
         try: u.emu_start(f,OK,0,CALLS)

@@ -22,11 +22,13 @@ Run all functions again after changing one of them.
 
 ## Waiting for a comparison
 
-`PATROL_StopAt` (0x798020): what a person does at a node of a route. `SoundRooms::Nearest` (0x495AE0): where a way for sound passes a portal. `COVER_Find` (0x679650): the best line. `COVER_Corner` (0x694760, 0x6928D0) and `COVER_Swap` (0x694380): scores and places of other cover. `COVER_Choose` (0x6EA360), `COVER_IsStillGood` (0x6EA1D0), `COVERPOINT_StandAt` (0x6E9010) and `COVER_IsFriendBetween` (0x78C860): cover of people. Ragdolls ([RAGDOLL](RAGDOLL.md)): rows of joints (0x502910, 0x504BF0, 0x507180, 0x509050), limits (0x501CC0), rows and friction of contacts (0x4FA450, 0x4FABD0), capsules against triangles (0x493410), groups of contacts (0x496DC0), the inverse of the inertia (0x4F8730), speeds at the start (0x510360, 0x510440). New calculations that were only read in retail go here, with their addresses.
+`PATROL_StopAt` (0x798020): what a person does at a node of a route. `SoundRooms::Nearest` (0x495AE0): where a way for sound passes a portal. `COVER_Find` (0x679650): the best line. `COVER_Corner` (0x694760, 0x6928D0) and `COVER_Swap` (0x694380): scores and places of other cover. `COVER_Choose` (0x6EA360), `COVER_IsStillGood` (0x6EA1D0), `COVERPOINT_StandAt` (0x6E9010) and `COVER_IsFriendBetween` (0x78C860): cover of people. Ragdolls ([RAGDOLL](RAGDOLL.md)): rows of joints (0x502910, 0x504BF0, 0x507180, 0x509050), limits (0x501CC0), rows and friction of contacts (0x4FA450, 0x4FABD0), capsules against triangles (0x493410), groups of contacts (0x496DC0), speeds at the start (0x510360, 0x510440). New calculations that were only read in retail go here, with their addresses.
 
 ## Joints and bodies of ragdolls (2027-01-02)
 
 `RagdollAngles`: the angles of hinges (0x4FE1F0), of both axes (0x4FE660, 0x4FE7A0) and of cones (0x5076F0), with the rotation of vectors (0x4CECB0). `RagdollShapeInertia`: boxes (0x50A440) and capsules (0x50A570). 20000 inputs each for x64 and Win32, one seed, and 5000 each with the x87 in 24-bit mode. Random orientations, and sizes and masses from 0.01 to 1000. Mistakes put in on purpose were noticed. All are the same. Replaced in retail: the arctangent of its C runtime, by that of Python.
+
+`RagdollInverseInertia` (0x4F8730) matched 713,000 finite results across x64, Win32, both x87 precision modes and three seeds. The tolerance is two parts per million of the largest inverse diagonal, which accounts for cancellation in off-diagonal terms when retail uses extended intermediates. Our boundary rejected 37,000 nonfinite inputs. A deliberate cofactor sign error was detected for each seed. The full harness also passed at 5,000 inputs per function.
 
 ## Places for people in cover (2027-01-02)
 

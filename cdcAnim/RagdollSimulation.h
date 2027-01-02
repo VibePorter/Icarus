@@ -29,12 +29,13 @@ public:
 		std::array<float, 4> rotation;
 	};
 	static constexpr uint32_t maxBodies = 24; // 0x511910
+	enum class SelfContacts { Disabled, Normal, Friction };
 	static constexpr float gravity = 3.44f; // 0x4C7E00
 
 	// Bones of the model as it was built, relative to its origin, and as they are now. What they were
 	// `seconds` before gives the bodies their first speed, and may be empty. Null if the data makes no sense.
 	static std::unique_ptr<RagdollSimulation> Make(const RagdollVariant& rig, std::span<const RagdollVector> built,
-		std::span<const Pose> now, std::span<const Pose> before, float seconds, bool selfContacts = false);
+		std::span<const Pose> now, std::span<const Pose> before, float seconds, SelfContacts contacts = SelfContacts::Disabled);
 
 	void Step(float seconds, const RagdollGround& ground);
 	struct StepEntry {
@@ -67,6 +68,12 @@ private:
 	struct Touch { RagdollVector position, force; bool used; };
 	std::vector<Part> parts;
 	std::vector<std::vector<Touch>> touches; // of each body in the last step
+	struct PairTouch {
+		uint32_t key, firstRow;
+		RagdollVector position, normal, force;
+		std::array<RagdollVector, 2> tangents;
+	};
+	std::vector<PairTouch> pairTouches, nextPairTouches;
 	std::vector<RagdollImpulseBody> bodies;
 	std::array<RagdollVector, maxBodies> supportNormals {}; // upward terrain contact in the last step
 	std::vector<RagdollJoint> joints;
@@ -74,7 +81,8 @@ private:
 	float linearDamping = 0.f, angularDamping = 0.f;
 	float sleepLinear = 0.f, sleepAngular = 0.f, quiet = 0.f, age = 0.f;
 	uint32_t passes = 5;
-	bool sleeps = true, asleep = false, placesBones = false, selfContacts = false;
+	bool sleeps = true, asleep = false, placesBones = false;
+	SelfContacts selfContacts = SelfContacts::Disabled;
 
 	CollisionBodyGeometry around; // of the current step
 	void Advance(float time, const RagdollGround& ground);

@@ -578,4 +578,46 @@ class RagdollMass(Function):
     @staticmethod
     def same(a,b,c): return all(close(x,y,1e-5) for x,y in zip(a,b))
 
-ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate,LightColor,LightRotation,SoundDistance,HighlightStrength,CoverRate,CoverPointPlace,RagdollAngles,RagdollMass)
+class RagdollInverse(Function):
+    """EAX points to a 4x4 tensor. Retail reads the lower triangle, updates
+    the upper-left 3x3 in place, and returns success in AL."""
+    name='RagdollInverseInertia'; address=0x4F8730; ours=21; source='cdcAnim/RagdollImpulse.h'
+    runs=(0x4f8730,)
+    kinds='ffffff'; labels=('xx','yy','zz','yx','zx','zy')
+    results=('success','xx','xy','xz','yx','yy','yz','zx','zy','zz'); result_kinds='i'+'f'*9
+    allowed='2e-6 of the largest inverse diagonal, allowing for cancellation near zero; nonfinite inputs are rejected by our boundary'
+    breaks=('const float y = e*f - d*c;', 'const float y = e*f + d*c;')
+
+    @staticmethod
+    def case(r):
+        scale=10**r.uniform(-4,4)
+        values=[scale*r.uniform(1,3) for _ in range(3)] + [scale*r.uniform(-.35,.35) for _ in range(3)]
+        if r.random()<.1:
+            index=r.randrange(3)
+            values[index]=r.choice([0.,-scale,float('inf'),float('nan')])
+            values[3:]=[0.,0.,0.]
+        return [w(value) for value in values]
+
+    @staticmethod
+    def retail(m,c):
+        a,b,d,x,y,z=c
+        matrix=m.new('inertia tensor',64,{0:raw([a,x,y,0,x,b,z,0,y,z,d,0,0,0,0,0])})
+        ok=m.call(0x4f8730,[],this=matrix,eax=matrix)&255
+        return [ok]+[m.u32(matrix+row*16+column*4) for row in range(3) for column in range(3)]
+
+    @staticmethod
+    def same(a,b,c):
+        if a[0]!=b[0]:
+            return False
+        if not a[0]:
+            return a==b
+        tolerance=2e-6*max(abs(f(a[i])) for i in (1,5,9))
+        return all(close(x,y,2e-6,tolerance) for x,y in zip(a[1:],b[1:]))
+
+    @staticmethod
+    def accept(c,a,b):
+        if not b[0] and any(not math.isfinite(f(value)) for value in c):
+            return 'nonfinite tensor rejected by the portable boundary'
+
+
+ALL=(LineHitsTriangle,Logarithm,Vary,FindSwitch,StepNoiseRadius,ReactionSeconds,SightContains,SpreadOf,PatrolNext,PatrolNearest,PatrolFacing,EnergyUpdate,LightColor,LightRotation,SoundDistance,HighlightStrength,CoverRate,CoverPointPlace,RagdollAngles,RagdollMass,RagdollInverse)

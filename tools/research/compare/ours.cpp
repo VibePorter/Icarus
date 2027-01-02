@@ -32,6 +32,7 @@ void runCoverPoint(const uint32_t*, uint32_t*);
 void runLightRotation(const uint32_t*, uint32_t*);
 void runRagdollAngles(const uint32_t*, uint32_t*);
 void runRagdollMass(const uint32_t*, uint32_t*);
+void runRagdollInverse(const uint32_t*, uint32_t*);
 #ifdef _M_IX86
 // A few instructions of our own on the real processor, to check the emulator: cdecl, arguments 1 and 2 are a double, 3 the result
 static void runCode(const uint32_t *in, uint32_t *out) { // control word, size, 16 words of code, the double
@@ -51,7 +52,7 @@ static void runCode(const uint32_t*, uint32_t*) { std::abort(); }
 int main() {
 	_setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 	SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
-	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation, runSoundDistance, runHighlight, runCoverRate, runCoverPoint, runRagdollAngles, runRagdollMass};
+	const Run all[] {runLineHitsTriangle, runLogarithm, runVary, runFindSwitch, runCode, runStepNoise, runReaction, runContains, runSpreadOf, runPatrolNext, runPatrolNearest, runPatrolFacing, runEnergyUpdate, runLightColor, runLightRotation, runSoundDistance, runHighlight, runCoverRate, runCoverPoint, runRagdollAngles, runRagdollMass, runRagdollInverse};
 	for (uint32_t head[4]; std::fread(head, 4, 4, stdin) == 4;) {
 		std::vector<uint32_t> in(size_t(head[1]) * head[2]), out(size_t(head[1]) * head[3]);
 		if (head[0] >= std::size(all) || std::fread(in.data(), 4, in.size(), stdin) != in.size())
@@ -261,6 +262,16 @@ void runRagdollMass(const uint32_t *in, uint32_t *out) { // box, mass, length, b
 	cdc::RagdollShapeInertia(in[0] != 0, as<float>(in[1]), as<float>(in[2]), as<float>(in[3]), as<float>(in[4]), inertia);
 	for (int i = 0; i < 3; i++)
 		out[i] = as<uint32_t>(inertia[i * 4]);
+}
+
+void runRagdollInverse(const uint32_t *in, uint32_t *out) {
+	const float a=as<float>(in[0]), b=as<float>(in[1]), c=as<float>(in[2]);
+	const float d=as<float>(in[3]), e=as<float>(in[4]), f=as<float>(in[5]);
+	const std::array<float,9> matrix {a,d,e,d,b,f,e,f,c};
+	auto inverse = matrix;
+	out[0] = cdc::InvertRagdollInertia(matrix, inverse);
+	for (int i = 0; i < 9; ++i)
+		out[1+i] = as<uint32_t>(inverse[i]);
 }
 
 #elif PART == 10

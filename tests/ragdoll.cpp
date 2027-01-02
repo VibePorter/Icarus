@@ -320,7 +320,7 @@ int main() {
 	for (size_t i = 0; i < 3; ++i)
 		poses[i] = {built[i], {0, 0, 0, 1}};
 	poses[2].position[0] = 15.f;
-	auto self = RagdollSimulation::Make(rig, built, poses, {}, 0.f, true);
+	auto self = RagdollSimulation::Make(rig, built, poses, {}, 0.f, RagdollSimulation::SelfContacts::Normal);
 	auto control = RagdollSimulation::Make(rig, built, poses, {}, 0.f);
 	CHECK(self && control);
 	const RagdollGround noGround = [](VectorArg, VectorArg, CollisionBodyGeometry&) {};
@@ -332,10 +332,25 @@ int main() {
 	CHECK(control->GetBody(1).motion[0] == 0.f && control->GetBody(2).motion[0] == 0.f);
 
 	const RagdollVector overlappingBind[] {{0, 0, 0}, {0, 0, 0}, {15, 0, 0}};
-	auto authoredOverlap = RagdollSimulation::Make(rig, overlappingBind, poses, {}, 0.f, true);
+	auto authoredOverlap = RagdollSimulation::Make(rig, overlappingBind, poses, {}, 0.f, RagdollSimulation::SelfContacts::Normal);
 	CHECK(authoredOverlap);
 	authoredOverlap->Step(1 / 30.f, noGround);
 	CHECK(authoredOverlap->GetBody(1).motion[0] == 0.f && authoredOverlap->GetBody(2).motion[0] == 0.f);
+
+	// Give the siblings different masses. Friction exchanges tangential momentum
+	// and generates angular velocity where the surface force acts off-center.
+	rig.bodies[2].mass = 6.f;
+	auto friction = RagdollSimulation::Make(rig, built, poses, {}, 0.f, RagdollSimulation::SelfContacts::Friction);
+	CHECK(friction);
+	friction->Push(1, {4, 4, 0});
+	friction->Step(1 / 30.f, noGround);
+	const auto& first = friction->GetBody(1).motion;
+	const auto& second = friction->GetBody(2).motion;
+	CHECK(first[1] < 4.f && second[1] > 0.f);
+	CHECK(std::fabs(first[1] + second[1] * 2.f - 4.f) < .001f);
+	CHECK(std::fabs(first[6]) > .001f && std::fabs(second[6]) > .001f);
+	friction->Step(1 / 30.f, noGround);
+	CHECK(std::isfinite(friction->GetBody(1).motion[1]));
 
 	// Drop a capsule onto a sleeping rig. Both use the same substep clock.
 	World support;
