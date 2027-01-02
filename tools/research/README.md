@@ -51,6 +51,15 @@ The decompiler is often wrong about types, `this`, floating point on the x87 sta
 
 When to compare, and the results: [docs/COMPARE.md](../../docs/COMPARE.md).
 
+## Measuring the running retail
+
+`python measure/measure.py record` reads the memory of the game while somebody plays, lists what is still to be done, and ends with a table of speeds, times and heights. `python measure/measure.py report [FILE...]` shows it again. Needs Windows and no packages. Recordings go to `recordings` of the workspace.
+
+* `movement.py` finds the values in the frames, without the game. `game.py` has the addresses and reads them.
+* `--also NAME=PLACE` records any other value.
+
+How to make a good recording, and how to add to it: [docs/MEASURE.md](../../docs/MEASURE.md).
+
 ## Building
 
 `python build.py tests` builds and runs the four suites (x64 and x86, each with and without AddressSanitizer). `python build.py game [x64|x86]` builds the game. The checkout must not be below Program Files.

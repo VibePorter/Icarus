@@ -6,7 +6,7 @@
 
 This is step 4 of the workflow in [AGENTS.md](../AGENTS.md). A run of all functions takes about a minute. The work is in connecting a function once.
 
-It fits calculations with clear inputs and results. It does not fit code that needs the running engine (levels, collision, sound output, rendering), or behavior that is our own design. Those need the game.
+It fits calculations with clear inputs and results. It does not fit code that needs the running engine (levels, collision, sound output, rendering), or behavior that is our own design. Those need the game: [MEASURE](MEASURE.md) says how to get numbers out of it.
 
 For each function:
 
