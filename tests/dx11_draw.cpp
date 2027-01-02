@@ -1,3 +1,4 @@
+#include <utility>
 #include "dx11.h"
 #include "cdcMath/Math.h"
 #include "cdcRender/CommonRenderModelInstance.h"
@@ -354,6 +355,21 @@ int main() {
     PCDX11StateManager stateManager(deviceManager->getD3DDeviceContext(), deviceManager->getD3DDevice());
     stateManager.internalCreate();
     deviceManager->stateManager = &stateManager;
+
+    // The neutral topology must bind the matching DX11 topology, including
+    // transitions after a cached binding.
+    const std::pair<rhi::PrimitiveTopology, D3D11_PRIMITIVE_TOPOLOGY> topologies[] {
+        {rhi::PrimitiveTopology::LineList, D3D11_PRIMITIVE_TOPOLOGY_LINELIST},
+        {rhi::PrimitiveTopology::TriangleStrip, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP},
+        {rhi::PrimitiveTopology::TriangleList, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST},
+        {rhi::PrimitiveTopology::LineList, D3D11_PRIMITIVE_TOPOLOGY_LINELIST},
+    };
+    for (const auto& [topology, expected] : topologies) {
+        stateManager.setPrimitiveTopology(topology);
+        D3D11_PRIMITIVE_TOPOLOGY actual;
+        deviceManager->getD3DDeviceContext()->IAGetPrimitiveTopology(&actual);
+        CHECK(actual == expected);
+    }
 
     auto* target = device->dx11_createRenderTarget(WIDTH, HEIGHT, DXGI_FORMAT_R8G8B8A8_UNORM, 4, kTextureClass2D);
     CHECK(target && target->getRenderTexture11()->createRenderTargetView());

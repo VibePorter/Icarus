@@ -9,37 +9,9 @@
 
 namespace cdc {
 
-PrimitiveInfo::PrimitiveInfo(uint32_t polyFlags, uint32_t numPrims, bool hasSourceIndices) :
-	m_polyFlags(polyFlags),
-	m_numPrims(numPrims)
-{
-	switch ((polyFlags & POLYFLAG_PRIMTYPE) >> 16) {
-	case /*0*/ POLYFLAG_TRILIST >> 16:
-		m_numVertices = 3 * numPrims;
-		m_d3dPrimType = 4; // D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST
-		break;
-	case /*1*/ POLYFLAG_QUADLIST >> 16:
-		m_numVertices = (hasSourceIndices ? 6 : 4) * numPrims;
-		m_d3dPrimType = 4; // D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST
-		break;
-	case /*2*/ POLYFLAG_TRISTRIP >> 16:
-		m_numPrims = numPrims-2;
-		m_numVertices = numPrims;
-		m_d3dPrimType = 5; // D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP
-		break;
-	case /*3*/ POLYFLAG_LINELIST >> 16: // HACK: not present in DXHR, taken from TRAS
-		m_numVertices = 2 * numPrims;
-		m_d3dPrimType = 2; // D3D11_PRIMITIVE_TOPOLOGY_LINELIST
-		break;		
-	default:
-		break;
-	}
-}
-
-
 PCDX11NGAPrimitive::PCDX11NGAPrimitive(
 	PrimitiveContext::State *pState,
-	PrimitiveInfo *primInfo,
+	const ImmediateGeometry& geometry,
 	uint32_t startIndex,
 	float sortKey,
 	PCDX11Material *pMaterial,
@@ -52,10 +24,10 @@ PCDX11NGAPrimitive::PCDX11NGAPrimitive(
 	m_pLightSet(nullptr), // TODO
 	m_pIrradianceState(nullptr), // TODO
 	// m_pInstanceData(),
-	m_numPrims(primInfo->m_numPrims),
-	m_numVertices(primInfo->m_numVertices),
+	m_numPrims(geometry.primitives),
+	m_numVertices(geometry.vertices),
 	m_startIndex(startIndex),
-	topology(primInfo->m_d3dPrimType)
+	topology(geometry.topology)
 {
 	typeID = kDrawableTypeIDNGAPrimitves;
 	order = 0;
@@ -272,7 +244,7 @@ void PCDX11NGAPrimitive::DrawPrimitive(PCDX11StreamDecl *pStreamDecl, bool isBac
 			uint32_t indexCount = isQuadList ? 6 * batchSize : 3 * batchSize;
 			uint32_t baseVertex = pVertexBuffer->getBaseVertex();
 
-			stateManager->setPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+			stateManager->setPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 			stateManager->updateRenderState();
 			d3d11DeviceContext->DrawIndexed(
 				indexCount,

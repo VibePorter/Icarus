@@ -373,7 +373,7 @@ void PCDX11ModelDrawable::draw(
 	uint32_t startIndex = primGroup->startIndex + renderModel->indexBuffer->getStartIndex();
 	uint32_t indexCount = getTriangleCount() * 3;
 
-	stateManager->setPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	stateManager->setPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 	stateManager->updateRenderState();
 	d3d11DeviceContext->DrawIndexed(indexCount, startIndex, baseVertex);
 

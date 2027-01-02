@@ -232,11 +232,22 @@ void PCDX11StateManager::setVertexShader(PCDX11VertexShader *vertexShader) {
 	}
 }
 
-void PCDX11StateManager::setPrimitiveTopology(int topology) {
-	// TODO: tesselation stuff
-	if (topology != m_topology) {
-		m_topology = topology;
-		m_deviceContext->IASetPrimitiveTopology((D3D11_PRIMITIVE_TOPOLOGY)topology);
+void PCDX11StateManager::setPrimitiveTopology(rhi::PrimitiveTopology topology) {
+	D3D11_PRIMITIVE_TOPOLOGY native = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
+	switch (topology) {
+	case rhi::PrimitiveTopology::TriangleList:
+		native = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+		break;
+	case rhi::PrimitiveTopology::TriangleStrip:
+		native = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP;
+		break;
+	case rhi::PrimitiveTopology::LineList:
+		native = D3D11_PRIMITIVE_TOPOLOGY_LINELIST;
+		break;
+	}
+	if (native != m_topology) {
+		m_topology = native;
+		m_deviceContext->IASetPrimitiveTopology(native);
 	}
 }
 

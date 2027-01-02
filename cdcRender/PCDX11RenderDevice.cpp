@@ -896,12 +896,12 @@ void PCDX11RenderDevice::DrawIndexedPrimitive(
 
 		pContext->m_dirtyBits = 0;
 
-		PrimitiveInfo primInfo(flags, numPrims,
+		const auto geometry = DescribeImmediateGeometry(flags, numPrims,
 			/*hasSourceIndices=*/ pContext->m_pReadState->indexBuffer != nullptr);
 
 		auto *prim = new (this, 4) PCDX11NGAPrimitive(
 			pContext->m_pReadState,
-			&primInfo,
+			geometry,
 			startIndex,
 			sortKey,
 			static_cast<PCDX11Material*>(material),
@@ -962,9 +962,9 @@ void PCDX11RenderDevice::DrawIndexedPrimitive(
 		if (!pContext->m_isTransient)
 			pContext->NewState();
 
-		PrimitiveInfo primInfo(flags, numPrims, /*hasSourceIndices=*/ indices != nullptr);
+		const auto geometry = DescribeImmediateGeometry(flags, numPrims, /*hasSourceIndices=*/ indices != nullptr);
 		if (!numVertices)
-			numVertices = primInfo.m_numVertices;
+			numVertices = geometry.vertices;
 
 		auto *vb = new (this) PCDX11DynamicVertexBuffer(m_pDynamicVertexPool, vertexDecl->vertStrideA, numVertices);
 		// PrimitiveContext context2(*pContext); // probably
@@ -989,7 +989,7 @@ void PCDX11RenderDevice::DrawIndexedPrimitive(
 
 		auto *prim = new (this, 4) PCDX11NGAPrimitive(
 			pContext->m_pReadState,
-			&primInfo,
+			geometry,
 			/*startIndex=*/0,
 			sortZ,
 			static_cast<PCDX11Material*>(material),
@@ -1415,7 +1415,7 @@ void PCDX11RenderDevice::drawQuad(
 	stateManager->setDepthBias(0);
 	stateManager->setSlopeScaledDepthBias(0.0f);
 	stateManager->setStreamDecl(vertex2DStreamDecl);
-	stateManager->setPrimitiveTopology(5);
+	stateManager->setPrimitiveTopology(rhi::PrimitiveTopology::TriangleStrip);
 	stateManager->setCullMode(CullMode::none, false);
 	stateManager->updateViewport();
 	stateManager->updateRenderState();
@@ -1435,7 +1435,7 @@ void PCDX11RenderDevice::copySurface(
 	// stateManager->setHullShader(nullptr);
 	// stateManager->setDomainShader(nullptr);
 	stateManager->setStreamDecl(position3DStreamDecl);
-	stateManager->setPrimitiveTopology(5);
+	stateManager->setPrimitiveTopology(rhi::PrimitiveTopology::TriangleStrip);
 	stateManager->setCullMode(CullMode::none, false);
 	stateManager->updateViewport();
 	stateManager->updateRenderState();
@@ -1502,7 +1502,7 @@ void PCDX11RenderDevice::ApplyMLAA(
 	auto *ps3 = static_cast<PCDX11PixelShaderTable*>(shlib_10->table)->pixelShaders[0];
 
 	// 1
-	stateManager->setPrimitiveTopology(5);
+	stateManager->setPrimitiveTopology(rhi::PrimitiveTopology::TriangleStrip);
 	stateManager->setPixelShader(ps1);
 	stateManager->setTextureAndSampler(0, tex0, 0, 0.0f);
 	stateManager->pushRenderTargets(tmp1, nullptr);
