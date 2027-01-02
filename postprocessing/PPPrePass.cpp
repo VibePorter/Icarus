@@ -4,7 +4,7 @@
 #include "PPTexture.h"
 #include "cdcRender/CommonRenderDevice.h"
 #include "cdcRender/CommonScene.h"
-#include "cdcRender/surfaces/PCDX11DefaultRenderTarget.h"
+#include "cdcRender/surfaces/CommonRenderTarget.h"
 
 bool PPPrePass::init(dtp::PPPrePassBlob *blob, PPTexture *textures, uint32_t numTextures, PPVariable *variables, uint32_t numVariables) {
 	this->blob = blob;
@@ -64,7 +64,7 @@ void PPPrePass::run(PPRTs *rts, cdc::RenderViewport *viewport, cdc::CommonRender
 	v.mask &= ~0x3000;
 
 	if (rt)
-		static_cast<cdc::PCDX11RenderTarget*>(rt)->getTextureResource(); // HACK: ensure rendertargetview is created
+		cdc::g_renderDevice->prepareTarget(rt);
 
 	cdc::CommonRenderDevice *renderDevice = cdc::g_renderDevice;
 	auto *subscene = renderDevice->createSubScene(

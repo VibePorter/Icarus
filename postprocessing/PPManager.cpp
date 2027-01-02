@@ -1,10 +1,17 @@
+#include <vector>
 #include "PPBuiltins.h"
 #include "PPManager.h"
 #include "PPPass.h"
 #include "cdcRender/CommonMaterial.h"
 #include "cdcRender/MaterialData.h"
-#include "cdcRender/PCDX11RenderDevice.h"
-#include "cdcRender/surfaces/PCDX11RenderTarget.h"
+#include "cdcRender/CommonRenderDevice.h"
+#include "cdcRender/CommonScene.h"
+#include "cdcRender/IPCDeviceManager.h"
+#include "cdcRender/Renderer.h"
+#include "cdcRender/Types.h"
+#include "cdcRender/VertexDeclaration.h"
+#include "cdcRender/renderdevice.h"
+#include "cdcRender/surfaces/CommonRenderTarget.h"
 
 #include "config.h"
 
@@ -151,7 +158,7 @@ static uint32_t RootPassesForActiveSet(dtp::PPActiveSet *activeSet) {
 	for (uint32_t i = 0; i < activeSet->alwaysActivePassCount; i++)
 		rootPasses |= 1 << activeSet->alwaysActivePassIndices[i];
 
-	DisplayConfig *dc = deviceManager->getDisplayConfig();
+	DisplayConfig *dc = GetDeviceManager()->getDisplayConfig();
 	if (dc->antiAliasing == 1)
 		for (uint32_t i = 0; i < activeSet->antialiasPassCount; i++)
 			rootPasses |= 1 << activeSet->antialiasPassIndices[i];
@@ -233,20 +240,15 @@ bool PPManager::run(
 
 	if (false) { // HACK
 
-		auto renderDevice = static_cast<cdc::PCDX11RenderDevice*>(cdc::g_renderDevice);
+		auto *renderDevice = cdc::g_renderDevice;
 		cdc::CommonRenderTarget *aaDst;
 		bool fastblur = false;
 
 		if (rt == rtDest) {
-			auto *tempRenderTarget = renderDevice->dx11_createRenderTarget(
-				100, 100,
-				fastblur ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
-				0x18, cdc::kTextureClass2D);
-			tempRenderTarget->getRenderTexture11()->createRenderTargetView();
-			aaDst = tempRenderTarget;
+			aaDst = renderDevice->createFrameTarget(/*srgb=*/ !fastblur);
 
 		} else {
-			static_cast<cdc::PCDX11RenderTarget*>(rt)->getRenderTexture11()->createRenderTargetView();
+			renderDevice->prepareTarget(rt);
 			aaDst = rtDest;
 		}
 
@@ -288,12 +290,8 @@ bool PPManager::run(
 		return true;
 	}
 
-	auto renderDevice = static_cast<cdc::PCDX11RenderDevice*>(cdc::g_renderDevice);
-	auto *newRenderTarget = renderDevice->dx11_createRenderTarget(
-		100, 100,
-		DXGI_FORMAT_B8G8R8A8_UNORM,
-		0x18, cdc::kTextureClass2D);
-	newRenderTarget->getRenderTexture11()->createRenderTargetView();
+	auto *renderDevice = cdc::g_renderDevice;
+	cdc::CommonRenderTarget *newRenderTarget = renderDevice->createFrameTarget(/*srgb=*/ false);
 
 	PPRTs rts = {
 		.rt0 = newRenderTarget,
@@ -491,7 +489,7 @@ void PPManager::buildUI(UIActions& uiact) {
 		dtp::PPActiveSet *hoverSet = nullptr;
 
 		ImGui::BeginGroup();
-		auto *dc = cdc::deviceManager->getDisplayConfig();
+		auto *dc = cdc::GetDeviceManager()->getDisplayConfig();
 		ImGui::RadioButton("Off",         (int*)&dc->antiAliasing, 0);
 		ImGui::RadioButton("FXAA Low",    (int*)&dc->antiAliasing, 2);
 		ImGui::RadioButton("FXAA Medium", (int*)&dc->antiAliasing, 3);

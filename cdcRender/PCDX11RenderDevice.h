@@ -201,6 +201,10 @@ public:
 	void *captureRenderLists() override;
 	void revisitRenderLists(void*) override;
 	void freeRenderLists(void*) override;
+	CommonRenderTarget *createFrameTarget(bool srgb) override;
+	void prepareTarget(CommonRenderTarget*) override;
+	void recordBlur(TextureMap*, CommonRenderTarget*, uint32_t passMask, bool horizontal, bool weighted) override;
+	void recordAntiAlias(TextureMap*, CommonRenderTarget*, uint32_t passMask) override;
 
 	bool internalCreate() override;
 	void internalRelease() override; // OnDestroyDevice

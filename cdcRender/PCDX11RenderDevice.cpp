@@ -2,6 +2,8 @@
 #include "BuiltinResources.h"
 #include "drawables/PCDX11ClearDrawable.h"
 #include "drawables/PCDX11FastBlurDrawable.h"
+#include "drawables/PCDX11FXAADrawable.h"
+#include "drawables/PCDX11MLAADrawable.h"
 #include "LinearAllocator.h"
 #include "PCDX11DeviceManager.h"
 #include "PCDX11ImmediateDraw.h"
@@ -1572,6 +1574,53 @@ void PCDX11RenderDevice::fastBlur(
 	}
 }
 
+
+CommonRenderTarget *PCDX11RenderDevice::createFrameTarget(bool srgb) {
+	auto *target = dx11_createRenderTarget(
+		100, 100,
+		srgb ? DXGI_FORMAT_B8G8R8A8_UNORM_SRGB : DXGI_FORMAT_B8G8R8A8_UNORM,
+		0x18, kTextureClass2D);
+	prepareTarget(target);
+	return target;
+}
+
+void PCDX11RenderDevice::prepareTarget(CommonRenderTarget *target) {
+	static_cast<PCDX11RenderTarget*>(target)->getTextureResource(); // creates the view as well
+}
+
+void PCDX11RenderDevice::recordBlur(TextureMap *src, CommonRenderTarget *dst, uint32_t passMask, bool horizontal, bool weighted) {
+	fastBlur(
+		/*texture*/ static_cast<PCDX11RenderTexture*>(src),
+		/*renderTarget*/ static_cast<PCDX11RenderTarget*>(dst),
+		passMask,
+		horizontal,
+		weighted);
+}
+
+void PCDX11RenderDevice::recordAntiAlias(TextureMap *src, CommonRenderTarget *dst, uint32_t passMask) {
+	DisplayConfig *dc = deviceManager->getDisplayConfig();
+	// TODO
+
+	IRenderDrawable *drawable;
+	if (dc->antiAliasing == 5) {
+		drawable = new (this, 0) PCDX11MLAADrawable(
+			this,
+			/*texture*/ static_cast<PCDX11RenderTexture*>(src),
+			/*renderTarget*/ static_cast<PCDX11RenderTarget*>(dst),
+			/*flags*/ 0,
+			/*sortZ*/ 0.0f);
+	} else {
+		drawable = new (this, 0) PCDX11FXAADrawable(
+			this,
+			/*quality*/ dc->antiAliasing - 2,
+			/*texture*/ static_cast<PCDX11RenderTexture*>(src),
+			/*renderTarget*/ static_cast<PCDX11RenderTarget*>(dst),
+			/*flags*/ 0,
+			/*sortZ*/ 0.0f);
+	}
+
+	recordDrawable(drawable, passMask, 0);
+}
 
 PCDX11ComputeShader *PCDX11RenderDevice::getBlurShader(bool horizontal, uint32_t kind) {
 	PCDX11ShaderLib *sl;

@@ -240,6 +240,14 @@ static const Matrix identity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0
 static Image draw(RenderMesh* mesh, PCDX11RenderTarget* target, PCDX11DepthBuffer* depth, float shift, InstanceDrawable* drawable = nullptr) {
     device->resetRenderLists(1.f / 60);
     device->beginRenderList(nullptr);
+    for (const bool srgb : {false, true}) { // what postprocessing draws into, asked for through the general class
+        CommonRenderDevice* general = device;
+        auto* frame = static_cast<PCDX11RenderTarget*>(general->createFrameTarget(srgb));
+        CHECK(frame && frame->getRenderTargetView());
+        D3D11_RENDER_TARGET_VIEW_DESC made{};
+        frame->getRenderTargetView()->GetDesc(&made);
+        CHECK(made.Format == (srgb ? DXGI_FORMAT_B8G8R8A8_UNORM_SRGB : DXGI_FORMAT_B8G8R8A8_UNORM));
+    }
     RenderViewport viewport{};
     viewport.nearz = 0.5f;
     viewport.farz = 10;

@@ -184,6 +184,11 @@ public:
 	virtual void revisitRenderLists(void*) = 0;
 	virtual void freeRenderLists(void*) = 0;
 	virtual void handleResize(int32_t width, int32_t height) = 0;
+	// For postprocessing. 8 bits per channel, as large as the scene, gone after this frame
+	virtual CommonRenderTarget *createFrameTarget(bool srgb) = 0;
+	virtual void prepareTarget(CommonRenderTarget*) = 0; // has to exist before a scene is recorded that uses it
+	virtual void recordBlur(TextureMap *src, CommonRenderTarget *dst, uint32_t passMask, bool horizontal, bool weighted) = 0;
+	virtual void recordAntiAlias(TextureMap *src, CommonRenderTarget *dst, uint32_t passMask) = 0; // the kind is in the display config
 
 	void DrawIndexedPrimitive(
 		Matrix     *toWorld,
