@@ -8,7 +8,7 @@ Everything that the opening level (`det_sarifhq_rail_tutorial`) needs, from New 
 
 ## Order
 
-1. The rest of the effects of objects: particles of the scenery that no object starts: [#3](https://github.com/VibePorter/Icarus/issues/3). Those that objects start are done, apart from a type of unknown purpose
+1. Finish [#3](https://github.com/VibePorter/Icarus/issues/3). Object steps and startup particles play. Check individual effects in the opening level and trace scenery objects that need a later trigger.
 2. Cover: blind fire, grenades and the camera over the shoulder: [#4](https://github.com/VibePorter/Icarus/issues/4)
 3. The remaining functions and steps [#14](https://github.com/VibePorter/Icarus/issues/14), then hacking [#6](https://github.com/VibePorter/Icarus/issues/6)
 4. Stealth [#5](https://github.com/VibePorter/Icarus/issues/5), physics of objects [#9](https://github.com/VibePorter/Icarus/issues/9), projectiles [#8](https://github.com/VibePorter/Icarus/issues/8), radar [#10](https://github.com/VibePorter/Icarus/issues/10)

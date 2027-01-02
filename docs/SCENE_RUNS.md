@@ -13,6 +13,7 @@ Every level of the installed game loads, draws with its static scenery and unloa
 Automatic runs (`ICARUS_SCENE_CYCLES` or `ICARUS_SCENE_SMOKE`) take two more variables. Without them nothing changes, so older results stay comparable.
 
 * `ICARUS_SCENE_SCENERY`: `1` loads and draws static scenery (IMF objects), `all` also draws what is outside of the view. `0` is the default.
+* `ICARUS_SCENE_EFFECTS`: set to `1` to draw object and startup particles in a smoke run. This works independently of IMF scenery. Particle emission uses the normal runtime random generator.
 * `ICARUS_SCENE_VIEW`: `spawn` looks from where the player starts, with the player's own body hidden. `x,y,z,yaw,pitch` is a fixed place with angles in degrees, of which yaw and pitch can be left out. The default is the first intro.
 
 `Scene smoke scenery drawn: 12/34` then counts the IMF references drawn in the captured frame.
@@ -66,7 +67,7 @@ The pictures of all 94 units were looked at. They show lit and textured places t
 * **Wrong pointers on x64.** A shader library reported a buffer as large as its section, but the object is much smaller. Addresses in the memory behind it were then taken for parts of the library, and models came out without segments. This was the cause of two crashes, which came and went. Libraries hold no pointers (5,378 checked), so they no longer report a buffer.
 * **DX9 data loaded too.** Choosing the language dropped the bit that selects the DX11 sections, so each of the 94 units also loaded its DX9 materials and shaders. The language now keeps the bits of the renderer.
 * **Out of frame memory on x64.** The list of what to draw has a fixed size of 3 MiB, and holds mostly pointers. All scenery of `sha_tym_lab_admin` needs 3.6 MiB on x64. x64 now has 6 MiB. Win32 keeps the 3 MiB of the exe, of which 96% were used at most. Nothing handles the case that it is full.
-* **Colored boxes.** Effects, volumes and markers (flag 80000 of the object) have a box as their model, which is only for the editor. Retail gives them no scene flags (0x60BCBB) and skips them (0x5C46B5). They hid much of the picture in at least 12 levels. The effects themselves are not implemented, so nothing is drawn in their place.
+* **Colored boxes.** Effects, volumes and markers (flag 80000 of the object) have a box as their model, which is only for the editor. Retail gives them no scene flags (0x60BCBB) and skips them (0x5C46B5). They hid much of the picture in at least 12 levels. Placed objects with a startup particle effect use the particle renderer while their editor boxes remain hidden. See [effects of objects](GAMEPLAY.md#effects-of-objects).
 
 * **Missing lights.** Cone lights were culled with the size of a box, so they went out while their light was in view, for example on the wall that `sha_tym_lab_admin` starts with. The culling volume now has the size that is drawn.
 

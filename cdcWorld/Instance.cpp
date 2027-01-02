@@ -16,6 +16,7 @@
 #include "stream.h"
 
 #include "game/dtp/modularhuman.h"
+#include "game/ObjectParticles.h"
 #include "cdcRender/CommonRenderDevice.h"
 #include "cdcRender/IMaterial.h"
 
@@ -41,6 +42,7 @@ void Instance::ReallyRemoveInstance() { // line 1086
 			*i = this->next;
 			break;
 		}
+	OBJECTPARTICLES_RemoveInstance(introUniqueID);
 	InstanceManager::gInstanceIntroUniqueIDHashMap.erase(introUniqueID);
 	delete this;
 }
@@ -169,6 +171,8 @@ void Instance::InitCommonComponents(bool initEffects, bool unknown) { // line 28
 	if (unknown)
 		objectComponent.SetProcessFunctions();
 	objectComponent.InstanceInit(unknown);
+	if (initEffects)
+		OBJECTPARTICLES_StartInstance(*this);
 		// this calls GameAdditionalPostInit and creates drawables for deferred lights
 	// TODO
 }

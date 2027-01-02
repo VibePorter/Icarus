@@ -84,7 +84,7 @@ HitParticles::Look HitParticles::Particle::Now() const {
 
 void HitParticles::Emit(const Emitter& from, const Origin& origin, const Random& random) {
 	const ParticleKind& k = *from.kind;
-	if (particles.size() >= most)
+	if (particles.size() >= particleLimit)
 		return;
 	float at[3] {}, v[3];
 	if (k.shape == ParticleKind::Box) {
@@ -172,7 +172,7 @@ void HitParticles::Begin(Emitter emitter, const Random& random, const Places& pl
 	emitter.due = 0.f;
 	if (kind.emitFrames) {
 		emitter.left = std::max(kind.emitFrames + around(random, kind.emitFramesRandom * .5f), 1.f);
-		if (emitters.size() < mostEmitters)
+		if (emitters.size() < emitterLimit)
 			emitters.push_back(emitter);
 		return;
 	}
@@ -187,6 +187,13 @@ void HitParticles::EndEmitters(uint32_t owner, int16_t id) {
 	emitters.erase(std::remove_if(emitters.begin(), emitters.end(), [&](const Emitter& e) {
 		return e.owner == owner && (id == -1 || e.kind->id == id);
 	}), emitters.end());
+}
+
+void HitParticles::RemoveOwner(uint32_t owner) {
+	if (!owner)
+		return;
+	EndEmitters(owner, -1);
+	std::erase_if(particles, [=](const Particle& p) { return p.owner == owner; });
 }
 
 void HitParticles::RemoveGroup(uint8_t group) {

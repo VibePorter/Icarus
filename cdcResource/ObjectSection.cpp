@@ -378,6 +378,8 @@ bool ObjectSection::constructResolved(uint32_t domainId, const SectionRecord& re
 
 	Object o {};
 	o.punsigned4 = reinterpret_cast<uint16_t*>(ptr(0x04));
+	if (const auto events = record.locate(ptr(0x04)))
+		o.startupEventBytes = events->remaining;
 	o.dword8 = u32(0x08);
 	o.dwordC = u32(0x0C);
 	o.dword10 = u32(0x10);
