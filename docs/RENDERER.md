@@ -43,6 +43,8 @@ The geometry description preserves the existing source quad counts and the strip
 
 `render_geometry` exercises the portable count rules. `dx11_draw` checks the native topology transitions and the existing synthetic scene readback. MSVC built both games and passed 53 x64 tests and 55 Win32 tests, plus 49 and 51 in the standalone AddressSanitizer suites.
 
+The [RHI plan](RHI.md) says how a second renderer gets built next to this one, and in which order.
+
 ## Next implementation
 
 Use a backend-independent pass description with target ID, viewport, clear, depth and blend state, shader IDs and draw ranges. Keep native objects private. Prefer optimal images and a staging buffer for wider support. Check synchronization2 before enabling it. Replace queue idle with configurable frame slots, per-slot command and descriptor pools, mapped upload rings with noncoherent flushes, and fence-based retirement. Cache pipelines by shader, layout, format and fixed state, segregating persisted blobs by device and driver. Reflect bindings against pass data. Use timestamp queries only with valid bits and timestampPeriod, retrieve after fence completion. Require capability checks and measured wins before indexing descriptors, indirect draws or async compute. Compare submission CPU time and GPU duration independently.
